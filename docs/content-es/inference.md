@@ -1,31 +1,38 @@
 # Conexiones de inferencia
 
-Crea una conexión en el workspace para etiquetar con ayuda de un modelo local o un endpoint HTTP.
-La conexión identifica el modelo y su revisión. Si usas un modelo local, inicia la descarga de
-los pesos cuando vayas a utilizarlos.
+Crea una **conexión** de workspace para ejecutar etiquetado asistido por modelos con un modelo local
+o un endpoint HTTP. La conexión identifica un modelo y su revisión. Descarga los pesos locales de
+forma explícita cuando quieras usarlos.
 
-El editor de anotaciones también admite [inferencia en el navegador](architecture/frontend/browser-inference.md)
-cuando la aplicación anfitriona proporciona el runtime.
+El editor de anotaciones también puede ofrecer [inferencia en el navegador](architecture/frontend/browser-inference.md)
+cuando la aplicación que lo aloja proporciona un runtime de navegador.
 
-- `local` ejecuta el modelo en este equipo. Requiere `device` y `precision`. Si el caché compartido
-  ya tiene el snapshot completo de la revisión, la conexión queda lista sin usar la red. Si faltan
-  pesos, VisionSet muestra el tamaño de la descarga antes de que la autorices.
-- `http` usa un endpoint que implementa el contrato de inferencia de VisionSet. Requiere
-  `endpoint_url` y, si el endpoint necesita una credencial, el nombre de la
-  [variable de entorno que la contiene](#authenticating-to-an-endpoint). La conexión está lista
-  desde que se crea y declara sus capacidades cuando VisionSet
-  [consulta el endpoint](#asking-an-endpoint-what-it-answers).
+Hoy existen dos tipos:
 
-Cada conexión exige un ID y una revisión fija. Así puedes identificar qué versión del modelo
-produjo una etiqueta. Al guardar la revisión, VisionSet rechaza `main`, `master`, `HEAD` y
-`latest`, sin distinguir mayúsculas y minúsculas, con `INFERENCE_CONNECTION_INVALID`. Acepta otros
-nombres porque distinguir una rama de una etiqueta requiere consultar el origen del modelo. Las
-conexiones guardadas antes de esta validación se pueden seguir cargando.
+- **`local`**: pesos que ejecuta esta máquina. Lleva un `device` y una `precision`, y nace
+  **sin configurar**, porque los pesos aún no están aquí; o **lista**, configurada sin conexión,
+  cuando la caché compartida ya contiene completo su snapshot fijado. La descarga es una acción
+  explícita, con el tamaño a la vista antes de que la aceptes.
+- **`http`**: un endpoint que responde el contrato de inferencia propio de este proyecto (más
+  abajo). Lleva una `endpoint_url` y, cuando el endpoint exige una credencial, el **nombre** de la
+  variable de entorno que la contiene (consulta [Autenticarse ante un
+  endpoint](#authenticating-to-an-endpoint)). Nace **lista** porque no hay nada que configurar en
+  esta máquina, y declara lo que responde una vez que se le ha preguntado a su endpoint (consulta
+  [Preguntar a un endpoint qué responde](#asking-an-endpoint-what-it-answers)).
 
-Cada tipo de conexión rechaza los campos exclusivos del otro. VisionSet comprueba que el
-dispositivo solicitado, como `cuda`, esté disponible al ejecutar el modelo. Si falta, devuelve
-`INFERENCE_DEVICE_UNAVAILABLE` antes de descargar o cargar pesos. La ejecución no cambia a CPU
-de forma automática.
+La referencia al modelo es un par: un ID y una **revisión fijada**, ambos obligatorios. Un puntero
+móvil no es procedencia: "qué modelo produjo esta etiqueta" no tiene respuesta si la respuesta
+nombra algo que el mes que viene significa otra cosa. Los punteros móviles conocidos (`main`,
+`master`, `HEAD` y `latest`, sin importar mayúsculas) se rechazan como `INFERENCE_CONNECTION_INVALID`
+al escribir una revisión. Ningún otro nombre de rama puede distinguirse de un tag sin preguntar a la
+fuente del modelo, así que no se rechaza. Una fila almacenada antes de esta comprobación aún se carga.
+
+Una conexión `local` requiere `device` y `precision`, y una `http` requiere `endpoint_url`. Cada tipo
+rechaza los campos del otro. Al escribir la conexión no se comprueba si un dispositivo válido como
+`cuda` está presente en esta máquina: eso es un hecho de la máquina en el momento en que el modelo se
+ejecuta. En ese momento, un dispositivo que la conexión nombra y que la máquina no tiene se
+**rechaza** como `INFERENCE_DEVICE_UNAVAILABLE`, antes de descargar o cargar nada; nada recurre a la
+CPU en tu nombre.
 
 ```python
 from visionset.kernel.domain import ConnectionType
@@ -46,459 +53,478 @@ with WorkspaceService.open("./road-signs") as workspace:
         print(one.name, one.connection_type.value, one.setup_state.value)
 ```
 
-En el navegador: la entrada de Modelos en el raíl. Ver La página de Modelos abajo.
+**En el navegador:** la entrada **Models** de la barra lateral. Consulta *La página Models*
+más abajo.
 
-Encima HTTP: `GET`/`POST /inference/connections`,
-`GET`/`PATCH`/`DELETE /inference/connections/{connection_id}`, y
-`POST /inference/connections/{connection_id}/download`. `PATCH` Edita en sitio y hojas fuera de qué
- omites; `DELETE` necesidades ninguna confirmación, para la razón abajo; `download` respuestas `202` y puntos
-en un trabajo de fondo.
+**Por HTTP:** `GET`/`POST /inference/connections`,
+`GET`/`PATCH`/`DELETE /inference/connections/{connection_id}` y
+`POST /inference/connections/{connection_id}/download`. `PATCH` edita en el lugar y deja intacto lo
+que omitas; `DELETE` no pide confirmación, por la razón que se da más abajo; `download` responde
+`202` y apunta a una tarea en segundo plano.
 
-## Cada clase lleva sus parámetros propios, y sólo su propios
+## Cada tipo lleva sus propios parámetros, y solo los suyos
 
-Una conexión local necesita un aparato y una precisión; un HTTP uno necesita un endpoint y puede nombrar un
-`credential_env`. Ambas mitades de aquella regla están aplicadas: una conexión local no puede llevar un
-`endpoint_url` o un `credential_env` tampoco. Un holding de fila tanto dejaría un lector más tardío - y
-un adaptador más tardío - sin manera de decir qué campo para creer.
+Una conexión local necesita un dispositivo y una precisión; una HTTP necesita un endpoint y puede
+nombrar una `credential_env`. Las dos mitades de esa regla se aplican: una conexión local tampoco
+puede llevar una `endpoint_url` ni una `credential_env`. Una fila con ambas dejaría a un lector
+posterior, y a un adaptador posterior, sin forma de saber qué campo creer.
 
-El amable él no puede ser cambiado después de que creación. Cambiando `local` a `http`  vacío cada
-parámetro la fila lleva y mantener sólo su nombre, el cual es una conexión nueva  llevando un viejo id.
+El tipo en sí no puede cambiarse después de la creación. Pasar de `local` a `http` vaciaría todos los
+parámetros que lleva la fila y conservaría solo su nombre, lo que es una conexión nueva con un ID
+antiguo.
 
-## Dónde los pesos provenidos
+## De dónde provienen los pesos
 
-Una conexión también graba su `origin` - quién publicó los pesos, el cual es una cuestión
-diferente  de donde las carreras de modelo (el amables) y de qué motor lo corre (`provider_id`).
-Tres valores existen hoy: `huggingface` para un hub punto de asistencia, curated o escribió a mano;
-`custom` para el usuario  propio, un endpoint  se mantuvieron en pie incluidos; `robomous` para un modelo del
- Robomous registro. Omitido encima creación,  es lo que  la clase implica - `huggingface` para
-`local`, `custom` para `http` - y una visita que sabe mejor lo declara, en cualquier superficie. El vocabulario está
-cerrado, como la clase es: una visita lo declara, así que un cliente tiene que ser capaz de enumerar qué  puede
-enviar, y un origen nuevo llega con una release. Como la clase, no es editable después,
-porque  es un hecho  sobre los pesos y los pesos son lo que una conexión es.  Es una label
-los estados de visita, no verificados provenance: nada aquello admite, resuelve o corre un modelo lo lee. La página de Modelos
-marca cada fila por él (ve [Los Modelos page](inference-model-reference.md#the-models-page)).
+Una conexión también registra su `origin` (quién publicó los pesos), que es una pregunta distinta de
+dónde se ejecuta el modelo (el tipo) y de qué driver lo ejecuta (`provider_id`). Hoy existen tres
+valores: `huggingface` para un checkpoint del hub, curado o escrito a mano; `custom` para el propio
+del usuario, incluido un endpoint que haya levantado; `robomous` para un modelo del registro de
+Robomous. Si se omite al crear, es lo que implica el tipo (`huggingface` para `local`, `custom` para
+`http`), y quien llama y sabe más lo declara, en cualquier interfaz. El vocabulario es cerrado, como
+el del tipo: lo declara quien llama, así que un cliente debe poder enumerar lo que puede enviar, y
+un origen nuevo llega con una versión. Igual que el tipo, no se puede editar después, porque es un
+hecho sobre los pesos y los pesos son lo que es una conexión. Es una etiqueta que declara quien
+llama, no una procedencia verificada: nada que admita, resuelva o ejecute un modelo la lee. La
+página Models marca cada fila según ese valor (consulta [La página
+Models](inference-model-reference.md#the-models-page)).
 
-## Corriendo un modelo aquí
+## Ejecutar un modelo aquí
 
-Ambos coche-modos de marcaje - sugiriendo una forma de un clic, y pre-marcaje un trabajo de su
-lote está clavado schema (texto-detectar modelos sólo) - es siempre presente. El runtime aquello ejecuta un
-modelo en esta máquina es parte del `visionset` distribución:
+Los dos modos de autoetiquetado (sugerir una forma a partir de un clic y preetiquetar una tarea
+según el esquema fijado de su lote, solo con modelos text-detect) están siempre presentes. El runtime
+que ejecuta un modelo *en esta máquina* forma parte de la única distribución `visionset`:
 
 ```bash
 pip install visionset          # or: uv tool install visionset
 ```
 
-En una máquina con un soportado stack aquello trae linterna, torchvision, transformadores, acelera y
-huggingface_hub. Nada instala en startup, ningún peso llega con él, y nada importa el
-runtime hasta un modelo local está pedido. El `local-inference` las releases más viejas extras imprimieron todavía
-resuelve (`pip install "visionset[local-inference]"`), como un alias vacío que añade nada.
-MLflow Es el el extra opcional dejó. La decisión consta en
-[barcos de inferencia Local por default y está evaluado antes de que él runs](architecture/decisions/local-inference-ships-by-default-and-is-assessed-before-it-runs.md).
+En una máquina con un stack compatible, eso incluye torch, torchvision, transformers, accelerate y
+huggingface_hub. Nada se instala al arrancar, ningún peso viene incluido y nada importa el runtime
+hasta que se pide un modelo local. El extra `local-inference` que imprimían las versiones anteriores
+todavía se resuelve (`pip install "visionset[local-inference]"`), como un alias vacío que no añade
+nada. MLflow es el único extra opcional que queda. La decisión está registrada en [La inferencia
+local se incluye por defecto y se evalúa antes de
+ejecutarse](architecture/decisions/local-inference-ships-by-default-and-is-assessed-before-it-runs.md).
 
-Medida. Encima Linux x86_64 el PyPI bundles de rueda de la linterna CUDA: sobre un 3 GB descarga y 5.5 GB
-instalado, midió. Unas Ventanas instalan coge PyPI  CPU-linterna única (aproximadamente 127 MB); un CUDA la build
-allí necesita el PyTorch índice de envase, el cual un sencillo `pip install visionset` no selecciona, así que
-instala linterna y torchvision de aquel índice primero
-([install](install.md#cuda-on-windows)). macOS Encima carreras de Silicio de la Manzana encima Metal (`mps`) con la
-rueda normal, y el resolver puede elegir una linterna más vieja allí que encima Linux debido al macOS
-objetivo de rueda. El Linux CUDA las bibliotecas son NVIDIA  envases propietarios propios, instalados por vuestro
-propios `pip`; ve [Licencias del CUDA libraries](install.md#licences-of-the-cuda-libraries).
+**Tamaño.** En Linux x86_64, el wheel de torch de PyPI incluye CUDA: cerca de 3 GB de descarga y
+5.5 GB instalados, medidos. Una instalación en Windows obtiene el torch solo para CPU de PyPI (cerca
+de 127 MB); una build con CUDA ahí necesita el índice de paquetes de PyTorch, que un simple
+`pip install visionset` no selecciona, así que instala primero torch y torchvision desde ese índice
+([instalación](install.md#cuda-on-windows)). macOS en Apple Silicon corre sobre Metal (`mps`) con el
+wheel normal, y el resolvedor puede elegir allí un torch más antiguo que en Linux debido al destino
+del wheel de macOS. Las bibliotecas CUDA para Linux son paquetes propietarios de NVIDIA, instalados
+por tu propio `pip`; consulta [Licencias de las bibliotecas CUDA](install.md#licences-of-the-cuda-libraries).
 
-Qué máquinas locogen. El runtime está publicado e instalado en CPython encima Linux (x86_64 y
-aarch64), Ventanas (AMD64) y macOS encima Silicio de Manzana (arm64). En macOS Intel (x86_64), Ventanas encima
-BRAZO y PyPy el instalar es el producto de base, y un modelo local está rechazado con un error escrito
-más que fallar mid-corrido. En musl-Linux basado (Alpino), aarch64 Linux con glibc más viejo que
-2.28 y 32-mordió Python en un 64-mordió Ventanas el partido de marcadores pero ninguna rueda de linterna existe, tan
-`pip install visionset` él falla; un marcador no puede nombrar aquellas programa. Con uv, un override
-aquello saca el runtime los envases instala el producto de base
-([install](install.md#running-a-model-on-this-machine)).
-[El apoyo matrix](support-matrix.md#local-inference-by-platform) listas cada programa con
-qué era y no fue verificado.
+**Qué máquinas lo reciben.** El runtime se publica y se instala en CPython sobre Linux (x86_64 y
+aarch64), Windows (AMD64) y macOS en Apple Silicon (arm64). En macOS Intel (x86_64), Windows en ARM y
+PyPy la instalación es el producto base, y un modelo local se rechaza con un error tipado en vez de
+fallar a mitad de la ejecución. En Linux basado en musl (Alpine), Linux aarch64 con glibc anterior a
+2.28 y Python de 32 bits en un Windows de 64 bits, los marcadores coinciden pero no existe ningún
+wheel de torch, así que `pip install visionset` falla por sí mismo; un marcador no puede nombrar esas
+plataformas. Con uv, un override que quite los paquetes del runtime instala el producto base
+([instalación](install.md#running-a-model-on-this-machine)).
+[La matriz de soporte](support-matrix.md#local-inference-by-platform) enumera cada plataforma con lo
+que se verificó y lo que no.
 
-### Comprobado antes de que cualquier cosa cuesta
+### Comprobado antes de que nada cueste
 
-Cada acción local - una sugerencia, un pre-lancha de label, una descarga de pesos, una consulta de medida - pide
-esta máquina  runtime primero y residuos antes de una descarga, una carga de modelo o un trabajo es enqueued.
-Un moderno runtime es linterna 2.10 o más nuevo (2.14.x Excluido) con transformadores 5.17 o más nuevos. Los
-controles corridos en dos pasos: el runtime tier primero (`require()`), entonces el aparato pedido
-(`admit()`). Un tercio, en los pesos, rechaza una revisión que publica no safetensors archivo. Las
-negativas, cada cual con
-estructuró detalles (programa, Python, versiones de envase, aparatos disponibles, modelo, tarea, razón
-y alternativas), es:
+Cada acción local (una sugerencia, un lanzamiento de preetiquetado, una descarga de pesos, una
+consulta de tamaño) pregunta primero al runtime de esta máquina y rechaza *antes* de una descarga,
+una carga de modelo o de encolar una tarea. Un runtime moderno es torch 2.10 o posterior (se excluye
+2.14.x) con transformers 5.17 o posterior. Las comprobaciones se hacen en dos pasos: primero el nivel
+del runtime (`require()`) y luego el dispositivo solicitado (`admit()`). Una tercera, sobre los
+pesos, rechaza una revisión que no publica ningún archivo safetensors. Los rechazos, cada uno con
+detalles estructurados (plataforma, Python, versiones de paquetes, dispositivos disponibles, modelo,
+operación, motivo y alternativas), son:
 
-| Código | Qué es mal | Qué para hacer |
+| Código | Qué está mal | Qué hacer |
 | --- | --- | --- |
-| `LOCAL_INFERENCE_UNAVAILABLE` | Una programa soportada sin runtime instalado | `pip install --upgrade visionset` |
-| `UNSUPPORTED_PLATFORM` | Ningún runtime está publicado para este OS, la arquitectura o La Python | Utilizan una máquina soportada, una conexión de http, el en-modelo de navegador o label a mano |
-| `UNSUPPORTED_RUNTIME_VERSION` | la linterna y los transformadores no son un par soportado | Reinstall VisionSet |
-| `BROKEN_RUNTIME_DEPENDENCY` | Un runtime el envase falta, no importará o tiene una versión incompatible | Reinstall VisionSet |
-| `INFERENCE_SECURITY_RESTRICTED` | la linterna o los transformadores más viejos que el piso de seguridad, o una revisión de modelo sin safetensors pesos (`details.reason` es `safetensors_required`) | Ninguno carreras de modelo locales en un viejos runtime: uso otra máquina, una conexión de http o el modelo de navegador. Para una revisión sin safetensors, escoger otro modelo o revisión |
-| `INFERENCE_DEVICE_UNAVAILABLE` | La conexión nombra un aparato estas carencias de máquina | Escogen un aparato de `available_devices`, o corrido en otro lugar |
+| `LOCAL_INFERENCE_UNAVAILABLE` | Una plataforma compatible sin runtime instalado | `pip install --upgrade visionset` |
+| `UNSUPPORTED_PLATFORM` | No se publica runtime para este sistema operativo, arquitectura o Python | Usa una máquina compatible, una conexión http, el modelo en el navegador o etiqueta a mano |
+| `UNSUPPORTED_RUNTIME_VERSION` | torch y transformers no son un par compatible | Reinstala VisionSet |
+| `BROKEN_RUNTIME_DEPENDENCY` | Un paquete del runtime falta, no se puede importar o tiene una versión incompatible | Reinstala VisionSet |
+| `INFERENCE_SECURITY_RESTRICTED` | torch o transformers por debajo del mínimo de seguridad, o una revisión de modelo sin pesos safetensors (`details.reason` es `safetensors_required`) | Ningún modelo local corre en un runtime antiguo: usa otra máquina, una conexión http o el modelo del navegador. Para una revisión sin safetensors, elige otro modelo o revisión |
+| `INFERENCE_DEVICE_UNAVAILABLE` | La conexión nombra un dispositivo que esta máquina no tiene | Elige un dispositivo de `available_devices`, o ejecuta en otra parte |
 
-Un más viejo runtime está rechazado, a propósito. macOS Intel Sólo puede lograr linterna 2.2.2. Un stack de
-linterna 2.2.2 y transformadores 4.57.6 estuvo investigado:  resuelve encima Python 3.11 y 3.12 y carreras
-SAM 1 en el CPU, pero `pip-audit` listas 24 linterna y 9 transformadores entradas aconsejables en contra lo,
-incluyendo CVE-2025-32434 (`torch.load` código de carreras incluso con `weights_only=True`, fijado en linterna 2.6)
-y CVE-2026-24747 (un `weights_only` bypass, fijado en 2.10), safetensors-único cargando no hace
-el instalado runtime seguro, y nunca fue validado en Intel hardware. No es embarcado, y
-cualquier linterna abajo 2.10 está rechazado como `INFERENCE_SECURITY_RESTRICTED`.
+**Un runtime antiguo se rechaza, a propósito.** macOS Intel solo puede llegar a torch 2.2.2. Se
+investigó un stack de torch 2.2.2 y transformers 4.57.6: se resuelve en Python 3.11 y 3.12 y ejecuta
+SAM 1 en la CPU, pero `pip-audit` lista 24 entradas de avisos de seguridad de torch y 9 de
+transformers contra él, incluidas CVE-2025-32434 (`torch.load` ejecuta código incluso con
+`weights_only=True`, corregida en torch 2.6) y CVE-2026-24747 (una evasión de `weights_only`,
+corregida en 2.10), cargar solo safetensors no vuelve seguro el runtime instalado, y nunca se validó
+en hardware Intel. No se distribuye, y cualquier torch por debajo de 2.10 se rechaza como
+`INFERENCE_SECURITY_RESTRICTED`.
 
-Los pisos. El runtime requiere linterna 2.10 o más nuevo, excluyendo 2.14.x, y transformadores 5.17
-o más nuevos (`pyproject.toml` también pisos torchvision 0.25, huggingface-hub 1.5 y acelerar 1.1).
-Cada cual ató respuestas un publicados aconsejables:
+**Las versiones mínimas.** El runtime requiere torch 2.10 o posterior, excluyendo 2.14.x, y
+transformers 5.17 o posterior (`pyproject.toml` también fija como mínimo torchvision 0.25,
+huggingface-hub 1.5 y accelerate 1.1). Cada límite responde a un aviso de seguridad publicado:
 
-| Atado | Aconsejable |
+| Límite | Aviso |
 | --- | --- |
-| linterna 2.10 | CVE-2026-24747, un heap corrupción en el `weights_only` unpickler; el mismo piso cubre CVE-2025-32434 (fijado en 2.6) |
-| linterna no 2.14.x | GHSA-v32g-mr63-3j83, el mismo unpickler lee archivos de texto arbitrario; fijado en 2.15.0 |
-| transformadores 5.3 y 5.5 | CVE-2026-4372 (abajo 5.3) y CVE-2026-5241 (abajo 5.5), ejecución de código a través de un modelo config |
-| transformadores 5.10 | CVE-2026-9856 (abajo 5.10), la archivo arbitraria escribe a través de `save_pretrained` |
-| transformadores 5.17 | CVE-2026-80047, la primera release que lleva su fijar |
+| torch 2.10 | CVE-2026-24747, una corrupción del heap en el unpickler de `weights_only`; el mismo mínimo cubre CVE-2025-32434 (corregida en 2.6) |
+| torch distinto de 2.14.x | GHSA-v32g-mr63-3j83, el mismo unpickler lee archivos de texto arbitrarios; corregido en 2.15.0 |
+| transformers 5.3 y 5.5 | CVE-2026-4372 (por debajo de 5.3) y CVE-2026-5241 (por debajo de 5.5), ejecución de código mediante la configuración de un modelo |
+| transformers 5.10 | CVE-2026-9856 (por debajo de 5.10), escritura arbitraria de archivos mediante `save_pretrained` |
+| transformers 5.17 | CVE-2026-80047, la primera versión que lleva su corrección |
 
-Acelera ha CVE-2026-69112, el cual tiene no release fija; no es reachable, porque VisionSet
-nunca llama `load_checkpoint_in_model`.
+accelerate tiene CVE-2026-69112, que no tiene versión corregida; no es alcanzable, porque VisionSet
+nunca llama a `load_checkpoint_in_model`.
 
-Safetensors Pesos sólo. Los transformadores cae atrás a `torch.load` para un repositorio que
-publica pepinillo único-basó pesos, y el modelo id es cualquier cosa los nombres de conexión, tan
-VisionSet cierra que ruta: una descarga excluye `*.bin`, `*.pt`, `*.pth`, `*.pkl`, `*.ckpt`,
-`*.onnx` y el otro no-safetensors los formatos listaron en `src/visionset/inference/checkpoints.py`,
-cada carga pasa `use_safetensors=True`, y una revisión cuyo listado tiene no `model.safetensors`
-o `model.safetensors.index.json` está rechazado con `INFERENCE_SECURITY_RESTRICTED`
-(`details.reason` `safetensors_required`) antes de que cualquier cosa está descargada. Ningún `torch.load` restos
-de ruta en una carga de modelo.
+**Solo pesos safetensors.** transformers recurre a `torch.load` en un repositorio que publica solo
+pesos basados en pickle, y el ID del modelo es el que nombre la conexión, así que VisionSet cierra
+ese camino: una descarga excluye `*.bin`, `*.pt`, `*.pth`, `*.pkl`, `*.ckpt`, `*.onnx` y los demás
+formatos que no son safetensors listados en `src/visionset/inference/checkpoints.py`, cada carga pasa
+`use_safetensors=True`, y una revisión cuyo listado no tiene `model.safetensors` ni
+`model.safetensors.index.json` se rechaza con `INFERENCE_SECURITY_RESTRICTED` (`details.reason`
+`safetensors_required`) antes de descargar nada. No queda ningún camino a `torch.load` en la carga
+de un modelo.
 
-Silicio de manzana. VisionSet Conjuntos `PYTORCH_ENABLE_MPS_FALLBACK=1` cuándo  está importado, sólo si
- es unset. La linterna lo lee una vez, en `import torch`. Con él, un Metal de operador ha no implementó
-carreras en el CPU dentro de un corridos que estancias en `mps`, y la linterna advierte una vez por operador. Exportación
-`PYTORCH_ENABLE_MPS_FALLBACK=0` antes de empezar para hacer tal un operador cria en cambio. Nombrando un
-aparato las carencias de máquina nunca es contestadas con el CPU:  está rechazado como
-`INFERENCE_DEVICE_UNAVAILABLE`. Ninguno de este está verificado encima hardware de Silicio de la Manzana.
+**Apple Silicon.** VisionSet define `PYTORCH_ENABLE_MPS_FALLBACK=1` al importarse, solo si no está
+definida. torch la lee una vez, en `import torch`. Con ella, un operador que Metal no ha implementado
+corre en la CPU dentro de una ejecución que permanece en `mps`, y torch advierte una vez por
+operador. Exporta `PYTORCH_ENABLE_MPS_FALLBACK=0` antes de arrancar para que un operador así lance un
+error. Nombrar un dispositivo que la máquina no tiene nunca se responde con la CPU: se rechaza como
+`INFERENCE_DEVICE_UNAVAILABLE`. Nada de esto está verificado en hardware Apple Silicon.
 
-Qué la lista te dices primero. `GET /inference/providers`, `visionset inference providers`
-y el MCP herramienta `list_providers` informe esta máquina  runtime perfil - programa, Python,
-versiones de envase, tier y aparatos - y, por familiares y por modelo curated, si una carrera local
-se mantiene aquí y la razón cuándo no es, así que un cliente puede asomar una negativa antes de que  pide. `--probe-devices` Aparatos de listas: [how](cli.md#device-discovery).
+**Lo que la lista te dice primero.** `GET /inference/providers`, `visionset inference providers` y la
+herramienta MCP `list_providers` reportan el perfil de runtime de esta máquina (plataforma, Python,
+versiones de paquetes, nivel y dispositivos) y, por familia y por modelo curado, si una ejecución
+local es compatible aquí y el motivo cuando no lo es, para que un cliente pueda mostrar un rechazo
+antes de pedir nada. `--probe-devices` lista los dispositivos: [cómo](cli.md#device-discovery).
 
-Todo más obra cualquier cosa el runtime dice: importador, marcaje a mano, reseña, ascenso,
-release, exportación, conexiones de http y el en-modelo de navegador. El servidor, CLI y MCP inicio e
-importación sin cargar el runtime (`tests/architecture/test_optional_runtime.py`).
+Todo lo demás funciona diga lo que diga el runtime: importar, etiquetar a mano, revisión, promoción,
+release, exportación, conexiones http y el modelo en el navegador. El servidor, la CLI y MCP
+arrancan y se importan sin cargar el runtime (`tests/architecture/test_optional_runtime.py`).
 
-Las estancias de acción ofrecieron en una máquina que no lo puede correr, intencionadamente. Si esta
-instalación tiene un runtime no es un hecho sobre vuestra conexión, y un control que tranquilamente
-desaparecido dejaría la razón con en ninguna parte para ser asomado.
+La acción sigue **ofrecida** en una máquina que no puede ejecutarla, deliberadamente. Que esta
+instalación tenga runtime o no no es un hecho sobre tu conexión, y un control que desapareciera sin
+avisar dejaría el motivo sin dónde mostrarse.
 
-Obrando dentro del Docker dev stack en cambio? Su default api la imagen lleva el CPU runtime. Dos
-override las archivos seleccionan el sabor explícitamente:
+¿Trabajas dentro del stack de desarrollo con Docker? Su imagen de api por defecto lleva el runtime de
+CPU. Dos archivos de override seleccionan la variante de forma explícita:
 
 ```bash
 docker compose -f docker/compose.yaml -f docker/compose.gpu.yaml up --build            # the host's NVIDIA GPU
 docker compose -f docker/compose.yaml -f docker/compose.cpu-inference.yaml up --build  # the CPU, named explicitly
 ```
 
-Las primeras necesidades el NVIDIA Envase Toolkit en el anfitrión; el segundo necesita nada allende Docker.
-Ninguna diferencia de velocidad entre ellos está medida aquí. El encabezamiento de cada archivo dice el resto, incluyendo
-lo que sus necesidades anfitrionas. Ambas acción el stack  `workspace-data/` y su `hf-cache` volumen, así que cambiando
-entre ellos - o atrás a la archivo sencilla - mantiene proyectos, conexiones y descargó pesos; sólo
-el api cambios de imagen, y `--build` no es opcional en cualquier de aquellos cambios. Aquel stack es para
-desarrollo y cambia nada sobre la rueda encima.
+El primero necesita el NVIDIA Container Toolkit en el host; el segundo no necesita nada además de
+Docker. Aquí no se mide ninguna diferencia de velocidad entre ellos. El encabezado de cada archivo
+dice el resto, incluido lo que necesita su host. Ambos comparten el `workspace-data/` del stack y su
+volumen `hf-cache`, así que cambiar entre ellos, o volver al archivo simple, conserva proyectos,
+conexiones y pesos descargados; solo cambia la imagen de api, y `--build` no es opcional en ninguno
+de esos cambios. Ese stack es para desarrollo y no cambia nada del wheel anterior.
 
-Los pesos descargaron en el stack tierra en el api  estándar Hugging Cara cache, `HF_HOME` en
-`/home/visionset/.cache/huggingface`, el cual es el `hf-cache` volumen más que `workspace-data/`.
-`hub/` Y VisionSet  `visionset-meta/` acción que un volumen, los trabajadoresdetrabajo de fondo el api
-los inicios loheredan, y él outlives `down`, retoma y reconstruye; `down -v` lo elimina, y los
-pesos son fetched otra vez en el conjunto próximo-arriba. Para utilizar un directorio anfitrión en cambio - vuestro propio Hugging
-Cara cache, dice, así que el stack y un indígena instala acción una copia - nombrarlo antes `up`:
+Los pesos descargados en el stack llegan a la caché estándar de Hugging Face de la api, `HF_HOME` en
+`/home/visionset/.cache/huggingface`, que es el volumen `hf-cache` y no `workspace-data/`. `hub/` y
+el `visionset-meta/` de VisionSet comparten ese único volumen, los workers de tareas en segundo plano
+que arranca la api lo heredan, y sobrevive a `down`, reinicios y reconstrucciones; `down -v` lo
+borra, y los pesos se vuelven a descargar en la siguiente configuración. Para usar en su lugar un
+directorio del host (tu propia caché de Hugging Face, por ejemplo, para que el stack y una
+instalación nativa compartan una sola copia), indícalo antes de `up`:
 
 ```bash
 printf 'VISIONSET_HF_CACHE=%s\n' "$HOME/.cache/huggingface" >> docker/.env
 ```
 
-Aquel directorio tiene que ser writable por el stack  `VISIONSET_UID`; el api advierte en empezar cuándo no es
-. Tampoco las imágenes ni el workspace nunca contener pesos o un token.
+Ese directorio debe poder escribirlo el `VISIONSET_UID` del stack; la api advierte al arrancar cuando
+no es así. Ni las imágenes ni el workspace contienen nunca pesos ni un token.
 
-Cada servicio en aquel stack carreras como la cuenta que empezó él más que tan raíz, tan qué
- escribe está poseído por ti. Acceso de aparato es no afectado por aquel en un normal solo-GPU anfitrión, porque el
-envase toolkit expone el NVIDIA aparatos a cualquier usuario en el envase. Dónde un anfitrión les
-restringe más allá - MIG, o una distribución que aprieta `/dev/nvidia-caps` - `nvidia-smi` dentro del
-envase es qué dice tan, y un `group_add:` para el grupo de poseer en el `api` servicio en
-`docker/compose.gpu.yaml` es la respuesta.
+Cada servicio de ese stack corre con la cuenta que lo arrancó y no como root, así que lo que escribe
+es tuyo. Eso no afecta el acceso a dispositivos en un host común con una sola GPU, porque el
+container toolkit expone los dispositivos NVIDIA a cualquier usuario del contenedor. Cuando un host
+los restringe más (MIG, o una distribución que endurece `/dev/nvidia-caps`), `nvidia-smi` dentro del
+contenedor es lo que lo indica, y la respuesta es un `group_add:` para el grupo propietario en el
+servicio `api` de `docker/compose.gpu.yaml`.
 
-`HF_TOKEN` Está enviado de quienquiera corre `docker compose`, tan fetching pesos que tiene que ser
-pedido (abajo) obra la misma manera dentro del stack como exterior él - exporta él en la concha
- traes el stack arriba en.  Es vacío cuándo  tienes ninguno, el cual es lo que  cada ungated el modelo ya
-espera.
+`HF_TOKEN` se reenvía desde quien ejecute `docker compose`, así que descargar pesos que hay que
+solicitar (más abajo) funciona igual dentro del stack que fuera de él: expórtalo en la shell desde la
+que levantas el stack. Está vacío cuando no tienes ninguno, que es lo que ya espera todo modelo sin
+acceso restringido.
 
-## Sabiendo lo que unos costes de descarga, antes de apalabrarlo
+## Saber cuánto cuesta una descarga antes de aceptarla
 
-Una decisión no puedes ver el precio de no es una decisión, así que la medida es legible en su propio,
-al frente de cualquier cosa siendo fetched:
+Una decisión cuyo precio no puedes ver no es una decisión, así que el tamaño se puede consultar por
+sí solo, antes de descargar nada:
 
 ```bash
 visionset inference size facebook/sam2.1-hiera-base-plus --revision b7320756a133
 ```
 
- Imprime la cuenta de byte en stdout y la cuenta de archivo en stderr, y `--json` da el documento
-el API respuestas con. Encima HTTP  es
+Imprime el número de bytes en stdout y el número de archivos en stderr, y `--json` entrega el
+documento con el que responde la API. Por HTTP es
 `GET /inference/download-size?model_id=…&model_revision=…`.
 
-Esto lee el editorial hub  listado de archivo - nombres y cuentas de byte - y descarga nada.
- Toma un modelo y una revisión más que una conexión, porque el momento el número está querido
-es normalmente el momento antes de una conexión existe; las mismas respuestas de llamada para una conexión que
-ya tiene uno.
+Esto lee el **listado de archivos** del hub que publica (nombres y cantidades de bytes) y no descarga
+nada. Recibe un modelo y una revisión en lugar de una conexión, porque el momento en que se quiere la
+cifra suele ser el anterior a que exista una conexión; la misma llamada responde para una conexión
+que ya la tiene.
 
-Sólo las archivos que es fetched está contado. Una descarga toma el safetensors pesos y la
-configuración, y skips cada otro formato de peso (`*.bin`, `*.pt`, `*.onnx` y el resto de
+**Solo se cuentan los archivos que se descargan.** Una descarga toma los pesos safetensors y la
+configuración, y omite todos los demás formatos de pesos (`*.bin`, `*.pt`, `*.onnx` y el resto de
 `NOT_FETCHED` en `src/visionset/inference/checkpoints.py`). Un repositorio que publica los mismos
-tensores como ambos un punto de asistencia de pepinillo y safetensors costes el safetensors archivo sólo, y la medida
-asomada es lo que tierras en vuestro disco. Una revisión el listado puede no plenamente la medida está rechazada más que
-estimado, y una revisión sin safetensors los pesos está rechazado antes de cualquier medida está citada.
+tensores como checkpoint pickle y como safetensors cuesta solo el archivo safetensors, y el tamaño
+mostrado es lo que llega a tu disco. Una revisión cuyo tamaño el listado no puede determinar por
+completo se rechaza en vez de estimarse, y una revisión sin pesos safetensors se rechaza antes de
+cotizar tamaño alguno.
 
-Qué es ya aquí no es una descarga. La respuesta también dice cuánto de aquella revisión el
-compartido Hugging Cara cache en esta máquina ya controles (`cached_bytes`, leídos del disco en
-cada llamada) y lo que una descarga  de hecho traslado (`needed_bytes`, el total menos el cached
-bytes). Una revisión otro workspace o aplicación ya fetched respuestas `needed_bytes: 0`, y
-el navegador entonces dice poner lo arriba descarga nada más que asomar la medida llena del modelo.
-Dónde la biblioteca  propio cached listado de aquel cometer (`trees/<commit>.json`, escrito por cada
-snapshot descarga) medidas cada archivo, la medida está leída de él sin red en absoluto.
+**Lo que ya está aquí no es una descarga.** La respuesta también dice cuánto de esa revisión contiene
+ya la caché compartida de Hugging Face de esta máquina (`cached_bytes`, leído del disco en cada
+llamada) y cuánto transferiría realmente una descarga (`needed_bytes`, el total menos los bytes en
+caché). Una revisión que otro workspace o aplicación ya descargó responde `needed_bytes: 0`, y el
+navegador indica entonces que configurarla no descarga nada en lugar de mostrar el tamaño completo
+del modelo. Cuando el listado en caché de la propia biblioteca para ese commit
+(`trees/<commit>.json`, escrito por cada descarga de snapshot) dimensiona todos los archivos, el
+tamaño se lee de él sin usar la red.
 
- Necesita la inferencia runtime, porque la medida está leída con el mismo cliente que haría
-el fetching. En una máquina que no puede tener uno  coges el runtime está escrito negativa, antes de cualquier petición
-logra el hub.
+Necesita el runtime de inferencia, porque el tamaño se lee con el mismo cliente que haría la
+descarga. En una máquina que no puede tenerlo obtienes el rechazo tipado del runtime, antes de que
+ninguna solicitud llegue al hub.
 
-## Fetching Pesos
+## Descargar los pesos
 
-Nada llega en vuestro behalf: no en instalar, no en startup, no en el camino a cualquier cosa más.
-Los pesos llegan cuándo  les pides, y pidiendo es una acción.
+Nada llega en tu nombre: ni al instalar, ni al arrancar, ni de camino a otra cosa. Los pesos llegan
+cuando los pides, y pedirlos es una sola acción.
 
 ```bash
 visionset inference download local-detector
 ```
 
-Encima HTTP  es `POST /inference/connections/{id}/download`, el cual contesta `202` con un trabajo
-de fondo y un `Location` el encabezamiento que nombra él - el mismo lanzador-y-la urna contrae unos usos de exportación. Urna
-`GET /background-jobs/{id}` hasta `state` es `succeeded`, entonces re-leer la conexión: su
-`setup_state` es ahora `ready`.
+Por HTTP es `POST /inference/connections/{id}/download`, que responde `202` con una tarea en segundo
+plano y un encabezado `Location` que la nombra: el mismo contrato de lanzar y consultar que usa una
+exportación. Consulta `GET /background-jobs/{id}` hasta que `state` sea `succeeded` y luego vuelve a
+leer la conexión: su `setup_state` es ahora `ready`.
 
-En un terminal  hay no queue para entregar la obra a, así que los bloques de orden e informa cada
-fase en stderr. Interrumpiendo  es seguro.
+En la terminal no hay cola a la cual entregar el trabajo, así que el comando **bloquea** y reporta
+cada fase en stderr. Interrumpirlo es seguro.
 
-Dónde  aterrizan. En el estándar Hugging Cara Hub cache del usuario que corre el servidor o el
-CLI, resuelto por el instalado `huggingface_hub`: `HF_HUB_CACHE` si puesto, otherwise `$HF_HOME/hub`,
-otherwise `$XDG_CACHE_HOME/huggingface/hub`, otherwise `~/.cache/huggingface/hub`. Nada está
-escrito dentro de un workspace. Workspaces, conexiones y otras aplicaciones que utilizan que cache acción
-una copia de una revisión clavada, así que un segundo workspace clavado a él transfiere nada. Un workspace
-récords el modelo y revisión unos alfileres de conexión, no los pesos: en otra máquina, puesto la
-conexión arriba otra vez allí.
+**Dónde quedan.** En la caché estándar de Hugging Face Hub del usuario que ejecuta el servidor o la
+CLI, resuelta por el `huggingface_hub` instalado: `HF_HUB_CACHE` si está definida; si no,
+`$HF_HOME/hub`; si no, `$XDG_CACHE_HOME/huggingface/hub`; si no, `~/.cache/huggingface/hub`. No se
+escribe nada dentro de un workspace. Los workspaces, las conexiones y otras aplicaciones que usan esa
+caché comparten una sola copia de una revisión fijada, así que un segundo workspace fijado a ella no
+transfiere nada. Un workspace registra el modelo y la revisión que fija una conexión, no los pesos:
+en otra máquina, vuelve a configurar allí la conexión.
 
-Qué es fetched. El modelo id y la revisión clavada la conexión lleva, de la
-fuente original. Nunca un nombre de rama, y nunca un sustituto: un alfiler que no resuelve es un
-error, porque tranquilamente fetching algo más produciría pesos cuya identidad la fila ahora
-misdescribes.
+**Qué se descarga.** El ID del modelo y la **revisión fijada** que lleva la conexión, desde la fuente
+original. Nunca un nombre de rama, y nunca un sustituto: una versión fijada que no se resuelve es un
+error, porque descargar otra cosa sin avisar produciría pesos cuya identidad la fila describiría mal
+a partir de entonces.
 
-Qué puntos de asistencia el comisariados lista oferta. Repositorio ids y clavó las revisiones son el comisarió
-listas en las motor' `*_provider.py` módulos bajo `src/visionset/inference/`. La licencia
-y el acceso son lo que  cada Hugging página de modelo de la Cara declarada cuándo esto estuvo escrito; el campo de licencia es
-el editor   declaration, no una reseña legal, y la página propia de cada modelo es la potestad.
-La admisión es VisionSet  veredicto propio encima si un punto de asistencia puede ser ofrecido, derivado de
-la evidencia grabó por separado para el código, los pesos, el modelo de base, el dato de formación, el
-runtime bibliotecas, redistribución, provenance e integridad; ve
-[modelo admission](architecture/backend/model-admission.md).  Decide qué está ofrecido, nunca
-qué puede correr: una conexión a cualquiera de estos mantiene obrar cualquier su veredicto.
+**Qué checkpoints ofrecen las listas curadas.** Los ID de repositorio y las revisiones fijadas son
+las listas curadas de los módulos `*_provider.py` de los drivers, bajo
+`src/visionset/inference/`. La licencia y el acceso son lo que declaraba cada página de modelo de
+Hugging Face cuando se escribió esto; el campo de licencia es la declaración de quien publica, no una
+revisión legal, y la página propia de cada modelo es la autoridad. La **admisión** es el veredicto
+propio de VisionSet sobre si un checkpoint puede ofrecerse, derivado de la evidencia registrada por
+separado para el código, los pesos, el modelo base, los datos de entrenamiento, las bibliotecas de
+runtime, la redistribución, la procedencia y la integridad; consulta
+[admisión de modelos](architecture/backend/model-admission.md). Decide qué se ofrece, nunca qué puede
+ejecutarse: una conexión a cualquiera de estos sigue funcionando sea cual sea su veredicto.
 
-| Punto de asistencia | Hub repositorio | Licencia de | Editor | de revisión Clavada Admisión | de | Acceso declarado |
+| Checkpoint | Repositorio del hub | Revisión fijada | Publicador | Licencia declarada | Acceso | Admisión |
 | --- | --- | --- | --- | --- | --- | --- |
-| SlimSAM | `Zigeng/SlimSAM-uniform-77` | `79c09c1c` | Un SAM derivado por otros autores, bajo la cuenta del primer autor; no Meta | apache-2.0 | SAM | Admitido |
-| Abierto 2.1 minúsculo | `facebook/sam2.1-hiera-tiny` | `de431c40` | Meta | apache-2.0 | SAM | Admitido |
-| Abierto 2.1 pequeño | `facebook/sam2.1-hiera-small` | `ee5bba1d` | Meta | apache-2.0 | SAM | Admitido |
-| Abierto 2.1 base-más | `facebook/sam2.1-hiera-base-plus` | `b7320756` | Meta | apache-2.0 | SAM | Admitido |
-| Abierto 2.1 grande | `facebook/sam2.1-hiera-large` | `665f8e2a` | Meta | apache-2.0 | Abierto | Admitió |
-| Grounding DINO minúsculo | `IDEA-Research/grounding-dino-tiny` | `a2bb814d` | IDEA-Investigar | apache-2.0 | Abierto | Admitió |
-| Grounding DINO basa | `IDEA-Research/grounding-dino-base` | `12bdfa31` | IDEA-Investigar | apache-2.0 | Abierto | Admitido |
+| SlimSAM | `Zigeng/SlimSAM-uniform-77` | `79c09c1c` | Un derivado de SAM de otros autores, bajo la cuenta del primer autor; no de Meta | apache-2.0 | Abierto | Admitido |
+| SAM 2.1 tiny | `facebook/sam2.1-hiera-tiny` | `de431c40` | Meta | apache-2.0 | Abierto | Admitido |
+| SAM 2.1 small | `facebook/sam2.1-hiera-small` | `ee5bba1d` | Meta | apache-2.0 | Abierto | Admitido |
+| SAM 2.1 base-plus | `facebook/sam2.1-hiera-base-plus` | `b7320756` | Meta | apache-2.0 | Abierto | Admitido |
+| SAM 2.1 large | `facebook/sam2.1-hiera-large` | `665f8e2a` | Meta | apache-2.0 | Abierto | Admitido |
+| Grounding DINO tiny | `IDEA-Research/grounding-dino-tiny` | `a2bb814d` | IDEA-Research | apache-2.0 | Abierto | Admitido |
+| Grounding DINO base | `IDEA-Research/grounding-dino-base` | `12bdfa31` | IDEA-Research | apache-2.0 | Abierto | Admitido |
 | RF-DETR nano | `Roboflow/rf-detr-nano` | `9f201577` | Roboflow | apache-2.0 | Abierto | Admitido |
-| RF-DETR pequeño | `Roboflow/rf-detr-small` | `3bdc4650` | Roboflow | apache-2.0 | Abierto | Admitido |
-| RF-DETR medio | `Roboflow/rf-detr-medium` | `1b5b6724` | Roboflow | apache-2.0 | Abierto | Admitido |
-| RF-DETR grande | `Roboflow/rf-detr-large` | `f62f7dd5` | Roboflow | apache-2.0 | Abierto | Admitido |
+| RF-DETR small | `Roboflow/rf-detr-small` | `3bdc4650` | Roboflow | apache-2.0 | Abierto | Admitido |
+| RF-DETR medium | `Roboflow/rf-detr-medium` | `1b5b6724` | Roboflow | apache-2.0 | Abierto | Admitido |
+| RF-DETR large | `Roboflow/rf-detr-large` | `f62f7dd5` | Roboflow | apache-2.0 | Abierto | Admitido |
 | RF-DETR-Seg nano | `Roboflow/rf-detr-seg-nano` | `472badbc` | Roboflow | apache-2.0 | Abierto | Admitido |
-| RF-DETR-Seg pequeño | `Roboflow/rf-detr-seg-small` | `f4dbd7b1` | Roboflow | apache-2.0 | Abierto | Admitido |
-| RF-DETR-Seg medio | `Roboflow/rf-detr-seg-medium` | `f9bac6ed` | Roboflow | apache-2.0 | Abierto | Admitido |
-| RF-DETR-Seg grande | `Roboflow/rf-detr-seg-large` | `ae012d51` | Roboflow | apache-2.0 | Abierto | Admitido |
+| RF-DETR-Seg small | `Roboflow/rf-detr-seg-small` | `f4dbd7b1` | Roboflow | apache-2.0 | Abierto | Admitido |
+| RF-DETR-Seg medium | `Roboflow/rf-detr-seg-medium` | `f9bac6ed` | Roboflow | apache-2.0 | Abierto | Admitido |
+| RF-DETR-Seg large | `Roboflow/rf-detr-seg-large` | `ae012d51` | Roboflow | apache-2.0 | Abierto | Admitido |
 | RF-DETR-Seg xlarge | `Roboflow/rf-detr-seg-xlarge` | `f8279a8b` | Roboflow | apache-2.0 | Abierto | Admitido |
-| RF-DETR-Seg 2xlarge | `Roboflow/rf-detr-seg-xxlarge` | `4a183fe0` | Roboflow | apache-2.0 | Abierto | Admitió |
-| D-FINO pequeño (COCO) | `ustc-community/dfine-small-coco` | `f79e65b5` | Universidad de Ciencia y Tecnología de China (`ustc-community`) | apache-2.0 | Abierto | Admitió |
-| D-medio FINO (COCO) | `ustc-community/dfine-medium-coco` | `4ab9f5e4` | Universidad de Ciencia y Tecnología de China (`ustc-community`) | apache-2.0 | Abierto | Admitió |
-| D-FINO grande (COCO) | `ustc-community/dfine-large-coco` | `aa8f8211` | Universidad de Ciencia y Tecnología de China (`ustc-community`) | apache-2.0 | Abierto | Admitió |
-| D-FINO xlarge (COCO) | `ustc-community/dfine-xlarge-coco` | `ea4f6be7` | Universidad de Ciencia y Tecnología de China (`ustc-community`) | apache-2.0 | Abierto | Admitido |
+| RF-DETR-Seg 2xlarge | `Roboflow/rf-detr-seg-xxlarge` | `4a183fe0` | Roboflow | apache-2.0 | Abierto | Admitido |
+| D-FINE small (COCO) | `ustc-community/dfine-small-coco` | `f79e65b5` | University of Science and Technology of China (`ustc-community`) | apache-2.0 | Abierto | Admitido |
+| D-FINE medium (COCO) | `ustc-community/dfine-medium-coco` | `4ab9f5e4` | University of Science and Technology of China (`ustc-community`) | apache-2.0 | Abierto | Admitido |
+| D-FINE large (COCO) | `ustc-community/dfine-large-coco` | `aa8f8211` | University of Science and Technology of China (`ustc-community`) | apache-2.0 | Abierto | Admitido |
+| D-FINE xlarge (COCO) | `ustc-community/dfine-xlarge-coco` | `ea4f6be7` | University of Science and Technology of China (`ustc-community`) | apache-2.0 | Abierto | Admitido |
 | SigLIP 2 base | `google/siglip2-base-patch16-224` | `75de2d55` | Google | apache-2.0 | Abierto | Admitido |
-| OWLv2 base | `google/owlv2-base-patch16-ensemble` | `cfd3195b` | Google | apache-2.0 | BÚHO | Admitido |
-| Abierto-ViT base | `google/owlvit-base-patch32` | `cbc355fb` | Google | apache-2.0 | Abierto | Admitido |
-| UperNet ConvNeXt minúsculo | `openmmlab/upernet-convnext-tiny` | `876ffc56` | OpenMMLab  Hub organización; carta y conversión por el Hugging equipo de Cara | mit | Abierto | Admitido |
-| UperNet ConvNeXt base | `openmmlab/upernet-convnext-base` | `13a9c410` | OpenMMLab  Hub organización; carta y conversión por el Hugging equipo de Cara | mit | Abierto | Admitido |
-| RTMPose-m (COCO, 256 x 192) | `robomous/rtmpose-m-coco-256x192`, no en el Hub: un ONNX archivo fetched de `models.robomous.ai` | `1a921cb4` | OpenMMLab (`mmpose`); ONNX conversión por este proyecto | apache-2.0 | Abierto | Admitido |
-| TIPSv2 B/14 DPT (profundidad) | `google/tipsv2-b14-dpt` | `da81b552` | Google | apache-2.0 | SAM | Admitido |
-| Abierto 3 | `facebook/sam3` | `3c879f39` | Meta | `other` (el SAM Licencia, por la nota de acceso) | Gated: acceso de petición, entonces puesto `HF_TOKEN` | Negó: licencia de pesos |
+| OWLv2 base | `google/owlv2-base-patch16-ensemble` | `cfd3195b` | Google | apache-2.0 | Abierto | Admitido |
+| OWL-ViT base | `google/owlvit-base-patch32` | `cbc355fb` | Google | apache-2.0 | Abierto | Admitido |
+| UperNet ConvNeXt tiny | `openmmlab/upernet-convnext-tiny` | `876ffc56` | La organización de OpenMMLab en el Hub; ficha y conversión del equipo de Hugging Face | mit | Abierto | Admitido |
+| UperNet ConvNeXt base | `openmmlab/upernet-convnext-base` | `13a9c410` | La organización de OpenMMLab en el Hub; ficha y conversión del equipo de Hugging Face | mit | Abierto | Admitido |
+| RTMPose-m (COCO, 256 x 192) | `robomous/rtmpose-m-coco-256x192`, no está en el Hub: un archivo ONNX descargado de `models.robomous.ai` | `1a921cb4` | OpenMMLab (`mmpose`); conversión a ONNX de este proyecto | apache-2.0 | Abierto | Admitido |
+| TIPSv2 B/14 DPT (depth) | `google/tipsv2-b14-dpt` | `da81b552` | Google | apache-2.0 | Abierto | Admitido |
+| SAM 3 | `facebook/sam3` | `3c879f39` | Meta | `other` (la SAM License, según la nota de acceso) | Restringido: solicita acceso y luego define `HF_TOKEN` | Denegado: licencia de los pesos |
 
-Las revisiones están acortadas a ocho caracteres; la conexión lleva el lleno cometer hash. Una
-licencia en el hub portadas los pesos; el adaptador que les corre es VisionSet  propio. La
-columna de admisión no es todavía asomado en la forma de conexión, el cual lista cada entrada encima. Una
-conexión declara el veredicto para sus pesos exactos en palabras - reseña Admitida , Pendiente,
-No admitido o Unreviewed, con la razón - en la página de Modelos (una placa tranquila en la fila
-para cualquier cosa corto de admitido, la frase en la capa del modelo) y en la carta de modelo de la lista de modelo del
-editor. Pesos el cataloga no ofrece en aquella revisión es unreviewed. El
-veredicto está declarado, nunca aplicó: una conexión que existe mantiene correr.
-Cada cual está admitido en la licencia su editor declara para los pesos: Meta para SAM 2.1,
-IDEA-Búsqueda para Grounding DINO (su Hub organización y el apache-2.0 GitHub repositorio cuyas
-ventajas de release los puntos de asistencia estuvieron convertidos de), Roboflow para RF-DETR (su Hub organización,
-y el README de su apache-2.0 repositorio que nombra Nano, Pequeño, Medio y Grande como el
-apache-2.0 medidas de detección y cada RF-DETR-Seg medida, Nano a través de 2XLarge, como apache-2.0),
-el D-autores FINOS para D-FINOS (el `ustc-community` cartas de modelo, y el río arriba maintainers'
-declaración que la COCO-único `*_coco.pth` los puntos de asistencia son apache -2.0 y el Objects365-derivó
-unos no son aclarados), Google para SigLIP 2 (su Hub organización, enlazado del SigLIP 2 README de su apache-2.0
-`big_vision` repositorio), Google para OWLv2 y BÚHO-ViT (su Hub organización, y el BÚHO-ViT
-README de su apache-2.0 `scenic` repositorio, el cual autoriza el apache de puntos de asistencia 2.0), el
-`openmmlab` Hub organización para UperNet ConvNeXt (MIT, convertido del zoológico de modelo del
-apache-2.0 `mmsegmentation` repositorio), OpenMMLab para RTMPose (el apache-2.0 `mmpose`
-repositorio, cuyo zoológico de modelo publica el punto de asistencia esto proyecta convertido), y SlimSAM  primer autor para SlimSAM. El
-CC POR-NC 4.0 de Hiera  modelo-pesos de zoológico es la licencia  de aquellos otros puntos de asistencia, no de estos.
-Su apellido incluye el dato publicado para búsqueda o uso académico sólo - ImageNet, Objects365,
-Flickr30k, SA-1B y el ADE20K imágenes, cuyos plazos dicen nada aproximadamente entrenó modelos, y AI
-Challenger, cuyos plazos no podrían ser leídos en absoluto; aquello está grabado como caveat junto a cada
-Veredicto, no como bloque. La regla, el caveats y las fuentes son en
-[modelo admission](architecture/backend/model-admission.md).
+Las revisiones se abrevian a ocho caracteres; la conexión lleva el hash completo del commit. Una
+licencia en el hub cubre los pesos; el adaptador que los ejecuta es propio de VisionSet. La columna
+de admisión aún no se muestra en el formulario de conexión, que lista todas las entradas anteriores.
+Una conexión declara con palabras el veredicto para sus pesos exactos (**Admitted**, **Pending
+review**, **Not admitted** o **Unreviewed**, con el motivo) en la página Models (una insignia
+discreta en la fila para todo lo que no llegue a admitido, la frase en el panel deslizante del
+modelo) y en la tarjeta del modelo de la lista de modelos del editor. Los pesos que el catálogo no
+ofrece en esa revisión están sin revisar. El veredicto se declara, nunca se impone: una conexión
+existente sigue ejecutándose. Cada uno se admite por la licencia que su publicador declara para los
+pesos: Meta para SAM 2.1, IDEA-Research para Grounding DINO (su organización en el Hub y el
+repositorio de GitHub Apache-2.0 desde cuyos artefactos de release se convirtieron los checkpoints),
+Roboflow para RF-DETR (su organización en el Hub, y el README de su repositorio Apache-2.0 que
+nombra Nano, Small, Medium y Large como los tamaños de detección Apache-2.0 y todos los tamaños de
+RF-DETR-Seg, de Nano a 2XLarge, como Apache-2.0), los autores de D-FINE para D-FINE (las fichas de
+modelo de `ustc-community` y la declaración de los mantenedores originales de que los checkpoints
+`*_coco.pth` solo COCO son Apache-2.0 y los derivados de Objects365 no están autorizados), Google
+para SigLIP 2 (su organización en el Hub, enlazada desde el README de SigLIP 2 de su repositorio
+Apache-2.0 `big_vision`), Google para OWLv2 y OWL-ViT (su organización en el Hub, y el README de
+OWL-ViT de su repositorio Apache-2.0 `scenic`, que licencia los checkpoints bajo Apache 2.0), la
+organización `openmmlab` del Hub para UperNet ConvNeXt (MIT, convertido desde el model zoo del
+repositorio Apache-2.0 `mmsegmentation`), OpenMMLab para RTMPose (el repositorio Apache-2.0
+`mmpose`, cuyo model zoo publica el checkpoint que este proyecto convirtió) y el primer autor de
+SlimSAM para SlimSAM. La licencia CC BY-NC 4.0 de los pesos del model zoo de Hiera es la de esos
+otros checkpoints, no la de estos. Su linaje incluye datos publicados solo para uso de investigación
+o académico (ImageNet, Objects365, Flickr30k, SA-1B y las imágenes de ADE20K, cuyos términos no
+dicen nada sobre modelos entrenados, y AI Challenger, cuyos términos no se pudieron leer en
+absoluto); eso se registra como salvedad junto a cada veredicto, no como bloqueo. La regla, las
+salvedades y las fuentes están en [admisión de modelos](architecture/backend/model-admission.md).
 
-Un fallo cambia nada. La conexión está marcada a punto como el último paso, después de cada archivo es
-presente - así que una descarga que muere partway hojas él exactamente como  era, en `not_set_up`, con el
-error en el trabajo.  hay no medio-estado listo para recuperar de porque no hay ningún momento en cuál
- podría ser escrito. Pide otra vez: el intento próximo resumes o retoma el traslado, y cada cual archiva aquello
-llega está comprobado contra la medida el hub publicado para él antes de que  está puesto en sitio. Un traslado
-que murió hojas sólo un `.incomplete` blob y ningún digerir récord, así que nada lee él como modelo;
-un snapshot el corte corto después del hecho está informado por archivos de Control son undamaged y reparados por una
-descarga explícita con reparación (ve [Reparando averiado files](#repairing-damaged-files)). Whichever La
-biblioteca hace con la archivo parcial, el retry fines en un snapshot que pases el control de integridad. Ambas rutas están probadas contra una falsificación hub (`tests/inference/test_interrupted_weights_download.py`);
-ninguna prueba interrumpe un traslado del real hub.
+**Un fallo no cambia nada.** La conexión se marca como lista en el último paso, después de que todos
+los archivos están presentes; así, una descarga que muere a medias la deja exactamente como estaba,
+en `not_set_up`, con el error en la tarea. No hay un estado a medio preparar del que recuperarse
+porque no hay ningún momento en que pudiera escribirse. Vuelve a pedirlo: el siguiente intento
+reanuda o reinicia la transferencia, y cada archivo que llega se compara con el tamaño que el hub
+publicó para él antes de colocarlo en su sitio. Una transferencia que murió deja solo un blob
+`.incomplete` y ningún registro de digest, así que nada lo lee como un modelo; un snapshot truncado
+con posterioridad lo reporta **Check files are undamaged** y se repara con una descarga explícita
+con reparación (consulta [Reparar archivos dañados](#repairing-damaged-files)). Haga lo que haga la
+biblioteca con el archivo parcial, el reintento termina en un snapshot que pasa la comprobación de
+integridad. Ambos caminos se prueban contra un hub falso
+(`tests/inference/test_interrupted_weights_download.py`); ninguna prueba interrumpe una
+transferencia desde el hub real.
 
-Anulando una descarga. La anulación está observada una vez, antes del primer byte es fetched: un trabajo
-anulado mientras todavía queued fetches nada y deja la conexión `not_set_up`. Una vez el
-traslado ha empezado  es una biblioteca sola  llama este proceso puede no subdivide, así que un anular la petición no es
-observada durante el traslado (`tests/jobs/test_weights_job.py`). Una limitación sabida.
+**Cancelar una descarga.** La cancelación se observa una vez, antes de descargar el primer byte: una
+tarea cancelada mientras aún está en cola no descarga nada y deja la conexión en `not_set_up`. Una
+vez iniciada la transferencia, es una sola llamada de biblioteca que este proceso no puede
+subdividir, así que una solicitud de cancelación no se observa durante la transferencia
+(`tests/jobs/test_weights_job.py`). Es una limitación conocida.
 
-Fetching Necesidades la red; poniendo arriba de un completo cache  no. Pesos de descarga
-es el paso único  que logra el Hugging Cara Hub, sin espejo, y  lo logra sólo para qué
-el compartido cache carencias. Un snapshot el cache ya aguanta completamente pone una conexión arriba sin
-traslado, y con `HF_HUB_OFFLINE=1` en el entorno del servidor también, proporcionado la evidencia en
-estos espectáculos de disco  es completo: la biblioteca  cached listado de aquel cometer, o el digiere
-VisionSet grabado cuándo  estuvo descargado. El progreso del trabajo entonces lee nada para transferir.
+**La descarga necesita la red; configurar desde una caché completa no.** **Download weights** es el
+único paso que llega a Hugging Face Hub, sin espejo, y solo llega a él por lo que le falta a la caché
+compartida. Un snapshot que la caché ya contiene completo configura una conexión sin transferencia, y
+también con `HF_HUB_OFFLINE=1` en el entorno del servidor, siempre que la evidencia en este disco
+muestre que está completo: el listado en caché de la biblioteca para ese commit, o los digests que
+VisionSet registró cuando se descargó. El progreso de la tarea indica entonces
+*nothing to transfer*.
 
-Off-line, o cuándo el hub no puede ser logrado, un conjunto-arriba de la evidencia local no puede completar está rechazado
-antes de que cualquier cosa corre y las estancias de conexión como  era:
+Sin conexión, o cuando no se puede llegar al hub, una configuración que la evidencia local no puede
+completar se rechaza antes de ejecutar nada y la conexión queda como estaba:
 
-| Qué el cache Código | de controles | Qué para hacer |
+| Lo que contiene la caché | Código | Qué hacer |
 | --- | --- | --- |
-| Parte del snapshot, o ninguno de él | `WEIGHTS_INCOMPLETE` (409), nombrando las archivos desaparecidas | Corren la descarga donde el hub puede ser logrado, o llenar el cache con `hf download <model> --revision <commit>` |
-| archivos que nada en esta máquina lista | `WEIGHTS_UNVERIFIABLE` (409) | Igual: una descarga con el hub reachable escribe el listado |
+| Parte del snapshot, o nada de él | `WEIGHTS_INCOMPLETE` (409), nombrando los archivos faltantes | Ejecuta la descarga donde se pueda llegar al hub, o llena la caché con `hf download <model> --revision <commit>` |
+| Archivos que nada en esta máquina lista | `WEIGHTS_UNVERIFIABLE` (409) | Lo mismo: una descarga con el hub accesible escribe el listado |
 
-Una conexión nunca es grabada a punto sobre un snapshot que la evidencia asoma parcial, on-line o fuera.
-Detectando, sugiriendo y pre-etiquetando carga del Hub cache sólo, como describió abajo
-(`tests/inference/test_availability.py`).
+Una conexión nunca se registra como lista sobre un snapshot que la evidencia muestra parcial, con o
+sin conexión. Detectar, sugerir y preetiquetar cargan solo desde la caché del Hub, como se describe
+más abajo (`tests/inference/test_availability.py`).
 
-Algunos modelos tienen que ser pedidos primero. Un editor puede poner sus pesos detrás de una puerta de acceso,
-donde las archivos están servidas sólo a cuentas que ha sido concedido les. `facebook/sam3` Es uno:
-sus pesos son bajo Meta  SAM Licencia y el acceso está concedido por petición. Dos pasos, una vez por
-máquina más que una vez por conexión - pedir acceso en la página propia del modelo, entonces puesto un token
-de aquella cuenta en el entorno el servidor o las CLI carreras en:
+**Algunos modelos hay que solicitarlos primero.** Un publicador puede poner sus pesos detrás de un
+control de acceso, donde los archivos se sirven solo a cuentas a las que se les concedió. `facebook/sam3`
+es uno: sus pesos están bajo la SAM License de Meta y el acceso se concede por solicitud. Son dos
+pasos, una vez por máquina y no una vez por conexión: pide acceso en la página del modelo y luego pon
+un token de esa cuenta en el entorno en el que corre el servidor o la CLI:
 
 ```bash
 export HF_TOKEN=hf_…
 ```
 
-El token está leído por el hub cliente él, tan  hay nada para configurar en un workspace y
-nada almacenado en uno. Una descarga intentada sin  falla con una frase que nombra ambas mitades del
- remedio más que un estado de HTTP. Leyendo la medida de un modelo necesita no token y ningún acceso:
-aquello es qué deja la forma de conexión te dices lo que unos costes de descarga antes de que  decides si para
-ir y pedirlo.
+El token lo lee el propio cliente del hub, así que no hay nada que configurar en un workspace ni nada
+almacenado en él. Una descarga intentada sin él falla con una frase que nombra las dos partes de la
+solución en lugar de un estado HTTP. Leer el **tamaño** de un modelo no necesita token ni acceso: eso
+es lo que permite que el formulario de conexión te diga cuánto cuesta una descarga antes de que
+decidas si ir a solicitarlo.
 
-La puerta es en fetching, nunca encima corriendo. Una vez las archivos son en el Hub cache, las cargas de modelo
-y clics de respuestas sin token presente en absoluto.
+El control está en la descarga, nunca en la ejecución. Una vez que los archivos están en la caché del
+Hub, el modelo se carga y responde a los clics sin ningún token presente.
 
-Pidiendo otra vez controles más que repite. `download_weights` Las estancias disponibles una vez una conexión
-es `ready`, donde la misma llamada re-controles que el snapshot es todavía completo y fetches sólo qué
-falta - las label de navegador   Comprueba para archivos desaparecidas en la capa del modelo. Aquello vale
-hacer en una máquina donde un disco llenado o un cache era pruned. Un `http` la conexión está rechazada con
-`INFERENCE_CONNECTION_NOT_DOWNLOADABLE` en cualquier estado, para la otra razón: sus carreras de modelo
-en otro lugar, así que no tiene ningún peso de su propio.
+**Volver a pedir comprueba en lugar de repetir.** `download_weights` sigue disponible cuando una
+conexión está `ready`, donde la misma llamada vuelve a comprobar que el snapshot sigue completo y
+descarga solo lo que falta; el navegador lo etiqueta **Check for missing files** en el panel
+deslizante del modelo. Vale la pena hacerlo en una máquina donde un disco se llenó o se depuró una
+caché. Una conexión `http` se rechaza con `INFERENCE_CONNECTION_NOT_DOWNLOADABLE` en cualquier
+estado, por la otra razón: su modelo se ejecuta en otra parte, así que no tiene pesos propios.
 
-### Es utilizable ahora: el compartido cache estado
+### ¿Se puede usar ahora?: el estado de la caché compartida
 
-`setup_state` Récords que un workspace puestos una conexión arriba. Si sus pesos son utilizables ahora
-es una cuestión diferente, porque el cache pertenece al usuario y otro workspaces y
-las aplicaciones llenan, prune y averiarlo. Cada leído de una conexión local (REST, `visionset
-inference show|list --json`, MCP, el navegador) y de una entrada curated en *`GET /inference/providers`
-lleva `weights_cache`, leído off-line y nunca almacenó:
+`setup_state` registra que un workspace configuró una conexión. Si sus pesos se pueden usar *ahora*
+es otra pregunta, porque la caché pertenece al usuario y otros workspaces y aplicaciones la llenan,
+la depuran y la dañan. Cada lectura de una conexión local (REST, `visionset inference show|list --json`,
+MCP, el navegador) y de una entrada curada en `GET /inference/providers` lleva `weights_cache`, leído
+sin conexión y nunca almacenado:
 
-| `status` | Remedio | de medio |
+| `status` | Significa | Solución |
 | --- | --- | --- |
-| `available` | Cada archivo las listas de revisión es presentes y ningún veredicto de daño está | Ninguno; una conexión nueva nace a punto de él |
-| `unverified` | las archivos son presentes, pero nada en esta máquina lista cada archivo de la revisión | Puso arriba dónde el hub puede ser logrado |
-| `incomplete` | Algunos listaron las archivos faltan (`files_missing` de `files_expected`) | Puso arriba otra vez: fetches sólo qué falta |
-| `missing` | Nada de esta revisión es en el cache | Pone arriba otra vez |
-| `damaged` | Un control de integridad encontrado archiva aquello no empareja (`files_damaged`) | Descarga con reparación |
+| `available` | Todos los archivos que lista la revisión están presentes y no hay ningún veredicto de daño vigente | Ninguna; una conexión nueva nace lista a partir de ella |
+| `unverified` | Hay archivos, pero nada en esta máquina lista todos los archivos de la revisión | Configura donde se pueda llegar al hub |
+| `incomplete` | Faltan algunos archivos listados (`files_missing` de `files_expected`) | Vuelve a configurar: descarga solo lo que falta |
+| `missing` | No hay nada de esta revisión en la caché | Vuelve a configurar |
+| `damaged` | Una comprobación de integridad encontró archivos que no coinciden (`files_damaged`) | Descarga con reparación |
 
-También dice cuántos bytes de la revisión son presente (`bytes_cached`) y, donde el listado
-local lo declara, la medida de la revisión (`bytes_total`); una entrada curated añade `bytes_needed`, todavía
-a fetch (`null` si desconocido).  Es `null` para un `http` conexión, y donde el
-servidor no puede mirar: ningún local runtime, o una motor que no informa su cache.
-Los CLI espectáculos él en `SETUP`, y en `inference providers`' `CACHE` columna.
+También dice cuántos bytes de la revisión están presentes (`bytes_cached`) y, cuando el listado local
+lo declara, el tamaño de la revisión (`bytes_total`); una entrada curada añade `bytes_needed`, lo que
+falta por descargar (`null` si se desconoce). Es `null` para una conexión `http`, y cuando el
+servidor no puede mirar: sin runtime local, o con un driver que no reporta su caché. La CLI lo muestra
+en `SETUP`, y en la columna `CACHE` de `inference providers`.
 
-Creando una conexión local lo lee primero: en `available`, clavado a un cometer,  está puesto arriba de
-off-line y regresó `ready`; otherwise  se queda `not_set_up`.
+**Crear una conexión local lo lee primero:** en `available`, fijada a un commit, se configura sin
+conexión y se devuelve `ready`; en caso contrario queda en `not_set_up`.
 
-Una conexión lista cuyo cache era evicted, emptied o cambiado dice tan, y recupera a través de
-conjunto explícito-arriba. Su `setup_state` estancias `ready` - una conexión no es editada detrás de su dueño es
-atrás, y su modelo id y revisión nunca cambio - mientras `weights_cache` dice qué es mal. Los
-espectáculos de navegador Necesita setup en vez de Listos, no lo ofrece al sugerir herramienta o Detectar
-todo, y pone Puso arriba otra vez (o la reparación averió archivos) en su capa. Nada está descargado hasta que
-alguien lo pulsa. Una carga intentó en todo caso no puede provocar una red fetch tampoco: SAM y
-Grounding DINO carga del Hub cache único (`local_files_only`), así que  falla tan
-`INFERENCE_CONNECTION_NOT_SET_UP`, nombrando la conexión y su `download_weights` acción, en vez del
-  "control propio de la biblioteca vuestro texto de" conexión del internet
-(`tests/inference/test_offline_weights_cache.py`). Anotación provenance es untouched por todas partes:
-las label ya llevan el modelo id y revisión  estuvieron hechos con.
+**Una conexión lista cuya caché fue desalojada, vaciada o cambiada lo dice, y se recupera mediante
+una configuración explícita.** Su `setup_state` sigue en `ready` (una conexión no se edita a
+espaldas de su dueño, y su ID de modelo y su revisión nunca cambian) mientras `weights_cache` dice
+qué está mal. El navegador muestra **Needs setup** en lugar de **Ready**, no la ofrece a la
+herramienta de sugerencias ni a Detect all, y pone **Set up again** (o **Repair damaged files**) en
+su panel deslizante. No se descarga nada hasta que alguien lo presiona. Una carga que se intente de
+todos modos tampoco puede disparar una descarga por red: SAM y Grounding DINO cargan solo desde la
+caché del Hub (`local_files_only`), así que falla como `INFERENCE_CONNECTION_NOT_SET_UP`, nombrando
+la conexión y su acción `download_weights`, en lugar del texto propio de la biblioteca, "check your
+internet connection" (`tests/inference/test_offline_weights_cache.py`). La procedencia de las
+anotaciones no se toca en ningún momento: las etiquetas ya llevan el ID de modelo y la revisión con
+que se crearon.
 
-### Poblando el cache, y el viejo por-workspace cache
+### Llenar la caché, y la antigua caché por workspace
 
-El cache es la biblioteca  propio, así que cualquier cosa aquello llena él para el mismo repositorio y cometer
-cuentas. Pre-fetching En una máquina con acceso de red es el normal `huggingface_hub` la orden
-corrida como el mismo usuario, con el mismo cache variables, en la conexión está clavada revisión :
+La caché es la de la propia biblioteca, así que cuenta todo lo que la llene para el mismo repositorio
+y commit. Descargar de antemano en una máquina con acceso a la red es el comando habitual de
+`huggingface_hub`, ejecutado como el mismo usuario, con las mismas variables de caché, en la revisión
+fijada de la conexión:
 
 ```bash
 hf download facebook/sam2.1-hiera-tiny --revision de431c4043854a71d8101e17995dfe596bf101a5
 ```
 
-Una conexión creó después en aquella revisión, en cualquier workspace, nace a punto de aquella copia.
-Pesos de descarga fetches nada ya allí, y con `HF_HUB_OFFLINE=1`  pone arriba de un
-completo, listó snapshot sólo.
+Una conexión creada después en esa revisión, en cualquier workspace, nace lista a partir de esa
+copia. **Download weights** no descarga nada de lo que ya está ahí, y con `HF_HUB_OFFLINE=1`
+configura únicamente a partir de un snapshot completo y listado.
 
-Más temprano pre-builds de release mantuvieron pesos en cada workspace bajo `models/`. VisionSet Ya no
-lee, emigra o elimina que directorio.  Aguanta nada un workspace necesidades - las copias de seguridad ya
-lodejan fuera - tan una vez las conexiones que utilizó  está puesto arriba otra vez, te lo puedes sacar.
-Saca sólo que directorio, nunca el workspace es otros contenidos:
+Las builds preliminares anteriores guardaban los pesos en cada workspace bajo `models/`. VisionSet ya
+no lee, migra ni borra ese directorio. No contiene nada que un workspace necesite (las copias de
+seguridad ya lo excluyen), así que una vez que las conexiones que lo usaban estén configuradas de
+nuevo, puedes eliminarlo tú. Elimina solo ese directorio, nunca el resto del contenido del workspace:
 
 ```bash
 rm -rf /path/to/workspace/models
 ```
 
-El compartido Hugging Cara cache es el vuestro y otro
-workspaces y las aplicaciones lo leyeron; VisionSet nunca prunes lo, y  necesita no cleanup para
-VisionSet  sake.
+La caché compartida de Hugging Face es tuya y otros workspaces y aplicaciones la leen; VisionSet
+nunca la depura, y no necesita ninguna limpieza por causa de VisionSet.
 
-### Un cached modelo las listas no ofrecen
+### Un modelo en caché que las listas no ofrecen
 
-VisionSet No busca el cache para modelos para ofrecer
-([#1834](https://github.com/Robomous/VisionSet/issues/1834)). La página de Modelos, `inference providers` y `list_providers`
-lista sólo lo que unas ofertas de motor instaladas por nombre. Cada cual el modelo listado tiene una revisión clavada, una motor y un
-[admission](architecture/backend/model-admission.md) veredicto. Un repositorio otra aplicación cached
-tiene ninguno de estos, no puede ser un modelo VisionSet puede correr, y puede ser cached en varios comete, con nada para decir cuál  significas.
+**VisionSet no busca en la caché modelos para ofrecer**
+([#1834](https://github.com/Robomous/VisionSet/issues/1834)). La página Models, `inference providers`
+y `list_providers` listan solo lo que un driver instalado ofrece por nombre. Cada modelo listado
+tiene una revisión fijada, un driver y un veredicto de
+[admisión](architecture/backend/model-admission.md). Un repositorio que otra aplicación guardó en
+caché no tiene nada de eso, puede no ser un modelo que VisionSet pueda ejecutar y puede estar en
+caché en varios commits, sin nada que diga a cuál te refieres.
 
-Para utilizar uno, te lo nombra. Encontrar su id y lleno comete, entonces crear la conexión:
+Para usar uno, nómbralo tú. Averigua su ID y su commit completo y luego crea la conexión:
 
 ```bash
 hf cache ls --revisions --no-truncate
@@ -506,598 +532,629 @@ visionset inference create my-model --type local --model some/model \
     --revision <full commit> --device cpu --precision fp32
 ```
 
-En el navegador, elige modelo Hecho de encargo... En la forma de conexión nueva. De un lleno cometer de quién snapshot
-[lee `available`](#is-it-usable-now-the-shared-cache-status), la conexión nace a punto y nada
-está descargado; otherwise  espera para un conjunto explícito-arriba. La lista restringe qué está ofrecido, no qué
-puede correr, pero una motor instalada todavía tiene que servir el tipo del modelo, y sus pesos tienen que ser
-[safetensors](#checked-before-anything-costs).
+En el navegador, elige **Custom model...** en el formulario de nueva conexión. A partir de un commit
+completo cuyo snapshot
+[se lee como `available`](#is-it-usable-now-the-shared-cache-status), la conexión nace lista y no se
+descarga nada; en caso contrario espera una configuración explícita. La lista restringe lo que se
+ofrece, no lo que puede ejecutarse, pero un driver instalado aún debe servir el tipo del modelo, y
+sus pesos deben ser [safetensors](#checked-before-anything-costs).
 
-## Dos controles, y lo que cada uno prueba
+## Dos comprobaciones, y qué prueba cada una
 
- Son cuestiones diferentes  sobre las mismas archivos, y las label están escritas de modo que tampoco
-alega el otro es respuesta.
+Son preguntas distintas sobre los mismos archivos, y las etiquetas están escritas para que ninguna se
+atribuya la respuesta de la otra.
 
-| | Qué  prueba | Cómo  obra | Qué  cuesta |
+| | Qué prueba | Cómo funciona | Qué cuesta |
 | --- | --- | --- | --- |
-| Control para archivos desaparecidas (`download_weights` en `ready`) | Nada está perdiendo | Consulta el índice de descarga y fetches cualquier cosa Segundos | ausentes;  abre ninguno archivos |
-| de Control de la archivo son undamaged (`check_integrity`) | Nada está averiado | Lee cada archivo en lleno y compara su digerir en contra el el hub publicado, como grabado en Minutos | de descarga para un modelo grande;  lee cada byte |
+| **Check for missing files** (`download_weights` en `ready`) | No **falta** nada | Consulta el índice de descarga y descarga todo lo ausente | Segundos; no abre ningún archivo |
+| **Check files are undamaged** (`check_integrity`) | Nada está **dañado** | Lee cada archivo completo y compara su digest con el que publicó el hub, tal como se registró al descargar | Minutos para un modelo grande; lee cada byte |
 
-El primero no puede ver el fallo del segundo, y aquello es una hacienda  del cache más que un
-descuido: una archivo ya allí bajo esta revisión está regresada sin ser leído, así que una copia que
-estuvo truncado por un filesystem error, pudrió en un disco de fallar, o editado en el sitio pasa el
-completeness control para siempre.  Emerge mucho más tarde, dentro de una carga de modelo, en una frase sobre
-tensores, en una conexión la fila todavía llama A punto.
+La primera no puede ver el fallo de la segunda, y eso es una propiedad de la caché y no un descuido:
+un archivo que ya está ahí bajo esta revisión se *devuelve sin leerse*, así que una copia truncada por
+un error del sistema de archivos, deteriorada en un disco defectuoso o editada en el lugar pasa la
+comprobación de completitud para siempre. Aflora mucho después, dentro de una carga de modelo, en una
+frase sobre tensores, en una conexión que la fila sigue llamando **Ready**.
 
 ```bash
 visionset inference check-integrity local-detector
 ```
 
-Encima HTTP  es `POST /inference/connections/{id}/check-integrity`, el cual contesta `202` con un
-trabajo de fondo cuyo `processed` y `total` archivos de cuenta. Legal sólo para una conexión local que
-es ya `ready`: un `http` la conexión no tiene ninguna archivo aquí y uno cuyos pesos nunca llegados tiene
-ninguno para leer, y ambos son `INFERENCE_CONNECTION_NOT_CHECKABLE`.
+Por HTTP es `POST /inference/connections/{id}/check-integrity`, que responde `202` con una tarea en
+segundo plano cuyos `processed` y `total` cuentan archivos. Es válido solo para una conexión
+**local** que ya está `ready`: una conexión `http` no tiene archivos aquí y una cuyos pesos nunca
+llegaron no tiene ninguno que leer, y ambas son `INFERENCE_CONNECTION_NOT_CHECKABLE`.
 
-Un control está leído-único. El cache es el usuario es y está compartido con otro workspaces y otras
-aplicaciones, así que un control nunca elimina, movimientos o reescribe cualquier cosa en él.  Acaba en uno de cuatro
-respuestas distintas:
+**Una comprobación es de solo lectura.** La caché es del usuario y se comparte con otros workspaces y
+otras aplicaciones, así que una comprobación nunca borra, mueve ni reescribe nada en ella. Termina en
+una de cuatro respuestas distintas:
 
-| Código | de resultado | Lo que Remedio | de cambios |
+| Resultado | Código | Qué cambia | Solución |
 | --- | --- | --- | --- |
-| Intacto | - (el trabajo tiene éxito) | Nada; un daño de estar veredicto para aquel snapshot está aclarado | - |
-| Averió: una archivo presente no empareja, o no leerá | `WEIGHTS_DAMAGED` | El veredicto está grabado junto al cache, la conexión vuelve a `not_set_up`, y no workspace cargas que snapshot mientras la Descarga de | estands del veredicto con reparar |
-| Incompleto: las archivos faltan, nada presente sufre menoscabo | `WEIGHTS_INCOMPLETE` | La conexión vuelve a `not_set_up` | Unos pesos de Descarga sencillos |
-| Unverifiable: ningún digiere estuvo grabado y el hub no puede ser leído | `WEIGHTS_UNVERIFIABLE` | Nada | Comprueba otra vez dónde el hub puede ser logrado, o descarga otra vez así que el digiere está grabado |
+| Intacto | - (la tarea tiene éxito) | Nada; se levanta un veredicto de daño vigente para ese snapshot | - |
+| Dañado: un archivo presente no coincide, o no se puede leer | `WEIGHTS_DAMAGED` | El veredicto se registra junto a la caché, la conexión vuelve a `not_set_up` y ningún workspace carga ese snapshot mientras el veredicto siga vigente | Descarga con reparación |
+| Incompleto: faltan archivos, nada de lo presente está dañado | `WEIGHTS_INCOMPLETE` | La conexión vuelve a `not_set_up` | Un **Download weights** simple |
+| No verificable: no se registraron digests y no se puede leer el hub | `WEIGHTS_UNVERIFIABLE` | Nada | Vuelve a comprobar donde se pueda llegar al hub, o descarga de nuevo para que se registren los digests |
 
-Por qué el daño está grabado más que izquierdo a la descarga próxima. Un cache el golpe está regresado unread,
-así que una descarga sencilla sobre el averió los bytes les entregarían directamente atrás y llamar la conexión
-a punto. Mientras unos estands de veredicto del daño, una descarga sencilla re-lee el grabó archivos después del
-traslado y residuos con `WEIGHTS_DAMAGED` a no ser que ellos ahora partido - así que un snapshot reparado en otro lugar,
-por otro workspace u otra aplicación, está aceptado y el veredicto aclaró. El veredicto está
-escrito antes de la conexión está estar abajo, así que un accidente entre las dos hojas un `ready` fila sobre un
-snapshot cada carga ya residuos.
+**Por qué el daño se registra en lugar de dejarlo para la siguiente descarga.** Un acierto de caché
+se devuelve sin leerse, así que una descarga simple sobre los bytes dañados los entregaría tal cual y
+declararía lista la conexión. Mientras un veredicto de daño esté vigente, una descarga simple vuelve a
+leer los archivos registrados después de la transferencia y rechaza con `WEIGHTS_DAMAGED` salvo que
+ahora coincidan; así, un snapshot reparado en otra parte, por otro workspace u otra aplicación, se
+acepta y el veredicto se levanta. El veredicto se escribe antes de dar de baja la conexión, así que
+un fallo entre ambos pasos deja una fila `ready` sobre un snapshot que toda carga ya rechaza.
 
-Cada workspace ve el veredicto.  Vive en `visionset-meta/` junto al cache, keyed por el
-cache, el repositorio y la revisión clavada, así que un `ready` conexión en otro workspace clavado
-al mismo snapshot está rechazado con `WEIGHTS_DAMAGED` cuándo él luego cargas, más que servidos de
-averió archivos. Un proceso que ya aguanta el modelo cargado lo cae: el aquello corrió el control inmediatamente
-, cualquiera otro en su petición próxima.
+**Todos los workspaces ven el veredicto.** Vive en `visionset-meta/` junto a la caché, indexado por la
+caché, el repositorio y la revisión fijada, así que una conexión `ready` de otro workspace fijada al
+mismo snapshot se rechaza con `WEIGHTS_DAMAGED` la próxima vez que cargue, en lugar de servirse desde
+archivos dañados. Un proceso que ya tiene el modelo cargado lo descarta: el que ejecutó la
+comprobación, de inmediato; cualquier otro, en su siguiente solicitud.
 
-### Reparando averió archivos
+### Reparar archivos dañados
 
-La reparación es una peticiónseparada, explícita , porque  es la operación única  que reemplaza archivos ya
-en el compartidos cache:
+La reparación es una solicitud separada y explícita, porque es la única operación que reemplaza
+archivos que ya están en la caché compartida:
 
 ```bash
 visionset inference download local-detector --repair
 ```
 
-Encima HTTP  es `POST /inference/connections/{id}/download?repair=true`; el MCP herramienta
-`download_connection_weights` toma `repair: true`.  Es fuera por default en todas partes. Una reparación:
+Por HTTP es `POST /inference/connections/{id}/download?repair=true`; la herramienta MCP
+`download_connection_weights` acepta `repair: true`. Está desactivada por defecto en todas partes.
+Una reparación:
 
-1. fetches Cualquier cosa desaparecido, como la descarga sencilla hace;
-2. Lee cada archivo contra su publicado digerir - el grabado uno, o el hub  listado cuándo ninguno
-   estuvo grabado;
-3. re-fetches Exactamente las archivos que falla, para aquel repositorio y revisión sólo, a través de
-   `huggingface_hub.hf_hub_download(..., force_download=True)`. La biblioteca escribe cada cual uno a una
-   archivo provisional bajo su cerradura propia y lo mueve encima el cached blob; nada está eliminado a mano,
-   y no otro repositorio, la revisión o la archivo válida está tocada;
-4. Lee el re-fetched archivos otra vez, y sólo entonces aclara el veredicto y graba la conexión
-   a punto.
+1. descarga lo que falte, como lo hace una descarga simple;
+2. lee cada archivo contra su digest publicado: el registrado, o el listado del hub cuando no se
+   registró ninguno;
+3. vuelve a descargar exactamente los archivos que fallan, solo para ese repositorio y revisión,
+   mediante `huggingface_hub.hf_hub_download(..., force_download=True)`. La biblioteca escribe cada
+   uno en un archivo temporal bajo su propio bloqueo y lo mueve sobre el blob en caché; nada se borra
+   a mano, y no se toca ningún otro repositorio, revisión ni archivo válido;
+4. relee los archivos que volvió a descargar, y solo entonces levanta el veredicto y registra la
+   conexión como lista.
 
- Cuesta un control más el re-fetched bytes, y  necesita la red. Si un re-fetched la archivo todavía no
-empareja, el trabajo falla con `WEIGHTS_DAMAGED`, los estands de veredicto y la conexión se queda
-`not_set_up`. Sin digiere para verificar en contra  falla con `WEIGHTS_UNVERIFIABLE` y fetches
-nada. Una petición de reparación nunca une una descarga sencilla ya queued, el cual no repararía. Una vez
- tiene éxito las cargas de conexión otra vez; nada más necesita ser puesto.
+Cuesta una comprobación más los bytes descargados de nuevo, y necesita la red. Si un archivo
+descargado de nuevo sigue sin coincidir, la tarea falla con `WEIGHTS_DAMAGED`, el veredicto se
+mantiene y la conexión sigue en `not_set_up`. Sin digests contra los cuales verificar, falla con
+`WEIGHTS_UNVERIFIABLE` y no descarga nada. Una solicitud de reparación nunca se une a una descarga
+simple ya en cola, que no repararía. Una vez que tiene éxito, la conexión vuelve a cargar; no hay que
+configurar nada más.
 
-Un cache que archivos de copias en vez de enlazarles (un sistema de archivo sin symlinks) puede mantener un stale
-copia en el snapshot después del blob está reemplazado. El poste-reparar leído coge aquello y la reparación
-falla más que informar éxito.
+Una caché que copia archivos en lugar de enlazarlos (un sistema de archivos sin enlaces simbólicos)
+puede conservar una copia obsoleta en el snapshot después de reemplazar el blob. La lectura posterior
+a la reparación lo detecta y la reparación falla en lugar de reportar éxito.
 
-Eliminando una conexión, un proyecto o un entero workspace nunca saca compartió pesos o el
-`visionset-meta/` récords (`tests/inference/test_snapshot_guard.py`). Sacando cached los modelos está
-hecho con el Hugging herramientas de Cara, por ejemplo `hf cache delete`.
+Borrar una conexión, un proyecto o un workspace entero nunca elimina los pesos compartidos ni los
+registros de `visionset-meta/` (`tests/inference/test_snapshot_guard.py`). Los modelos en caché se
+eliminan con las herramientas de Hugging Face, por ejemplo `hf cache delete`.
 
-Un modelo curated es digiere barco con VisionSet. Cada cual el punto de asistencia curated tiene un artefacto manifiesta
-aquello clava cada archivo  está cargado de por medida y SHA-256. Una descarga fetches exactamente aquellas archivos,
-después de comprobar que el hub les lista como el manifiesta hace, y un control compara contra el
-manifestar sin la red o un récord. Los párrafos abajo son sobre cada otro modelo.
+**Los digests de un modelo curado vienen con VisionSet.** Cada checkpoint curado tiene un manifiesto
+de artefactos que fija por tamaño y SHA-256 cada archivo desde el que se carga. Una descarga trae
+exactamente esos archivos, tras comprobar que el hub los lista como lo hace el manifiesto, y una
+comprobación compara contra el manifiesto sin red ni registro. Los párrafos siguientes tratan de
+todos los demás modelos.
 
-El esperado digiere es local. Una descarga completada graba el por-la archivo digiere el hub
-publica para aquel cometer en un `visionset-meta/` directorio junto al Hub cache (fuera de cada
-workspace y cada `models--*` carpeta), keyed por el cache, el repositorio y el cometer, una vez,
-y un control compara contra
-aquel récord sin la red. El récord es una cortesía  escrito después de las archivos son en sitio: si
-el hub  el listado no puede ser leído en aquel momento, la descarga todavía acaba a punto y sólo un aviso
-es logged. Un snapshot sin utilizable récord - descargado antes de los récords existieron, dejados sin uno
-aquella manera, clavado a una revisión que no es una totalidad comete hash, o cuyo récord  no parse - está
-comprobado contra el hub  listado vivo en cambio; pesos de Descarga en una conexión lista escribe
-el récord desaparecido.
+**Los digests esperados son locales.** Una descarga completada registra los digests por archivo que
+el hub publica para ese commit en un directorio `visionset-meta/` junto a la caché del Hub (fuera de
+todo workspace y de toda carpeta `models--*`), indexado por la caché, el repositorio y el commit, una
+sola vez, y una comprobación compara contra ese registro sin usar la red. El registro es una cortesía
+que se escribe después de que los archivos están en su sitio: si en ese momento no se puede leer el
+listado del hub, la descarga igual termina como lista y solo se registra una advertencia. Un snapshot
+sin un registro utilizable (descargado antes de que existieran los registros, que quedó sin uno de esa
+forma, fijado a una revisión que no es un hash de commit completo, o cuyo registro no se puede
+analizar) se comprueba contra el listado actual del hub; **Download weights** en una conexión lista
+escribe el registro faltante.
 
-Los dos estados se quedan el únicos dos por todas partes. Un control que caídas atrás al hub y no puede lograr
-él - ninguna red, un repositorio que movido - falla con `WEIGHTS_UNVERIFIABLE` y cambia nada:
- hay no publicado digiere para comparar en contra, y aquello es una ausencia  de evidencia más que un
-veredicto en cualquier dirección. Un control con un récord utilizable necesita ninguna red en absoluto.
+Los dos estados siguen siendo los únicos dos en todo momento. Una comprobación que recurre al hub y
+no puede alcanzarlo (sin red, un repositorio que se movió) falla con `WEIGHTS_UNVERIFIABLE` y no
+cambia nada: no hay digests publicados contra los cuales comparar, y eso es ausencia de evidencia y
+no un veredicto en ningún sentido. Una comprobación con un registro utilizable no necesita red.
 
-## Pidiendo dos veces mientras uno está corriendo
+## Pedir dos veces mientras hay una en curso
 
-Una segunda petición une el corrido ya en vuelo. Pedir una descarga mientras esta conexión tiene
-uno queued o corriendo y la respuesta es que trabajo - el mismo `202`, el mismo `Location`, el id del
- traslado ya yendo - más que un segundo traslado del mismo gigabytes. Un control behaves
-la misma manera. Así que un doble-clic, un segundo tabulador y un retried petición todos acaban mirar una carrera,
-el cual es qué   quisieron en primer lugar.
+**Una segunda solicitud se une a la ejecución ya en curso.** Si pides una descarga mientras esta
+conexión tiene una en cola o en ejecución, la respuesta es esa tarea (el mismo `202`, el mismo
+`Location`, el ID de la transferencia que ya está en marcha) y no una segunda transferencia de los
+mismos gigabytes. Una comprobación se comporta igual. Así, un doble clic, una segunda pestaña y una
+solicitud reintentada terminan observando una sola ejecución, que es lo que querían desde el
+principio.
 
- Saca la repetición normal más que ganador una raza: dos peticiones que llegan en el mismo
-instante puede todavía ambos encuentran nada corriendo y ambos queue. Cerrando que significaría el queue
-alegando obra en el momento  está pedido, el cual es un costado cada clase de trabajo de fondo pagaría
- para el beneficio de esta una pantalla.
+Esto elimina la repetición habitual, pero no gana una carrera: dos solicitudes que llegan en el mismo
+instante todavía pueden no encontrar nada en ejecución y encolarse ambas. Cerrar ese hueco exigiría
+que la cola reclamara el trabajo en el momento en que se pide, un costo que todo tipo de tarea en
+segundo plano pagaría en beneficio de esta única pantalla.
 
-El navegador retira la oferta mientras cualquier carrera es viva. Todo tres controles sobre las archivos de una
-conexión grises fuera y decir qué está pasando - Descargando…, Comprobando…, Leyendo cada
-archivo… - porque  obran encima uno cache. La bandera está leída de la conexión más que recordado
-por el tabulador que pulsó el botón, así que un segundo tabulador y el navegador de un colega lo retira demasiado.
+**El navegador retira la oferta mientras cualquiera de las dos ejecuciones esté activa.** Los tres
+controles sobre los archivos de una conexión se atenúan y dicen lo que está pasando
+(*Downloading…*, *Checking…*, *Reading every file…*), porque actúan sobre una sola caché. La marca se
+lee de la conexión en vez de recordarla la pestaña que presionó el botón, así que una segunda pestaña
+y el navegador de un colega también la retiran.
 
-Nada está rechazado, aun así. Qué una conexión declara en `allowed_actions` es una función de
-su setup estado y su clase, y ningún corrido de cualesquier cambios de clase tampoco uno: una descarga pedida
-mientras un control lee las mismas archivos está aceptada y queued. Aquello es deliberado. Una negativa tendría que ser
-  construida en una fila de trabajo que es vivo, y sólo la superficie de HTTP hace un - el CLI y el MCP
-las herramientas corren las mismas dos operaciones inline, porque tampoco tiene un expedidor para entregar la obra a. Así que
-la regla ataría una visita en tres mientras alegando una exclusividad ninguno de ellos podría confiar encima.
-Él  también hebra una conexión detrás de acciones  rechaza siempre que un trabajador murió aguantar un trabajo -
-el fallo `sweep_orphans` existe para aclarar arriba más que uno para diseñar alrededor.
+**Aun así, no se rechaza nada.** Lo que una conexión declara en `allowed_actions` es función de su
+estado de configuración y de su tipo, y ninguna ejecución de uno u otro tipo cambia ninguno de los
+dos: una descarga solicitada mientras una comprobación lee los mismos archivos se acepta y se encola.
+Es deliberado. Un rechazo tendría que basarse en que haya una fila de tarea activa, y **solo la
+interfaz HTTP crea una**: la CLI y las herramientas MCP ejecutan las mismas dos operaciones en línea,
+porque ninguna tiene un despachador al que entregar el trabajo. Así que la regla obligaría a uno de
+cada tres clientes mientras proclama una exclusividad en la que ninguno podría confiar. También
+dejaría una conexión atrapada tras acciones que rechaza cada vez que un worker muriera sosteniendo
+una tarea: el fallo que `sweep_orphans` existe para limpiar, no uno en torno al cual diseñar.
 
-En una terminal, y a través de un MCP herramienta, cada bloques de llamada hasta que  está hecho, así que uno pela o un
-agente serialises él.
+En la terminal, y a través de una herramienta MCP, cada llamada bloquea hasta terminar, así que una
+shell o un agente se serializa a sí mismo.
 
-Encima uno snapshot, VisionSet  operaciones propias serialise. Una descarga, un control y una reparación toman
-una cerradura de archivo en `visionset-meta/`, keyed por el cache, el repositorio y la revisión clavada, de
-cualquier proceso - el servidor, un trabajador, una terminal, un agente, otro workspace. Las segundas una esperas,
-y dice tan en su progreso, más que leer archivos el primero está reemplazando. Diferente snapshots
-nunca espera para cada otro, y `huggingface_hub` todavía toma su propio por-cerraduras de archivo para cada
-traslado. Otras aplicaciones que comparten el cache toma sólo las cerraduras de la biblioteca: VisionSet no les
-controla, y un control que corre uno de sus descargas puede informar daño que era un escribir en
-vuelo. Comprobando otra vez lo resuelve. En un sistema de archivo que no puede cerrar, la operación corre unlocked y
-registros un aviso. Las ventanas utiliza `msvcrt` byte-cerraduras de gama y es untested.
+**Sobre un mismo snapshot, las operaciones propias de VisionSet se serializan.** Una descarga, una
+comprobación y una reparación toman un bloqueo de archivo en `visionset-meta/`, indexado por la
+caché, el repositorio y la revisión fijada, desde cualquier proceso: el servidor, un worker, una
+terminal, un agente, otro workspace. La segunda espera, y lo dice en su progreso, en lugar de leer
+archivos que la primera está reemplazando. Snapshots distintos nunca se esperan entre sí, y
+`huggingface_hub` sigue tomando sus propios bloqueos por archivo en cada transferencia. Las demás
+aplicaciones que comparten la caché solo toman los bloqueos de la biblioteca: VisionSet no las
+controla, y una comprobación que compita con una de sus descargas puede reportar un daño que era una
+escritura en curso. Volver a comprobar lo resuelve. En un sistema de archivos que no puede bloquear,
+la operación se ejecuta sin bloqueo y registra una advertencia. Windows usa bloqueos de rango de
+bytes `msvcrt` y no está probado.
 
-## Qué modelo unos nombres de conexión está fijado una vez él está puesto arriba
+## El modelo que nombra una conexión queda fijo una vez configurada
 
-El modelo de una conexión - `model_id` y `model_revision` junto - puede ser cambiado sólo mientras
-la conexión tiene nada cometido a él: un `local` conexión que es todavía `not_set_up`.
-Hasta los pesos llegan la remisión es un plan , y un plan puede cambiar; el editar olvida lo que
-amable de modelo la fila lo pensó aguantada y la motor grabada para él, porque ambos eran
-respuestas  sobre la remisión anterior. Una vez los pesos son aquí la conexión es aquellos
-pesos - las label llevan su id como provenance, el familiares y la motor estuvo leída fuera de aquel
-modelo  config - y un modelo diferente es una conexión nueva , no un editar a este un. Un `http`
-la conexión nace `ready`, así que su modelo está fijado en creación.
+El modelo de una conexión (`model_id` y `model_revision` juntos) solo puede cambiarse mientras la
+conexión no tenga nada comprometido con él: una conexión `local` que siga en `not_set_up`. Hasta que
+llegan los pesos, la referencia es un plan, y un plan puede cambiar; la edición olvida qué clase de
+modelo creía la fila que contenía y el driver registrado para él, porque ambos eran respuestas sobre
+la referencia anterior. Una vez que los pesos están aquí, la conexión *es* esos pesos (las etiquetas
+llevan su ID como procedencia; la familia y el driver se leyeron de la configuración de ese modelo),
+y un modelo distinto es una conexión nueva, no una edición de esta. Una conexión `http` nace `ready`,
+así que su modelo queda fijo al crearla.
 
-La regla te logras la manera cada puerta en esta página hace. `update_model` Parece en
-`allowed_actions` exactamente dónde el modelo puede todavía cambio, el editar la forma ofrece los campos
-de modelo sólo mientras  hace y otherwise espectáculos la remisión como hecho junto a los campos  puedes
-editar, y un editar aquello movería la remisión anywhere más está rechazado con
-`INFERENCE_CONNECTION_MODEL_FIXED` (409), nombrando el remedio. Qué siempre puedes editar es el nombre,
-el aparato y la precisión - y, para un `http` conexión, el endpoint y el credential
-variable. Enviando la misma remisión de modelo recula sin cambios no es un movimiento: el cliente único allí
-es envía la forma entera en cada editar, y un rebautiza tener que no leído como retarget.
+La regla te llega como todos los controles de esta página. `update_model` aparece en
+`allowed_actions` exactamente donde el modelo aún puede cambiar, el formulario de edición ofrece los
+campos del modelo solo mientras así sea y en caso contrario muestra la referencia como un dato junto
+a los campos que puedes editar, y una edición que mueva la referencia en cualquier otro caso se
+rechaza con `INFERENCE_CONNECTION_MODEL_FIXED` (409), nombrando la solución. Lo que siempre puedes
+editar es el nombre, el dispositivo y la precisión y, en una conexión `http`, el endpoint y la
+variable de la credencial. Volver a enviar sin cambios la misma referencia de modelo no es moverla:
+el único cliente que existe envía el formulario completo en cada edición, y un cambio de nombre no
+debe leerse como un cambio de destino.
 
-## Qué aparato corre el modelo
+## Qué dispositivo ejecuta el modelo
 
-Una conexión local nombra el aparato  corre encima, y  hay tres para nombrar.
+Una conexión local nombra el dispositivo en el que corre, y hay tres que nombrar.
 
-| Aparato | Qué  es | Precisión  |
+| Dispositivo | Qué es | Precisión |
 | --- | --- | --- |
-| `cpu` | El procesador. Cada máquina tiene uno, y  es el default una conexión nueva abre en | `fp32` |
-| `cuda` | Un NVIDIA GPU. Una máquina con más de uno dirige el resto como `cuda:1`, `cuda:2` y tan en | `fp16` o `fp32` |
-| `mps` | Silicio de Manzana  GPU, en un M-series Mac.  hay sólo nunca uno de él | `fp32` |
+| `cpu` | El procesador. Toda máquina tiene uno, y es el valor por defecto con que se abre una conexión nueva | `fp32` |
+| `cuda` | Una GPU NVIDIA. Una máquina con más de una se refiere a las demás como `cuda:1`, `cuda:2` y así sucesivamente | `fp16` o `fp32` |
+| `mps` | La GPU de Apple Silicon, en una Mac de la serie M. Solo hay una | `fp32` |
 
-Encima Silicio de Manzana nada necesita configurar más allá escogiendo el aparato. El runtime es el
-todo el mundo instala, el macOS (Silicio de Apple) ruedas  trae lleva apoyo de Metal ya,
-y  hay ningún segundo índice de envase, ninguna variable de entorno y ninguna bandera de build. Crear la
-conexión con `mps` y  corre en el GPU.
+**En Apple Silicon no hay que configurar nada más que elegir el dispositivo.** El runtime es el que
+instala todo el mundo, los wheels de macOS (Apple Silicon) que trae ya incluyen soporte para Metal,
+y no hay un segundo índice de paquetes, ni variable de entorno, ni opción de build. Crea la conexión
+con `mps` y corre en la GPU.
 
-Un aparato esta máquina no ofrece está rechazado, como `INFERENCE_DEVICE_UNAVAILABLE`, antes de que
-cualquier cosa descarga o cargas. La misma regla cubre todo tres, así que `mps` en una máquina sin Metal
-behaves exactamente tan `cuda` en una máquina sin NVIDIA GPU. La negativa lista los aparatos la
-máquina tiene (`available_devices`), y el remedio es para editar la conexión a uno de ellos.
-Las releases más tempranas corrieron en el CPU en precisión llena y logged un aviso; aquel fallback está ido,
-porque una conexión que tranquilamente corrió muchas veces más lento, en una precisión diferente, producido
-resulta aquello miraba derecho y no fue la configuración cualquiera escogió. Un workspace configurado en un
-workstation  por tanto residuos en un portátil hasta su conexión nombra un aparato el portátil tiene.
+**Un dispositivo que esta máquina no ofrece se rechaza**, como `INFERENCE_DEVICE_UNAVAILABLE`, antes
+de descargar o cargar nada. La misma regla vale para los tres, así que `mps` en una máquina sin
+Metal se comporta exactamente como `cuda` en una máquina sin GPU NVIDIA. El rechazo lista los
+dispositivos que la máquina sí tiene (`available_devices`), y la solución es editar la conexión para
+usar uno de ellos. Las versiones anteriores ejecutaban en la CPU con precisión completa y
+registraban una advertencia; ese recurso de respaldo ya no existe, porque una conexión que corría
+muchas veces más lento sin avisar, con otra precisión, producía resultados que parecían correctos y
+no eran la configuración que alguien hubiera elegido. Por lo tanto, un workspace configurado en una
+estación de trabajo rechazará en una laptop hasta que su conexión nombre un dispositivo que la
+laptop tenga.
 
-Un aparato que es allí y lleno es una respuesta diferente. La negativa por encima de portadas un aparato esta
-máquina no tiene; no puede cubrir uno aquello existe y no tiene la memoria para el modelo
- escogiste, el cual es lo que  un punto de asistencia grande en un pequeño GPU carreras a. Aquello emerge tan
-`INFERENCE_OUT_OF_MEMORY` en el momento de la carrera - la carga es perezosa, así que la primera predicción es
-donde  cumples él - y el mensaje nombra el aparato que llenó arriba y las maneras fuera lo: un modelo
-más pequeño de la lista curated, la misma conexión movió a `cpu`, o cualquier cosa más está aguantando el
-aparato liberó. En el CPU el remedio medio queda fuera, porque  hay en ninguna parte más allá para ir.
+**Un dispositivo presente y lleno es una respuesta distinta.** El rechazo anterior cubre un
+dispositivo que esta máquina no tiene; no puede cubrir uno que existe y no tiene memoria para el
+modelo que elegiste, que es lo que le pasa a un checkpoint grande en una GPU pequeña. Eso aflora como
+`INFERENCE_OUT_OF_MEMORY` en el momento de la ejecución (la carga es diferida, así que la primera
+predicción es donde te lo encuentras), y el mensaje nombra el dispositivo que se llenó y las salidas:
+un modelo más pequeño de la lista curada, la misma conexión movida a `cpu`, o liberar lo que sea que
+esté ocupando el dispositivo. En la CPU se omite la solución intermedia, porque no hay adónde más ir.
 
-Un corrido en un GPU también puede agotar la memoria propia de la máquina más que la carta es, porque las
-imágenes están descodificadas y los tensores construyeron en el anfitriones antes de que cualquier cosa mueve al aparato, y el
-resultado está copiado atrás la misma manera. El mensaje dice cuál del dos corrió fuera, y los remedios
-difieren: una escasez anfitriona está contestada por un modelo más pequeño o por liberar memoria en la máquina, y
-moviendo que conexión a `cpu` está nombrado como la cosa no para hacer, porque  pone los pesos en
-la memoria que sólo corrió fuera. Agotando la memoria de la máquina fuera del que descodifica modelo una imagen
-muy grande, decir - no es este error en absoluto, y llega como un interno un.
+**Una ejecución en GPU también puede agotar la memoria propia de la máquina y no la de la tarjeta**,
+porque las imágenes se decodifican y los tensores se construyen en el host antes de que nada pase al
+dispositivo, y el resultado se copia de vuelta del mismo modo. El mensaje dice cuál de las dos se
+agotó, y las soluciones difieren: una escasez en el host se resuelve con un modelo más pequeño o
+liberando memoria en la máquina, y mover esa conexión a `cpu` se nombra como lo que *no* hay que
+hacer, porque pone los pesos en la memoria que acaba de agotarse. Agotar la memoria de la máquina
+fuera del modelo (al decodificar una imagen muy grande, por ejemplo) no es este error en absoluto, y
+llega como un error interno.
 
-La precisión media aplica en CUDA sólo, y el kernel dice tan más que absorberlo: un `cpu`
-o `mps` la conexión que pide `fp16` está rechazado en creación. En un CPU lo nunca fue la
-elección conservadora  parece - `float16` aritmética fuera de CUDA  autocast es más lento que el
-`float32` lo evitaba - y el metal tiene no float64 en absoluto con un bfloat16 aquello varía entre
-releases, precisión tan llena es el formato único  que behaves igual en cada Mac. Un poniendo los
-adaptadores caerían es uno la fila  otherwise ir en mostrar como si  tuvo un efecto.
+**La media precisión solo se aplica en CUDA**, y el kernel lo dice en lugar de absorberlo: una
+conexión `cpu` o `mps` que pide `fp16` se rechaza al crearla. En una CPU nunca fue la opción
+conservadora que parece (la aritmética `float16` fuera del autocast de CUDA es más lenta que el
+`float32` que evitaba), y Metal no tiene float64 en absoluto, con un bfloat16 que varía entre
+versiones, así que la precisión completa es el único formato que se comporta igual en todas las Mac.
+Un ajuste que los adaptadores descartarían es uno que de otro modo la fila seguiría mostrando como
+si tuviera efecto.
 
-Dónde el metal no tiene ninguna implementación para un operador un modelo coge, aquello una carreras de operador en
-el CPU y el resto de las estancias de pase del delantero en el GPU. Nada tiene que ser girado encima para este;
-los adaptadores se lopiden.
+Cuando Metal no tiene implementación para un operador que un modelo necesita, ese operador corre en
+la CPU y el resto del paso hacia adelante permanece en la GPU. No hay que activar nada para esto; los
+adaptadores lo piden por sí mismos.
 
-Ambos campos son cerró vocabularios. `device` Es `cpu`, `mps`, `cuda`, o `cuda:N` para el
-segundo GPU en una máquina que tiene uno; `precision` es `fp16` o `fp32`, y `float16`, `half`,
-`float32` y `full` está aceptado como ortografías de aquellos dos. Cualquier cosa más está rechazada con una
-frase que nombra los miembros. Qué esto cierra es un vacío más que una libertad: `gpu` utilizado para ser
-aceptado y entonces resuelto al CPU, así que la conexión describió un corrido que nunca pasó.
-Un aparato es en el vocabulario cuándo los adaptadores lo pueden honrar, el cual es por qué `mps` es en él y
-`gpu` y `auto` no es.
+**Ambos campos son vocabularios cerrados.** `device` es `cpu`, `mps`, `cuda` o `cuda:N` para la
+segunda GPU en una máquina que la tenga; `precision` es `fp16` o `fp32`, y se aceptan `float16`,
+`half`, `float32` y `full` como grafías de esas dos. Cualquier otra cosa se rechaza con una frase que
+nombra los miembros. Lo que esto cierra es un hueco y no una libertad: antes se aceptaba `gpu` y
+luego se resolvía a la CPU, así que la conexión describía una ejecución que nunca ocurrió. Un
+dispositivo está en el vocabulario cuando los adaptadores pueden respetarlo, por eso `mps` está y
+`gpu` y `auto` no.
 
- hay no fallback. Pidiendo un aparato la máquina no ofrece está rechazado como
-`INFERENCE_DEVICE_UNAVAILABLE`, así que una conexión que carreras y dice `cuda` significa un GPU corrió. Un
-pasado ordinal el último GPU (`cuda:3` en un dos-GPU máquina) es un aparato la máquina no ofrece,
-y está rechazado la misma manera, nombrando los aparatos  tiene. Corriendo fuera de la memoria es el
-error de recurso documentado , encima. La negativa está probada contra una linterna de colilla; ve
-[Probado y no tested](inference-model-reference.md#tested-and-not-tested).
+**No hay recurso de respaldo.** Pedir un dispositivo que la máquina no ofrece se rechaza como
+`INFERENCE_DEVICE_UNAVAILABLE`, así que una conexión que corre y dice `cuda` significa que corrió una
+GPU. Un ordinal posterior a la última GPU (`cuda:3` en una máquina con dos GPU) es un dispositivo que
+la máquina no ofrece, y se rechaza del mismo modo, nombrando los dispositivos que sí tiene. Quedarse
+sin memoria es el error de recursos documentado arriba. El rechazo se prueba contra un torch
+simulado; consulta [Probado y no probado](inference-model-reference.md#tested-and-not-tested).
 
-## Qué motor sirve el modelo
+## Qué driver sirve el modelo
 
-Corriendo un modelo es una motor   trabajo - un adaptador que declara las familias de modelo  sirve,
-encontrado a través de una entrada-grupo de punto de modo que uno alguien `pip`-cuentas instaladas. Una conexión
-graba qué motor lo sirve, en `provider_id`, y el récord es una respuesta  alguien dio
-más que uno salió: una conexión creada de un ofrecido cataloga la entrada graba la
-motor que lo ofreció, y una descarga aquello tuvo que resolver uno graba la motor él de hecho
-utilizado - una observación, no una suposición.
+Ejecutar un modelo es tarea de un **driver**: un adaptador que declara las familias de modelos que
+sirve, encontrado mediante un grupo de entry points para que cuente uno que alguien haya instalado
+con `pip`. Una conexión registra qué driver la sirve, en `provider_id`, y el registro es una
+respuesta que alguien dio y no una calculada: una conexión creada a partir de una entrada ofrecida
+del catálogo registra el driver que la ofreció, y una descarga que tuvo que resolver uno registra el
+driver que realmente usó (una observación, no una conjetura).
 
-Las estancias familiares leídas del descargados config, y ambos hechos están mantenidos porque  contestan
-cuestiones diferentes. La familia dice lo que amable de modelo esto es:  es qué coge una
-conexión señalada en la clase incorrecta de modelo, y qué dice una motor que sirve varias familias
-cuál  está corriendo. El proveedor dice que quién lo corre, el cual es knowable antes de que cualquier cosa está
-descargada - y obrando la motor fuera de la familia no puede ser, para una conexión cuyos
-pesos no son aquí: escogiendo una motor necesita la familia, las necesidades familiares el config, y el
-config sólo llega con los pesos el unchosen la motor estuvo supuesta a fetch. Grabando la
-motor rompe que círculo, y  es qué deja la descarga pide la
-fuente de pesos propios de la motor grabada para tasar y fetch - así que una motor cuyos pesos provienen a algún lugar otro que
-el hub es de hecho pidió.
+**La familia se sigue leyendo de la configuración descargada, y ambos datos se conservan porque
+responden preguntas distintas.** La familia dice qué clase de modelo es: es lo que detecta una
+conexión apuntada a la clase de modelo equivocada, y lo que le dice a un driver que sirve varias
+familias cuál está ejecutando. El proveedor dice *quién lo ejecuta*, lo que se puede saber antes de
+descargar nada; y deducir el driver a partir de la familia no es posible para una conexión cuyos
+pesos no están aquí: elegir un driver necesita la familia, la familia necesita la configuración, y la
+configuración solo llega con los pesos que se suponía que descargara el driver aún no elegido.
+Registrar el driver rompe ese círculo, y es lo que permite que la descarga pida a la fuente de pesos
+del propio driver registrado el precio y la descarga, de modo que a un driver cuyos pesos vienen de
+un lugar distinto del hub realmente se le consulta.
 
-Una motor grabada que no es instalado aquí está rechazado por nombre, nunca tranquilamente reemplazado por
-quienquiera más sirve el mismo familiar - que correría la conexión a través de una motor nadie
-escogió. La fila dice que quién lo tendría que correr y esta instalación no les tiene; la negativa
-lista qué está instalado, y el remedio es para instalar la distribución que proporciona la motor
-nombrada o para señalar la conexión en un modelo uno de estos sirve. En un listado, uno rema nombrar
-una motor nadie tiene cuesta que fila su familia tardía leída y nada más - la página  es en
-quieto renders.
+**Un driver registrado que no está instalado aquí se rechaza por nombre**, nunca se reemplaza sin
+avisar por cualquier otro que sirva la misma familia: eso ejecutaría la conexión con un driver que
+nadie eligió. La fila dice quién debe ejecutarla y esta instalación no lo tiene; el rechazo lista lo
+que está instalado, y la solución es instalar la distribución que provee el driver nombrado o apuntar
+la conexión a un modelo que alguno de estos sirva. En un listado, una fila que nombra un driver que
+nadie tiene le cuesta a esa fila su lectura tardía de la familia y nada más: la página en la que está
+se sigue mostrando.
 
-Una motor grabada que no sirve lo que el config declara está rechazado también, el cual es por qué
-registro uno no hace leyendo el config innecesario: el declaration encima el disco es todavía
-el control que coge una conexión señalada en la clase incorrecta de modelo.
+**Un driver registrado que no sirve lo que declara la configuración también se rechaza**, por lo que
+registrar uno no vuelve innecesario leer la configuración: la declaración en disco sigue siendo la
+comprobación que detecta una conexión apuntada a la clase de modelo equivocada.
 
-Un registro de conexión ninguno resuelve por familiar, exactamente como cada conexión hizo antes
- había anywhere para grabar uno, y su descarga proviene el hub como siempre tiene. La
-primera descarga que tiene éxito escribe a tal fila la motor  utilizó, así que una conexión creada
-antes de este existido adquiere su respuesta el primer tiempo sus pesos llegan. `None` Es
-legítimo y se queda legítimo: una mano-modelo escrito nada en el catalogar las ofertas graba
-nada, y está servido por whichever la motor instalada declara su familia.
+**Una conexión que no registra ninguno se resuelve por familia**, exactamente como hacían todas las
+conexiones antes de que hubiera dónde registrarlo, y su descarga viene del hub como siempre. La
+primera descarga que tiene éxito escribe en esa fila el driver que usó, así que una conexión creada
+antes de que esto existiera obtiene su respuesta la primera vez que llegan sus pesos. `None` es
+legítimo y sigue siéndolo: un modelo escrito a mano que nada del catálogo ofrece no registra nada, y
+lo sirve el driver instalado que declare su familia.
 
-Un `http` la conexión graba la motor que pidió su endpoint - `http`, el construido-en
-motor que habla el contrato abajo - y resuelve por aquel y por la capacidad el endpoint
-declaró;  hay no config en esta máquina para leer.
+**Una conexión `http` registra el driver que preguntó a su endpoint** (`http`, el driver integrado
+que habla el contrato descrito abajo) y se resuelve por él y por la capacidad que declaró el
+endpoint; no hay ninguna configuración en esta máquina que leer.
 
-## Qué una conexión puede ser pedida
+## Qué se le puede pedir a una conexión
 
-Una fila de conexión dice donde unas carreras de modelo y si sus pesos son aquí. Tampoco contesta la
-cuestión una visita tiene que resolver antes de pedir: hace este modelo toma la clase de puntual I estoy a punto de
-  envía? Así que una conexión también declara qué  puede ser pedido.
+Una fila de conexión dice dónde se ejecuta un modelo y si sus pesos están aquí. Ninguno de los dos
+responde la pregunta que quien llama debe resolver *antes* de preguntar: ¿este modelo acepta el tipo
+de prompt que voy a enviar? Así que una conexión también declara qué se le puede pedir.
 
 ```json
 { "setup_state": "ready", "capabilities": ["point_suggest"], "produces": ["bbox", "polygon"], … }
 ```
 
-`produces` Junto a  nombra las formas las respuestas de modelo en — las geometrías un pre-etiquetar corrido
-contra esta conexión puede escribir — ordenada, y vacío exactamente cuándo `capabilities` es: una
-conexión nadie ha leído promete ninguna forma.  Es igual declaration el lote-scoped
-pre-informes de plan de la label, antes de cualquier lote lo angosta a qué un schema puede tomar.
+`produces`, a su lado, nombra las formas en las que responde el modelo (las geometrías que puede
+escribir una ejecución de preetiquetado contra esta conexión), ordenadas, y vacío exactamente cuando
+lo está `capabilities`: una conexión que nadie ha leído no promete ninguna forma. Es la misma
+declaración que reporta el plan de preetiquetado a nivel de lote, antes de que ningún lote la
+restrinja a lo que un esquema puede aceptar.
 
-Cada superficie lee una conexión a través de una proyección, así que un más viejo `ready` la conexión asoma las mismas
- capacidades encima REST, el CLI y MCP
-([el backfill](architecture/backend/inference.md#the-family-is-recorded-not-only-resolved)).
+Cada interfaz lee una conexión a través de una sola proyección, así que una conexión `ready` antigua
+muestra las mismas capacidades en REST, la CLI y MCP
+([el relleno retroactivo](architecture/backend/inference.md#the-family-is-recorded-not-only-resolved)).
 
-| La capacidad | Significa | Consumida por |
+| Capacidad | Significa | La consume |
 | --- | --- | --- |
-| `point_suggest` | Darme la cosa bajo estos puntos | [sugiriendo una forma de un click](#suggesting-a-shape-from-a-click), bajo |
-| `text_detect` | Encontrar todo este nombre de palabras | [pre-marcaje un job](batches.md#pre-labeling) |
-| `class_list` | Encontrar estos, fuera de las clases el modelo estuvo entrenado encima | [pre-marcaje un job](batches.md#pre-labeling), [proposals](batches.md#proposing-before-writing) |
-| `unprompted` | Respuesta sobre la imagen entera, pidió nada | [pre-marcaje un job](batches.md#pre-labeling), [proposals](batches.md#proposing-before-writing) |
-| `box_suggest` | Darme el interior de cosa cada cual de estas cajas | [perfilando lo que un detector finds](#outlining-what-a-detector-finds), bajo |
-| `text_recognize` | Leído el texto, cada pieza como región y su serie | [modelo admission](architecture/backend/model-admission.md#text-recognition-candidates) |
-| `visual_prompt` | Encontrar más como estos ejemplos | [visuales prompts](visual-prompts.md), SDK sólo |
+| `point_suggest` | Dame lo que está bajo estos puntos | [sugerir una forma a partir de un clic](#suggesting-a-shape-from-a-click), abajo |
+| `text_detect` | Encuentra todo lo que nombran estas palabras | [preetiquetar una tarea](batches.md#pre-labeling) |
+| `class_list` | Encuentra estas, entre las clases con las que se entrenó el modelo | [preetiquetar una tarea](batches.md#pre-labeling), [propuestas](batches.md#proposing-before-writing) |
+| `unprompted` | Responde sobre la imagen completa, sin que se le pida nada | [preetiquetar una tarea](batches.md#pre-labeling), [propuestas](batches.md#proposing-before-writing) |
+| `box_suggest` | Dame lo que hay dentro de cada una de estas cajas | [delinear lo que encuentra un detector](#outlining-what-a-detector-finds), abajo |
+| `text_recognize` | Lee el texto, cada fragmento como una región y su cadena | [admisión de modelos](architecture/backend/model-admission.md#text-recognition-candidates) |
+| `visual_prompt` | Encuentra más como estos ejemplos | [prompts visuales](visual-prompts.md), solo SDK |
 
-El vocabulario está cerrado y el conjunto de los modelos que contestan a él no es. Estos siete es la
-totalidad de qué una conexión puede declarar, y cada cual está consumido dónde la mesa dice. Qué
-respuesta de familias del modelo a ellos pertenece a esta instalación más que a esta release: una
-motor declara las familias  sirve, qué cada cual puede ser pedido y las formas  contesta en,
-y las motor están encontradas
-a través de una entrada-grupo de punto, así que uno alguien `pip`-instalado sirve familias este repositorio
-nunca ha oído de. Qué estos barcos de distribución sirve el SAM (SlimSAM), SAM 2 y SAM 3 familias para
-`point_suggest` (SAM y SAM 2 también para `box_suggest`, contestó sólo como polígono), el Grounding
-DINO familias para `text_detect`, y RF-DETR (`rf_detr` para
-cajas, `rf_detr.RfDetrForInstanceSegmentation` para máscaras) y D-FINOS (`d_fine`, cajas) para
-`class_list`, SigLIP 2
-(`siglip`) para `text_detect` contestados como etiquetasdeimagen entera, y OWLv2 y BÚHO-ViT (`owlv2`,
-`owlvit`) para `text_detect` contestado en cajas, y UperNet
-(`upernet.UperNetForSemanticSegmentation`) para `class_list` contestados como `semantic` máscaras, y
-RTMPose (`rtmpose`) para `box_suggest` contestados tan `keypoints` para `pose`, el cual sólo el
-[detector-y-posar pipeline](#estimating-joints-for-what-a-detector-finds) pide.
+**El vocabulario es cerrado y el conjunto de modelos que responden a él no lo es.** Estas siete son
+todo lo que puede declarar una conexión, y cada una se consume donde dice la tabla. Qué *familias de
+modelos* responden a ellas pertenece a esta instalación y no a esta versión: un driver declara las
+familias que sirve, qué se puede pedir a cada una y las formas en las que responde, y los drivers se
+encuentran mediante un grupo de entry points, así que uno que alguien haya instalado con `pip` sirve
+familias de las que este repositorio nunca ha oído. Lo que incluye esta distribución sirve las
+familias SAM (SlimSAM), SAM 2 y SAM 3 para `point_suggest` (SAM y SAM 2 también para `box_suggest`,
+respondido solo como polígono), las familias Grounding DINO para `text_detect`, y RF-DETR (`rf_detr`
+para cajas, `rf_detr.RfDetrForInstanceSegmentation` para máscaras) y D-FINE (`d_fine`, cajas) para
+`class_list`, SigLIP 2 (`siglip`) para `text_detect` respondido como tags de imagen completa, y
+OWLv2 y OWL-ViT (`owlv2`, `owlvit`) para `text_detect` respondido en cajas, y UperNet
+(`upernet.UperNetForSemanticSegmentation`) para `class_list` respondido como máscaras `semantic`, y
+RTMPose (`rtmpose`) para `box_suggest` respondido como `keypoints` para `pose`, que solo pide el
+[pipeline de detector y pose](#estimating-joints-for-what-a-detector-finds).
 
-La tarea cada cual respuestas de punto de asistencia admitido, y lo que ninguno respuestas de modelo en 0.3.1, está listado en el
-[apoyo matrix](support-matrix.md#not-supported-in-031).
+La tarea que responde cada checkpoint admitido, y lo que ningún modelo responde en 0.3.1, se listan
+en la [matriz de soporte](support-matrix.md#not-supported-in-031).
 
-Una familia declarada no es un modelo verificado. Un nombre familiar dice que qué adaptador lee un modelo
-config y cuál lo apunta puede ser pedido. No dice que un punto de asistencia particular produce
-label buenas, o que cualquier punto de asistencia de estas familias ha sido fin corrido para acabar en CI: la inferencia suites paseo los
-adaptadores con estand-en modelos y biblioteca-construyó tensores, descarga ningún peso y correr ningún pase
-de delantero real, y `facebook/sam3` también necesita el acceso pedido de su
-editor. Uno el punto de asistencia liberado de cada familia está corrido encima demanda, con los resultados en
-[inferencia Real, en demand](inference-model-reference.md#real-inference-on-demand). Para verificó los aparatos ven [Programa y
-runtimes](support-matrix.md#platforms-and-runtimes).
+**Una familia declarada no es un modelo verificado.** Un nombre de familia dice qué adaptador lee la
+configuración de un modelo y qué prompts se le pueden pedir. No dice que un checkpoint concreto
+produzca buenas etiquetas, ni que algún checkpoint de estas familias se haya ejecutado de extremo a
+extremo en CI: las suites de inferencia manejan los adaptadores con modelos simulados y tensores
+construidos por la biblioteca, no descargan pesos ni ejecutan un paso hacia adelante real, y
+`facebook/sam3` además requiere solicitar acceso a su publicador. Un checkpoint publicado de cada
+familia se ejecuta bajo demanda, con los resultados en
+[Inferencia real, bajo demanda](inference-model-reference.md#real-inference-on-demand). Para los
+dispositivos verificados, consulta [Plataformas y runtimes](support-matrix.md#platforms-and-runtimes).
 
-RF-DETR Detecta una lista fija de clases y respuestas sólo en cajas. El `rf-detr` la motor corre
-`RfDetrForObjectDetection` puntos de asistencia. Su jefa sabe la 80 COCO categorías y nada más,
-así que  está pedido con el schema  nombres de clase (`class_list`), nunca con palabras o puntos. Un
-schema la clase empareja una COCO categoría cuándo los nombres son iguales ignorando caso, con `_` y `-`
-leído como espacios: `traffic_light` y `Traffic light` tanto pedir `traffic light`.  hay no
-synonyms y ningún plural (`motorbike` y `cats` partido nada). Emparejando lee el nombre sólo,
-nunca lo que la clase significa: COCO  `mouse` es un ratón de ordenador, `keyboard` un teclado de ordenador
-y `orange` la fruta, así que un schema la clase nombrada para un animal o un color coge aquellas cajas . Si dos
-schema las clases normalizan a la misma categoría, cada caja de él va al listó primero. Unas
-tierras de label bajo el nombre de clase como el schema lo deletrea. Clases que partido nada es todavía listado en el plan es pidió
-clases, desde el plan no lee el vocabulario del modelo, pero nunca coger una label. Una
-carrera donde ninguno partidos de clase está rechazado con `UNSUPPORTED_PROMPT` en su primera imagen; nada
-está escrito. Las detecciones no son de-duplicó: el modelo está entrenado para dar uno boxea por objeto
-y río arriba aplica ninguna supresión. Dos overlapping las cajas de una clase pueden
-ambos llegan; un reviewer puede caer uno. Los puntos de asistencia de segmentación son una familia  de su propios,
-abajo, y contestar ninguna caja. Sólo el cuatro apache-2.0 medidas de detección encima están ofrecidas y
-admitió. Atto, Femto, Pico, XL y 2XL es bajo el Roboflow Licencia de Modelo de la Programa y barco en
-el `rfdetr[plus]` envase, no tan abierto Hub repositorios. Otro abierto RF-DETR repositorio de detección,
-como `Roboflow/rf-detr-base` (un `RfDetrForObjectDetection` punto de asistencia cuya carta
-declara apache-2.0), todavía puede ser escrito en como conexión bajo las reglas para cualquier modelo el
-cataloga no lista:  está asomado como Unreviewed, nadie ha leído su licencia, el
-repositorio es fetched la totalidad exceptúa pepinillo-pesos de formato, sin lista de archivo clavada o publicado
-digiere para  comprobarlo en contra, una
-revisión sin safetensors los pesos está rechazado, y su config tiene que declarar un punto de asistencia
-de detección para la motor para correrlo.
+**RF-DETR detecta una lista fija de clases y responde solo en cajas.** El driver `rf-detr` ejecuta
+checkpoints `RfDetrForObjectDetection`. Su cabeza conoce las 80 categorías de COCO y nada más, así
+que se le pregunta con los nombres de clase del esquema (`class_list`), nunca con palabras ni puntos.
+Una clase del esquema coincide con una categoría de COCO cuando los nombres son iguales sin
+distinguir mayúsculas, con `_` y `-` leídos como espacios: `traffic_light` y `Traffic light` piden
+ambas `traffic light`. No hay sinónimos ni plurales (`motorbike` y `cats` no coinciden con nada). La
+coincidencia lee solo el nombre, nunca lo que la clase significa: `mouse` en COCO es un ratón de
+computadora, `keyboard` un teclado de computadora y `orange` la fruta, así que una clase del esquema
+nombrada por un animal o un color recibe esas cajas. Si dos clases del esquema se normalizan a la
+misma categoría, todas las cajas de ella van a la que aparece primero. Una etiqueta queda bajo el
+nombre de clase tal como lo escribe el esquema. Las clases que no coinciden con nada siguen apareciendo
+entre las clases consultadas del plan, ya que el plan no lee el vocabulario del modelo, pero nunca
+reciben una etiqueta. Una ejecución en la que ninguna clase coincide se rechaza con
+`UNSUPPORTED_PROMPT` en su primera imagen; no se escribe nada. Las detecciones no se deduplican: el
+modelo está entrenado para dar una caja por objeto y el proyecto original no aplica supresión. Pueden
+llegar dos cajas superpuestas de una misma clase; un revisor puede descartar una. Los checkpoints de
+segmentación son una familia propia, descrita abajo, y no responden cajas. Solo se ofrecen y admiten
+los cuatro tamaños de detección Apache-2.0 anteriores. Atto, Femto, Pico, XL y 2XL están bajo la
+Roboflow Platform Model License y se distribuyen en el paquete `rfdetr[plus]`, no como repositorios
+abiertos del Hub. Otro repositorio abierto de detección RF-DETR, como `Roboflow/rf-detr-base` (un
+checkpoint `RfDetrForObjectDetection` cuya ficha declara Apache-2.0), todavía se puede escribir como
+conexión bajo las reglas para cualquier modelo que el catálogo no lista: se muestra como
+**Unreviewed**, nadie ha leído su licencia, el repositorio se descarga entero salvo los pesos en
+formato pickle, sin lista de archivos fijada ni digests publicados contra los cuales comprobarlo, se
+rechaza una revisión sin pesos safetensors, y su configuración debe declarar un checkpoint de
+detección para que el driver lo ejecute.
 
-RF-DETR-Seg Respuestas la misma lista de clase con una enmascara por caso. El seis
-`RfDetrForInstanceSegmentation` los puntos de asistencia encima declaran el mismo `model_type`, `rf_detr`, como los
-detectores; su familia es `rf_detr.RfDetrForInstanceSegmentation`, leído del
-`architectures` su config listas, así que una conexión a una es un segmenter antes de que es nunca cargado
-.  Contesta `segment` de un `class_list`, en `mask` sólo. Pidiendo él para `detect`, para un
-`polygon` o para un `bbox` está rechazado con `UNSUPPORTED_TASK` o `GEOMETRY_NOT_PRODUCED` antes de un
-modelo está cargado, y una conexión de detección pidió `segment` o `mask` está rechazado la misma manera.
-Ningún polígono está localizado de una máscara, porque localizando pierde agujeros y píxeles; una caja, donde uno está
-querido, es la máscara está encerrando caja, el cual COCO exporta ya escribe como cada máscara  `bbox`.
-La clase que empareja es los detectores': la misma 80 COCO categorías, la misma regla de ortografía, el mismo
-`UNSUPPORTED_PROMPT` cuándo nada empareja. Cada máscara es un caso , en la medida propia del cuadro en
-la orientación el cuadro estuvo medido en, carrera-la periodo codificada como VisionSet anotación
-de máscara. Agujeros y piezas separadas de una estancia de caso como el modelo les dibujó, y dos
-casos que overlap tanto mantener los píxeles  comparten: nada está fusionado, flattened a un
-mapa de clase o suprimió. Las máscaras son corte  donde el upsampled máscara logit es encima 0, como el río arriba
-predictor hace; uno sin píxel está caído. Los candidatos son la consulta superior -y-pares de categoría, como
-muchos como el modelo tiene consultas, con unasked las categorías excluyeron antes de que  están tomados, así que una
-consulta puede volver debajo dos pidió clases como dos label con una enmascaran.  Llegan marcador
-más alto primero, y el piso de marcador es inclusive. Un propuesto o pre-labeled la máscara está almacenada, liberado
-y exportado como cualquier otra máscara - COCO lo escribe tan RLE - y abre en las herramientas de máscara del editor.
-Esto es segmentación de caso  sólo; ningún semántico o panoptic la salida está alegada. No ofrecido:
-`Roboflow/rf-detr-seg-preview`, el cual el río arriba el envase marca deprecated, y
-`Roboflow/rf-detr-segmentation`, un unversioned repositorio cuyas archivos son el preestreno  es,
-byte para byte.
+**RF-DETR-Seg responde la misma lista de clases con una máscara por instancia.** Los seis
+checkpoints `RfDetrForInstanceSegmentation` anteriores declaran el mismo `model_type`, `rf_detr`,
+que los detectores; su familia es `rf_detr.RfDetrForInstanceSegmentation`, leída de las
+`architectures` que lista su configuración, así que una conexión a uno es un segmentador antes de
+que se cargue siquiera. Responde `segment` a partir de una `class_list`, solo en `mask`. Pedirle
+`detect`, un `polygon` o una `bbox` se rechaza con `UNSUPPORTED_TASK` o `GEOMETRY_NOT_PRODUCED`
+antes de cargar un modelo, y una conexión de detección a la que se pide `segment` o `mask` se
+rechaza del mismo modo. No se traza ningún polígono a partir de una máscara, porque el trazado
+pierde huecos y píxeles; una caja, cuando se quiere, es la caja envolvente de la máscara, que la
+exportación COCO ya escribe como la `bbox` de cada máscara. La coincidencia de clases es la de los
+detectores: las mismas 80 categorías de COCO, la misma regla de escritura, el mismo
+`UNSUPPORTED_PROMPT` cuando nada coincide. Cada máscara es una instancia, al tamaño propio de la
+imagen en la orientación en que se midió la imagen, codificada por longitud de tramos como una
+anotación de máscara de VisionSet. Los huecos y las piezas separadas de una instancia quedan como
+los dibujó el modelo, y dos instancias que se superponen conservan ambas los píxeles que comparten:
+nada se fusiona, se aplana en un mapa de clases ni se suprime. Las máscaras se cortan donde el logit
+de máscara ampliado está por encima de 0, como hace el predictor original; una sin ningún píxel se
+descarta. Los candidatos son los mejores pares consulta-categoría, tantos como consultas tiene el
+modelo, con las categorías no pedidas excluidas antes de tomarlos, así que una consulta puede volver
+bajo dos clases pedidas como dos etiquetas con una sola máscara. Llegan ordenadas de mayor a menor
+puntuación, y el mínimo de puntuación es inclusivo. Una máscara propuesta o preetiquetada se
+almacena, se publica en releases y se exporta como cualquier otra máscara (COCO la escribe como
+RLE), y se abre en las herramientas de máscara del editor. Esto es solo segmentación de instancias;
+no se afirma ninguna salida semántica ni panóptica. No se ofrecen: `Roboflow/rf-detr-seg-preview`,
+que el paquete original marca como obsoleto, y `Roboflow/rf-detr-segmentation`, un repositorio sin
+versión cuyos archivos son los del preview, byte por byte.
 
-D-FINO detecta la misma manera, de la COCO-puntos de asistencia únicos sólo. El `dfine` la motor corre
-`DFineForObjectDetection` puntos de asistencia, familiares `d_fine`, y contesta `detect` de un `class_list`
-en `bbox` sólo; palabras, puntos, ningún puntuales, otra tarea u otra forma están rechazadas antes de un
-modelo está cargado, exactamente en cuanto a RF-DETR. La clase que empareja, el enmascaramiento de unasked las clases antes de las
-candidatas superiores están tomadas, el por-axiales scaling y la ausencia de supresión es RF-DETR es: el
-procesador (`RTDetrImageProcessor`) calabazas cada cuadro a 640 por 640 sin mantener su
-aspecto, el modelo puntúa cada consulta y clase con un sigmoideo, la copa 300 pares están mantenidos y
-cada caja es scaled atrás por los cota y ancho propios del cuadro. En fotografías reales las cajas
-transformadores iguales' propios `post_process_object_detection` hasta dentro 3.1e-5 px. Un asuntos
-de diferencia a un schema: el publicó las jefas son la 80 COCO clases  en 80 hueco contiguas, sin
- `N/A` hueco, pero seis de ellos están deletreados la manera más vieja  - `motorbike`, `aeroplane`, `sofa`,
-`pottedplant`, `diningtable` y `tvmonitor` donde RF-DETR dice `motorcycle`, `airplane`,
-`couch`, `potted plant`, `dining table` y `tv`. Emparejando es por nombre, sin synonyms, así que un
-schema clase `couch` coge ningún D-caja FINA y `motorbike` hace; `DiningTable` partidos
-`diningtable`, pero `dining_table`  no. Ofrecido y admitió: la cuatro COCO-puntos de asistencia únicos
-en la mesa encima. No ofrecido: cada `ustc-community/dfine-*-obj365` y `*-obj2coco`
-repositorio, cuyo Objects365 apellido el río arriba maintainers dice no es comercialmente aclarado,
-y `ustc-community/dfine-nano-coco`, el cual estuvo publicado más tarde con una archivo de procesador diferente
-y no ha sido revisado. Segmentación, pose y orientó las cajas no son ofrecidas.
+**D-FINE detecta del mismo modo, solo a partir de los checkpoints solo COCO.** El driver `dfine`
+ejecuta checkpoints `DFineForObjectDetection`, familia `d_fine`, y responde `detect` a partir de una
+`class_list` solo en `bbox`; palabras, puntos, ningún prompt, otra tarea u otra forma se rechazan
+antes de cargar un modelo, exactamente como en RF-DETR. La coincidencia de clases, el enmascarado de
+las clases no pedidas antes de tomar los mejores candidatos, el escalado por eje y la ausencia de
+supresión son los de RF-DETR: el procesador (`RTDetrImageProcessor`) comprime cada imagen a 640 por
+640 sin conservar su relación de aspecto, el modelo puntúa cada consulta y clase con una sigmoide, se
+conservan los 300 mejores pares y cada caja se vuelve a escalar por el ancho y alto propios de la
+imagen. En fotografías reales, las cajas igualan las del propio `post_process_object_detection` de
+transformers con una diferencia máxima de 3.1e-5 px. Una diferencia importa para un esquema: las
+cabezas publicadas son las 80 clases de COCO en 80 posiciones contiguas, sin posición `N/A`, pero
+seis de ellas se escriben a la manera antigua: `motorbike`, `aeroplane`, `sofa`, `pottedplant`,
+`diningtable` y `tvmonitor` donde RF-DETR dice `motorcycle`, `airplane`, `couch`, `potted plant`,
+`dining table` y `tv`. La coincidencia es por nombre, sin sinónimos, así que una clase `couch` del
+esquema no recibe ninguna caja de D-FINE y `motorbike` sí; `DiningTable` coincide con `diningtable`,
+pero `dining_table` no. Ofrecidos y admitidos: los cuatro checkpoints solo COCO de la tabla anterior.
+No se ofrecen: ningún repositorio `ustc-community/dfine-*-obj365` ni `*-obj2coco`, cuyo linaje de
+Objects365 los mantenedores originales dicen que no está autorizado para uso comercial, ni
+`ustc-community/dfine-nano-coco`, que se publicó más tarde con un archivo de procesador distinto y no
+se ha revisado. No se ofrecen segmentación, pose ni cajas orientadas.
 
-D-FINO  no corrido en el navegador. Un ONNX la exportación del punto de asistencia pequeño estuvo probada encima
-2026-12-06 con linterna 2.15.0, transformadores 5.26.0 y onnxruntime 1.29.0 (el alfiler de navegador):
-el default `torch.onnx.export` (`dynamo=True`) falla, porque el programa exportado aguanta un
-`aten._is_all_true` nodo sin ONNX traducción; el TorchScript exportador (`dynamo=False`,
-opset 18) escribe un 41.5 MB graph que onnxruntime en CPU carreras dentro 2.4e-4 de PyTorch en el
-logits y 1.4e-5 en las cajas, con la misma copa diez consulta-y-pares de clase, en un fijos 640 por
-640 entrada. `onnx-community/dfine_s_coco-ONNX` (`a3cf0314`) Existe, convertido para Transformers.js
-de un nombre más temprano del repositorio pequeño, sin licencia en su carta; no es admitido.
-Tampoco graph está alambrado al navegador runtime, tiene un navegador manifiesta o ha corrido en un navegador:
-ejecución de navegador de D-FINO no es implementado.
+D-FINE no se ejecuta en el navegador. El 2026-12-06 se probó una exportación ONNX del checkpoint
+small con torch 2.15.0, transformers 5.26.0 y onnxruntime 1.29.0 (la versión fijada del navegador):
+el `torch.onnx.export` por defecto (`dynamo=True`) falla, porque el programa exportado contiene un
+nodo `aten._is_all_true` sin traducción a ONNX; el exportador de TorchScript (`dynamo=False`, opset
+18) escribe un grafo de 41.5 MB que onnxruntime en CPU ejecuta con una diferencia máxima respecto de
+PyTorch de 2.4e-4 en los logits y 1.4e-5 en las cajas, con los mismos diez mejores pares
+consulta-clase, a una entrada fija de 640 por 640. Existe `onnx-community/dfine_s_coco-ONNX`
+(`a3cf0314`), convertido para Transformers.js a partir de un nombre anterior del repositorio small,
+sin licencia en su ficha; no está admitido. Ninguno de los dos grafos está conectado al runtime del
+navegador, tiene un manifiesto de navegador ni se ha ejecutado en un navegador: la ejecución de
+D-FINE en el navegador no está implementada.
 
-SigLIP 2 etiquetas imágenes enteras de los nombres de clase, el cero disparó. El `siglip` la motor corre
-SigLIP 2 imagen-el texto dual encoders.  Está pedido con palabras (`text_detect`) para el `classify` tarea
-y respuestas sólo en `classification_tag`: una etiqueta por clase  juzga presente, nunca una región.
-Pidiendo él para `detect` o `segment`, o para cualquier otra forma, está rechazado con `UNSUPPORTED_TASK`
-o `GEOMETRY_NOT_PRODUCED`, y una lista de clase, puntos o no puntuales con `UNSUPPORTED_PROMPT`,
-antes de un modelo está cargado. Cada nombre de clase está leído como la frase `this is a photo of
-{class}.`, más bajo-cased, con *`_` y *`-` leído como espacios, y tokenized a exactamente 64 tokens, tan
-SigLIP 2 estuvo entrenado. La clase nombra aquello lee igual, difiriendo sólo en caso, `_`, `-` o
-espaciando (`traffic_light` y `traffic light`), sería uno puntual, y ninguna respuesta podría decir qué
-clase  significó, así que un pre-etiquetar corrido pide ninguno de ellos: cada cual queda fuera del plan como
-`name_collision`, con `conflicts_with` nombrando el otros, y un schema en qué cada
-askable clase collides está rechazado con `SCHEMA_HAS_NO_DETECTABLE_CLASS`. Les rebautiza aparte a etiqueta
-les. La plantilla es el  los ejemplos de Google y el
-`transformers` uso de tubería, y  es el único un: encima seis COCO fotografía  crió el marcador de la clase
-derecha sobre el bare nombre encima cinco (un oso 0.19 a 0.41, un signo de parón 0.89 a 0.96, una cama
-0.007 a 0.019) y dejó cada clase incorrecta abajo 0.002. El marcador no es una probabilidad. Cada
-clase está puntuada en su propio, `sigmoid(exp(t) * cos(image, text) + b)` con el punto de asistencia  propio `t`
-y `b`, y que crudo sigmoideo es la etiqueta  `confidence`. Nada calibra él para una lista
-de clase arbitraria, y el sesgo del punto de asistencia es conservador: las respuestas derechas en fotografías reales puntuaron
-anywhere de 0.002 a 0.96, así que un piso que trajes un detector cae la mayoría de ellos. Una petición puede
-ser multi-label - cada clase en o por encima del piso, el default - o solo-label - como máximo una
-etiqueta, la clase quepuntúasuperior, sólo si  logra el piso, los lazos a la clase listaron primero; cada
-pre-etiquetar lanzador y la propuesta lo toma tan `label_policy` (`--label-policy` en la línea de orden).
-La póliza es una riña de carrera  y no es almacenado con las label. Revisándoles en el editor
-por tanto tiene sus label propias por elección de imagen, hecho en tiempo de reseña, empezando en multi-label en
-cada trabajo, e independiente de la carrera es;
-La reseña asoma el mismo marcador crudo, etiquetado como no una probabilidad, y su umbraldemarcador bajo
-(0.50 por default) es una ayuda de lectura, no un corte calibrado — ve
-[el annotator](ui/annotator.md#reviewing-model-labels).
-Un corrido que sólo clasifica y nombra no `minimum_confidence` aplica `0.001` en vez del
-detector default de `0.35`: en las mismas seis fotografías cada clase derecha puntuada entre 0.0024
-y 0.96 y ninguna clase que ninguno de ellos asoma encima 3.9e-5; `0.001` sienta bajo la respuesta derecha más baja
-y por encima de cada clase ausente.  Es un punto de partida  para este punto de asistencia, no una calibración, y
-retirar no es medido. Sólo `google/siglip2-base-patch16-224` en 224 px está curated. Su `model_type`, `siglip`, es también SigLIP 1 es y que de afinado
-`SiglipForImageClassification` jefas, y SigLIP 2 declara no `architectures` para  decirles
-aparte, así que una conexión a cualquiera de ellos lee tan `siglip`; la carga rechaza uno cuyo config nombres
-una arquitectura otro que `SiglipModel`, o cuyo tokenizer no es SigLIP 2  Gemma tokenizer,
-con `INFERENCE_CONNECTION_NOT_RUNNABLE`.
+**SigLIP 2 etiqueta imágenes completas a partir de los nombres de clase, zero shot.** El driver
+`siglip` ejecuta codificadores duales imagen-texto SigLIP 2. Se le pregunta con palabras
+(`text_detect`) para la tarea `classify` y responde solo en `classification_tag`: un tag por cada
+clase que juzga presente, nunca una región. Pedirle `detect` o `segment`, o cualquier otra forma, se
+rechaza con `UNSUPPORTED_TASK` o `GEOMETRY_NOT_PRODUCED`, y una lista de clases, puntos o ningún
+prompt con `UNSUPPORTED_PROMPT`, antes de cargar un modelo. Cada nombre de clase se lee como la
+frase `this is a photo of {class}.`, en minúsculas, con `_` y `-` leídos como espacios, y se
+tokeniza a exactamente 64 tokens, como se entrenó SigLIP 2. Los nombres de clase que se leen igual y
+difieren solo en mayúsculas, `_`, `-` o espaciado (`traffic_light` y `traffic light`) serían un solo
+prompt, y ninguna respuesta podría decir a qué clase se refiere, así que una ejecución de
+preetiquetado no pide ninguna de ellas: cada una queda fuera del plan como `name_collision`, con
+`conflicts_with` nombrando a las otras, y un esquema en el que todas las clases consultables
+colisionan se rechaza con `SCHEMA_HAS_NO_DETECTABLE_CLASS`. Renómbralas para distinguirlas y poder
+etiquetarlas. La plantilla es la que usan los ejemplos de Google y el pipeline de `transformers`, y
+es la única: en seis fotografías de COCO elevó la puntuación de la clase correcta respecto del
+nombre a secas en cinco de ellas (un oso de 0.19 a 0.41, una señal de alto de 0.89 a 0.96, una cama
+de 0.007 a 0.019) y dejó todas las clases erróneas por debajo de 0.002. **La puntuación no es una
+probabilidad.** Cada clase se puntúa por separado, `sigmoid(exp(t) * cos(image, text) + b)` con la
+`t` y la `b` propias del checkpoint, y esa sigmoide en bruto es la `confidence` del tag. Nada la
+calibra para una lista de clases arbitraria, y el sesgo del checkpoint es conservador: las
+respuestas correctas en fotografías reales puntuaron entre 0.002 y 0.96, así que un mínimo que le
+sirve a un detector descarta la mayoría. Una solicitud puede ser multietiqueta (todas las clases en
+el mínimo o por encima, el valor por defecto) o de etiqueta única (como máximo un tag, la clase con
+mayor puntuación, solo si alcanza el mínimo; los empates se resuelven a favor de la clase listada
+primero); cada lanzamiento de preetiquetado y cada propuesta lo recibe como `label_policy`
+(`--label-policy` en la línea de comandos). La política es un argumento de la ejecución y no se
+almacena con las etiquetas. Por eso, su revisión en el editor tiene su propia opción *Labels per
+image*, que se elige al revisar, empieza en multietiqueta en cada tarea y es independiente de la de
+la ejecución; la revisión muestra la misma puntuación en bruto, con la indicación de que no es una
+probabilidad, y su umbral de puntuación baja (0.50 por defecto) es una ayuda de lectura, no un corte
+calibrado; consulta [el editor de anotaciones](ui/annotator.md#reviewing-model-labels). Una
+ejecución que solo clasifica y no indica `minimum_confidence` aplica `0.001` en lugar del valor por
+defecto del detector, `0.35`: en las mismas seis fotografías, todas las clases correctas puntuaron
+entre 0.0024 y 0.96 y ninguna clase ausente de todas ellas superó 3.9e-5; `0.001` queda por debajo
+de la respuesta correcta más baja y por encima de todas las clases ausentes. Es un punto de partida
+para este checkpoint, no una calibración, y el recall no se ha medido. Solo está curado
+`google/siglip2-base-patch16-224` a 224 px. Su `model_type`, `siglip`, es también el de SigLIP 1 y
+el de las cabezas `SiglipForImageClassification` ajustadas, y SigLIP 2 no declara `architectures`
+que permitan distinguirlos, así que una conexión a cualquiera de ellos se lee como `siglip`; la
+carga rechaza uno cuya configuración nombre una arquitectura distinta de `SiglipModel`, o cuyo
+tokenizer no sea el tokenizer Gemma de SigLIP 2, con `INFERENCE_CONNECTION_NOT_RUNNABLE`.
 
-OWLv2 Y BÚHO-ViT encontrar lo que nombre de palabras, en cajas. El `owl` la motor corre OWLv2
-(`owlv2`) y BÚHO-ViT (`owlvit`) detectores, dos familias con su poste propio-procesando. Cada cual está
-pedido con palabras (`text_detect`) para `detect` y respuestas sólo en `bbox`; pidiendo `segment`,
-`classify` o cualquiera otra tarea, para otra forma, o con una lista de clase, puntos o no puntuales está
-rechazado antes de un modelo está cargado. Cada nombre de clase es su consulta de texto propia , leído más bajo-cased con
-`_` y `-` como espacios y no plantilla puntual, y cada respuestas de caja debajo el consulta
- puntúa más alto, así que una label es siempre exactamente una clase pidió, nunca dos corrido junto. Nombres
-que difiere sólo en el caso está pedido una vez, bajo la primera ortografía; dos nombres diferentes que
-leería como el mismo texto (`traffic_light` y `traffic light`) está rechazado con
-`UNSUPPORTED_PROMPT` más que fusionado, y así que es un nombre más largo que el 16 tokens el texto del BÚHO
-encoder lee, inicio y acabar incluido, el cual está rechazado una vez el tokenizer es cargado y antes de
-los pesos son, nunca cortados cortos. El marcador es la consulta   sigmoideo, el piso es inclusive, y
-overlapping las cajas están suprimidas a través de clases en cuanto a Grounding DINO. Un nombre el cuadro no
-asoma marcadores abajo y coge ninguna caja. Los marcadores corren más bajos que Grounding DINO es: encima COCO
-fotografía OWLv2  las respuestas derechas puntuadas 0.37 a 0.73 y BÚHO-ViT  0.16 a 0.64, con una copa abajo
-0.1, así que el default piso de `0.35` gotas mucho BÚHO-ViT cajas; más bajo lo, como las carreras abajo hicieron con `0.2`. OWLv2 Tampones
-el cuadro a una plaza en el inferior y derecho antes de resizing, así que sus cajas son scaled por el
-lado más largo y clipped al cuadro; BÚHO-ViT resizes sin acolchar, así que cada balanza axial por
-su lado propio. Imagen-guiado (un-disparado) la detección no es ofrecida. `google/owlvit-large-patch14` Es
-apache-2.0 pero publica sólo `pytorch_model.bin`, el cual safetensors-único cargando residuos, así que
-no es ofrecido; escrito en como conexión, su descarga está rechazada con
-`INFERENCE_SECURITY_RESTRICTED`.
+**OWLv2 y OWL-ViT encuentran lo que nombran las palabras, en cajas.** El driver `owl` ejecuta
+detectores OWLv2 (`owlv2`) y OWL-ViT (`owlvit`), dos familias con su propio posprocesamiento. A cada
+uno se le pregunta con palabras (`text_detect`) para `detect` y responde solo en `bbox`; pedir
+`segment`, `classify` o cualquier otra tarea, otra forma, o usar una lista de clases, puntos o
+ningún prompt se rechaza antes de cargar un modelo. Cada nombre de clase es su propia consulta de
+texto, leída en minúsculas con `_` y `-` como espacios y sin plantilla de prompt, y cada caja
+responde bajo la única consulta en la que más puntúa, así que una etiqueta es siempre exactamente
+una clase pedida, nunca dos juntas. Los nombres que difieren solo en mayúsculas se piden una vez,
+con la primera escritura; dos nombres distintos que se leerían como el mismo texto (`traffic_light`
+y `traffic light`) se rechazan con `UNSUPPORTED_PROMPT` en lugar de fusionarse, y también un nombre
+más largo que los 16 tokens que lee el codificador de texto de OWL, incluidos el inicial y el final,
+que se rechaza una vez cargado el tokenizer y antes de cargar los pesos, nunca se recorta. La
+puntuación es la sigmoide de la consulta, el mínimo es inclusivo y las cajas superpuestas se
+suprimen entre clases como en Grounding DINO. Un nombre que la imagen no muestra puntúa bajo y no
+recibe caja. **Las puntuaciones son más bajas que las de Grounding DINO**: en fotografías de COCO,
+las respuestas correctas de OWLv2 puntuaron de 0.37 a 0.73 y las de OWL-ViT de 0.16 a 0.64, con una
+taza por debajo de 0.1, así que el mínimo por defecto de `0.35` descarta muchas cajas de OWL-ViT;
+bájalo, como hicieron las ejecuciones siguientes con `0.2`. OWLv2 rellena la imagen hasta un
+cuadrado por abajo y por la derecha antes de redimensionar, así que sus cajas se escalan por el lado
+más largo y se recortan a la imagen; OWL-ViT redimensiona sin relleno, así que cada eje se escala
+por su propio lado. No se ofrece la detección guiada por imagen (one-shot).
+`google/owlvit-large-patch14` es Apache-2.0 pero publica solo `pytorch_model.bin`, que la carga
+exclusiva de safetensors rechaza, así que no se ofrece; escrito como conexión, su descarga se
+rechaza con `INFERENCE_SECURITY_RESTRICTED`.
 
-UperNet ConvNeXt label cada píxel con una clase: segmentación semántica. El `upernet`
-la motor corre `UperNetForSemanticSegmentation` puntos de asistencia, familiares
-`upernet.UperNetForSemanticSegmentation`. El dos comisarió unos estuvieron entrenados en ADE20K  150 categorías
-de escena (`wall`, `floor`, `person`, `television receiver`, ...).  Está pedido con el schema
-nombres de clase (`class_list`) para `semantic` y respuestas sólo en `mask`. Pidiendo él para `segment`,
-`detect` o `classify`, para un `polygon` o un `bbox`, o con palabras, puntos o no puntuales está rechazado
-con `UNSUPPORTED_TASK`, `GEOMETRY_NOT_PRODUCED` o `UNSUPPORTED_PROMPT` antes de un modelo está cargado.
+**UperNet ConvNeXt etiqueta cada píxel con una clase: segmentación semántica.** El driver `upernet`
+ejecuta checkpoints `UperNetForSemanticSegmentation`, familia
+`upernet.UperNetForSemanticSegmentation`. Los dos curados se entrenaron con las 150 categorías de
+escena de ADE20K (`wall`, `floor`, `person`, `television receiver`, ...). Se le pregunta con los
+nombres de clase del esquema (`class_list`) para `semantic` y responde solo en `mask`. Pedirle
+`segment`, `detect` o `classify`, un `polygon` o una `bbox`, o usar palabras, puntos o ningún prompt
+se rechaza con `UNSUPPORTED_TASK`, `GEOMETRY_NOT_PRODUCED` o `UNSUPPORTED_PROMPT` antes de cargar un
+modelo.
 
-- Mapeo de clase. Los nombres de una categoría son su label y, donde las comas de controles de la label
-  (`building, edifice`), cada parte. Un schema la clase alega cada categoría uno de de quién nombres equals
-  lo ignorando caso, con `_` y `-` leído como espacios: `television_receiver` pide `television
-  receiver`.  hay no otro synonyms y ningún plural. Uno schema la clase puede alegar varias
-  categorías, y sus píxeles acaecen uno enmascara. Una categoría dos schema las clases alegarían va al
-   listó primero. Unas tierras de label bajo el nombre de clase como el schema lo deletrea. Una carrera donde ninguno
-  partidos de clase está rechazado con `UNSUPPORTED_PROMPT` una vez las label del modelo están leídas. El comisarió
-  puntos de asistencia' las label son nombres solos ; ninguno aguanta una coma.
-- Propiedad de píxel. El argmax atropella todo 150 categorías, nunca sólo el pedidos unos. Un píxel
-  cuya categoría superior ningún schema reclamaciones de clase se queda unlabeled. Nunca es entregado al próximo-clase
-  pedida mejor, y ninguna clase está inventada para él. ADE20K  la jefa tiene no categoría de fondo, tan
-  "unlabeled" aquí siempre significa "una categoría el schema no pidió". Máscaras nunca overlap, y
-  cada clase coge como máximo una enmascara por cuadro. Ningún caso está dicho aparte, y ningún polígono o la caja está
-  derivado.
-- Resolución. El modelo  logits es resized bilinearly a los ancho y cota propios del cuadro,
-  en la orientación el cuadro estuvo medido en, y el argmax está tomado allí. Las label nunca son
-  upsampled. Esto es el `transformers` poste semántico-procesando, hecho en bandas de filas. Un
-  4032 x 3024 cuadro tomó 0.5 s tibio en un GPU en una cumbre de 882 MiB. El
-  poste propio de la biblioteca-procesando pedido un 6.8 GiB asignación para el mismo cuadro y falló.
-- Confianza. La confianza de una máscara es el malo, sobre sus píxeles, del softmax probabilidad de
-  la categoría superior de cada píxel. Una máscara bajo el piso está caída, y sus píxeles se quedan unlabeled.
-  Las máscaras llegan en schema orden.
-- Reseña y exportación. Un propuesto o pre-labeled la máscara está almacenada, corregido, liberado y exportado
-  como cualquier otra máscara. El provenance tarea de récords `semantic` y apuntar `class_list`. `segmentation-png`
-  Escribe el mapa de clase con ids 1 arriba en schema orden y 0 para de fondo. Un unlabeled el píxel
-  está escrito como 0, así que  es indistinguishable de de fondo, y el descriptor  `ignore` lista
-Es siempre vacío: VisionSet tiene ningún ignorar label para escribir. El editor y ruta de actualización de la anotación no
-  aplican propiedad exclusiva. Una máscara corregida que overlaps otra clase es está mantenido tan dibujado.
-  Encima exportar el más bajo id toma el disputó píxeles, y el descriptor les cuenta debajo
-  `visionset.overlaps`.
+- **Correspondencia de clases.** Los nombres de una categoría son su etiqueta y, cuando la etiqueta
+  contiene comas (`building, edifice`), cada parte. Una clase del esquema reclama toda categoría que
+  tenga un nombre igual al suyo sin distinguir mayúsculas, con `_` y `-` leídos como espacios:
+  `television_receiver` pide `television receiver`. No hay otros sinónimos ni plurales. Una clase
+  del esquema puede reclamar varias categorías, y sus píxeles forman una sola máscara. Una categoría
+  que reclamarían dos clases del esquema va a la que aparece primero. Una etiqueta queda bajo el
+  nombre de clase tal como lo escribe el esquema. Una ejecución en la que ninguna clase coincide se
+  rechaza con `UNSUPPORTED_PROMPT` una vez leídas las etiquetas del modelo. Las etiquetas de los
+  checkpoints curados son nombres simples; ninguna contiene una coma.
+- **Propiedad de los píxeles.** El argmax se aplica sobre las 150 categorías, nunca solo sobre las
+  pedidas. Un píxel cuya categoría principal ninguna clase del esquema reclama queda sin etiquetar.
+  Nunca se entrega a la siguiente mejor clase pedida, y no se inventa ninguna clase para él. La
+  cabeza de ADE20K no tiene categoría de fondo, así que aquí "sin etiquetar" significa siempre "una
+  categoría que el esquema no pidió". Las máscaras nunca se superponen, y cada clase recibe como
+  máximo una máscara por imagen. No se distingue ninguna instancia, ni se deriva ningún polígono ni
+  caja.
+- **Resolución.** Los logits del modelo se redimensionan bilinealmente a la altura y el ancho propios
+  de la imagen, en la orientación en que se midió la imagen, y el argmax se toma allí. Las etiquetas
+  nunca se sobremuestrean. Este es el posprocesamiento semántico de `transformers`, hecho por bandas
+  de filas. Una imagen de 4032 x 3024 tardó 0.5 s en caliente en una GPU con un pico de 882 MiB. El
+  posprocesamiento propio de la biblioteca pidió una asignación de 6.8 GiB para la misma imagen y
+  falló.
+- **Confianza.** La confianza de una máscara es la media, sobre sus píxeles, de la probabilidad
+  softmax de la categoría principal de cada píxel. Una máscara por debajo del mínimo se descarta, y
+  sus píxeles quedan sin etiquetar. Las máscaras llegan en el orden del esquema.
+- **Revisión y exportación.** Una máscara propuesta o preetiquetada se almacena, corrige, publica en
+  releases y exporta como cualquier otra máscara. La procedencia registra la tarea `semantic` y el
+  prompt `class_list`. `segmentation-png` escribe el mapa de clases con ID de 1 en adelante en el
+  orden del esquema y 0 para el fondo. Un píxel sin etiquetar se escribe como 0, así que no se
+  distingue del fondo, y la lista `ignore` del descriptor siempre está vacía: VisionSet no tiene
+  ninguna etiqueta de ignorar que escribir. El editor y la ruta de actualización de anotaciones no
+  imponen propiedad exclusiva. Una máscara corregida que se superpone con la de otra clase se
+  conserva tal como se dibujó. Al exportar, el ID menor se queda con los píxeles en disputa, y el
+  descriptor los cuenta en `visionset.overlaps`.
 
-Sólo el minúsculo y medidas de base publican `model.safetensors`; `upernet-convnext-small` y `-large`
-publica sólo `pytorch_model.bin` y no es ofrecido. SegFormer Y Mask2Former los puntos de asistencia no son
-ofrecidos tampoco; [modelo admission](architecture/backend/model-admission.md#semantic-segmentation-candidates)
-dice por qué, y su [Mask2Former review](architecture/backend/model-admission.md#mask2former-candidates)
-portadas el caso y panoptic variantes también: ningún panoptic la tarea está ofrecida.
-El [RF-DETR Keypoint Preestreno review](architecture/backend/model-admission.md#rf-detr-keypoint-preview-candidate)
-récords por qué aquel punto de asistencia no ofrece ninguna pose o persona-tarea de cajas tampoco.
+Solo los tamaños tiny y base publican `model.safetensors`; `upernet-convnext-small` y `-large`
+publican solo `pytorch_model.bin` y no se ofrecen. Tampoco se ofrecen checkpoints de SegFormer ni de
+Mask2Former; [admisión de modelos](architecture/backend/model-admission.md#semantic-segmentation-candidates)
+explica por qué, y su [revisión de Mask2Former](architecture/backend/model-admission.md#mask2former-candidates)
+cubre también las variantes de instancias y panópticas: no se ofrece ninguna tarea panóptica.
+La [revisión de RF-DETR Keypoint Preview](architecture/backend/model-admission.md#rf-detr-keypoint-preview-candidate)
+registra por qué ese checkpoint tampoco ofrece ninguna tarea de pose ni de caja de persona.
 
-Leído del modelo, nunca de su nombre. El valor proviene el `model_type` el
-descargado config declara - cualificado por uno de su declarado `architectures` donde una motor
-instalada sirve una jefa sola de aquel tipo, tan RF-DETR-Seg y UperNet es - el mismo hecho que decide qué
-adaptador lo corre, así que un modelo que
-carreras y un modelo que declara es la misma lista. Emparejando en un modelo id contestaría confiadamente
-para cada modelo esta build nunca ha oído de, y el wrongness  sólo superficie como la negativa
-profunda en una petición.
+**Se lee del modelo, nunca de su nombre.** El valor viene del `model_type` que declara la
+configuración descargada (calificado por una de sus `architectures` declaradas cuando un driver
+instalado sirve una sola cabeza de ese tipo, como ocurre con RF-DETR-Seg y UperNet), el mismo dato
+que decide qué adaptador lo ejecuta, así que los modelos que se ejecutan y los que declaran son la
+misma lista. Comparar por ID de modelo respondería con seguridad sobre cada modelo del que esta build
+nunca ha oído, y el error solo saldría a la luz como un rechazo en lo profundo de una solicitud.
 
-Vacío significa nada está sabido todavía, el cual pasa cuatro maneras: los pesos nunca fueron fetched, así que
-nada ha leído un config; el config declarado ningún tipo de modelo;  declaró uno ninguna motor instalada
-sirve; o  es un `http` conexión nadie ha pedido todavía - ver [Pidiendo un endpoint qué él
-answers](#asking-an-endpoint-what-it-answers). Vacío no es una negativa - el servidor todavía juzga
-cada petición en su propio.  Dice sólo que ninguna herramienta puede confiar en esta conexión.
+**Vacío significa que todavía no se sabe nada**, lo que ocurre de cuatro maneras: los pesos nunca se
+descargaron, así que nada ha leído una configuración; la configuración no declaró ningún tipo de
+modelo; declaró uno que ningún driver instalado sirve; o es una conexión `http` a la que nadie ha
+preguntado aún (consulta [Preguntar a un endpoint qué responde](#asking-an-endpoint-what-it-answers)).
+Vacío no es un rechazo: el servidor sigue juzgando cada solicitud por sí misma. Solo dice que ninguna
+herramienta puede confiar en esta conexión.
 
-Está grabado cuándo los pesos llegar - o, para un `http` conexión, cuándo su endpoint está
-pedido - porque aquello es el primer momento   es knowable sin lograr una red. Editando una
-conexión para señalar en otro modelo o revisión, donde aquello es todavía dejado, lo aclara otra vez -
-nada ha leído el nuevo un, y un stale la respuesta lee exactamente como un fresco un: ve [Qué
-modelo unos nombres de conexión está fijado una vez él está puesto
-up](#which-model-a-connection-names-is-fixed-once-it-is-set-up). Una conexión creada antes de este embarcado adquiere
-su respuesta el primer tiempo algo lo lee, de archivos ya en vuestro disco.
+**Se registra cuando llegan los pesos** (o, para una conexión `http`, cuando se pregunta a su
+endpoint), porque es el primer momento en que se puede saber sin acceder a una red. Editar una
+conexión para apuntar a otro modelo o revisión, donde aún se permite, vuelve a borrarlo: nada ha
+leído el nuevo, y una respuesta obsoleta se lee exactamente como una reciente; consulta
+[El modelo que nombra una conexión queda fijo una vez
+configurada](#which-model-a-connection-names-is-fixed-once-it-is-set-up). Una conexión creada antes
+de que esto se publicara obtiene su respuesta la primera vez que algo la lee, a partir de archivos
+que ya están en tu disco.
 
-## Pidiendo un endpoint qué  contesta
+## Preguntar a un endpoint qué responde
 
-Las capacidades de una conexión local están leídas fuera de su descargados config. Un `http` conexión
-tiene que ser pedido: sus carreras de modelo en otro lugar, y este workspace nunca lo carga. El
-`test_endpoint` acción  el pidiendo - una petición a la conexión  `endpoint_url` - y
-graba qué volvió: qué el endpoint declarado acaece la fila  `offers`, `capabilities`
-y `produces`, y `provider_id` récords la motor que pedido (`http`, a no ser que la fila ya nombró otro).
-Hasta entonces un `http` la conexión declara nada - su fila en la página de Modelos lleva ninguna
-placa de capacidad y respuestas sólo el Todo chip - y está rechazado con
+Las capacidades de una conexión local se leen de su configuración descargada. Las de una conexión
+`http` hay que **preguntarlas**: su modelo se ejecuta en otra parte, y este workspace nunca lo carga.
+La acción `test_endpoint` hace la pregunta (una solicitud a la `endpoint_url` de la conexión) y
+registra lo que volvió: lo que declaró el endpoint pasa a ser `offers`, `capabilities` y `produces`
+de la fila, y `provider_id` registra el driver que preguntó (`http`, salvo que la fila ya nombrara
+otro). Hasta entonces, una conexión `http` no declara nada (su fila en la página Models no lleva
+insignia de capacidad y solo responde al chip **All**), y se rechaza con
 `INFERENCE_CONNECTION_NOT_SET_UP` nombrando `test_endpoint`.
 
-Pidiendo otra vez re-pide y overwrites. Señalando la conexión en un diferente endpoint olvida la
-respuesta anterior, en el mismo razonando un modelo movido olvida su familia: qué el viejo endpoint
-declarado dice nada sobre el nuevo un.
+Preguntar de nuevo vuelve a consultar y sobrescribe. Apuntar la conexión a otro endpoint olvida la
+respuesta anterior, por el mismo razonamiento con que un modelo movido olvida su familia: lo que
+declaró el endpoint anterior no dice nada sobre el nuevo.
 
- Es también el reachability prueba. Un endpoint que no puede ser logrado, no contesta en tiempo,
-contesta un estado exterior 2xx, o las respuestas fuera del contrato es `INFERENCE_ENDPOINT_UNAVAILABLE` -
-un 502, porque la petición era bien y este programa es bien y el otro fin no contestó -
-y el mensaje nombra el endpoint y qué pasado. Nada está grabado entonces.
+También es la prueba de accesibilidad. Un endpoint al que no se puede llegar, que no responde a
+tiempo, que responde un estado fuera de 2xx o que responde fuera del contrato es
+`INFERENCE_ENDPOINT_UNAVAILABLE` (un 502, porque la solicitud estaba bien y este programa está bien y
+el otro extremo no respondió), y el mensaje nombra el endpoint y lo que ocurrió. En ese caso no se
+registra nada.
 
-Encima HTTP  es `POST /inference/connections/{id}/test-endpoint`, contestando `200` con la
-conexión. En una terminal, `visionset inference test-endpoint NAME_OR_ID`. Sobre MCP,
-`test_inference_connection`. Una conexión local está rechazada por todo tres con
-`INFERENCE_CONNECTION_NOT_TESTABLE`:  hay no endpoint para pedir.
+Por HTTP es `POST /inference/connections/{id}/test-endpoint`, que responde `200` con la conexión. En
+la terminal, `visionset inference test-endpoint NAME_OR_ID`. Por MCP,
+`test_inference_connection`. Los tres rechazan una conexión local con
+`INFERENCE_CONNECTION_NOT_TESTABLE`: no hay ningún endpoint al que preguntar.
 
-## Sirviendo un modelo encima HTTP: el endpoint contrato
+## Servir un modelo por HTTP: el contrato del endpoint
 
-`endpoint_url` Es uno URL, y el endpoint detrás  contesta dos peticiones. Nada está
-anexado a él; ninguno asuntos de cuchillada finales.
+`endpoint_url` es **una sola URL**, y el endpoint que hay detrás responde dos solicitudes. No se le
+añade nada; una barra final no importa.
 
-`GET endpoint_url` Describe el endpoint:
+**`GET endpoint_url`** describe el endpoint:
 
 ```json
 { "model_ref": "acme/segmenter@3f2a9c…", "capability": "point_suggest" }
 ```
 
-`capability` Es uno de `point_suggest`, `text_detect` - exactamente uno. Un endpoint que las respuestas más de
- una cuestionan declara ofertas en cambio, cada cual una tarea, el puntual  está pedido con y las
-formas  contesta en:
+`capability` es `point_suggest` o `text_detect`: exactamente una. Un endpoint que responde más de
+una pregunta declara en su lugar **ofertas**, cada una con una tarea, el prompt con el que se le
+pregunta y las formas en las que responde:
 
 ```json
 {
@@ -1109,27 +1166,28 @@ formas  contesta en:
 }
 ```
 
-Cada oferta de uno endpoint comparte uno puntual, hasta que los clientes leen ofertas. Una conexión todavía
-publica `capabilities` y `produces` junto a sus ofertas, y para uno apunta aquellos malo qué
-siempre hicieron; servir un segundo puntual de un segundo endpoint. Cada `(task, prompt)` el par parece una vez,
-y unos nombres de oferta sólo lo que una respuesta puede acaecer aquí:
+**Todas las ofertas de un endpoint comparten un solo prompt, hasta que los clientes lean ofertas.**
+Una conexión sigue publicando `capabilities` y `produces` junto a sus ofertas, y para un solo prompt
+significan lo que siempre significaron; sirve un segundo prompt desde un segundo endpoint. Cada par
+`(task, prompt)` aparece una vez, y una oferta nombra solo aquello en lo que una respuesta puede
+convertirse aquí:
 
-| Ofertas | puntuales un endpoint puede declarar |
+| Prompt | Ofertas que puede declarar un endpoint |
 | --- | --- |
 | `point_suggest` | `detect` en `bbox`, `segment` en `polygon` |
 | `text_detect` | `detect` en `bbox`, `segment` en `polygon` o `mask`, `obb` en `obb` |
 
-Un endpoint puede enviar `capability` junto a `offers` para builds más viejas, mientras  es las ofertas '
-puntual. Cualquier cosa más - una tarea desconocida, puntual o forma, `depth`, un emparejamiento fuera de la mesa,
-ofrece debajo dos apunta, un par duplicado, un `capability` las ofertas contradicen - está rechazado como
-`INFERENCE_ENDPOINT_UNAVAILABLE` nombrando qué era mal, y nada está grabado. Un solo
-`capability` está leído como las ofertas siempre significó: un `detect` oferta en `bbox` y un `segment`
-oferta en `polygon`, bajo aquel puntual. `model_ref` Dice lo que el
-endpoint es aquí, y  está comprobado no-espacio y nada más -  es el `model_ref` cada respuesta
-de POSTE lleva abajo, no esto un, aquello estampa una anotación  provenance cuándo una sugerencia está
-aceptada.
+Un endpoint puede enviar `capability` junto a `offers` para builds anteriores, siempre que sea el
+prompt de las ofertas. Cualquier otra cosa (una tarea, un prompt o una forma desconocidos, `depth`,
+una combinación fuera de la tabla, ofertas bajo dos prompts, un par duplicado, una `capability` que
+las ofertas contradigan) se rechaza como `INFERENCE_ENDPOINT_UNAVAILABLE` nombrando lo que estaba
+mal, y no se registra nada. Una única `capability` se lee como las ofertas que siempre significó:
+una oferta `detect` en `bbox` y una oferta `segment` en `polygon`, bajo ese prompt. `model_ref` dice
+qué es el endpoint aquí, y solo se comprueba que no esté en blanco: es el `model_ref` que lleva cada
+respuesta POST descrita abajo, no este, el que sella la procedencia de una anotación cuando se
+acepta una sugerencia.
 
-`POST endpoint_url` Pronostica. El ente es un JSON la petición y la respuesta es JSON:
+**`POST endpoint_url`** predice. El cuerpo es una solicitud JSON y la respuesta es JSON:
 
 ```json
 {
@@ -1139,59 +1197,63 @@ aceptada.
 }
 ```
 
-Un texto apunta es `{ "kind": "text", "phrases": ["cat", "dog"] }`. La respuesta es
-`{ "answers": [ … ] }` con exactamente uno contesta por objetivo, emparejado por `asset_id`:
+Un prompt de texto es `{ "kind": "text", "phrases": ["cat", "dog"] }`. La respuesta es
+`{ "answers": [ … ] }` con **exactamente una respuesta por objetivo, emparejada por `asset_id`**:
 
-- Para `text_detect`, `{ "asset_id", "model_ref", "regions": [ { "label", "confidence", "geometry" } ] }`,
-  donde `geometry` es la geometría propia de este proyecto JSON - `{"type": "bbox", "x", "y", "width", "height"}`
-  para una caja, o `{"type": "polygon", "points": [[x, y], …]}` para un esbozo; el construido-en `http`
-  la motor declara ambos para `text_detect`. Una región en otra forma está pasada por un pre-etiquetar corrido
-  y contado como `incompatible_geometry`; un endpoint aquello declaró las ofertas está aguantada a ellos, y
-  una respuesta en una forma su `text_detect` las ofertas no nombraron está rechazado como
-  `INFERENCE_ENDPOINT_UNAVAILABLE`;
+- para `text_detect`,
+  `{ "asset_id", "model_ref", "regions": [ { "label", "confidence", "geometry" } ] }`, donde
+  `geometry` es el JSON de geometría propio de este proyecto:
+  `{"type": "bbox", "x", "y", "width", "height"}` para una caja, o
+  `{"type": "polygon", "points": [[x, y], …]}` para un contorno; el driver `http` integrado declara
+  ambos para `text_detect`. Una región con otra forma la descarta una ejecución de preetiquetado y
+  se cuenta como `incompatible_geometry`; a un endpoint que declaró **ofertas** se le exige
+  cumplirlas, y una respuesta en una forma que sus ofertas de `text_detect` no nombraron se rechaza
+  como `INFERENCE_ENDPOINT_UNAVAILABLE`;
 - para `point_suggest`, `{ "asset_id", "model_ref", "segments": [ { "score", "mask" } ] }`, donde
-  `mask` es un base64 PNG en la medida propia de la ventaja y muy no-cero píxel es dentro de la máscara.
+  `mask` es un **PNG en base64 al tamaño propio del activo** y todo píxel distinto de cero está dentro
+  de la máscara.
 
-Una imagen nadie funda cualquier cosa en respuestas quietas, con un vacíos `regions` o `segments` - "fundar
-nada" y "no fue mirado en" es hechos diferentes. Cualquier cosa fuera de esta forma - una respuesta desaparecida
-o extra, una máscara de la medida incorrecta, un espacio `model_ref` - está rechazado tan
-`INFERENCE_ENDPOINT_UNAVAILABLE` con la razón. Una clase puntual el endpoint está declarado la capacidad
-no toma está rechazado antes de cualquier petición está hecha, como `UNSUPPORTED_PROMPT`.
+Una imagen en la que nadie encontró nada igual responde, con `regions` o `segments` vacíos: "no
+encontró nada" y "no se miró" son hechos distintos. Todo lo que se salga de esta forma (una respuesta
+faltante o de más, una máscara del tamaño equivocado, un `model_ref` en blanco) se rechaza como
+`INFERENCE_ENDPOINT_UNAVAILABLE` con el motivo. Un tipo de prompt que la capacidad declarada del
+endpoint no acepta se rechaza **antes** de hacer ninguna solicitud, como `UNSUPPORTED_PROMPT`.
 
-`minimum_confidence` Está aplicado en este lado también. El endpoint puede regresar cualquier cosa le gusta;
-una región o el segmento bajo el umbral está caído de qué este workspace récords, cualquier cosa
-el endpoint él el valor juzgado que informa.
+**`minimum_confidence` también se aplica de este lado.** El endpoint puede devolver lo que quiera;
+una región o un segmento por debajo del umbral se descarta de lo que registra este workspace, sea lo
+que sea que el propio endpoint haya considerado digno de reportar.
 
-Un redirigir aquello deja `http` o `https` está rechazado, nunca seguido - un esquema esta motor
-nunca prometida para abrir no es uno silenciosamente confiará en porque el endpoint señalado en él.
+**Una redirección que salga de `http` o `https` se rechaza**, nunca se sigue: un esquema que este
+driver nunca prometió abrir no es uno en el que vaya a confiar sin avisar porque el endpoint apuntó a
+él.
 
-Un redirigir a otro origen está rechazado cuándo la petición lleva un credential: el portador nunca
-es enviado a un esquema diferente, anfitrión o puerto. Un redirigir a un anfitrión el
-[anfitrión policy](#which-hosts-an-endpoint-may-be) los residuos no es seguidos tampoco, credential o
-no; ver el [amenaza model](security.md).
+**Una redirección a otro origen se rechaza cuando la solicitud lleva una credencial**: el bearer
+nunca se reenvía a un esquema, host o puerto distinto. **Tampoco se sigue una redirección a un host
+que la [política de hosts](#which-hosts-an-endpoint-may-be) rechace**, con credencial o sin ella;
+consulta el [modelo de amenazas](security.md).
 
-Ambas peticiones llevan `Authorization: Bearer <value>` cuándo la conexión nombra un
-`credential_env`, y no `Authorization` encabezamiento en absoluto cuándo él  no - la sección próxima dice
-donde el valor proviene.
+**Ambas solicitudes llevan `Authorization: Bearer <value>`** cuando la conexión nombra una
+`credential_env`, y ningún encabezado `Authorization` en absoluto cuando no; la siguiente sección
+dice de dónde viene el valor.
 
-## Autenticando a un endpoint
+## Autenticarse ante un endpoint
 
-Un endpoint aquello quiere un credential coge uno por indirection: la conexión almacena el
-nombre de una variable de entorno, nunca el secreto, y el proceso que habla al
-endpoint lee la variable de su entorno propio cada vez  hace. El valor está enviado como
-portador token y está escrito en ninguna parte - no al workspace, no al cable, no a un registro.
+Un endpoint que pide una credencial la recibe por **indirección**: la conexión guarda el
+**nombre de una variable de entorno**, nunca el secreto, y el proceso que habla con el endpoint
+lee la variable de su propio entorno cada vez que lo hace. El valor se envía como token bearer y
+no se escribe en ningún lado: ni en el workspace, ni en la respuesta HTTP, ni en un log.
 
-Esto era una decisión  entre tres, y  vale saber qué no fue escogido. Una columna sencilla
-pondría el secreto en `visionset.db`, el cual es una archivo  que viajes en cada copia de seguridad y copia del
- workspace, y necesitaría un escribir-campo único, una exposición enmascarada y redaction en cada
-listado para mantener él de volver fuera. El OS el llavero es una dependencia  este envase  no
-otherwise lleva, y es ausente exactamente dónde un hosted endpoint es más probablemente para ser hablado a
-de - un envase, un headless máquina, un CI corredor. El nombre de una variable cuesta nada, ronda-viajes
-libremente porque no es un secreto, y obra la misma manera para el servidor, el proceso de trabajador
- desova para un pre-etiquetar corrido, el CLI y el MCP servidor, el cual todo leído el entorno  estuvieron
-empezados en.
+Fue una decisión entre tres, y vale la pena saber qué no se eligió. Una **columna simple**
+pondría el secreto en `visionset.db`, un archivo que viaja en cada respaldo y copia del
+workspace, y necesitaría un campo de solo escritura, una visualización enmascarada y ocultar el
+valor en cada listado para que no volviera a salir. El **keyring del sistema operativo** es una
+dependencia que este paquete no tiene para nada más, y falta justo donde es más probable que se
+consulte un endpoint alojado: un contenedor, una máquina sin interfaz gráfica, un runner de CI.
+El nombre de una variable no cuesta nada, va y vuelve libremente porque no es un secreto, y
+funciona igual para el servidor, el proceso worker que este lanza para una ejecución de
+preetiquetado, la CLI y el servidor MCP, que leen el entorno en el que se iniciaron.
 
-Poniéndolo. Exportación la variable donde VisionSet carreras, antes de empezarlo:
+**Configurarla.** Exporta la variable donde se ejecuta VisionSet, antes de iniciarlo:
 
 ```bash
 export ACME_TOKEN=…            # the secret, in the shell that starts the server
@@ -1200,121 +1262,129 @@ visionset inference create remote --type http --model acme/detector --revision v
     --endpoint https://models.example/predict --credential-env ACME_TOKEN
 ```
 
-En el navegador, el mismo campo es Credential variable en la forma de una conexión de HTTP, y la
-pista junto a él dice qué  es: el nombre de una variable, no el secreto. Encima MCP  es
-`credential_env` en `create_inference_connection` y `update_inference_connection`. Debajo Docker
- es un `environment:` entrada en el servicio que carreras el servidor. Retomar el proceso después de
-cambiar el valor de la variable;  está leído en tiempo de llamada, así que un valor nuevo está utilizado en la petición
-próxima, pero un proceso nunca ve un variable exportado después de que  empezó.
+En el navegador, el mismo campo es **Credential variable** en el formulario de una conexión HTTP,
+y la ayuda junto a él dice qué es: el nombre de una variable, no el secreto. Por MCP es
+`credential_env` en `create_inference_connection` y `update_inference_connection`. En Docker es
+una entrada `environment:` en el servicio que ejecuta el servidor. Reinicia el proceso después de
+cambiar el valor de la variable; se lee al momento de la llamada, así que el valor nuevo se usa en
+la siguiente solicitud, pero un proceso nunca ve una variable exportada después de iniciarse.
 
-Qué está rechazado, y cuando. El nombre está comprobado cuándo él está almacenado - letras, dígitos y
-underscores, no empezando con un dígito, el deletreando cada concha acepta - y un `local`
-la conexión no puede llevar uno en absoluto. Si la variable es conjunto  está comprobado cuándo  está a punto de
- ser necesitado: una conexión que nombra un variable el proceso no puede encontrar está rechazado antes de cualquier
-petición está hecha, tan `INFERENCE_ENDPOINT_UNAVAILABLE` nombrando la variable, de Probar endpoint
-y de cada predicción igualmente. El remedio es en el entorno, no en el endpoint, y el
-mensaje dice tan; una petición enviada sin el credential habría sido rechazado por el otro fin
-con un estado que nombra nada.
+**Qué se rechaza, y cuándo.** El nombre se verifica al guardarlo (letras, dígitos y guiones
+bajos, sin empezar con un dígito, la grafía que acepta cualquier shell), y una conexión `local` no
+puede llevar ninguno. Que la variable esté **definida** se verifica cuando está por necesitarse:
+una conexión que nombra una variable que el proceso no encuentra se rechaza **antes de hacer
+cualquier solicitud**, como `INFERENCE_ENDPOINT_UNAVAILABLE` con el nombre de la variable, tanto
+desde **Test endpoint** como desde cualquier predicción. El remedio está en el entorno, no en el
+endpoint, y el mensaje lo dice; una solicitud enviada sin la credencial habría sido rechazada por
+el otro extremo con un estado que no nombra nada.
 
-Un credential dentro del URL está rechazado. `https://user:secret@host/` Es el forma este
-indirection existe para reemplazar, tan `create` y `update` residuos un `endpoint_url` con un usuario o
-contraseña en él, tan `INFERENCE_CONNECTION_INVALID` señalando a `credential_env`. La negativa nunca
-cita el URL. El mismo escribir-control de tiempo rechaza un endpoint aquello no es un `http` o `https` URL
-con un anfitrión - `file://`, `javascript:` y el texto libre incluido - así que tal URL es ya no almacenado y
-descubrió sólo cuándo el endpoint está probado. Una fila almacenada antes de estos controles cargas quietas y todavía
-puede ser editado. Pidiéndolo o pronosticando con  está rechazado, como `INFERENCE_ENDPOINT_UNAVAILABLE`,
-nombrando la conexión y no el URL.
+**Una credencial dentro de la URL se rechaza.** `https://user:secret@host/` es justo la forma que
+esta indirección existe para reemplazar, así que `create` y `update` rechazan un `endpoint_url`
+con un usuario o una contraseña, como `INFERENCE_CONNECTION_INVALID` que remite a
+`credential_env`. El rechazo nunca cita la URL. La misma verificación al escribir rechaza un
+endpoint que no sea una URL `http` o `https` con un host (incluidos `file://`, `javascript:` y el
+texto libre), así que una URL así ya no se guarda para descubrirse solo cuando se prueba el
+endpoint. Una fila guardada antes de estas verificaciones aún se carga y aún se puede editar.
+Consultarla o predecir con ella se rechaza, como `INFERENCE_ENDPOINT_UNAVAILABLE`, nombrando la
+conexión y no la URL.
 
-Un secreto pertenece en `credential_env`, no en el URL  serie de consulta tampoco. Una serie de consulta está
-aceptada, porque muchos normales endpoints lleva harmless parámetros allí. Aun así, cada mensaje
-sobre un endpoint huellas sólo su anfitriones y puerto, nunca su ruta o consulta.
+Un secreto va en `credential_env`, **no en la cadena de consulta de la URL**. La cadena de
+consulta se acepta, porque muchos endpoints comunes llevan ahí parámetros inofensivos. Sin
+embargo, todo mensaje sobre un endpoint imprime solo su host y puerto, nunca su ruta ni su
+consulta.
 
-Un error que cita el endpoint nunca cita el credential. Cuándo un endpoint residuos una
-petición, su respuesta está citada en la frase de fallo almacenada, cortado a 200 caracteres. Un endpoint
-aquello resuena el portador token lo rechazado pondría el secreto en una frase que está almacenado y
-asomado, así que el valor exacto está reemplazado con `[redacted]` antes del corte. La garantía es sustitucióndevalor
-exacto  del token envió; un endpoint que regresos una copia transformada de no es cubierto.
-`tests/security/test_inference_credentials_never_logged.py` Registros de controles, stdout, stderr y texto
-de error en llamadas exitosas, encima falló unos y en una carrera rechazada.
+**Un error que cita al endpoint nunca cita la credencial.** Cuando un endpoint rechaza una
+solicitud, su respuesta se cita en la frase de error guardada, recortada a 200 caracteres. Un
+endpoint que devuelve el token bearer que rechazó pondría el secreto en una frase que se guarda y
+se muestra, así que el valor exacto se reemplaza por `[redacted]` antes del recorte. La garantía
+es el reemplazo del valor exacto del token enviado; un endpoint que devuelve una copia
+transformada de él no está cubierto.
+`tests/security/test_inference_credentials_never_logged.py` verifica logs, stdout, stderr y el
+texto de error en llamadas exitosas, en fallidas y en una ejecución rechazada.
 
-Aclarándolo. En un editar, `null` hojas el campo sólo como él  cada otro; la serie
-vacía lo aclara, así que un endpoint que las parones que quieren un credential puede ser dicho tan. Un emptied
-el campo en la forma envía exactamente aquello.
+**Borrarla.** Al editar, `null` deja el campo como está, igual que en cualquier otro; la **cadena
+vacía** lo borra, así que se puede avisar de que un endpoint ya no quiere credencial. Un campo
+vaciado en el formulario envía exactamente eso.
 
-Qué variables pueden ser nombradas. Algunos nombres están reservados, rechazados cuándo  están almacenados y otra vez
-antes de que  están leídos, tan `INFERENCE_CONNECTION_INVALID` y `INFERENCE_ENDPOINT_UNAVAILABLE`
-respectivamente, comparados sin considerar a caso:
+**Qué variables se pueden nombrar.** Algunos nombres están reservados y se rechazan al guardarlos
+y de nuevo antes de leerlos, como `INFERENCE_CONNECTION_INVALID` e
+`INFERENCE_ENDPOINT_UNAVAILABLE` respectivamente, comparados sin distinguir mayúsculas:
 
-- Encuadres de proceso que nunca es un credential: `PATH`, `HOME`, `USER`, `USERNAME`, `LOGNAME`,
-  `SHELL`, `PWD`, `OLDPWD`, `LANG`, `LANGUAGE`, `LC_ALL`, `TERM`, `TMPDIR`, `TMP`, `TEMP`,
-  `HOSTNAME`, `DISPLAY`, `SSH_AUTH_SOCK`, `SSH_AGENT_PID`, `XDG_RUNTIME_DIR`, `LD_PRELOAD`,
-  `LD_LIBRARY_PATH`, `PYTHONPATH` y `VIRTUAL_ENV` (`NON_CREDENTIAL_ENV_NAMES`);
-- cada nombre que empieza `VISIONSET_`, `MLFLOW_` o `AWS_` - VisionSet  encuadres propios, el servidor
-  de seguir  credentials y la cuenta de nube es (`NON_CREDENTIAL_ENV_PREFIXES`, ambos en
-  `src/visionset/kernel/domain/inference.py`).
+- configuraciones del proceso que nunca son una credencial: `PATH`, `HOME`, `USER`, `USERNAME`,
+  `LOGNAME`, `SHELL`, `PWD`, `OLDPWD`, `LANG`, `LANGUAGE`, `LC_ALL`, `TERM`, `TMPDIR`, `TMP`,
+  `TEMP`, `HOSTNAME`, `DISPLAY`, `SSH_AUTH_SOCK`, `SSH_AGENT_PID`, `XDG_RUNTIME_DIR`,
+  `LD_PRELOAD`, `LD_LIBRARY_PATH`, `PYTHONPATH` y `VIRTUAL_ENV` (`NON_CREDENTIAL_ENV_NAMES`);
+- todo nombre que empiece con `VISIONSET_`, `MLFLOW_` o `AWS_`: la configuración propia de
+  VisionSet, las credenciales del servidor de tracking y las de la cuenta en la nube
+  (`NON_CREDENTIAL_ENV_PREFIXES`, ambas en `src/visionset/kernel/domain/inference.py`).
 
-Cualquiera otro variable en el proceso todavía puede ser nombrado, y su valor está enviado al endpoint
-como portador: `HF_TOKEN` es intencionadamente no reservado, porque un Hugging Cara endpoint lo quiere,
-e igual es cierto de cada otro secreto el proceso pasa para aguantar. Una visita quiénes pueden crear una
-conexión por tanto puede entregar tal valor a un `https` anfitrión de su escogiendo. En un servidor
-otros pueden lograr, puestos `VISIONSET_INFERENCE_CREDENTIAL_ENVS` (abajo): cuándo  está puesto, sólo
-los nombres  lista está aceptado.
+**Cualquier otra variable del proceso se puede nombrar**, y su valor se envía al endpoint como
+bearer: `HF_TOKEN` deliberadamente no está reservada, porque un endpoint de Hugging Face la
+quiere, y lo mismo vale para cualquier otro secreto que el proceso tenga. Por lo tanto, quien
+pueda crear una conexión puede entregar ese valor a un host `https` que elija. **En un servidor al
+que otros puedan acceder, define `VISIONSET_INFERENCE_CREDENTIAL_ENVS`** (abajo): cuando está
+definida, **solo** se aceptan los nombres que enumera.
 
-## Qué anfitriones un endpoint puede ser
+## Qué hosts puede tener un endpoint
 
-El endpoint es el coloca VisionSet envía una petición a una alocución una visita escogió, y el
-credential va con él, así que el anfitrión está comprobado cuándo el endpoint o el credential la variable está
-almacenada, y otra vez antes de cada petición. El default es local-primer y necesita no setup:
+El endpoint es el único lugar al que VisionSet envía una solicitud a una dirección elegida por
+quien llama, y la credencial viaja con ella, así que el host se verifica **cuando se guarda el
+endpoint o la variable de la credencial, y de nuevo antes de cada solicitud**. El valor
+predeterminado es local-first y no requiere configuración:
 
-- Dejó: loopback (`127.0.0.0/8`, `::1`, `localhost`), las gamas privadas (`10.0.0.0/8`,
-  `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`) y cualquier DNS nombre - un modelo en esta máquina o en
-  el LAN es el caso normal.
-- Rechazó: unspecified alocuciones (`0.0.0.0/8`, `::`), el cual Linux conecta a esta máquina;
-  enlace-local unos (`169.254.0.0/16`, `fe80::/10`), donde la mayoría de nubes' metadata respuesta de servicios;
-  y la nubebiensabida metadata alocuciones fuera de aquellas gamas, AWS  `fd00:ec2::254` y
-  Alibaba Nube  `100.100.100.200`. Un metadata servicio en cualquier otra alocución no es sabida a
-  esta regla. Cada numérico deletreando el sistema resolver acepta está leído como la alocución
-   nombra: un IPv4 alocución embedded en IPv6 (`::ffff:169.254.169.254`, `::169.254.169.254`, NAT64
-  `64:ff9b::a9fe:a9fe`, 6to4 `2002:a9fe:a9fe::`), el decimal, formas hexadecimales y octales
-  (`2852039166`, `0xA9FEA9FE`, `0251.0376.0251.0376`) y un punto final. Sólo el IPv4-mapped
-  cuentas de forma como loopback para la regla abajo; `::127.0.0.1`  no.
-- Rechazado en cualquier forma: un anfitrión aquello es por ciento-codificado o lleva un IPv6 zona id, y uno
-  aquello es tampoco una alocución de IP ni un ASCII nombre de letras, dígitos, guiones, underscores y
-  puntos. El cliente de HTTP descodifica tal anfitrión antes de conectar, así que la póliza juzgaría uno anfitrión
-  y lograr otro. Un nombre internacional está escrito en su `xn--` forma.
-- Rechazado cuándo un credential está puesto: un sencillo `http://` URL a cualquier anfitrión otro que loopback,
-  porque el portador cruzaría la red en el claro. `https://` Es aceptó anywhere la
-  regla encima no rechaza.
+- **Permitidos:** loopback (`127.0.0.0/8`, `::1`, `localhost`), los rangos privados
+  (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`) y cualquier nombre DNS: un modelo
+  en esta máquina o en la LAN es el caso común.
+- **Rechazados:** las direcciones no especificadas (`0.0.0.0/8`, `::`), que Linux conecta con esta
+  máquina; las de enlace local (`169.254.0.0/16`, `fe80::/10`), donde responden los servicios de
+  metadatos de la mayoría de las nubes; y las direcciones conocidas de metadatos en la nube fuera
+  de esos rangos, `fd00:ec2::254` de AWS y `100.100.100.200` de Alibaba Cloud. Esta regla no
+  conoce un servicio de metadatos en ninguna otra dirección. Toda grafía numérica que acepte el
+  resolutor del sistema se lee como la dirección que nombra: una dirección IPv4 embebida en IPv6
+  (`::ffff:169.254.169.254`, `::169.254.169.254`, NAT64 `64:ff9b::a9fe:a9fe`, 6to4
+  `2002:a9fe:a9fe::`), las formas decimal, hexadecimal y octal (`2852039166`, `0xA9FEA9FE`,
+  `0251.0376.0251.0376`) y un punto final. Solo la forma IPv4-mapped cuenta como loopback para la
+  regla de abajo; `::127.0.0.1` no.
+- **Rechazados en cualquier forma:** un host con codificación porcentual o con un ID de zona IPv6,
+  y uno que no sea ni una dirección IP ni un nombre ASCII de letras, dígitos, guiones, guiones
+  bajos y puntos. El cliente HTTP decodifica un host así antes de conectarse, por lo que la
+  política juzgaría un host y llegaría a otro. Un nombre internacional se escribe en su forma
+  `xn--`.
+- **Rechazado cuando hay una credencial configurada:** una URL `http://` simple a cualquier host
+  que no sea loopback, porque el bearer cruzaría la red en texto claro. `https://` se acepta en
+  todo lugar que la regla anterior no rechace.
 
-Antes de una petición, el nombre está resuelto también. Un DNS nombre que resuelve a una alocución la regla
-por encima de residuos está rechazada como `INFERENCE_ENDPOINT_UNAVAILABLE`, así que un nombre señalado en un metadata
-el servicio está cogido así como el literal. Sólo un nombre sencillo logra este paso - cada otra forma
-estuvo rechazada encima - así que un nombre que no resuelve no es una negativa: la conexión que sigue
-falla en su propio, nombrando el anfitrión. La respuesta está comprobada y la petición entonces resuelve otra vez, así que
-un resolver que respuestas de manera diferente un momento más tarde (DNS rebinding) está angostado, no cerrado.
+**Antes de una solicitud, el nombre también se resuelve.** Un nombre DNS que resuelve a una
+dirección que la regla anterior rechaza se rechaza como `INFERENCE_ENDPOINT_UNAVAILABLE`, así
+que un nombre apuntado a un servicio de metadatos se detecta igual que la dirección literal. Solo
+un nombre simple llega a este paso (toda otra forma se rechazó arriba), así que un nombre que no
+resuelve no es un rechazo: la conexión que sigue falla por sí sola, nombrando el host. La
+respuesta se verifica y luego la solicitud vuelve a resolver, así que un resolutor que responde
+distinto un momento después (DNS rebinding) queda acotado, no cerrado.
 
-Cada redirigir está juzgado la misma manera, antes de que  está seguido, y proxies del
-entorno está ignorado: `HTTP_PROXY`, `HTTPS_PROXY` y `ALL_PROXY` no aplica a una
-inferencia endpoint, así que el anfitrión la póliza juzgó es el anfitrión aquello está contactado.
+**Cada redirección se juzga igual**, antes de seguirla, y **los proxies del entorno se ignoran**:
+`HTTP_PROXY`, `HTTPS_PROXY` y `ALL_PROXY` no se aplican a un endpoint de inferencia, así que el
+host que juzgó la política es el host que se contacta.
 
-Una fila rechazada se queda editable. Una conexión almacenada antes de esta regla, o mientras un operador
-dejó su anfitrión, cargas quietas, todavía puede ser rebautizado, y está rechazado - nombrando la conexión, no
-el URL - cuándo  está pedido o pronostica. Un editar aquello mueve su endpoint o su credential la variable
-está aguantada a la regla.
+**Una fila rechazada sigue siendo editable.** Una conexión guardada antes de esta regla, o
+mientras un operador permitía su host, aún se carga, aún se puede renombrar y se rechaza
+(nombrando la conexión, no la URL) cuando se consulta o predice. Una edición que cambie su
+endpoint o su variable de credencial queda sujeta a la regla.
 
-| Variable | Default | Efecto |
+| Variable | Valor predeterminado | Efecto |
 | --- | --- | --- |
-| `VISIONSET_INFERENCE_ALLOWED_HOSTS` | unset | Coma-separado hostnames o IP dirige aquello es eximir de ambas reglas anfitrionas - un endpoint que realmente es enlace-local, o un LAN endpoint hablado a con un credential sobre `http`. Emparejado exactamente y sin considerar a caso; un IPv6 la alocución puede ser bracketed, y cualquier ortografía de una alocución listada lo empareja. Ningún wildcards, puertos, esquemas o rutas: una entrada que no es un bare el anfitrión rechaza cada `http` la conexión es escribe y peticiones, nombrando la entrada, más que ser ignoró. |
-| `VISIONSET_INFERENCE_CREDENTIAL_ENVS` | unset | Coma-nombres variables separados. Cuándo puesto, una conexión puede nombrar sólo estos como su `credential_env`; una entrada que no es un nombre variable, o un valor que nombra ninguno (como `,`), está rechazado la misma manera. Unset O espacio, cualquier nombre que no es reservado está aceptado. |
+| `VISIONSET_INFERENCE_ALLOWED_HOSTS` | sin definir | Nombres de host o direcciones IP separados por comas que quedan exentos de ambas reglas de host: un endpoint que de verdad es de enlace local, o un endpoint de la LAN consultado con una credencial por `http`. La coincidencia es exacta y sin distinguir mayúsculas; una dirección IPv6 puede ir entre corchetes, y cualquier grafía de una dirección listada coincide con ella. Sin comodines, puertos, esquemas ni rutas: una entrada que no sea un host a secas rechaza las escrituras y solicitudes de toda conexión `http`, nombrando la entrada, en lugar de ignorarse. |
+| `VISIONSET_INFERENCE_CREDENTIAL_ENVS` | sin definir | Nombres de variables separados por comas. Si está definida, una conexión solo puede nombrar estos como su `credential_env`; una entrada que no sea un nombre de variable, o un valor que no nombre ninguna (como `,`), se rechaza de la misma manera. Sin definir o en blanco, se acepta cualquier nombre no reservado. |
 
-Ambos están leídos del entorno del proceso que hace la obra, cada vez  está necesitado - el
-servidor, el trabajador un pre-huevas de carrera de la label, el CLI y el MCP servidor - tan puesto les dónde
-VisionSet inicios, como con el credential él.
+Ambas se leen del entorno del proceso que hace el trabajo, cada vez que se necesitan (el
+servidor, el worker que lanza una ejecución de preetiquetado, la CLI y el servidor MCP), así que
+defínelas donde se inicia VisionSet, igual que la credencial.
 
-## Sugiriendo una forma de un clic
+## Sugerir una forma a partir de un clic
 
-Una conexión cuyos sitios de respuestas del modelo más que palabras - un declarando `point_suggest` -
-puede proponer una forma para cualquier sienta bajo un punto. Uno llama, una ventaja, uno puesto de puntos:
+Una conexión cuyo modelo responde a *lugares* en vez de *palabras* (una que declara
+`point_suggest`) puede proponer una forma para lo que esté bajo un punto. Una llamada, un activo,
+un conjunto de puntos:
 
 ```http
 POST /inference/suggest
@@ -1341,165 +1411,169 @@ POST /inference/suggest
 }
 ```
 
-Los puntos son en los píxeles propios de la ventaja, el mismo marco cada geometría en unos usos de proyecto.
-`positive` Dice esto; `negative` dice no que, el cual es cómo un encima-primera respuesta ansiosa coge
-carved atrás sin empezar encima. El refino significa enviar el acumulado señala otra vez, no un
-diff - la llamada mantiene no estatal sobre vuestro gesto, así que los mismos puntos siempre contestan la misma manera.
+**Los puntos están en los píxeles propios del activo**, el mismo sistema de coordenadas que usa
+toda geometría de un proyecto. `positive` dice *esto*; `negative` dice *eso no*, que es la manera
+de recortar una primera respuesta demasiado entusiasta sin volver a empezar. Refinar significa
+enviar de nuevo los puntos acumulados, no una diferencia: la llamada no conserva estado sobre tu
+gesto, así que los mismos puntos siempre responden igual.
 
-Cada punto tiene que ser en la ventaja, positivo y negativo igualmente: `x` en `[0, width]` y `y`
-en `[0, height]`, ambos acaba incluidos. Uno señala residuos exteriores la petición entera con 422
-`PROMPT_POINT_OUT_OF_BOUNDS`, nombrando la coordenada  enviaste y la medida de la ventaja. Nada es
-clamped y nada está caído, porque ambos contestarían una cuestión no pediste - un
-segmenter entregado una coordenada del cuadro todavía regresa una máscara, con una confianza adosó,
-y que la confianza es aproximadamente en ninguna parte.
+**Todo punto tiene que estar sobre el activo**, positivos y negativos por igual: `x` en
+`[0, width]` e `y` en `[0, height]`, con ambos extremos incluidos. Un solo punto fuera rechaza la
+solicitud completa con 422 `PROMPT_POINT_OUT_OF_BOUNDS`, nombrando la coordenada que enviaste y
+el tamaño del activo. Nada se ajusta al borde y nada se descarta, porque ambas cosas responderían
+una pregunta que no hiciste: un segmentador que recibe una coordenada fuera de la imagen igual
+devuelve una máscara, con una confianza adjunta, y esa confianza no se refiere a nada.
 
-`allowed_geometries` Es acotado por vuestro schema, y escogido dentro lo. La respuesta vuelve
-en uno de las clases  nombraste o en absoluto: nombre `polygon` y  coges el esbozo ; nombre sólo
-`bbox` y  coges que el alcance del esbozo; nombre un amable que controles ninguna forma y `regions` es vacío.
-Cada clase  envías tiene que ser uno una clase de vuestro schema admite — contestar en un amable vuestro schema
-rechazaría te entregaría una sugerencia que no puede ser aceptado. El servidor comprueba esto contra
-el proyecto  schema (la versión activa y la versión clavada por cualquier lote que aguanta la ventaja),
-no en contra lo que las reclamaciones de petición: un amable ninguna clase admite está rechazado con 422
-`GEOMETRY_NOT_PRODUCED`, y un proyecto sin schema es 404 `SCHEMA_NOT_FOUND`.
+**`allowed_geometries` está acotado por tu esquema y se elige dentro de él.** La respuesta vuelve
+en uno de los tipos que nombraste o no vuelve: nombra `polygon` y obtienes el contorno; nombra
+solo `bbox` y obtienes la extensión de ese contorno; nombra un tipo que no contenga ninguna forma
+y `regions` viene vacío. Cada tipo que envíes debe ser uno que admita alguna clase de tu esquema:
+responder en un tipo que tu esquema rechazaría te daría una sugerencia que no se puede aceptar. El
+servidor verifica esto contra el esquema del proyecto (la versión activa y la versión fijada por
+cualquier lote que contenga el activo), no contra lo que diga la solicitud: un tipo que ninguna
+clase admite se rechaza con 422 `GEOMETRY_NOT_PRODUCED`, y un proyecto sin esquema da 404
+`SCHEMA_NOT_FOUND`.
 
-Cuál de ellos para enviar es el vuestro para decidir, e  importa, porque esta ruta prefiere el
-polígono siempre que ambos están nombrados. Una clase que acepta una caja y un polígono, pidió ambos, siempre
-vuelve como polígono. Si vuestro usuario está aguantando una herramienta de caja, envía `["bbox"]` sólo — enviando ambos
-pasado de respuestas la herramienta  están aguantando, con nada en su pantalla para decir tan. El annotator
-el cliente propio hace exactamente esto (`suggestGeometriesFor`, angostado a través de la misma resolución la
-tira de herramienta lee).
+**Cuáles enviar lo decides tú, y eso importa**, porque esta ruta prefiere el polígono siempre que
+se nombren ambos. Una clase que acepta caja *y* polígono, consultada por ambos, siempre vuelve
+como polígono. Si tu usuario tiene en la mano una herramienta de caja, envía solo `["bbox"]`:
+enviar ambos responde pasando por encima de la herramienta que sostiene, sin nada en su pantalla
+que lo diga. El cliente del propio editor de anotaciones hace exactamente esto
+(`suggestGeometriesFor`, acotado mediante la misma resolución que lee la barra de herramientas).
 
-Un vacío `regions` es una respuesta exitosa con nada para proponer - un clic en fondo
-vacío, un modelo menos seguro que  pediste, o una forma demasiado delgado de ser un polígono. `model_ref` Es todavía allí, porque  es lo que  una sugerencia aceptada tiene que
-llevar, y así que es `parameters`, porque una visita que ajustó su manera a una respuesta vacía necesita
-los controles para ajustar su manera recula fuera.
+**Un `regions` vacío es una respuesta exitosa sin nada que proponer**: un clic en un fondo vacío,
+un modelo menos seguro de lo que pediste o una forma demasiado delgada para ser un polígono.
+`model_ref` sigue ahí, porque es lo que una sugerencia aceptada tiene que llevar, y también
+`parameters`, porque quien llegó a una respuesta vacía a fuerza de ajustes necesita los controles
+para salir de ella.
 
-`confidence` Es uno numera para la respuesta entera más que uno por forma. El modelo puntuado uno
-enmascara; las piezas cortadas fuera de  es que la reclamación misma vista en partes, y un número separado para cada cual
-sería precisión nadie expresó.
+`confidence` es un solo número para toda la respuesta y no uno por forma. El modelo puntuó una
+máscara; las piezas recortadas de ella son esa misma afirmación vista por partes, y un número
+aparte para cada una sería una precisión que nadie expresó.
 
-## Qué pasa a la máscara, y el cosa  puedes mover
+## Qué pasa con la máscara, y lo único que puedes mover
 
-Un segmenter respuestas con una verja de booleans. Girando que a un polígono o una caja es una cadena
-fija, y la totalidad de él pasa aquí más que dentro de cualquier corrió el modelo - así que un segundo
-segmenter hereda él en vez de reimplementing lo, y ninguno de estos encuadres nunca logra el
-modelo.
+Un segmentador responde con una cuadrícula de booleanos. Convertirla en un polígono o una caja es
+una cadena fija, y toda ella ocurre aquí, no dentro de lo que ejecutó el modelo, así que un
+segundo segmentador la hereda en lugar de reimplementarla, y ninguna de estas configuraciones
+llega nunca al modelo.
 
-1. Qué piezas de la máscara acaecen formas.
-2. Cerrando los vacíos en ellos aquello es más estrecho que un lograr.
-3. Localizando la frontera de qué queda a lo largo de los píxeles' bordes, y suavizándolo una vez.
-4. Simplificando que frontera hasta dentro una tolerancia  escoges.
+1. **Qué piezas** de la máscara se vuelven formas.
+2. **Cerrar los huecos** en ellas que sean más estrechos que un alcance.
+3. **Trazar** el límite de lo que queda a lo largo de los bordes de los píxeles, y suavizarlo una
+   vez.
+4. **Simplificar** ese límite dentro de una tolerancia que tú eliges.
 
-La rama de geometría pasa después del segundo paso: una clase de polígono toma pasos 3 y 4 en la
-pieza  señalaste en, una clase de caja toma un alcance sobre cada pieza que sobrevivió. Una caja
-por tanto no mueve cuándo `tolerance` hace.
+La bifurcación por geometría ocurre después del segundo paso: una clase de polígono aplica los
+pasos 3 y 4 a la pieza que señalaste, una clase de caja toma una sola extensión sobre todas las
+piezas que sobrevivieron. Por eso una caja no se mueve cuando `tolerance` sí.
 
-| Poniendo | Qué  mueve | Aplica a |
+| Configuración | Qué mueve | Se aplica a |
 | --- | --- | --- |
-| `tolerance` | una distancia en los píxeles de la ventaja; cada punto de las mentiras de esbozo localizadas dentro él del polígono | de polígono |
+| `tolerance` | una distancia en píxeles del activo; cada punto del contorno trazado queda a lo sumo a esa distancia del polígono | polygon |
 
- Es opcional y defaults a `1.0`.  Está rechazado fuera de `0.25` a `16`, nunca clamped: un
-clamped el valor informaría una tolerancia el servidor no aplicó.
+Es opcional y su valor predeterminado es `1.0`. Se rechaza fuera de `0.25` a `16`, nunca se
+ajusta al límite: un valor ajustado reportaría una tolerancia que el servidor no aplicó.
 
-Dos encuadres utilizaron para ser aquí y no es (#557). Qué ancho un vacío coge cerrado y cuántas
-piezas acaecen las formas son todavía decididas, en fijos defaults nadie pide. Como controles ellos
- nada en absoluto a la máscara limpia sola normal - cada puesto dio una forma
-idéntica - tan  leyeron como el @knob alambraron a nada, y sólo podría ser cogido mal en el inusual
-un. Su valor es en el default más que en la elección.  Vuelven tan encuadres si
-una necesidad real para la elección parece.
+**Antes había aquí dos configuraciones que ya no están** (#557). Cuán ancho puede ser un hueco
+para cerrarse y cuántas piezas se vuelven formas se siguen decidiendo, con valores fijos que nadie
+pide. Como controles no hacían nada en la máscara limpia y única de siempre (cada posición daba
+una forma idéntica), así que se veían como perillas sin conexión, y solo se podían configurar mal
+en el caso poco común. Su valor está en el predeterminado y no en la elección. Volverán como
+configuraciones si aparece una necesidad real de elegir.
 
-La tolerancia es una distancia , y aquello es la promesa entera . Cada punto de las mentiras
-de esbozo localizadas dentro de `tolerance` píxeles del polígono  vuelves, así que el número significa la misma
- cosa en una cosa ocho píxeles a través de y una cosa ochocientos a través de, y  sabes qué
- cogerás antes de que  lo mueves. Un píxel sigue la máscara estrechamente en cualquier objeto; dieciséis
-da una forma áspera a nudge a sitio. En el editor, `[` lo pliega y `]` mitades él, y
-el slider carreras en una pista de plegar entre los dos fines.
+**La tolerancia es una distancia, y esa es toda la promesa.** Cada punto del contorno trazado
+queda a lo sumo a `tolerance` píxeles del polígono que recibes, así que el número significa lo
+mismo en algo de ocho píxeles de ancho que en algo de ochocientos, y sabes qué obtendrás antes de
+moverlo. Un píxel sigue de cerca la máscara en cualquier objeto; dieciséis da una forma aproximada
+para acomodar a mano. En el editor, `[` la duplica y `]` la reduce a la mitad, y el control
+deslizante recorre una escala de duplicaciones entre ambos extremos.
 
-El esbozo es la máscara   borde, suavizó. Las carreras de rastro a lo largo de la frontera entre encendido
-y unlit píxeles — así que un píxel solo es su plaza de unidad  más que un punto — y uno pasan de
-acorrala cortar sobre aquellos bordes de unidad gira la escalera una verja de píxel impone a una línea
-lisa mientras moviendo ninguna esquina real por más de medio un píxel. Aquello red suavizada, redujo una vez en
-un píxel de barrio, es el `contour` cada respuesta lleva.
+**El contorno es el borde de la máscara, suavizado.** El trazo recorre el límite entre los píxeles
+encendidos y apagados (así que un solo píxel es su cuadrado unitario y no un punto), y una pasada
+de recorte de esquinas sobre esas aristas unitarias convierte la escalera que impone una
+cuadrícula de píxeles en una línea suave, sin mover ninguna esquina real más de medio píxel. Ese
+anillo suavizado, reducido una vez a un cuarto de píxel, es el `contour` que lleva cada respuesta.
 
-Specks Está caído primero, y un clic nunca acaece un cleanup trabajo. Una máscara routinely lleva
-más de uno pieza separada - una trozo de antialiasing a lo largo de un borde, un reflejo, un parche del
- mismo color en otro lugar - y cualquier cosa bajo un vigésimo de la pieza más grande es discarded
-antes de que cualquier cosa más carices en la máscara.
+**Las motas se descartan primero, y un clic nunca se vuelve un trabajo de limpieza.** Una máscara
+suele llevar más de una pieza separada (un resto de antialiasing en un borde, un reflejo, una
+mancha del mismo color en otro lado), y todo lo que sea menor que una veinteava parte de la pieza
+más grande se descarta antes de que algo más mire la máscara.
 
-Un polígono es la pieza   señalaste en, no el más grande uno en el marco. Cuál de los
-supervivientes  significaste es una cuestión sólo los puntos pueden contestar, así que la elección está hecha del
-puntual: un punto dentro de una pieza elige que pieza; varios puntos dentro de varias piezas eligen el
-más grandes de aquellos, porque dos positives describir uno objeta más que proponer dos, y dos
-piezas de exactamente la misma respuesta de medida con el cuya carrera más temprana viene primero; y un
-interior de punto ninguno de ellos elige la pieza más cercana a él, desde una máscara necesita no cubrir el píxel
-exacto tú clicked. Los puntos negativos nunca seleccionan -  dicen lo que la forma no es, y una pieza está
-escogida antes de su forma está sabida.
+**Un polígono es la pieza que señalaste, no la más grande del fotograma.** Cuál de las
+sobrevivientes querías es una pregunta que solo los puntos pueden contestar, así que la elección se
+hace a partir del prompt: un punto dentro de una pieza elige esa pieza; varios puntos dentro de
+varias piezas eligen la más grande de *esas*, porque dos positivos describen un objeto en vez de
+proponer dos, y entre dos piezas de exactamente el mismo tamaño responde aquella cuyo primer tramo
+viene antes; y un punto que no está dentro de ninguna elige la pieza más cercana, ya que una máscara
+no necesita cubrir el píxel exacto en el que hiciste clic. Los puntos negativos nunca seleccionan:
+dicen lo que la forma no es, y la pieza se elige antes de conocer su forma.
 
-Eligiendo whichever la pieza pasó para poseer el topmost-leftmost el píxel encendido sería una regla diferente
-y un peor un: aquello es un hecho  aproximadamente dónde el speckle cayó, no aproximadamente qué  pediste.
+Elegir la pieza que por casualidad tuviera el píxel encendido más arriba y a la izquierda sería
+una regla distinta y peor: es un dato sobre dónde cayó el ruido, no sobre lo que pediste.
 
-Una caja es una caja  sobre cada pieza superviviente. Un punto apunta significa este objeto, y una máscara
-que llega en varias piezas es casi siempre uno objeta visto alrededor de una oclusión - un railing
-a través de un animal, un poste delante de un coche. Ambas alternativas son mal en exactamente que caso:
-la pieza más grande sólo corta el objeto fuera en la oclusión, y una caja por pieza anota una
-cosa dos veces.
+**Una caja es una sola caja sobre todas las piezas sobrevivientes.** Un prompt de puntos significa
+*este objeto*, y una máscara que llega en varias piezas es casi siempre un objeto visto alrededor
+de una oclusión: una baranda que cruza un animal, un poste delante de un auto. Las dos
+alternativas fallan justo en ese caso: la pieza más grande sola corta el objeto en la oclusión, y
+una caja por pieza anota una cosa dos veces.
 
-`parameters` Dice qué encuadres aplican aquí, para la clase de forma vuestro `allowed_geometries`
-producirá. Una caja No tiene ningún esbozo, así que la tolerancia tiene nada para hacer a un y la lista vuelve
-vacía - cuál es cómo un cliente está dicho para ofrecer ningún ajustamiento en absoluto. Un cliente renders lo que
-estas listas y obra ninguno de él fuera para él.
+**`parameters` dice qué configuraciones se aplican aquí**, para el tipo de forma que producirá tu
+`allowed_geometries`. Una caja no tiene contorno, así que la tolerancia no tiene nada que hacerle
+y la lista vuelve **vacía**, que es la forma de decirle a un cliente que no ofrezca ningún ajuste.
+Un cliente muestra lo que la lista enumera y no calcula nada de eso por su cuenta.
 
-Cerrando los vacíos no está llenando agujeros cerrados, y la distinción vale declarar porque la
-lectura obvia es el otro un. La frontera que localiza paseos la red exterior de una forma y un polígono es
-una red  sin interior, así que un agujero cerrado es invisible al que llena respuesta un 8x8 agujero
-en un 20x20 la plaza mueve la máscara y deja el byte de esbozo localizado-idéntico. Qué el cercano
-logra es las muescas y bahías un segmenter mordiscos fuera de un borde, los cuales son exactamente lo que
-marcas un esbozo ragged. Su lograr crece con la pieza y parones en unos cuantos píxeles: pasado que, un
-vacío es una característica  de la forma más que un artefacto de localizarlo.
+**Cerrar huecos no es rellenar agujeros encerrados**, y vale la pena decirlo porque la lectura
+obvia es la otra. El trazado del límite recorre el anillo *exterior* de una forma y un polígono es
+un anillo sin interior, así que un agujero encerrado es invisible para la respuesta: rellenar un
+agujero de 8x8 en un cuadrado de 20x20 cambia la máscara y deja el contorno trazado idéntico byte
+por byte. Lo que sí alcanza el cierre son las muescas y entrantes que un segmentador le muerde a
+un borde, que son justo lo que vuelve irregular un contorno. Su alcance crece con la pieza y se
+detiene en unos pocos píxeles: más allá de eso, un hueco es un rasgo de la forma y no un artefacto
+del trazado.
 
-`contour` Es el esbozo la forma estuvo reducida de, en los píxeles propios de la ventaja, y  es
-allí así que un cliente puede re-correr la tolerancia sin pedir otra vez.  Es igual señala el servidor
-redujo, el cual importa:
-la simplificación no es nested, así que un cliente que empieza de cualquier cosa más no podría ser aguantada a la respuesta del
-servidor. Una caja lleva ninguno, porque  es un alcance  más que algo reducido de
-cualquier cosa.
+**`contour` es el contorno del que se redujo la forma**, en los píxeles propios del activo, y está
+para que un cliente pueda volver a aplicar la tolerancia sin volver a preguntar. Son los mismos
+puntos que redujo el servidor, lo cual importa: la simplificación no es anidada, así que un
+cliente que partiera de cualquier otra cosa no podría apegarse a la respuesta del servidor. Una
+caja no lleva ninguno, porque es una extensión y no algo reducido a partir de otra cosa.
 
-`regions` Es una lista que controles como máximo una forma. Un clic pide aproximadamente un objeto, y
-ambas respuesta de geometrías con uno; una máscara en varias piezas no es partidas a varias propuestas.
-Varios objetos independientes están pedidos intencionadamente, en palabras - ver
-[Detectando cada caso de un class](#detecting-every-instance-of-a-class).
+**`regions` es una lista que contiene como máximo una forma.** Un clic pregunta por un objeto, y
+ambas geometrías responden con uno; una máscara en varias piezas no se divide en varias
+propuestas. Varios objetos independientes se piden deliberadamente, con palabras: consulta
+[Detectar todas las instancias de una clase](#detecting-every-instance-of-a-class).
 
-### Nada está escrito, y el primer clic es el lento un
+### No se escribe nada, y el primer clic es el lento
 
-Pidiendo no está anotando. La respuesta es una propuesta : girando él a una anotación es una anotación
-normal escribe aquello lleva `provenance: model`, esta respuesta  `model_ref` y su
-`confidence`. Discarding  Cuesta nada, porque nada estuvo grabado.
+Preguntar no es anotar. La respuesta es una propuesta: convertirla en anotación es una escritura
+de anotación común que lleva `provenance: model`, el `model_ref` de esta respuesta y su
+`confidence`. Descartarla no cuesta nada, porque nada se registró.
 
-Un segmenter lee la imagen entera una vez y entonces contesta cualquier número de clics de aquella lectura, así que
-el primero pedir unas pagas de ventaja para el codificar y los después de que él  no. Aquel cached
-la lectura es la cosa única  las hojas de llamada detrás - una optimización, no un récord.  Vive en el
-proceso de servidor, es acotado, y un retomar costes tú nada pero la latencia del primer
-clic próximo.
+Un segmentador lee la imagen completa una vez y luego responde cualquier cantidad de clics a
+partir de esa lectura, así que la **primera** llamada para un activo paga la codificación y las
+siguientes no. Esa lectura en caché es lo único que la llamada deja: una optimización, no un
+registro. Vive en el proceso del servidor, tiene un límite de tamaño, y un reinicio no te cuesta
+más que la latencia del siguiente primer clic.
 
-### Cuándo  rechaza
+### Cuando rechaza
 
-La conexión está resuelta antes de la ventaja, intencionadamente: si  eres parte -manera a través de poner una
-conexión arriba,  tendrías que oír sobre la conexión más que sobre una ventaja que nunca fue el
-problema. Una conexión cuyos pesos no son aquí todavía es `INFERENCE_CONNECTION_NOT_SET_UP` y
-nombra `download` como el remedio - un `http` conexión nadie ha pedido todavía coge el mismo código,
-nombrando `test-endpoint`; uno cuyas palabras de respuestas del modelo más que sitios es `UNSUPPORTED_PROMPT`.
-Un `http` conexión cuyo endpoint no contesta el contrato - unreachable, despacio, o un ente
-exterior él - es `INFERENCE_ENDPOINT_UNAVAILABLE`, un 502.
+La conexión se resuelve antes que el activo, a propósito: si estás a medio configurar una
+conexión, deberías enterarte de la conexión y no de un activo que nunca fue el problema. Una
+conexión cuyos pesos aún no están aquí es `INFERENCE_CONNECTION_NOT_SET_UP` y nombra `download`
+como remedio; una conexión `http` a la que nadie ha consultado todavía recibe el mismo código,
+nombrando `test-endpoint`; una cuyo modelo responde a palabras en vez de lugares es
+`UNSUPPORTED_PROMPT`. Una conexión `http` cuyo endpoint no responde según el contrato
+(inalcanzable, lento o con un cuerpo fuera de él) es `INFERENCE_ENDPOINT_UNAVAILABLE`, un 502.
 
-Aquel último un es todavía la ley y es todavía aplicado en cada llamada.  Es sencillamente ya no cómo una
-persona descubre: un cliente con `capabilities` a mano puede declinar para pedir, el cual es por qué el
-editor ahora dice tan una vez en la panel en vez de recoger una negativa por clic.
+Lo último sigue siendo la ley y se sigue aplicando en cada llamada. Simplemente ya no es como una
+persona se entera: un cliente con `capabilities` en mano puede abstenerse de preguntar, por eso el
+editor ahora lo dice una sola vez en el panel en lugar de acumular un rechazo por clic.
 
-## Detectando cada caso de una clase
+## Detectar todas las instancias de una clase
 
-Una conexión cuyas palabras de respuestas del modelo - un declarando `text_detect` - puede proponer cada
-caso de una clase encima una imagen.  Es la manera deliberada de pedir  muchos objeta inmediatamente,
-junto a la sugerencia de punto que pide aproximadamente uno:
+Una conexión cuyo modelo responde a *palabras* (una que declara `text_detect`) puede proponer
+todas las instancias de una clase en una imagen. Es la forma deliberada de pedir varios objetos a
+la vez, junto a la sugerencia por punto, que pregunta por uno:
 
 ```http
 POST /inference/detect
@@ -1528,120 +1602,131 @@ POST /inference/detect
 }
 ```
 
-Una clase, una frase. El modelo está pedido `phrase`, el cual defaults al nombre propio de la clase -
-la frase un [pre-etiquetar run](batches.md#pre-labeling) pide que clase debajo. `minimum_confidence` defaults
-Al pre-etiquetar default, `0.35`, porque ambos leído el mismo marcador de detector. Una conexión cuyo
-modelo sólo clasifica, como SigLIP 2, encuentra ningún caso y está rechazado con `UNSUPPORTED_TASK`.
+**Una clase, una frase.** Al modelo se le pide `phrase`, que de forma predeterminada es el nombre
+de la propia clase: la frase con la que una
+[ejecución de preetiquetado](batches.md#pre-labeling) pide esa clase. `minimum_confidence` toma el
+predeterminado del preetiquetado, `0.35`, porque ambos leen la misma puntuación del detector. Una
+conexión cuyo modelo solo clasifica, como SigLIP 2, no encuentra instancias y se rechaza con
+`UNSUPPORTED_TASK`.
 
-Un candidato es una región  la clase puede aguantar. Su label tiene que nombrar la frase pidió,
-caso-insensitively; su forma tiene que ser una  de `allowed_geometries` que el modelo declara;  tiene que
-overlap la ventaja; y  tiene que puntuar al menos `minimum_confidence`. Cada otra región está caída
-y contado en `discarded` por razón - nunca relabeled, y nunca redrawn en una forma no fue contestado
- en. Un modelo que cajas de sorteos contesta cajas, cualquier cosa más la clase admite; una petición
-donde ninguno de `allowed_geometries` es una forma los sorteos de modelo está rechazado con
-`GEOMETRY_NOT_PRODUCED` más que contestados vacíos. Así que es un `label_class` el schema no declara
-, y un `allowed_geometries` nombrando una forma que la clase no admite.
+**Un candidato es una región que la clase puede contener.** Su etiqueta debe nombrar la frase
+pedida, sin distinguir mayúsculas; su forma debe ser una de `allowed_geometries` que el modelo
+declare; debe superponerse con el activo; y su puntuación debe ser de al menos
+`minimum_confidence`. Toda otra región se descarta y se cuenta en `discarded` por motivo: nunca se
+reetiqueta, y nunca se redibuja en una forma en la que no fue respondida. Un modelo que dibuja
+cajas responde cajas, sin importar qué más admita la clase; una solicitud en la que ninguna de
+`allowed_geometries` es una forma que el modelo dibuje se rechaza con `GEOMETRY_NOT_PRODUCED` en
+lugar de responderse vacía. Lo mismo ocurre con una `label_class` que el esquema no declare y con
+un `allowed_geometries` que nombre una forma que esa clase no admite.
 
-Cada candidato lleva su marcador propio. `confidence` Es el número propio del modelo para aquel
-candidato, y un candidato aceptado está escrito con él. Una detección no es reducida de un
-esbozo, así que un candidato tiene no `contour` y  hay ninguna tolerancia para aplicar a él.
+**Cada candidato lleva su propia puntuación.** `confidence` es el número que el propio modelo da
+a ese candidato, y un candidato aceptado se escribe con él. Una detección no se reduce a partir de
+un contorno, así que un candidato no tiene `contour` ni hay tolerancia que aplicarle.
 
-Orden y límite. Los candidatos vienen confianza más alta primero, entonces por el superior y entonces el dejado de
-su geometría. Como máximo `limit` - 100 - vuelto; el pasado menos seguro  está contado como
-`over_limit`. `id` Es la puesto del candidato en aquel orden, `c0` primero, y significa nada fuera de
-esta respuesta. Un vacío `candidates` es una respuesta exitosa.
+**Orden y límite.** Los candidatos vienen primero por mayor confianza, luego por el borde superior
+y después por el izquierdo de su geometría. Vuelven como máximo `limit` (100); los de menor
+confianza que excedan ese número se cuentan como `over_limit`. `id` es la posición del candidato
+en ese orden, empezando por `c0`, y no significa nada fuera de esta respuesta. Un `candidates`
+vacío es una respuesta exitosa.
 
-Overlapping Los candidatos no son fusionados. Overlap Sólo no hace dos respuestas un objeto,
-y el modelo ya aplicó su supresión propia; SDK
-[fusion](architecture/backend/inference.md#candidate-fusion) no es correr aquí.
+**Los candidatos superpuestos no se fusionan.** La superposición por sí sola no convierte dos
+respuestas en un objeto, y el modelo ya aplicó su propia supresión; la
+[fusión](architecture/backend/inference.md#candidate-fusion) del SDK no se ejecuta aquí.
 
-Nada está escrito. Como con una sugerencia, aceptando un candidato es una anotación normal  escribe
-llevar `provenance: model`, `model_ref` y que candidato  `confidence`. Ningún trabajo, ningún movimiento
-de progreso, ningún pre-etiquetar estatal: el lote pre-la label escribe la ruta no es lograda.
+**No se escribe nada.** Igual que con una sugerencia, aceptar un candidato es una escritura de
+anotación común que lleva `provenance: model`, `model_ref` y la `confidence` de ese candidato. No
+hay tarea, ni cambio de progreso, ni estado de preetiquetado: no se llega a la ruta de escritura
+del preetiquetado por lotes.
 
- Corre en el servidor. La conexión está comprobada la manera  un pre-etiquetar lanzador lo comprueba:
- tiene que ser puesto arriba (`INFERENCE_CONNECTION_NOT_SET_UP`), declara `text_detect`
-(`UNSUPPORTED_PROMPT` otherwise), y, para un modelo local, pase el runtime evaluación
-(uno del runtime negativas encima). Un proyecto desconocido, la ventaja o la conexión es 404, un punto-ventaja de nube
-es `UNSUPPORTED_MEDIA`, y un `http` endpoint fuera del contrato es
-`INFERENCE_ENDPOINT_UNAVAILABLE`. Ningún navegador-detector de lado existe, y una petición hecha en el objetivo Local del
-editor nunca es enviado aquí en su sitio.
+**Se ejecuta en el servidor.** La conexión se verifica como lo hace el lanzamiento de un
+preetiquetado: debe estar configurada (`INFERENCE_CONNECTION_NOT_SET_UP`), declarar `text_detect`
+(`UNSUPPORTED_PROMPT` en caso contrario) y, para un modelo local, pasar la evaluación del runtime
+(uno de los rechazos del runtime anteriores). Un proyecto, activo o conexión desconocidos dan 404,
+un activo de nube de puntos es `UNSUPPORTED_MEDIA`, y un endpoint `http` fuera del contrato es
+`INFERENCE_ENDPOINT_UNAVAILABLE`. No existe un detector del lado del navegador, y una solicitud
+hecha con el destino Local del editor nunca se envía aquí en su lugar.
 
-La ruta no es ofrecida como un MCP herramienta, para la razón el sugerir la ruta no es:  es el
-editor   preestreno, y unas label de agente a través de pre-marcaje y las herramientas de anotación.
+La ruta no se ofrece como herramienta MCP, por la misma razón que la ruta de sugerencia: es la
+vista previa del editor, y un agente etiqueta mediante el preetiquetado y las herramientas de
+anotación.
 
-## Perfilando lo que un detector encuentra
+## Delinear lo que encuentra un detector
 
-Un texto-cajas de sorteos de detector apuntadas; un segmenter perfila qué es dentro de una caja. Pedido junto,
- giran un schema  nombres de clase a un polígono por objetar encontrado. Pone arriba dos conexiones - un
-detector como Grounding DINO o OWLv2 (`detect` de `text_detect`, en `bbox`) y un
-segmenter como SAM 2.1 (`segment` de `box_suggest`, en `polygon`) - y nombrar el segundo
-junto al primer en una propuesta:
+Un detector guiado por texto dibuja cajas; un segmentador delinea lo que hay dentro de una caja.
+Consultados juntos, convierten los nombres de clase de un esquema en un polígono por objeto
+encontrado. Configura dos conexiones, un detector como Grounding DINO u OWLv2 (`detect` a partir
+de `text_detect`, en `bbox`) y un segmentador como SAM 2.1 (`segment` a partir de `box_suggest`,
+en `polygon`), y nombra la segunda junto a la primera en una propuesta:
 
 ```http
 POST /jobs/{job_id}/assets/{asset_id}/proposals
 { "connection_id": "<detector>", "segmenter_connection_id": "<segmenter>" }
 ```
 
-En la línea de orden  es `inference propose JOB ASSET DETECTOR --segmenter SEGMENTER`, y sobre
-MCP `propose_annotations` con `segmenter`. Una conexión  `offers` decir qué función  puede tocar, así que unas ofertas de cliente
-sólo los pares que puede correr.
+En la línea de comandos es `inference propose JOB ASSET DETECTOR --segmenter SEGMENTER`, y por
+MCP `propose_annotations` con `segmenter`. Los `offers` de una conexión dicen qué papel puede
+cumplir, así que un cliente solo ofrece las parejas que pueden ejecutarse.
 
-Una propuesta por detección, en el orden del detector. El clavado schema es el detector
-puntual y cada caja es mapped a una clase exactamente como el detector solo es es; una caja sin
-clase pedida está contada en `regions_discarded`, uno del cuadro en `regions_out_of_bounds`, y
-una caja en parte del cuadro está cortado al cuadro antes de que  está enviado. Las cajas están enviadas al
-segmenter juntos, como uno boxea puntual en los píxeles nativos de la ventaja, y cada máscara  contesta
-acaece un polígono a través de [la máscara pipeline](#what-happens-to-the-mask-and-the-one-thing-you-can-move);
-una máscara en varias piezas cede un polígono, como el clic es hace. Una detección el segmenter dio no
-esbozo utilizable para - una máscara que es vacío, la medida incorrecta, o bajo su piso - está caído y
-contado en `instances_unsegmented`. Cuándo el detector encuentra nada el segmenter no es pedido.
-Como máximo 100 detecciones están enviadas al segmenter, porque el proveedor aguanta una máscarademarco lleno
-para cada: el más seguro está mantenido (los lazos mantienen el orden del detector), y el resto está contado
-en `instances_unsegmented`. Detecciones con la misma clase, la confianza y el esbozo están plegados
-a una propuesta, como el modelo solo es es, y no es contado.
+**Una propuesta por detección, en el orden del detector.** El esquema fijado es el prompt del
+detector y cada caja se asigna a una clase exactamente como las de un detector solo; una caja sin
+ninguna clase pedida se cuenta en `regions_discarded`, una fuera de la imagen en
+`regions_out_of_bounds`, y una caja parcialmente fuera de la imagen se recorta a la imagen antes de
+enviarse. Las cajas se envían juntas al segmentador, como un solo prompt de cajas en los píxeles
+nativos del activo, y cada máscara que responde se vuelve un polígono mediante [el pipeline de
+máscaras](#what-happens-to-the-mask-and-the-one-thing-you-can-move); una máscara en varias piezas
+produce un polígono, como la de un clic. Una detección para la que el segmentador no dio un contorno
+utilizable (una máscara vacía, del tamaño equivocado o por debajo de su mínimo) se descarta y se
+cuenta en `instances_unsegmented`. Cuando el detector no encuentra nada, no se consulta al
+segmentador. Se envían como máximo 100 detecciones al segmentador, porque el proveedor mantiene una
+máscara de fotograma completo para cada una: se conservan las de mayor confianza (en los empates se
+mantiene el orden del detector), y el resto se cuenta en `instances_unsegmented`. Las detecciones
+con la misma clase, confianza y contorno se unen en una sola propuesta, como las de un modelo solo,
+y no se cuentan.
 
-Dos números, nunca uno. `confidence` Es el marcador del detector: la reclamación que la cosa es de
-aquella clase, y lo que una label aceptada lleva. `mask_confidence` Es el segmenter  marcador propio
-para el esbozo, asomado junto a él, nunca combinado con él.
+**Dos números, nunca uno.** `confidence` es la puntuación del detector: la afirmación de que la
+cosa es de esa clase, y lo que lleva una etiqueta aceptada. `mask_confidence` es la puntuación
+propia del segmentador para el contorno, que se muestra al lado y nunca se combina con la otra.
 
-Ambas fases están grabadas. La propuesta  `origin` nombres el segmenter, cuyo esbozo es la
-label , y su `components` lista el detector entonces el segmenter, cada cual con su conexión,
-modelo, revisión, clase puntual, motor y piso; `origin.class_minimum_confidence` aguanta cualquier
-[por-clase floors](batches.md#confidence-floors-by-class), los cuales reemplazan el detector es, como en una
-tubería de pose. Aceptando tiendas las fases en cada label como
-[un composite record](annotations.md#provenance-is-the-models-own-rule-not-the-services). Cada propuesta está aceptada en su propio, a través de la misma
-aceptación como cualquier otro, y un cambio a el modelo de cualquier conexión, revisión o motor, o el
-traslado de cualquier, hace las propuestas excepcionales `PROPOSAL_STALE`. El editor mantiene las fases con cada
-label aceptada, así que una label un deshacer trae atrás está escrito otra vez con ambos, comprobado contra las
-conexiones la misma manera.
+**Ambas etapas se registran.** El `origin` de la propuesta nombra al segmentador, cuyo contorno es
+la etiqueta, y su lista `components` enumera el detector y luego el segmentador, cada uno con su
+conexión, modelo, revisión, tipo de prompt, driver y mínimo; `origin.class_minimum_confidence`
+contiene los [mínimos por clase](batches.md#confidence-floors-by-class), si los hay, que reemplazan
+al del detector, como en un pipeline de pose. Al aceptar se guardan las etapas en cada etiqueta
+como [un registro compuesto](annotations.md#provenance-is-the-models-own-rule-not-the-services).
+Cada propuesta se acepta por separado, mediante la misma aceptación que cualquier otra, y un
+cambio en el modelo, la revisión o el driver de *cualquiera* de las dos conexiones, o la
+eliminación de cualquiera, vuelve las propuestas pendientes `PROPOSAL_STALE`. El editor conserva
+las etapas con cada etiqueta aceptada, así que una etiqueta que un deshacer recupera se vuelve a
+escribir con ambas, verificadas contra las conexiones de la misma manera.
 
-Qué está rechazado, antes de cualesquier cargas de modelo. La misma conexión nombró dos veces es
-`PIPELINE_CONNECTION_REUSED`. Un detector sin un texto-oferta de caja apuntada, o un segmenter
-sin una oferta de caja, es `UNSUPPORTED_PROMPT` o `UNSUPPORTED_TASK`. La tubería escribe polígonos
-sólo: pidiendo él para `bbox`, el cual es el detector   respuesta propia, es `GEOMETRY_NOT_PRODUCED` más que
- un tranquilo downgrade, y un schema sin clase de polígono es `SCHEMA_HAS_NO_DETECTABLE_CLASS`.
-`task` Puede ser `segment` u omitido, `prompt` `text_detect` u omitido, y `label_policy`
-`multi_label`. Un segmenter que respuestas fuera del paso con sus cajas es
-`SEGMENTER_ANSWER_MISALIGNED`, y nada está propuesto.
+**Qué se rechaza, antes de cargar cualquiera de los modelos.** La misma conexión nombrada dos
+veces es `PIPELINE_CONNECTION_REUSED`. Un detector sin una oferta de cajas guiada por texto, o un
+segmentador sin una oferta por caja, es `UNSUPPORTED_PROMPT` o `UNSUPPORTED_TASK`. El pipeline
+solo escribe polígonos: pedirle `bbox`, que es la propia respuesta del detector, es
+`GEOMETRY_NOT_PRODUCED` en vez de una degradación silenciosa, y un esquema sin ninguna clase de
+polígono es `SCHEMA_HAS_NO_DETECTABLE_CLASS`. `task` puede ser `segment` u omitirse, `prompt`
+`text_detect` u omitirse, y `label_policy` `multi_label`. Un segmentador que responde desfasado
+respecto de sus cajas es `SEGMENTER_ANSWER_MISALIGNED`, y no se propone nada.
 
-Límites. Esto es segmentación de caso  de qué el detector encuentra: ningún semántico o panoptic
-la salida está alegada, y el segmenter no puede recuperar un objeto el detector perdió. Un pre-etiquetar
-corrido todavía pide un modelo; la tubería es una propuesta , una ventaja a la vez. La caja apunta está
-ofrecido para el SAM (SlimSAM) y SAM 2 familias; SAM 3 y `http` segmenters toma puntos sólo.
+**Límites.** Esto es segmentación de instancias de lo que el detector encuentra: no se afirma
+ninguna salida semántica ni panóptica, y el segmentador no puede recuperar un objeto que el
+detector pasó por alto. Una ejecución de preetiquetado sigue consultando un solo modelo; el
+pipeline es una propuesta, un activo a la vez. Los prompts de caja se ofrecen para las familias
+SAM (SlimSAM) y SAM 2; los segmentadores SAM 3 y `http` solo admiten puntos.
 
-## Siguiendo a través de una secuencia
+## Seguimiento a lo largo de una secuencia
 
-Un detector contesta un cuadro a la vez. Siguiendo enlaces sus respuestas a través de los marcos de un
-vídeo o imagen-fuente de secuencia a [tracks](annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks),
-y les propone para una persona para aceptar. Un modo de seguir es un workflow sobre las ofertas de un modelo,
-nunca una oferta él, así que ninguna conexión  `offers` cambio y un modelo listado para `detect` no es
-así alegado para seguir.
+Un detector responde una imagen a la vez. El seguimiento enlaza sus respuestas a través de los
+fotogramas de una fuente de video o de secuencia de imágenes en
+[tracks](annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks), y los
+propone para que una persona los acepte. Un modo de seguimiento es un flujo de trabajo sobre las
+ofertas de un modelo, nunca una oferta en sí, así que no cambian los `offers` de ninguna conexión y
+de un modelo listado para `detect` no se afirma por ello que haga seguimiento.
 
-| Modo | Lo que Estado | de carreras |
+| Modo | Qué se ejecuta | Estado |
 | --- | --- | --- |
-| `detection_association` | La conexión  `detect` oferta que respuestas en `bbox`, pidió una vez por ventaja distinta en la gama, entonces una asociación determinista que los enlaces boxea marco para enmarcar | Apoyado, para cualquier conexión con aquella oferta, incluyendo el admitido D-FINO, RF-DETR, Grounding DINO y puntos de asistencia de BÚHO |
-| `mask_propagation` | Una máscara apuntada llevó adelante por la memoria propia de un modelo de vídeo | Rechazado con `TRACKING_MODE_UNSUPPORTED`; ve [el blocker](architecture/backend/inference.md#video) |
+| `detection_association` | La oferta `detect` de la conexión que responde en `bbox`, consultada una vez por cada activo distinto del rango, y luego una asociación determinista que enlaza cajas de fotograma a fotograma | Compatible con cualquier conexión que tenga esa oferta, incluidos los checkpoints admitidos de D-FINE, RF-DETR, Grounding DINO y OWL |
+| `mask_propagation` | Una máscara guiada por prompt que la memoria propia de un modelo de video arrastra hacia adelante | Rechazado con `TRACKING_MODE_UNSUPPORTED`; consulta [el bloqueo](architecture/backend/inference.md#video) |
 
 ```http
 POST /jobs/{job_id}/track-proposals
@@ -1649,166 +1734,179 @@ POST /jobs/{job_id}/track-proposals
   "association": { "iou_threshold": 0.5, "max_gap": 2, "minimum_track_length": 1 } }
 ```
 
-La respuesta es `202` y una carrera de fondo: urna `GET /background-jobs/{id}` (su `processed` y
-`total` ocurrencias de cuenta), anula él con `POST /background-jobs/{id}/cancel`, y leer el
-propuso pistas de `GET /jobs/{job_id}/track-proposals/{run_id}` una vez lo ha tenido éxito. Acepta
-los una persona mantiene con `POST /jobs/{job_id}/track-proposals/accept`, enviando cada pista y
-el `origin` recula sin cambios. En la orden tacha la misma carrera es `track propose` (inline) y
-`track accept-proposals`; sobre MCP, `propose_tracks` (inline, pero grabado como la misma fila:
-`get_track_proposals` lee su `run_id` otra vez) y `accept_track_proposals`. En el navegador
-la misma carrera es Pista  con un detector en el annotator  panel de Pistas: una línea de progreso, un
-anular, y una reseña que sorteos cada propuesta como dashed fantasma en la secuencia timeline y envía
-nada hasta que Acepta seleccionado; propagación de máscara está asomada allí y withheld. Ve [las Pistas
-region](ui/annotator.md).
+La respuesta es `202` y una ejecución en segundo plano: consulta `GET /background-jobs/{id}` (sus
+`processed` y `total` cuentan apariciones), cancélala con `POST /background-jobs/{id}/cancel` y
+lee los tracks propuestos en `GET /jobs/{job_id}/track-proposals/{run_id}` cuando haya terminado
+con éxito. Acepta los que una persona conserve con `POST /jobs/{job_id}/track-proposals/accept`,
+devolviendo sin cambios cada track y el `origin`. En la línea de comandos la misma ejecución es
+`track propose` (en línea) y `track accept-proposals`; por MCP, `propose_tracks` (en línea, pero
+registrada como la misma fila: `get_track_proposals` vuelve a leer su `run_id`) y
+`accept_track_proposals`. En el navegador la misma ejecución es *Track with a detector* en el
+panel Tracks del editor de anotaciones: una línea de progreso, un botón para cancelar y una
+revisión que dibuja cada propuesta como un fantasma punteado en la línea de tiempo de la secuencia
+y no envía nada hasta *Accept selected*; la propagación de máscaras se muestra ahí y no está
+disponible. Consulta [la región Tracks](ui/annotator.md).
 
-La gama. `start` Y `end` es coloca los controles de fuente, como máximo 300 ocurrencias aparte.
-Los marcos están tomados en puesto ascendente, el orden propio de la fuente. Una puesto la fuente no aguanta
- es un vacío. Un punto-secuencia de nube está rechazada con `UNSUPPORTED_MEDIA`, cualquier fuente que no es
-una secuencia con `SOURCE_NOT_SEQUENCE`, y un fin que no es una puesto aguantada, o una gama que es
-demasiado mucho tiempo, con `INVALID_SEQUENCE_RANGE`.
+**El rango.** `start` y `end` son posiciones que la fuente contiene, separadas como máximo por 300
+apariciones. Los fotogramas se toman en posición ascendente, el orden propio de la fuente. Una
+posición que la fuente no contiene es un hueco. Una secuencia de nubes de puntos se rechaza con
+`UNSUPPORTED_MEDIA`, cualquier fuente que no sea una secuencia con `SOURCE_NOT_SEQUENCE`, y un final
+que no sea una posición contenida, o un rango demasiado largo, con `INVALID_SEQUENCE_RANGE`.
 
-Ocurrencias, no bytes. Dos puesto que descodificados a los bytes idénticos son una ventaja . El
-detector está pedido sobre aquella ventaja una vez, pero cada puesto es su marco propio : una pista a través de ambos
-coge dos cajas con dos ids, y aceptando  escribe una anotación por ocurrencia.
+**Apariciones, no bytes.** Dos posiciones que se decodificaron en bytes idénticos son un solo
+activo. El detector se consulta una vez sobre ese activo, pero cada posición es su propio fotograma:
+un track que pase por ambas obtiene dos cajas con dos ID, y al aceptarlo se escribe una anotación
+por aparición.
 
-Asociación. Dentro de un marco, las cajas están tomadas en un orden fijo: clase, entonces descendiendo
-confianza, entonces la caja. Una pista está continuada por una caja de su clase cuyo overlap (IoU) con
-su última caja es al menos `iou_threshold`, si no más de `max_gap` mentira de puesto entre ellos.
-Los pares están tomados greedily por descender overlap, entonces la pista más vieja, entonces que orden fijo. Una
-caja dejó sobre inicios una pista nueva. Pistas con menos que `minimum_track_length` los marcos están
-caídos y contados en `detections_unlinked`. Nada es interpolated: un marco donde el detector
-encontrado nada se queda un vacío, y una pista nunca observa una caja el detector no contestó. La misma
-gama, revisión de conexión y los parámetros siempre proponen las mismas pistas con el mismo ids.
-Una caja  id no depende en la gama o los parámetros, así que la misma detección propuesta por dos
-carreras es una caja : una vez  está aceptado en uno sigue, aceptándolo otra vez en otro es
-`ANNOTATION_ALREADY_OBSERVED`. Como máximo 100 cajas por marco, la mayoría de seguro, está enlazado.
-Cajas duplicadas las respuestas de detector para una objetan no es suprimido, así que  pueden acaecer un
-segundo, overlapping pista.
+**Asociación.** Dentro de un fotograma, las cajas se toman en un orden fijo: clase, luego
+confianza descendente y luego la caja. Un track continúa con una caja de su clase cuya
+superposición (IoU) con su última caja sea de al menos `iou_threshold`, si no hay más de `max_gap`
+posiciones entre ellas. Las parejas se toman de forma voraz por superposición descendente, luego
+por el track más antiguo y luego por ese orden fijo. Una caja que sobra inicia un track nuevo. Los
+tracks con menos de `minimum_track_length` fotogramas se descartan y se cuentan en
+`detections_unlinked`. No se interpola nada: un fotograma donde el detector no encontró nada sigue
+siendo un hueco, y un track nunca observa una caja que el detector no respondió. El mismo rango,
+revisión de conexión y parámetros siempre proponen los mismos tracks con los mismos ID. El ID de
+una caja no depende del rango ni de los parámetros, así que la misma detección propuesta por dos
+ejecuciones es una sola caja: una vez aceptada en un track, aceptarla de nuevo en otro es
+`ANNOTATION_ALREADY_OBSERVED`. Se enlazan como máximo 100 cajas por fotograma, las de mayor
+confianza. Las cajas duplicadas que el detector responde para un mismo objeto no se suprimen, así
+que pueden volverse un segundo track superpuesto.
 
-La obra revisada para la carrera.  Cubre ocurrencias de `start` hasta el primero uno cuya
-ventaja el trabajo no aguanta en `unannotated`, o aquello lleva cualquier label: obra alguien , un marco una persona resolvió, o un
-modelo  unjudged `pre_labeled` label. `stopped_at` Y `stopped_progress` nombre que marco. La
-frontera está comprobada en el inicio de la carrera y otra vez en aceptación, el cual sólo añade label y nunca
-reemplaza o elimina uno. Una aceptación está rechazada globalmente con `ASSET_NOT_WRITABLE` cuándo un
-marco estuvo resuelto después de la carrera, con `ASSET_NOT_JUDGED` cuándo un marco era pre-labeled después de la
-carrera, y con `PROPOSAL_STALE` cuándo un marco que obtendría una caja ahora lleva una label ninguna pista
-aceptada de la misma detectora escribió, como una caja una persona dibujó después de la carrera. Una segunda pista
-de la misma carrera es todavía aceptado sobre marcos el primer un labeled.
+**El trabajo revisado detiene la ejecución.** Esta cubre las apariciones desde `start` hasta la
+primera cuyo activo la tarea no tenga en `unannotated`, o que lleve cualquier etiqueta: trabajo que
+alguien hizo, un fotograma que una persona resolvió o las etiquetas `pre_labeled` sin juzgar de un
+modelo. `stopped_at` y `stopped_progress` nombran ese fotograma. El límite se verifica al inicio de
+la ejecución y de nuevo al aceptar, que solo agrega etiquetas y nunca reemplaza ni elimina ninguna.
+Una aceptación se rechaza completa con `ASSET_NOT_WRITABLE` cuando un fotograma se resolvió después
+de la ejecución, con `ASSET_NOT_JUDGED` cuando un fotograma se preetiquetó después de la ejecución,
+y con `PROPOSAL_STALE` cuando un fotograma que ganaría una caja lleva ahora una etiqueta que no
+escribió ningún track aceptado del mismo detector, como una caja que una persona dibujó después de
+la ejecución. Un segundo track de la misma ejecución se sigue aceptando sobre fotogramas que
+etiquetó el primero.
 
-Nada está escrito antes de que aceptación. Las vidas de respuesta de la carrera sólo en su fila de trabajo de fondo.
-Una carrera anulada, una carrera fallada o un accidente deja cada marco como  era. Una aceptación es una
-transacción : cada caja está almacenada como label de modelo con el modelo exacto del detector, revisión,
-motor y clase puntuales, sus tierras de marco `annotated`, y la pista y sus observaciones están
-escritas con él. Aceptando la misma pista otra vez escribe nada (`already_accepted`). Un cambio al
- lote está clavado schema, el modelo de la conexión, revisión o motor, una ocurrencia o el contenido de
-una ventaja hace las propuestas `PROPOSAL_STALE`. Una pista editada es `PROPOSAL_MISMATCH`. Aceptó
-las pistas son pistas normales : ruptura, fusiona, cambios de clase y unobserving aplicar tan antes.
+**Nada se escribe antes de aceptar.** La respuesta de la ejecución vive solo en la fila de su
+tarea en segundo plano. Una ejecución cancelada, una fallida o una caída del proceso dejan cada
+fotograma como estaba. Una aceptación es una sola transacción: cada caja se guarda como etiqueta
+de modelo con el modelo, la revisión, el tipo de prompt y el driver exactos del detector, su
+fotograma queda en `annotated`, y con él se escriben el track y sus observaciones. Aceptar de
+nuevo el mismo track no escribe nada (`already_accepted`). Un cambio en el esquema fijado del
+lote, en el modelo, la revisión o el driver de la conexión, en una aparición o en el contenido de
+un activo vuelve las propuestas `PROPOSAL_STALE`. Un track editado es `PROPOSAL_MISMATCH`. Los
+tracks aceptados son tracks comunes: dividir, unir, cambiar de clase y dejar de observar se
+aplican como antes.
 
-Qué los récords de origen. El `origin` nombra el trabajo, la gama, el clavado schema versión,
-la conexión, su modelo, revisión, `model_ref` y motor, la clase puntual, el modo, la
-regla de asociación (`greedy_iou_v1`), los parámetros de asociación y el piso de confianza. Cada id
-está derivado de todo de ellos. La label almacenada lleva elrécordde modelo solo del detector. La
-estancia de parámetros de la asociación en el origen y en la fila de la carrera, porque una pista almacena no
-provenance de su propio.
+**Qué registra el origen.** El `origin` nombra la tarea, el rango, la versión fijada del esquema,
+la conexión, su modelo, revisión, `model_ref` y driver, el tipo de prompt, el modo, la regla de
+asociación (`greedy_iou_v1`), los parámetros de asociación y el mínimo de confianza. Cada ID se
+deriva de todos ellos. La etiqueta guardada lleva el registro de modelo único del detector. Los
+parámetros de asociación quedan en el origen y en la fila de la ejecución, porque un track no
+guarda procedencia propia.
 
-## Estimando las juntas para qué una detectora encuentra
+## Estimar articulaciones para lo que encuentra un detector
 
-Un modelo de pose coloca las juntas de un esqueleto dentro de una caja  está dado; no encuentra personas.
-Interesado un detector,  gira cada detección a uno `keypoints` propuesta. Pone arriba dos
-conexiones - un detector que respuestas un schema en cajas (Grounding DINO, OWLv2, RF-DETR o
-D-FINO, pidiendo `person`) y RTMPose (`pose` de `box_suggest`, en `keypoints`) - y nombrar
-el segundo junto al primero:
+Un modelo de pose coloca las articulaciones de un esqueleto dentro de una caja que se le da; no
+encuentra personas. Consultado después de un detector, convierte cada detección en una propuesta
+`keypoints`. Configura dos conexiones, un detector que responda un esquema en cajas (Grounding
+DINO, OWLv2, RF-DETR o D-FINE, pidiendo `person`) y RTMPose (`pose` a partir de `box_suggest`, en
+`keypoints`), y nombra la segunda junto a la primera:
 
 ```http
 POST /jobs/{job_id}/assets/{asset_id}/proposals
 { "connection_id": "<detector>", "pose_connection_id": "<rtmpose>" }
 ```
 
-En la línea de orden  es `inference propose JOB ASSET DETECTOR --pose POSE`, sobre MCP
-`propose_annotations` con `pose`, y en el editor Encuentra las juntas de cada persona con debajo
-propuestas de Modelo ([el editor](ui/annotator.md#reviewing-model-proposals)). Una propuesta nombra un
-segmenter o un modelo de pose, nunca ambos: nombrando ambos es `UNSUPPORTED_TASK`.
+En la línea de comandos es `inference propose JOB ASSET DETECTOR --pose POSE`, por MCP
+`propose_annotations` con `pose`, y en el editor **Find each person's joints with** en Model
+proposals ([el editor](ui/annotator.md#reviewing-model-proposals)). Una propuesta nombra un
+segmentador o un modelo de pose, nunca ambos: nombrar ambos es `UNSUPPORTED_TASK`.
 
-El schema nombre de mosto RTMPose  juntas. Las respuestas de modelo comisariadas las 17 juntas de ente de COCO en
-el orden de COCO: `nose`, `left_eye`, `right_eye`, `left_ear`, `right_ear`, `left_shoulder`,
-`right_shoulder`, `left_elbow`, `right_elbow`, `left_wrist`, `right_wrist`, `left_hip`,
-`right_hip`, `left_knee`, `right_knee`, `left_ankle`, `right_ankle`. Un `keypoints` la clase está pedida
-sólo cuándo su keypoint spec nombres exactamente estas juntas en este orden. El caso está ignorado, y espacios,
-`_` y `-` está leído igualmente, tan `Left Eye` partidos `left_eye`. Las juntas nunca son reordered o
-rebautizados a un spec. Una clase con otro esqueleto queda fuera con la razón
-`incompatible_skeleton`. Cuándo ninguno partidos de clase, la petición está rechazada con
-`KEYPOINT_SKELETON_MISMATCH` antes de las carreras de detector.
+**El esquema debe nombrar las articulaciones de RTMPose.** El modelo curado responde las 17
+articulaciones corporales de COCO en el orden de COCO: `nose`, `left_eye`, `right_eye`,
+`left_ear`, `right_ear`, `left_shoulder`, `right_shoulder`, `left_elbow`, `right_elbow`,
+`left_wrist`, `right_wrist`, `left_hip`, `right_hip`, `left_knee`, `right_knee`, `left_ankle`,
+`right_ankle`. Una clase `keypoints` se consulta solo cuando su especificación de puntos clave
+nombra exactamente estas articulaciones en este orden. No se distinguen mayúsculas, y los
+espacios, `_` y `-` se leen igual, así que `Left Eye` coincide con `left_eye`. Las articulaciones
+nunca se reordenan ni se renombran para ajustarlas a una especificación. Una clase con otro
+esqueleto queda fuera con el motivo `incompatible_skeleton`. Cuando ninguna clase coincide, la
+solicitud se rechaza con `KEYPOINT_SKELETON_MISMATCH` antes de ejecutar el detector.
 
-Una propuesta por detección, en el orden del detector. Las cajas son mapped a las clases como
-detectora sola es es, y cortado al cuadro. Una caja sin clase pedida está contada en
-`regions_discarded`, y uno del cuadro en `regions_out_of_bounds`. Como máximo 100 cajas están
-enviadas al modelo de pose: el más seguro, con los lazos que mantienen el orden del detector. El resto está
-contado en `instances_unsegmented`, como es una pose cuyos puntos no son números finitos. Cuándo el
-detector encuentra nada, el modelo de pose no es pedido.
+**Una propuesta por detección, en el orden del detector.** Las cajas se asignan a clases como las
+de un detector solo, y se recortan a la imagen. Una caja sin ninguna clase pedida se cuenta en
+`regions_discarded`, y una fuera de la imagen en `regions_out_of_bounds`. Se envían como máximo
+100 cajas al modelo de pose: las de mayor confianza, y en los empates se mantiene el orden del
+detector. El resto se cuenta en `instances_unsegmented`, al igual que una pose cuyos puntos no
+sean números finitos. Cuando el detector no encuentra nada, no se consulta al modelo de pose.
 
-Una fotografía cuyo EXIF turnos de orientación o espejos  está rechazado con `UNSUPPORTED_MEDIA`
-antes de cualesquier carreras de modelo. VisionSet Mide un cuadro después de aplicar que orientación, y tan hace
-RTMPose, pero el RF-DETR, D-FINO y Grounding DINO detectores leído el almacenó píxeles como  son,
-así que sus cajas y RTMPose  las juntas serían en
-marcos diferentes. Salvar el cuadro con el turno aplicó a sus píxeles y la etiqueta sacaron, y
-ingest aquella archivo.
+**Una fotografía cuya orientación EXIF la gira o la refleja se rechaza** con `UNSUPPORTED_MEDIA`
+antes de ejecutar cualquier modelo. VisionSet mide una imagen después de aplicar esa orientación,
+y RTMPose también, pero los detectores RF-DETR, D-FINE y Grounding DINO leen los píxeles
+guardados tal como están, así que sus cajas y las articulaciones de RTMPose quedarían en sistemas
+de coordenadas distintos. Guarda la imagen con el giro aplicado a sus píxeles y sin la etiqueta
+EXIF, e importa ese archivo.
 
-Qué una propuesta lleva. `confidence` Es el marcador del detector. RTMPose Es por-marcadores de junta
-no son almacenados y nunca acaecer una visibilidad: un marcador bajo no cae ninguna junta y marca ninguno. Una junta
-RTMPose los sitios fuera del cuadro está movido al borde más cercano y marcado `0` (unlabelled), tan
-`coco` y `ultralytics` la pose lo escribe tan `0 0 0` y dejar él fuera de la caja  derivan; la
-pose es otras juntas  es entonces marcado `2` (visible). Un punto en el borde él es en el cuadro.
-Cuándo cada junta es dentro del cuadro, `visibility` queda unset, el cual cada exportador lee tan
-etiquetado y visible. RTMPose Siempre coloca todo 17 juntas, incluyendo unos no puede ver, y el
-modelo no dice si una junta está escondida, así que un occluded la junta dentro del cuadro está exportada
-como punto visible a no ser que un reviewer lo marca occluded o unlabelled. Reseña cada junta antes de
-aceptar.
+**Qué lleva una propuesta.** `confidence` es la puntuación del detector. Las puntuaciones por
+articulación de RTMPose no se guardan y nunca se convierten en una visibilidad: una puntuación
+baja no descarta ni marca ninguna articulación. Una articulación que RTMPose ubica fuera de la
+imagen se mueve al borde más cercano y se marca `0` (sin etiquetar), así que el formato `coco` y
+la pose `ultralytics` la escriben como `0 0 0` y la excluyen de la caja que derivan; las demás
+articulaciones de la pose se marcan entonces `2` (visibles). Un punto sobre el propio borde está
+dentro de la imagen. Cuando todas las articulaciones están dentro de la imagen, `visibility` se
+deja sin definir, lo que todo exportador lee como etiquetada y visible. RTMPose siempre ubica las
+17 articulaciones, incluidas las que no puede ver, y el modelo no dice si una articulación está
+oculta, así que una articulación ocluida dentro de la imagen se exporta como punto visible a menos
+que un revisor la marque como ocluida o sin etiquetar. Revisa cada articulación antes de aceptar.
 
-Pre-El marcaje no corre un modelo de pose. Un modelo de pose encuentra nadie por él, así que un pre-etiquetar
-corrido, su plan o una propuestademodelo solo que nombra un está rechazado con `UNSUPPORTED_PROMPT`, y los
-puntos de mensaje en el detector y par de modelo de la pose encima. Los
-nombres de origen RTMPose y sus componentes listan el
-detector entonces RTMPose. Aceptando escribe el composite récord, y la propuesta va stale como una
-tubería de segmentación es. Una pose aceptada o corregida está exportada a través de `coco` keypoints y
-`ultralytics` pose como cualquier dibujado uno.
+**El preetiquetado no ejecuta un modelo de pose.** Un modelo de pose no encuentra a nadie por sí
+solo, así que una ejecución de preetiquetado, su plan o una propuesta de un solo modelo que nombre
+uno se rechaza con `UNSUPPORTED_PROMPT`, y el mensaje remite a la pareja de detector y modelo de
+pose de arriba. El origen nombra a RTMPose y sus componentes enumeran el detector y luego RTMPose.
+Aceptar escribe el registro compuesto, y la propuesta queda obsoleta igual que la de un pipeline
+de segmentación. Una pose aceptada o corregida se exporta mediante los puntos clave de `coco` y la
+pose de `ultralytics` como cualquiera dibujada.
 
-Qué RTMPose carreras. Cada caja está acolchada por 25%, ensanchado a 3:4 y resampled a 192 x 256, como
-mmpose  superior-abajo la tubería hace. Las juntas están descodificadas del modelo  SimCC salida y mapped
-atrás a los píxeles propios del cuadro. Dedo-prueba averaging no es aplicado. Las cajas están corridas 16 a la vez.
+**Cómo se ejecuta RTMPose.** A cada caja se le agrega un margen de 25%, se ensancha a 3:4 y se
+remuestrea a 192 x 256, como lo hace el pipeline top-down de mmpose. Las articulaciones se
+decodifican de la salida SimCC del modelo y se proyectan de vuelta a los píxeles propios de la
+imagen. No se aplica el promediado con flip-test. Las cajas se procesan en grupos de 16.
 
- Necesita ONNX Runtime. RTMPose Es un ONNX modelo. Su runtime es el optar-en `onnx` extra, no
-separar de un default instala:
+**Necesita ONNX Runtime.** RTMPose es un modelo ONNX. Su runtime es el extra opcional
+`onnx`, que no forma parte de una instalación predeterminada:
 
 ```bash
 pip install "visionset[onnx]"            # CPU
 pip uninstall -y onnxruntime && pip install "onnxruntime-gpu[cuda,cudnn]==1.29.0"   # CUDA
 ```
 
-Las dos builds instalan el mismo módulo y romper cada cual otro, así que habiendo ambos instalado está
-rechazado con `BROKEN_RUNTIME_DEPENDENCY`; uninstall un. Una conexión cuyo aparato es `cuda`
-está rechazado con `INFERENCE_DEVICE_UNAVAILABLE` cuándo la build instalada puede no corrida en CUDA.
-Nunca cae atrás al CPU tranquilamente. `local` Las conexiones también comprueban la linterna runtime antes de que  corren,
-tan RTMPose necesidades él también, incluso aunque no lo utiliza.
+Las dos compilaciones instalan el mismo módulo y se rompen entre sí, así que tener ambas
+instaladas se rechaza con `BROKEN_RUNTIME_DEPENDENCY`; desinstala una. Una conexión cuyo
+dispositivo es `cuda` se rechaza con `INFERENCE_DEVICE_UNAVAILABLE` cuando la compilación
+instalada no puede ejecutarse en CUDA. Nunca recurre a la CPU sin avisar. Las conexiones `local`
+además verifican el runtime de torch antes de ejecutarse, así que RTMPose también lo
+necesita, aunque no lo use.
 
-Dónde la archivo proviene. OpenMMLab Publica RTMPose como PyTorch punto de asistencia, el cual
-VisionSet no carga. La entrada curated es este proyecto   ONNX conversión del RTMPose-m
-COCO 256 x 192 punto de asistencia en mmpose cometer `759b39c1`.  Está clavado por medida y SHA-256, y la
-descarga fetches él de `https://models.robomous.ai/models/rtmpose-m-coco-256x192/1a921cb472a6/`
-al por-directorio de usuario junto al Hugging Cara cache
-([el amendment](architecture/decisions/weights-belong-to-the-user-not-the-workspace.md#amendment-1506-a-pinned-conversion-that-is-not-a-hub-snapshot)).
-`VISIONSET_MODEL_HOST` Nombra otro anfitrión de https que sirve el mismo diseño, y
-`HF_HUB_OFFLINE=1` rechaza la descarga. Un redirigir a cualquier cosa pero https está rechazado. Una archivo
-ya en aquel directorio está mantenido sólo cuándo su medida y SHA-256 es el clavado unos; otherwise
- es fetched otra vez. Un fetched la archivo está mantenida sólo cuándo su medida y SHA-256 partido, y un traslado
-que los fines temprano está informado como traslado fallado (`LOCAL_INFERENCE_UNAVAILABLE`), no como averió
-pesos. `scripts/pose_models/rtmpose/export.py` Reconstruye la archivo del río arriba punto de asistencia.
-Encima 2026-12-07  reprodujo el byte de archivo clavado para byte (medida misma y SHA-256) encima Linux x86_64
-con Python 3.11, linterna 2.15.0+cpu, onnx 1.23.2 y onnxruntime 1.32.0. Otras versiones o
-las programa pueden producir bytes diferentes; no fueron comprobados.
+**De dónde viene el archivo.** OpenMMLab publica RTMPose como checkpoint de PyTorch, que VisionSet
+no carga. La entrada curada es la conversión a ONNX que este proyecto hizo del checkpoint RTMPose-m
+COCO 256 x 192 en el commit `759b39c1` de mmpose. Está fijada por tamaño y SHA-256, y la descarga la
+obtiene de `https://models.robomous.ai/models/rtmpose-m-coco-256x192/1a921cb472a6/` al directorio
+por usuario junto a la caché de Hugging Face ([la
+enmienda](architecture/decisions/weights-belong-to-the-user-not-the-workspace.md#amendment-1506-a-pinned-conversion-that-is-not-a-hub-snapshot)).
+`VISIONSET_MODEL_HOST` nombra otro host https que sirva la misma disposición, y `HF_HUB_OFFLINE=1`
+rechaza la descarga. Se rechaza una redirección a cualquier cosa que no sea https. Un archivo que ya
+está en ese directorio se conserva solo cuando su tamaño y SHA-256 son los fijados; en caso
+contrario se vuelve a descargar. Un archivo descargado se conserva solo cuando su tamaño y SHA-256
+coinciden, y una transferencia que termina antes de tiempo se reporta como transferencia fallida
+(`LOCAL_INFERENCE_UNAVAILABLE`), no como pesos dañados. `scripts/pose_models/rtmpose/export.py`
+reconstruye el archivo a partir del checkpoint original. El 2026-12-07 reprodujo el archivo fijado
+byte por byte (mismo tamaño y SHA-256) en Linux x86_64 con Python 3.11, torch 2.15.0+cpu, onnx
+1.23.2 y onnxruntime 1.32.0. Otras versiones o plataformas pueden producir bytes distintos; no se
+verificaron.
 
-Límites. RTMPose Encuentra nadie por él y no puede recuperar una persona el detector perdió.
-Pre-El marcaje no ofrece la tubería de pose. El navegador pide el par de las
-propuestas de modelo del editor, en el servidor; ninguno carreras de modelo de la pose en el navegador y el sugerir la herramienta ofrece ninguno.
-[Limitations](limitations.md) Lista el resto.
+**Límites.** RTMPose no encuentra a nadie por sí solo y no puede recuperar a una persona que el
+detector pasó por alto. El preetiquetado no ofrece el pipeline de pose. El navegador consulta la
+pareja desde las propuestas de modelo del editor, en el servidor; ningún modelo de pose se ejecuta
+en el navegador y la herramienta de sugerencia no ofrece ninguno.
+[Limitaciones](limitations.md) enumera el resto.
 
-Continúa en [Referencia de modelos de inferencia](inference-model-reference.md).
+Continúa con la [Referencia de modelos de inferencia](inference-model-reference.md).

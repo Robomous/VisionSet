@@ -1,23 +1,24 @@
-# La línea de orden
+# La línea de comandos
 
-Carrera `visionset` en un terminal de dirigir un local workspace. Las CLI llamadas el SDK en el mismo
-proceso, así que  obra sin un corriendo API servidor.
+Ejecuta `visionset` en una terminal para administrar un workspace local. La CLI llama al SDK en el
+mismo proceso, así que funciona sin un servidor de API en ejecución.
 
-`ingest` Lee un directorio de imágenes quietas o, con `--point-clouds`, point-cloud scans. Dado una
-archivo de vídeo,  extrae marcos con el sistema FFmpeg 6.1 o más nuevo (ve
-[Servidor-vídeo de lado ingest](ingest.md#server-side-video-ingest)). Para crear label, uso el navegador,
-REST, MCP, `visionset annotation`, o un modelo a través de `pre-label`. El `job mark` la orden graba
-el progreso de una ventaja.
-Ve [Surfaces](surfaces.md) para la comparación llena.
+`ingest` lee un directorio de imágenes fijas o, con `--point-clouds`, escaneos de nubes de puntos.
+Si recibe un archivo de video, extrae fotogramas con el FFmpeg 6.1 o posterior del sistema (consulta
+[Ingesta de video en el servidor](ingest.md#server-side-video-ingest)). Para crear etiquetas, usa el
+navegador, REST, MCP, `visionset annotation` o un modelo mediante `pre-label`. El comando `job mark`
+registra el progreso de un activo.
+Consulta [Interfaces](surfaces.md) para ver la comparación completa.
 
-Cada orden abajo toma `[--json]` y `[--workspace]` a no ser que la mesa dice otherwise, y ambos
-están omitidos de este listado para mantenerlo legible.
+Todos los comandos de abajo aceptan `[--json]` y `[--workspace]` salvo que la tabla diga otra cosa,
+y ambas opciones se omiten en este listado para que sea legible.
 
-Identificadores. Un proyecto está dado por nombre o id. Lotes, los trabajos y las ventajas están dados por UUID, el cual
-las órdenes que crea o listarles huella. `--jobs-of N` En `batch approve` significa N ventajas por trabajo.
+**Identificadores.** Un proyecto se indica por nombre o ID. Los lotes, las tareas y los activos se
+indican por UUID, que imprimen los comandos que los crean o los listan. `--jobs-of N` en
+`batch approve` significa N activos por tarea.
 
-El schema la archivo dada a `schema apply` y `schema draft set` es el mismo JSON REST de documento
-toma como schema versión, y el más pequeño uno es:
+**El archivo de esquema** que reciben `schema apply` y `schema draft set` es el mismo documento JSON
+que REST acepta como versión del esquema, y el más pequeño es:
 
 ```json
 { "classes": [{ "name": "sign", "geometries": ["bbox"] }] }
@@ -182,7 +183,7 @@ visionset server [--host] [--port 1-65535] [--reload]    # no --json; exit 1 if 
 visionset mcp                                            # stdio; no --json
 ```
 
-## El ciclo, como guión
+## El ciclo, como script
 
 ```bash
 WS=$(visionset init ./datasets/robots)
@@ -201,27 +202,27 @@ visionset release verify v1.0 --project road-signs && \
   visionset export --project road-signs --release v1.0 --format coco --out ./out
 ```
 
-[`examples/cli_end_to_end.sh`](../../examples/cli_end_to_end.sh) Es que paseo con sus aserciones
-todavía en él, y  corre en CI en cada cambio.
+[`examples/cli_end_to_end.sh`](../../examples/cli_end_to_end.sh) es ese recorrido con sus
+aserciones todavía incluidas, y se ejecuta en CI con cada cambio.
 
-## Tres códigos de salida, y ningún otros
+## Tres códigos de salida, y ningún otro
 
 | | Significado |
 | --- | --- |
-| 0 | la orden  qué  dijo |
-| 1 | una negativa de ámbito o cualquiera otro fallo - una frase en stderr, ningún traceback - o la respuesta es ninguna |
-| 2  | un error de uso, criado y formatted por Clic él |
+| **0** | el comando hizo lo que dijo |
+| **1** | un rechazo de dominio o cualquier otra falla (una oración en stderr, sin traceback) **o la respuesta es no** |
+| **2** | un error de uso, lanzado y formateado por el propio Click |
 
-Uno no-cero código para el entero `VisionSetError` familia, más que un mapeo de mesa cada error a
-su propio. Aquello es la diferencia deliberada  de [el REST surface](api.md), donde unas ramas de cliente
-en una máquina-legible `code` porque  es un programa ; unas ramas de concha encima cero versus no-cero, y
-una persona lee la frase. Un programa que necesidades el código pasa `--json`, y la negativa llega
-en stdout llevándolo.
+Hay un solo código distinto de cero para toda la familia `VisionSetError`, en lugar de una tabla que
+asigne a cada error el suyo. Esa es la diferencia deliberada con [la interfaz REST](api.md), donde
+un cliente decide según un `code` legible por máquina porque es un programa; un shell distingue
+entre cero y distinto de cero, y una persona lee la oración. Un programa que necesite el código
+pasa `--json`, y el rechazo llega por stdout con él.
 
-Dónde el kernel  el mensaje propio nombra una Python API - `NotAWorkspace` fines en "utilizar
-`WorkspaceService.init` para crear un" - el CLI añade una segunda línea que nombra algo una terminal de hecho
-puede hacer. No reescribe el kernel  frase: doblando un mensaje de ámbito hacia uno emerge
-es cómo las otras superficies acaban con el incorrectos wording.
+Donde el mensaje propio del kernel nombra una API de Python (`NotAWorkspace` termina en "use
+`WorkspaceService.init` to create one"), la CLI agrega una segunda línea que nombra algo que
+realmente se puede hacer en la terminal. No reescribe la oración del kernel: torcer un mensaje de
+dominio hacia una interfaz es lo que deja a las demás con la redacción equivocada.
 
 ```
 $ visionset server
@@ -231,33 +232,35 @@ $ echo $?
 1
 ```
 
-Ningún fallo imprime un traceback; uno nombra el instalar es rutas propias y dice una persona menos de una
-frase hace. Cualquier cosa fuera de `VisionSetError` - un directorio ilegible, un destino que
-no puede ser creado, un bug - está cogido una vez, en la orden de raíz, y sale 1 como una negativa. Su
-frase nunca repite el texto de la excepción: un filesystem la negativa dice por qué y nombres sólo el
-último componente de la ruta (`Error: Permission denied: out`), y cualquier cosa más nombra sólo la
-clase de excepción. Debajo `--json`  es el mismo documento  como negativa, con `code` conjunto a
-`INTERNAL_ERROR` y `detail` `null`. Pone `VISIONSET_DEBUG=1` para tener el traceback imprimido en
-stderr al frente de aquella frase, para un informe de bug; stdout y la estancia de código de la salida igual.
-`Ctrl-C` No es cogido. Dónde un kernel residuos de llamada con algo fuera de aquella familia
-para una razón la línea de orden puede nombrar - un `--split` cuyas fracciones no añaden arriba, un schema archivo
-que no es JSON - el CLI lo coge antes de que la llamada y cria el error de uso propio del clic, así que
- aterriza en 2 con la razón real.
+Ninguna falla imprime un traceback; uno nombra las rutas de la propia instalación y le dice a una
+persona menos que una oración. Todo lo que queda fuera de `VisionSetError` (un directorio ilegible,
+un destino que no se puede crear, un bug) se captura una sola vez, en el comando raíz, y sale con 1
+como un rechazo. Su oración nunca repite el texto de la excepción: un rechazo del sistema de
+archivos dice por qué y nombra solo el último componente de la ruta
+(`Error: Permission denied: out`), y cualquier otra cosa nombra solo el tipo de excepción. Con
+`--json` es el mismo documento que un rechazo, con `code` igual a `INTERNAL_ERROR` y `detail`
+`null`. Define `VISIONSET_DEBUG=1` para que el traceback se imprima en stderr antes de esa oración,
+para un reporte de bug; stdout y el código de salida no cambian.
+`Ctrl-C` no se captura. Cuando una llamada al kernel rechazaría con algo fuera de esa familia por un
+motivo que la línea de comandos puede nombrar (un `--split` cuyas fracciones no suman lo debido, un
+archivo de esquema que no es JSON), la CLI lo detecta **antes** de la llamada y lanza el error de
+uso propio de Click, de modo que termina en 2 con el motivo real.
 
-Código 1 también significa "la respuesta es no". `visionset release verify` Carreras, encuentra daño, y sale 1
-con uno sentencia nombrar lo; nada rechazó, y nada sobre la orden falló. Aquello es lo que
-`grep` y `diff` ya significar por un no-cero salida, y  es la manera única  unas ramas de guión en el
-resultado sin parsing salida:
+**El código 1 también significa "la respuesta es no".** `visionset release verify` se ejecuta,
+encuentra daños y sale con 1 con una oración que los nombra; nada se rechazó y nada falló en el
+comando. Eso es lo que `grep` y `diff` ya quieren decir con una salida distinta de cero, y es la
+única manera de que un script decida según el resultado sin interpretar la salida:
 
 ```bash
 visionset release verify v1.0 --project road-signs && ./train.sh
 ```
 
-Un malformed UUID es un 2, no un 1 - el tipo propio del clic lo rechaza, y la petición no podría haber
-nombrado cualquier cosa. Aquello es la misma llamada  [el REST surface](api.md#the-two-shapes-of-422) marcas cuándo
- contesta 422 más que 404. Un nombre que empareja nada es un 1 , porque  podría tener.
+Un UUID mal formado es un **2**, no un 1: lo rechaza el propio tipo de Click, y la solicitud no
+podría haber nombrado nada. Es la misma decisión que toma
+[la interfaz REST](api.md#the-two-shapes-of-422) cuando responde 422 en lugar de 404. Un *nombre*
+que no coincide con nada es un 1, porque podría haber coincidido.
 
-## Stdout Es dato; stderr es todo una persona lee
+## Stdout son datos; stderr es todo lo que lee una persona
 
 ```bash
 TOKEN=$(visionset token create --name ci)     # exactly the secret, nothing else
@@ -266,36 +269,39 @@ BATCH=$(visionset ingest ./incoming -p road)  # exactly the batch id
 visionset token list | tail -n +2             # the rows without the header
 ```
 
-Una orden cuyo resultado es una cosa  pone que una cosa en stdout y todo más en stderr:
-`init` el workspace raíz, `project create` el nuevo id, `ingest` el lote id, `schema apply` el
-número de versión nuevo. El "asomado una vez" advirtiendo, el por-archivar ingest informe y cada "creado ..." La línea
-va a stderr, así que  sobreviven el redirection que la mayoría les necesita.
+Un comando cuyo resultado es una sola cosa pone esa cosa en stdout y todo lo demás en stderr:
+`init` la raíz del workspace, `project create` el ID nuevo, `ingest` el ID del lote, `schema apply`
+el número de versión nuevo. La advertencia de "se muestra una vez", el reporte de ingesta por
+archivo y cada línea "created ..." van a stderr, así que sobreviven a la redirección que más los
+necesita.
 
-Cada listado imprime un encabezamiento incluso con cero filas, tan `tail -n +2` es estable, y la primera columna
-de los listados de flujo (`project`, `batch`, `job`, `release`, ...) Es el id, tan `awk '{print $1}'`
-es también. Los listados de cosas que tiene no id - `recipe list`, `format list`, `target list`,
-`inference providers` (un nombre), `token list` (un nombre) y `schema list` (la versión) - ventaja con
-qué unos tipos de persona para referir a la fila:
+Todo listado imprime un encabezado incluso sin filas, así que `tail -n +2` es estable, y **la
+primera columna de los listados del flujo (`project`, `batch`, `job`, `release`, ...) es el ID**,
+así que `awk '{print $1}'` también lo es. Los listados de cosas que no tienen ID (`recipe list`,
+`format list`, `target list`, `inference providers` (un nombre), `token list` (un nombre) y
+`schema list` (la versión)) empiezan con lo que una persona escribe para referirse a la fila:
 
 ```bash
 visionset job list --batch "$BATCH" | tail -n +2 | awk '{print $1}'
 ```
 
-Aquellos asuntos de regla porque un nombre puede aguantar interno whitespace - `normalize_name` tira el exteriores
-e intencionadamente preserva el medio - así que un nombre-primera columna rompería el momento alguien escribió
-`road signs east`. Uso `--json` dónde un nombre-primer listado tiene que ser parsed; `token list --json` y
-`token create --json` (cuál añade el `secret`) existe para aquel.
+Esa regla importa porque un nombre puede contener espacios internos (`normalize_name` recorta los de
+los extremos y conserva a propósito los del medio), así que una columna inicial de nombre se
+rompería en cuanto alguien escribiera `road signs east`. Usa `--json` cuando haya que interpretar un
+listado que empieza por el nombre; para eso existen `token list --json` y `token create --json` (que
+agrega el `secret`).
 
-Cada listado nombra sus columnas un a la vez más que verter un modelo, para la razón
-`token list` estableció: un campo añadió a un modelo de ámbito no puede filtrar a salida nadie re-leído.
+Cada listado nombra sus columnas una por una en lugar de volcar un modelo, por el motivo que
+estableció `token list`: un campo agregado a un modelo de dominio no puede filtrarse a una salida
+que nadie volvió a leer.
 
-Columnas sencillas, nunca `rich.table`: la caja que dibuja tampones a `$COLUMNS` y envuelve, el cual hace ancho
-de salida-dependiente y tampoco verificable ni `cut`-capaz.
+Columnas simples, nunca `rich.table`: el dibujo de cajas rellena hasta `$COLUMNS` y ajusta líneas,
+lo que hace que la salida dependa del ancho y no se pueda probar ni procesar con `cut`.
 
-## `--json`, y qué  promete
+## `--json`, y lo que promete
 
-Las columnas son para una persona. `--json` Es para un programa, y  es disponible en cada orden que
-imprime cualquier cosa:
+Las columnas son para una persona. `--json` es para un programa, y está disponible en todos los
+comandos que imprimen algo:
 
 ```bash
 visionset release list --project road-signs --json | jq '.items[] | .tag'
@@ -304,67 +310,78 @@ visionset batch list --project road-signs --json | jq '.items[] | select(.progre
 
 El contrato:
 
-- Un JSON documento por invocación, en stdout, indented, con un final newline. No
-  JSON-líneas - un listado es un valor solo , así que un parcial leído nunca es equivocado para una totalidad un.
-- Un listado es `{"items": [...], "total": n}`, nunca un bare variedad, y un vacío uno es
-  `{"items": [], "total": 0}` más que un error. El mismo envelope, y la misma riña para él,
-  como [el REST API ](api.md#conventions).
-- Un recurso solo o el informe es el bare objeto.
-- Una negativa es `{"error": {"code": ..., "message": ..., "detail": ...}}` en stdout, todavía con
-  salida 1 y la frase en stderr. `code` Y `detail` es exactamente qué
-  [el REST API](api.md#the-full-table) respuestas para la misma negativa - `detail.blockers` en
-  `SCHEMA_CHANGE_WOULD_ORPHAN`, para uno - y `detail` es `null` cuándo  hay ninguno, así que unas ramas
-  de guión en el código en vez de parsing stderr. Una orden que falla después de que ya ha
-  imprimido la parte de su salida deja que salida en sitio, con el documento de error después de que lo, así que un
-  guión tendría que comprobar el código de salida antes de parsing stdout.
-- `--json` Cambios lo que stdout es. Él  no silencio stderr: un aviso es todavía un aviso.
+- **Un documento JSON por invocación**, en stdout, con sangría y un salto de línea final. No es
+  JSON-lines: un listado es un solo valor, así que una lectura parcial nunca se confunde con una
+  completa.
+- **Un listado es `{"items": [...], "total": n}`**, nunca un arreglo suelto, y uno vacío es
+  `{"items": [], "total": 0}` en lugar de un error. Es el mismo sobre, con el mismo argumento a su
+  favor, que [el de la API REST](api.md#conventions).
+- **Un solo recurso o reporte es el objeto sin envoltura.**
+- **Un rechazo es `{"error": {"code": ..., "message": ..., "detail": ...}}`** en stdout, también con
+  salida 1 y la oración en stderr. `code` y `detail` son exactamente lo que
+  [la API REST](api.md#the-full-table) responde ante el mismo rechazo (`detail.blockers` en
+  `SCHEMA_CHANGE_WOULD_ORPHAN`, por ejemplo), y `detail` es `null` cuando no hay ninguno, así que
+  un script decide según el código en lugar de interpretar stderr. Un comando que falla después de
+  haber impreso ya parte de su salida la deja en su lugar, con el documento de error a
+  continuación, así que un script debe revisar el código de salida antes de interpretar stdout.
+- `--json` cambia lo que stdout *es*. No silencia stderr: una advertencia sigue siendo una
+  advertencia.
 
-Las formas intencionadamente acuerdan, tono para clave, con el REST API es, así que unos movimientos de guión entre
-`curl | jq` y `visionset --json | jq` sin relearning nombres de campo. Aquel acuerdo no es una
-convención cualquiera recuerda — `tests/cli/test_json_contract.py` afirma, para cada de las
-treinta y seis formas él pares, que la proyección del CLI ha exactamente los campos del modelo de cable y
-que el modelo de cable lo valida, el cual coge un timestamp en el formato incorrecto que una comparación
-clave perdería.
+**Las formas coinciden deliberadamente, clave por clave, con las de la API REST**, así que un script
+pasa de `curl | jq` a `visionset --json | jq` sin volver a aprender nombres de campos. Esa
+coincidencia no es una convención que alguien recuerde: `tests/cli/test_json_contract.py`
+comprueba, para cada una de las treinta y seis formas que empareja, que la proyección de la CLI
+tiene exactamente los campos del modelo de la API pública *y* que ese modelo la valida, lo que
+detecta una marca de tiempo en formato incorrecto que una comparación de claves pasaría por alto.
 
-Dos formas haber sin descanso counterpart, porque ninguna ruta les publica, y el CLI les define
-primero: `export`  informe (`release_id`, `format`, `directory`, `file_count`, `total_bytes`) y
-`backfill-thumbnails`' (`project_id`, `examined`, `filled`, `missing`, `unreadable`).
+Dos formas no tienen contraparte en REST, porque ninguna ruta las publica, y la CLI las define
+primero: el reporte de `export` (`release_id`, `format`, `directory`, `file_count`, `total_bytes`) y
+el de `backfill-thumbnails` (`project_id`, `examined`, `filled`, `missing`, `unreadable`).
 
-Tres campos son intencionadamente nunca publicados, en cualquier superficie: una ventaja  `uri` y una
-fuente  `path`, los cuales son rutas absolutas  en esta máquina, y un lote  `asset_ids`, el cual para
-cincuenta mil marcos no tienen que viajar en cada leídos de su nombre. Una fuente publica `name` - el
-último componente de su ruta - en cambio.
+Tres campos deliberadamente **nunca** se publican, en ninguna de las dos interfaces: el `uri` de un
+activo y el `path` de una fuente, que son rutas absolutas en esta máquina, y el `asset_ids` de un
+lote, que con cincuenta mil fotogramas no debe viajar en cada lectura de su nombre. Una fuente
+publica `name` (el último componente de su ruta) en su lugar.
 
-## `--workspace` Viene después del subcommand
+## `--workspace` va después del subcomando
 
-`--workspace` / `-w` Está declarado en cada orden, no en la raíz callback, y aquello es un hecho
-de Clic  más que una preferencia. Un grupo  parser parones en el primer no-opción token, así que una opción en
-el callback tendría que preceder  el subcommand - `visionset --workspace X token create --name
-ci` obraría y *`visionset token create --name ci --workspace X` fallaría con "Ninguna tal
-opción". Nadie escribe el primer un.
+`--workspace` / `-w` se declara en **cada comando**, no en el callback raíz, y eso es un hecho de
+Click más que una preferencia. El analizador de un grupo se detiene en el primer token que no es una
+opción, así que una opción en el callback tendría que ir *antes* del subcomando:
+`visionset --workspace X token create --name ci` funcionaría y
+`visionset token create --name ci --workspace X` fallaría con "No such option". Nadie escribe la
+primera forma.
 
-`--json` Es por orden para la razón idéntica, y así que es cada otra opción aquí. Seis
-órdenes hacen sin `--workspace`, cada cual porque  necesita ninguno: `visionset format list`,
-`visionset format matrix` y `visionset target list` distribuciones instaladas leídas, el cual es un
-hecho  sobre el proceso, y
-`visionset inference providers` lee las motor instaladas también (y con `--probe-devices` los
-aparatos esta máquina tiene, sin cargar un modelo, descargando cualquier cosa o abriendo un workspace); `visionset inference size` pide
-el publicando hub sobre un modelo que ninguna fila tiene que nombrar todavía; `visionset init` toma un posicional
-`PATH`,
-porque  nombra dónde para hacer un workspace más que cuál para utilizar — y para aquella razón él
-nunca paseos, nunca lee `$VISIONSET_WORKSPACE`, y nunca comercia el directorio  nombraste para su
-padre.
+`--json` es por comando por la misma razón, igual que todas las demás opciones de aquí. Trece
+comandos prescinden de `--workspace`, cada uno porque no lo necesita:
 
-Qué workspace unas tierras de orden en, cuándo la bandera es ausente, es
-[uno gobierna compartido por cada surface](workspaces.md#which-workspace-when-nobody-said): la bandera, entonces
-`VISIONSET_WORKSPACE`, entonces el más cercano workspace en o por encima del directorio laborable, entonces el
-directorio laborable. Sólo que terceros paseos de caso arriba. Una bandera y una variable de entorno son
-alguien declarando qué workspace, y comerciando un directorio declarado para su padre es cómo un
-credential coge minted al incorrecto un.
+- `visionset format list`, `visionset format matrix`, `visionset target list`,
+  `visionset geometry list`, `visionset recipe operations` y `visionset recipe presets` leen lo que
+  está instalado, que es un hecho del proceso.
+- `visionset inference providers` lee también los drivers instalados (y con `--probe-devices`, los
+  dispositivos que tiene esta máquina, sin cargar un modelo, descargar nada ni abrir un workspace).
+- `visionset inference size` le pregunta al hub de publicación por un modelo que ninguna fila tiene
+  que nombrar todavía.
+- `visionset settings` muestra la configuración del proceso.
+- `visionset recipe replay` lee un reporte de exportación.
+- `visionset workspace restore` y `visionset workspace recover` reciben como argumentos los
+  directorios que leen y escriben.
+- `visionset init` recibe un `PATH` posicional.
+
+`visionset init` recibe una ruta porque nombra
+dónde *crear* un workspace y no cuál usar, y por eso nunca recorre directorios, nunca lee
+`$VISIONSET_WORKSPACE` y nunca cambia el directorio que nombraste por su padre.
+
+El workspace en el que actúa un comando, cuando falta la opción, se decide con
+[una regla compartida por todas las interfaces](workspaces.md#which-workspace-when-nobody-said): la
+opción, luego `VISIONSET_WORKSPACE`, luego el workspace más cercano en el directorio de trabajo o
+por encima de él, luego el directorio de trabajo. **Solo ese tercer caso sube por el árbol.** Una
+opción y una variable de entorno son alguien *declarando* qué workspace es, y cambiar un directorio
+declarado por su padre es la forma en que una credencial acaba creada en el equivocado.
 
 ## `visionset init`
 
-Crea un workspace, el cual cada otras necesidades de orden y ninguno de ellos marcas.
+Crea un workspace, que todos los demás comandos necesitan y ninguno de ellos crea.
 
 ```
 $ visionset init ./datasets/robots
@@ -373,26 +390,26 @@ Created workspace 'robots' at /home/you/datasets/robots.
 Next: visionset token create --name <name>, then visionset server.
 ```
 
-La raíz es la cosa única  en stdout, tan `WS=$(visionset init ./robots)` es exactamente la ruta - y
- es la ruta resuelta , el cual es la respuesta útil  cuándo  escribiste `.`.
+La raíz es lo único que hay en stdout, así que `WS=$(visionset init ./robots)` es exactamente la
+ruta, y es la ruta *resuelta*, que es la respuesta útil cuando escribiste `.`.
 
 | | |
 | --- | --- |
-| `PATH` | Dónde para  crearlo. Defaults Al directorio laborable. Desaparecido o vacío es ambos bien; cualquier cosa más está rechazada, así que un typo no puede girar un directorio de casa a un workspace. |
-| `--name` | El workspace  nombre. Defaults Al directorio  propio. |
+| `PATH` | Dónde crearlo. Por defecto, el directorio de trabajo. Sirve que no exista o que esté vacío; cualquier otra cosa se rechaza, así que un error de tecleo no puede convertir un directorio personal en un workspace. |
+| `--name` | El nombre del workspace. Por defecto, el del propio directorio. |
 
-Creando un dónde un workspace ya sienta está rechazado demasiado - el remedio es para  utilizarlo, no para hacer un
-segundo. Ambas negativas son una  sentencia en salida 1.
+Crear uno donde ya hay un workspace también se rechaza: el remedio es usarlo, no crear un segundo.
+Ambos rechazos son una oración con salida 1.
 
-Intencionadamente no plegado a `visionset server`, el cual tendría que crear un workspace cuándo el
-directorio miraba vacío: aquello rompe "`init` crea, `open` nunca hace" y significa un mistyped la ruta
-silenciosamente acaece un nuevo vacío workspace en vez de un error. Ve
+Deliberadamente **no** se incorporó en `visionset server`, que tendría que crear un workspace cuando
+el directorio pareciera vacío: eso rompe "`init` crea, `open` nunca lo hace" y significa que una
+ruta mal escrita se convierte sin aviso en un workspace nuevo y vacío en lugar de un error. Consulta
 [workspaces.md](workspaces.md#at-a-terminal).
 
 ## `visionset server`
 
-Inicios el servidor contra el resuelto workspace, sirviendo el REST API en la raíz y el compilado
-UI bundle en `/app`; `/` redirige a la aplicación.
+Inicia el servidor sobre el workspace resuelto, sirviendo la API REST en la raíz y el bundle
+compilado de la UI en `/app`; `/` redirige a la app.
 
 ```
 $ visionset server
@@ -404,749 +421,846 @@ VisionSet 0.3.1
 Press Ctrl+C to stop.
 ```
 
-| Bandera | Default | |
+| Opción | Por defecto | |
 | --- | --- | --- |
-| `--host` | `127.0.0.1` | Loopback, no `0.0.0.0`. VisionSet Es local-primer y tokens es minted a mano, así que un default que expuesto un recientemente creado - y por tanto un-tokened - workspace a la red local sería una decisión  nadie hizo. Ensanchando  se queda seguro: un navegador está firmado en automáticamente sólo cuándo  es en esta máquina, así que un LAN el cliente todavía necesita un token. Ve [auth.md](auth.md#the-browser-session). |
-| `--port` | `8000` | Partidos `docker/compose.yaml`. |
-| `--reload` | Fuera | Desarrollo. Retoma cuándo el instalado `visionset` cambios de envase - no el directorio laborable, el cual es uvicorn  propio default y cuál aquí aguanta `node_modules/`, `.venv/`, y a menudo el workspace él. |
-| `--workspace` | Ve encima | |
+| `--host` | `127.0.0.1` | Loopback, no `0.0.0.0`. VisionSet es local-first y los tokens se crean a mano, así que un valor por defecto que expusiera a la red local un workspace recién creado (y por lo tanto sin tokens) sería una decisión que nadie tomó. Ampliarlo sigue siendo seguro: la sesión de un navegador se inicia automáticamente solo cuando está *en esta máquina*, así que un cliente de la LAN igual necesita un token. Consulta [auth.md](auth.md#the-browser-session). |
+| `--port` | `8000` | Coincide con `docker/compose.yaml`. |
+| `--reload` | desactivada | Desarrollo. Reinicia cuando cambia el paquete `visionset` instalado, **no** el directorio de trabajo, que es el valor por defecto de uvicorn y que aquí contiene `node_modules/`, `.venv/` y a menudo el propio workspace. |
+| `--workspace` | ver arriba | |
 
-El workspace está resuelto una vez, aquí, y entonces declaró. `create_app()` Toma ningún parámetro y
-`--reload` carreras la aplicación en un proceso de trabajador separado, así que la respuesta logra el servidor como
-`VISIONSET_WORKSPACE` - cuál significa esta orden aplica el lleno precedenciadecuatro ramas, incluyendo
-el paseo ascendente, y el servidor  propio resolver entonces parones en rama 2 y no puede discrepar.
+**El workspace se resuelve una sola vez, aquí, y luego se declara.** `create_app()` no recibe
+parámetros y `--reload` ejecuta la aplicación en un proceso worker aparte, así que la respuesta
+llega al servidor como `VISIONSET_WORKSPACE`. Eso significa que este comando aplica la precedencia
+completa de cuatro ramas, incluido el recorrido hacia arriba, y que el resolutor del propio servidor
+se detiene entonces en la rama 2 y no puede discrepar.
 
-El workspace está abierto y cerrado antes de uvicorn inicios. No un control pero un real abierto:  corre
-la migración, así que un workspace detrás del formato actual está traído adelante en un terminal que puede
-imprimir uno sentencia y salida 1, más que dentro de la primera petición de HTTP como 500 con un incidente
-id. Aquello es también lo que las marcas "que pierden workspace productos un error claro, no un stack el rastro" cierto.
+**El workspace se abre y se cierra antes de que arranque uvicorn.** No es una comprobación, sino una
+apertura real: ejecuta la migración, así que un workspace atrasado respecto del formato actual se
+actualiza en una terminal que puede imprimir una oración y salir con 1, y no dentro de la primera
+solicitud HTTP como un 500 con un ID de incidente. Eso también es lo que hace cierto que "un
+workspace ausente produce un error claro, no un stack trace".
 
-El puerto está comprobado antes de uvicorn inicios. Un portuario aquello está tomado, o una alocución esta máquina
-no puede atar, es una frase y salida 1 - `Error: port 8000 on 127.0.0.1 is already in use; pass
---port.` - imprimido antes de la pancarta. Dejando el fallado ata a uvicorn acabado el proceso con
-SIGSEGV (salida 139) en CPython 3.14.4, cualesquier extras estuvieron instalados. El control libera el puerto
-antes de uvicorn lo ata, así que un proceso que toma el puerto en entre quieto logra uvicorn  error
-propio.
+**El puerto se comprueba antes de que arranque uvicorn.** Un puerto ocupado, o una dirección que
+esta máquina no puede enlazar, produce una oración y salida 1
+(`Error: port 8000 on 127.0.0.1 is already in use; pass --port.`), impresa antes del banner. Dejarle
+a uvicorn el enlace fallido terminaba el proceso con SIGSEGV (salida 139) en CPython 3.14.4, fueran
+cuales fueran los extras instalados. La comprobación libera el puerto antes de que uvicorn lo
+enlace, así que un proceso que tome el puerto en ese intervalo todavía llega al error propio de
+uvicorn.
 
-Ctrl+C es limpio. uvicorn Posee la señal, y la aplicación  lifespan parones el ingest trabajador
-antes de cerrar el workspace - un corrido todavía en el vuelo aguanta la tienda, así que los asuntos de orden.
+**Ctrl+C es limpio.** uvicorn es dueño de la señal, y el lifespan de la aplicación detiene el worker
+de ingesta antes de cerrar el workspace: una ejecución aún en curso retiene el almacén, así que el
+orden importa.
 
-Ningún navegador está abierto. Aquello es la cosa incorrecta  en un headless caja o sobre SSH, el cual es la mayoría  de donde
-un dataset carreras de herramienta.
+No se abre ningún navegador. Sería lo equivocado en un equipo sin pantalla o por SSH, que es donde
+suele ejecutarse una herramienta de datasets.
 
-### El bundle, y cuándo  hay ninguno
+### El bundle, y cuando no hay ninguno
 
-Los barcos de aplicación compilados dentro de la rueda como dato de envase (`src/visionset/_static/`), tan `pip install
-visionset` necesidades ninguna segunda descarga. Una fuente checkout, o *`pip install git+...`, tiene ninguna aplicación: el
-bundle es un artefacto de build , hecho por `bash scripts/build_dist.sh` (o `pnpm -r build && pnpm
-bundle:static` en un checkout te corrido en sitio). Sin él el servidor registros e inicios quietos una
-línea que dice la aplicación no es bundled; `/` y `/app/` respuesta una 404 página que dice igual y puntos
-en `/docs`, y el API y `/health` obra normalmente. Ve
+La app compilada se distribuye dentro del wheel como datos del paquete (`src/visionset/_static/`),
+así que `pip install visionset` no necesita una segunda descarga. Un checkout del código fuente, o
+`pip install git+...`, no tiene app: el bundle es un artefacto de compilación, generado con
+`bash scripts/build_dist.sh` (o con `pnpm -r build && pnpm bundle:static` en un checkout que
+ejecutas en el lugar). Sin él, el servidor igual arranca y registra una línea que dice que la app no
+está incluida; `/` y `/app/` responden una página 404 que dice lo mismo y apunta a `/docs`, y la API
+y `/health` funcionan con normalidad. Consulta
 [api.md](api.md#where-the-ui-lives).
 
-Por qué `/app` más que `/`: el API ya posee la raíz, así que una aplicación servida de `/` nunca podría
-alegar `/projects/abc` como uno de sus rutas de cliente propias. Ve
+¿Por qué `/app` en lugar de `/`? La API ya es dueña de la raíz, así que una app servida desde `/`
+nunca podría reclamar `/projects/abc` como una de sus propias rutas de cliente. Consulta
 [api.md](api.md#where-the-ui-lives).
 
-## Las órdenes de flujo
+## Los comandos del flujo
 
-Uno manda, uno SDK llamada, con el rationale en el tema doc más que aquí.
+Un comando, una llamada al SDK, con la justificación en la página del tema y no aquí.
 
 ### `visionset project`
 
-`create NAME [--description TEXT]` → `ProjectService.create`, El cual escribe el proyecto y su un
-dataset en una transacción sola. `list` → `ProjectService.list`. `update PROJECT [--name NAME]
-[--description TEXT]` → *`ProjectService.update`: Un nombre nuevo rebautiza el dataset con él y mantiene
-el id, un nombre otros controles de proyecto (ignorando caso) o un espacio uno está rechazado con nada
-cambió, y una descripción vacía lo aclara. Al menos uno del dos está requerido (salida 2).
-`delete PROJECT [--yes]` → `ProjectService.delete`:  Imprime qué va (schema versiones,
-fuentes, ventajas, anotaciones, lotes, trabajos, preprocessing recetas, schema borradores, importaciones de vídeo,
-pistas y ocurrencias de marco, el dataset con su afiliación y registro de cambio, y cada release,
-publicó unos incluidos; bytes de imagen almacenada están compartidos por contentar hash y está mantenido) y pide
-a no ser que `--yes`. Un declinado puntual, o uno nadie puede contestar porque stdin no es una terminal,
-residuos con `CONFIRMATION_REQUIRED` en salida 1 y elimina nada. `--json` Huellas
+`create NAME [--description TEXT]` → `ProjectService.create`, que escribe el proyecto y su único
+dataset en una sola transacción. `list` → `ProjectService.list`.
+`update PROJECT [--name NAME] [--description TEXT]` → `ProjectService.update`: un nombre nuevo
+renombra con él el dataset y conserva el ID; un nombre que tenga otro proyecto (sin distinguir
+mayúsculas) o uno en blanco se rechaza sin cambiar nada, y una descripción vacía la borra. Se
+requiere al menos una de las dos (salida 2).
+`delete PROJECT [--yes]` → `ProjectService.delete`: imprime lo que se elimina (versiones del
+esquema, fuentes, activos, anotaciones, lotes, tareas, recetas de preprocesamiento, borradores del
+esquema, importaciones de video, tracks y apariciones en fotogramas, el dataset con su membresía y
+su registro de cambios, y todas las releases, incluidas las publicadas; los bytes de imagen
+almacenados se comparten por hash de contenido y se conservan) y pregunta salvo que se pase `--yes`.
+Una pregunta rechazada, o una que nadie puede responder porque stdin no es una terminal, se rechaza
+con `CONFIRMATION_REQUIRED` con salida 1 y no elimina nada. `--json` imprime
 `{"deleted": project}`.
 
-`show PROJECT` → `ProjectService.get` Y `preview`, el proyecto `GET /projects/{id}` regresos.
-`dataset PROJECT` Huellas el proyecto  un dataset, el id REST  `/projects/{id}/dataset` turnos un
-proyecto a. `stats PROJECT` → `ProjectService.stats`: Todo ingested, cualquier cosa su lote y
-si o no  estuvo promovido, así que  discrepa por diseño con `dataset stats`, el cual cuenta el
-tronco curated. `progress PROJECT` → `JobService.project_progress`: Las ventajas en cada estado
-de anotación a través de cada lote, con cada presente estatal y ceros para un proyecto sin lotes. Todo
-cuatro toma el nombre o id positionally y huella, bajo `--json`, el REST de documento publica.
+`show PROJECT` → `ProjectService.get` y `preview`, el proyecto que devuelve `GET /projects/{id}`.
+`dataset PROJECT` imprime el único dataset del proyecto, el ID en el que `/projects/{id}/dataset`
+de REST convierte un proyecto. `stats PROJECT` → `ProjectService.stats`: todo lo importado, sea cual
+sea su lote y se haya promovido o no, así que discrepa por diseño de `dataset stats`, que cuenta el
+trunk curado. `progress PROJECT` → `JobService.project_progress`: los activos en cada estado de
+anotación a través de todos los lotes, con todos los estados presentes y ceros para un proyecto sin
+lotes. Los cuatro reciben el nombre o el ID de forma posicional e imprimen, con `--json`, el
+documento que publica REST.
 
-Todo río abajo toma `--project` / `-p`, el cual acepta un nombre o un id. Un caso de
-partidos del nombre-insensitively, la manera el índice único compara. Ve
-[proyectos.md](projects.md#at-a-terminal).
+Todo lo que viene después recibe `--project` / `-p`, que acepta **un nombre o un ID**. Un nombre
+coincide sin distinguir mayúsculas, igual que compara el índice único. Consulta
+[projects.md](projects.md#at-a-terminal).
 
 ### `visionset schema`
 
-`apply FILE --project P [--allow-destructive]` → `SchemaService.create_version`. La archivo es JSON
-y es el mismo documento `POST /projects/{id}/schema/versions` toma, con una lenidad: una archivo
-que todavía deletrea la forma de una clase como el viejo singular `"geometry": "bbox"` está leído como `"geometries": ["bbox"]`,
-donde el REST rechaza el tono viejo por nombre. `list --project P` →
-`SchemaService.list_versions`; El último un es activo. `show --project P [--version N]` →
-`SchemaService.get_active`, o `get` con `--version`: una versión en lleno. `compare FROM TO
---project P` → *`SchemaService.compare`, el clasificado diff REST  *`/compare` regresos; los asuntos
-de orden, y una versión en contra él es un vacío, no-destructivo diff. `preview FILE --project P` →
-`SchemaService.preview`: Lee la misma archivo `apply` toma y dice si aplicándolo sería
-destructivo y si  sería rechazado para orphaning anotaciones, escritura nada. `blocking-assets FILE --project P [--limit N] [--offset N]` →
-`SchemaService.blocking_assets`: Lee el mismo JSON documento como propuesta y lista los marcos
-cuyas anotaciones él  huérfano - el remedio detrás de `apply` es no-override negativa. `--json`
-Huellas la página de REST, `{items, total}`, con `total` cada marco bloqueador; el orden es estable, tan
-`--offset` páginas sin incidentes.
+`apply FILE --project P [--allow-destructive]` → `SchemaService.create_version`. El archivo es JSON
+y es **el mismo documento** que recibe `POST /projects/{id}/schema/versions`, con una tolerancia: un
+archivo que todavía escribe la forma de una clase con el antiguo singular `"geometry": "bbox"` se
+lee como `"geometries": ["bbox"]`, mientras que REST rechaza la clave antigua nombrándola.
+`list --project P` → `SchemaService.list_versions`; la última es la activa.
+`show --project P [--version N]` → `SchemaService.get_active`, o `get` con `--version`: una versión
+completa. `compare FROM TO --project P` → `SchemaService.compare`, el diff clasificado que devuelve
+`/compare` de REST; el orden importa, y una versión contra sí misma es un diff vacío y no
+destructivo. `preview FILE --project P` → `SchemaService.preview`: lee el mismo archivo que recibe
+`apply` y dice si aplicarlo sería destructivo y si se rechazaría por dejar anotaciones huérfanas,
+sin escribir nada. `blocking-assets FILE --project P [--limit N] [--offset N]` →
+`SchemaService.blocking_assets`: lee el mismo documento JSON como una *propuesta* y lista los
+fotogramas cuyas anotaciones dejaría huérfanas, el remedio detrás del rechazo de `apply` que no
+admite anulación. `--json` imprime la página de REST, `{items, total}`, con `total` igual a todos
+los fotogramas que bloquean; el orden es estable, así que `--offset` pagina con seguridad.
 
-Las versiones son 1..N Y ninguno de ellos cambios, tan `apply` siempre añade uno. Un cambio que saca o
-angosta algo está rechazado hasta `--allow-destructive`; uno aquello  el huérfano que existe las anotaciones
-tiene no override en absoluto. Ve [schemas.md](schemas.md#at-a-terminal). `--description TEXT` Es la
-versión es comete mensaje, almacenó una vez y nunca editable, y `--provenance` toma el mismo dos REST
-de palabras y MCP acepta, defaulting a `curated`; él puertas nada.
+Las versiones son 1..N y ninguna cambia, así que `apply` siempre *agrega* una. Un cambio que elimina
+o restringe algo se rechaza hasta que se pasa `--allow-destructive`; uno que dejaría huérfanas
+anotaciones existentes no admite anulación alguna. Consulta
+[schemas.md](schemas.md#at-a-terminal). `--description TEXT` es el mensaje de commit de la versión,
+se guarda una vez y nunca se puede editar, y `--provenance` acepta las mismas dos palabras que
+aceptan REST y MCP, con `curated` por defecto; no controla nada.
 
-`draft show|set|clear|publish --project P [--kind curated|annotation]` Lograr el schema versión un
-proyecto es escritura quieta  - compartido, y revisión-estampado más que poseído, porque el workspace tiene
-ninguna identidad para poseer uno. `--kind` defaults A `curated`; `annotation` es el borrador el annotator es
-añadir-un-diálogo de clase acumula a. `show` Huellas el borrador y, cuándo  hay ninguno, está rechazado con `SCHEMA_DRAFT_NOT_FOUND` (salida 1) - las respuestas de REST del código con un 404 y `get_schema_draft` regresos, porque "nada empezó" es una respuesta escrita en cada superficie, no un éxito con un ente vacío; `set FILE
-[--note TEXT] [--revision N]` lo escribe entero del mismo JSON forma *`apply` lee, exceptúa que una
-clase aquí puede ser incompleta - un nombre de espacio o ninguna geometría sobrevive, y publicando es donde aquello está
-rechazado; `clear` lo echa fuera, y aclarando un aquello no es  no hay un error - `--json` huellas
-`{"cleared": true|false}` para decir cuál pasó, como `clear_schema_draft` , y una negativa (un proyecto desconocido) lleva su código.
+`draft show|set|clear|publish --project P [--kind curated|annotation]` acceden a la versión del
+esquema que un proyecto todavía está escribiendo: compartida, y sellada con una revisión en lugar de
+tener dueño, porque el workspace no tiene identidades a las que asignársela. `--kind` es `curated`
+por defecto; `annotation` es el borrador en el que acumula el diálogo para agregar una clase del
+editor de anotaciones. `show` imprime el borrador y, cuando no hay ninguno, se rechaza con
+`SCHEMA_DRAFT_NOT_FOUND` (salida 1), el código que REST responde con un 404 y que devuelve
+`get_schema_draft`, porque "no se ha empezado nada" es una respuesta tipificada en todas las
+interfaces, no un éxito con cuerpo vacío; `set FILE [--note TEXT] [--revision N]` lo escribe entero
+a partir de la misma forma JSON que lee `apply`, salvo que aquí una clase puede estar incompleta: un
+nombre en blanco o la falta de geometría se conservan, y es al publicar donde eso se rechaza;
+`clear` lo descarta, y limpiar uno que no existe no es un error: `--json` imprime
+`{"cleared": true|false}` para decir qué ocurrió, como hace `clear_schema_draft`, y un rechazo (un
+proyecto desconocido) lleva su código.
 
-`set --based-on V` Récords el schema versión el borrador estuvo sembrado de, el cual es qué deja un lector
-ve el borrador es detrás de la versión activa. A diferencia de las clases y la nota, un omitido `--based-on`
-mantiene el valor almacenado, así que un reescribir aquello no lo menciona no puede borrar aquella señal;
-`--clear-based-on` récords que el borrador estuvo sembrado de ninguno. Resto y MCP `set_schema_draft`
-tratar un omitió `based_on` la misma manera.
+`set --based-on V` registra la versión del esquema a partir de la cual se sembró el borrador, que es
+lo que permite a quien lo lee ver que el borrador está atrasado respecto de la versión activa. A
+diferencia de las clases y la nota, si se omite `--based-on` se **conserva** el valor guardado, así
+que una reescritura que no lo mencione no puede borrar esa señal; `--clear-based-on` registra que el
+borrador no se sembró a partir de ninguna. `set_schema_draft` de REST y de MCP trata igual un
+`based_on` omitido.
 
-`publish` Requiere `--revision`, como REST y MCP hacer: editorial está nombrado, no asumido. Una
-revisión el borrador ha movido el pasado está rechazado y nada está publicado - alguien escribió el borrador
-después de que  lo leíste, así que leído lo otra vez con `show` y decidir si todavía quieres publicar qué es
-allí. `set` Sin `--revision` crea, y está rechazado contra un borrador que ya existe -
-una visita que nunca leído una revisión no puede ser confiada en a overwrite texto no ha visto, y el
-borrador tiene ningún dueño para pedir en cambio.
+**`publish` requiere `--revision`**, igual que REST y MCP: la publicación se nombra, no se supone.
+Una revisión que el borrador ya dejó atrás se rechaza y no se publica nada: alguien escribió el
+borrador después de que lo leíste, así que vuelve a leerlo con `show` y decide si todavía quieres
+publicar lo que hay. `set` sin `--revision` **crea**, y se *rechaza* contra un borrador que ya
+existe: no se puede confiar en que un cliente que nunca leyó una revisión sobrescriba texto que no
+ha visto, y el borrador no tiene un dueño a quien preguntar.
 
-`SchemaDraftService.publish` Llamadas `create_version` exactamente tan `apply` , así que cada negativa `apply`
-puede dar, `draft publish` puede dar demasiado, con el mismo `--allow-destructive` y la misma negativa
-huérfana sin override. Una negativa es su propio: una clase en el borrador que nunca acabado - un nombre
-de espacio, ninguna geometría, un seleccionar sin opciones - está rechazado allí, nombrado por su puesto. Ve
+`SchemaDraftService.publish` llama a `create_version` exactamente como lo hace `apply`, así que todo
+rechazo que puede dar `apply` también puede darlo `draft publish`, con la misma
+`--allow-destructive` y el mismo rechazo por huérfanas sin anulación. Hay un rechazo propio: una
+clase del borrador que nunca se terminó (un nombre en blanco, sin geometría, un selector sin
+opciones) se rechaza ahí, identificada por su posición. Consulta
 [schemas.md](schemas.md#drafts).
 
 ### `visionset ingest`
 
-`DIRECTORY --project P [--batch-name NAME]` - El manda aquello es dos SDK llamadas:
-`SourceService.register_images` entonces `IngestService.ingest`. La inscripción es idempotente, tan
-re-corriendo los mismos registros de línea una vez; el contenido que dirige lo significa también crea ninguna ventaja
- creó antes, el cual es el remedio  para una carrera interrumpida. El lote id va a stdout. Un corrido
-aquello encuentra nada nuevo crea ningún lote a no ser que `--batch-name` pide uno, y un corrido aquello
-lee nada nunca crea uno: stdout es entonces vacío, stderr dice tan, `--json` lleva
-`"batch_id": null`, y `--start` tiene nada para empezar y dice que también.
+`DIRECTORY --project P [--batch-name NAME]` es **el único comando que consiste en dos llamadas al
+SDK**: `SourceService.register_images` y luego `IngestService.ingest`. El registro es idempotente,
+así que volver a ejecutar la misma línea registra una sola vez; el direccionamiento por contenido
+implica además que no crea ningún activo que ya haya creado antes, que es el remedio para una
+ejecución interrumpida. El ID del lote va a stdout. Una ejecución que no encuentra nada nuevo **no
+crea ningún lote** salvo que `--batch-name` lo pida, y una ejecución que no leyó nada nunca crea
+uno: stdout queda entonces vacío, stderr lo dice, `--json` lleva `"batch_id": null`, y `--start` no
+tiene nada que iniciar y también lo dice.
 
-`--batch-id ID` Añade el corrido a un borrador de existir lote del proyecto, el cual es cómo una segunda
-fuente une el el lote de primer un;  excluye `--batch-name` (dando ambos es un error de uso, salida
-2; el kernel residuos él también, y el REST contesta 422 `VALIDATION_ERROR`), y un lote de otro proyecto, un
-desconocido uno o uno pasado `draft` está rechazado antes de que cualquier cosa está leída. `--source-name NAME` Llamadas la
-fuente que en vez de su carpeta o nombre de archivo.
+`--batch-id ID` agrega la ejecución a un lote en borrador existente del proyecto, que es como una
+segunda fuente se suma al lote de la primera; excluye `--batch-name` (pasar ambas es un error de
+uso, salida 2; el kernel también lo rechaza, y REST responde 422 `VALIDATION_ERROR`), y un lote de
+otro proyecto, uno desconocido o uno que ya pasó de `draft` se rechaza antes de leer nada.
+`--source-name NAME` le da ese nombre a la fuente en lugar del de su carpeta o archivo.
 
-`--group-label NAME` Declara la carrera un grupo de captura: cada ventaja  crea lleva la
-label, así que una release partida con `--group-by group_label` les mantiene en uno pliega. Una ventaja el
-proyecto ya aguantado mantiene la label  llegó con, ninguno incluido; stderr cuenta aquellos, y
-`--json` lleva `group_label` y `kept_other_label`. Una label de espacio sale 1 con
-`INVALID_NAME`. Ve [fuentes.md](sources.md#declaring-a-capture-group).
+`--group-label NAME` declara la ejecución como un solo grupo de captura: cada activo que crea lleva
+la etiqueta, así que una release particionada con `--group-by group_label` los mantiene en una sola
+partición. Un activo que el proyecto ya tenía conserva la etiqueta con la que llegó, incluso si no
+tenía ninguna; stderr cuenta esos casos, y `--json` lleva `group_label` y `kept_other_label`. Una
+etiqueta en blanco sale con 1 con `INVALID_NAME`. Consulta
+[sources.md](sources.md#declaring-a-capture-group).
 
-`--point-clouds FRAME` Lee el directorio como PCD y escáners de CHAPA en cambio, a través de
-`SourceService.register_point_clouds`, cada escáner un punto-ventaja de nube; `FRAME` es la convención
-axial  están escritos en, `lidar_flu`, `camera_rdf` o `lidar_rfu` (ve
-[fuentes.md](sources.md#point-cloud-directories-and-their-frame)).
+`--point-clouds FRAME` lee en cambio el directorio como escaneos PCD y PLY, mediante
+`SourceService.register_point_clouds`, con cada escaneo como un activo de nube de puntos; `FRAME` es
+la convención de ejes en la que están escritos, `lidar_flu`, `camera_rdf` o `lidar_rfu` (consulta
+[sources.md](sources.md#point-cloud-directories-and-their-frame)).
 
-Cada entrada del directorio que no acaeció una ventaja está informada en stderr, y en
-`failures` bajo `--json`, con un `kind`: `unsupported` (no una imagen, un vídeo incluido - su
-razón dice a ingest el clip por él), `corrupt` (una imagen cuyos bytes no descodificarán),
-`unreadable` (el sistema operativo no abriría él) o `skipped` (un subdirectorio, un enlace
-roto u otra entrada que no es una archivo regular). La carrera lleva en pasado cada cual uno.
-`deduplicated` Cuentas un repetir de una archivo ya leída en el mismo corrido así como contenta el
-proyecto aguantado antes de que.
+Cada entrada del directorio que no se convirtió en un activo se reporta en stderr, y en `failures`
+con `--json`, con un `kind`: `unsupported` (no es una imagen, incluido un video; su motivo indica
+importar el clip por separado), `corrupt` (una imagen cuyos bytes no se decodifican), `unreadable`
+(el sistema operativo no quiso abrirla) o `skipped` (un subdirectorio, un enlace roto u otra entrada
+que no es un archivo regular). La ejecución continúa después de cada una.
+`deduplicated` cuenta tanto la repetición de un archivo ya leído en la misma ejecución como el
+contenido que el proyecto ya tenía.
 
-Un directorio behaves tan encima. Una archivo de vídeo regular está descodificada con el sistema FFmpeg 6.1 o
-más nuevo en cambio, a través del mismo vídeo-sesión de importación los usos de navegador:
+Un directorio se comporta como se describe arriba. Un **archivo de video regular** se decodifica en
+cambio con el FFmpeg 6.1 o posterior del sistema, mediante la misma sesión de importación de video
+que usa el navegador:
 
 ```bash
 visionset ingest ./drive.mp4 -p road-signs --fps 2 --start-seconds 10 --end-seconds 70 --scale 50
 ```
 
-`--fps` (Marcos por segundo, default 1.0), `--start-seconds`, `--end-seconds` (la ventana; el fin
-defaults al fin del clip), `--range START:END` (repeatable, segundos, a medias-abiertos, cualquier fin abierto;
-junto a `--fps`), `--range START:END@N` o `--count N` (cuentas de muestra exacta; ningún `--fps`) y `--scale` (porcentaje, 1-100, default 100) aplica a un clip sólo, junto a
-`--batch-name`, `--group-label`, `--start` y `--json`. `--start` Es la bandera que aprueba y
-empieza el lote, el cual es por qué la ventana está deletreado fuera. `--range` Excluye la ventana, `--count`
-excluye `--range` y `--fps`, y `@N` es en cada gama o ninguno; las reglas son en
-[Varias gamas, o exactos counts](ingest.md#several-ranges-or-exact-counts). Stderr Lleva la cuenta de marco, el lote
-y la build descodificadora; stdout lleva el lote id sólo. `--json` Huellas `import_id`, `source_id`,
-`batch_id`, `frame_count`, `materializer`, `cancelled` y `overlap`. Cuándo los marcos de acciones del clip
-con una fuente de secuencia más temprana, stderr también nombra las fuentes y puntos en `release split-preview`;
-ve [Compartido enmarca con más temprano sources](ingest.md#shared-frames-with-earlier-sources). Ctrl-C parones en el marco próximo, aborta
-la importación y sale 1 con `Cancelled: ...`; un segundo Ctrl-C interrumpe inmediatamente. Un URL u ortografía
-de protocolo (`http:`, `pipe:`, `concat:`, `file:`) o un FIFO o el aparato es un error de uso  (salida 2). Sin
-FFmpeg el ingest está rechazado con `VIDEO_DECODER_UNAVAILABLE` y el mensaje dice cómo para
-instalarlo. Un vídeo dentro de un directorio es todavía no descodificado. Ve
-[Servidor-vídeo de lado ingest](ingest.md#server-side-video-ingest).
+`--fps` (fotogramas por segundo, 1.0 por defecto), `--start-seconds`, `--end-seconds` (la ventana;
+el final es por defecto el final del clip), `--range START:END` (repetible, en segundos,
+semiabierto, con cualquier extremo abierto; junto a `--fps`), `--range START:END@N` o `--count N`
+(cantidades exactas de muestras; sin `--fps`) y `--scale` (porcentaje, 1-100, 100 por defecto) se
+aplican solo a un clip, junto a `--batch-name`, `--group-label`, `--start` y `--json`. `--start` es
+la opción que aprueba e inicia el lote, y por eso la ventana se escribe completa. `--range` excluye
+la ventana, `--count` excluye `--range` y `--fps`, y `@N` va en todos los rangos o en ninguno; las
+reglas están en [Varios rangos, o cantidades exactas](ingest.md#several-ranges-or-exact-counts).
+Stderr lleva la cantidad de fotogramas, el lote y la compilación del decodificador; stdout lleva
+solo el ID del lote. `--json` imprime `import_id`, `source_id`, `batch_id`, `frame_count`,
+`materializer`, `cancelled` y `overlap`. Cuando el clip comparte fotogramas con una fuente de
+secuencia anterior, stderr además nombra las fuentes y remite a `release split-preview`; consulta
+[Fotogramas compartidos con fuentes anteriores](ingest.md#shared-frames-with-earlier-sources).
+Ctrl-C se detiene en el siguiente fotograma, aborta la importación y sale con 1 con
+`Cancelled: ...`; un segundo Ctrl-C interrumpe de inmediato. Una URL o una notación de protocolo
+(`http:`, `pipe:`, `concat:`, `file:`), o un FIFO o dispositivo, es un error de uso (salida 2). Sin
+FFmpeg la ingesta se rechaza con `VIDEO_DECODER_UNAVAILABLE` y el mensaje dice cómo instalarlo. Un
+video dentro de un directorio sigue sin decodificarse. Consulta
+[Ingesta de video en el servidor](ingest.md#server-side-video-ingest).
 
-La carrera es síncrona, y  hay no `--resume`: encuestando necesidades un segundo proceso, el cual es
-lo que  `visionset server` y `GET /ingest-jobs/{id}` es para. Ctrl-C en una carpeta ingest récords el
-trabajo `failed` y sale 1, y un más lejano Ctrl-C está aguantado fuera hasta que aquello está escrito, así que una carrera
-interrumpida nunca es dejada en `running`; corrido la línea otra vez, o resume la fila encima REST.
+La ejecución es **síncrona**, y no existe `--resume`: consultar el estado requiere un segundo
+proceso, que es para lo que sirven `visionset server` y `GET /ingest-jobs/{id}`. Ctrl-C durante la
+ingesta de una carpeta registra la tarea de ingesta como `failed` y sale con 1, y un Ctrl-C
+adicional se retiene hasta que eso quede escrito, así que una ejecución interrumpida nunca queda en
+`running`; vuelve a ejecutar la línea, o reanuda la fila por REST.
 
-`--json` Para una carpeta imprime un documento, igual uno el MCP `ingest` respuestas de herramienta
-(`visionset.wire.ingest_outcome`): `source`, `ingest_job_id`, `state`, `batch_id`, `batch_name`,
-`processed`, `total`, `created`, `deduplicated`, `group_label`, `kept_other_label`, `failed` y
-`failures`.  Reemplaza el más temprano `job_id` tono con `ingest_job_id` y añade la fila de carrera
-`state`, `batch_name`, `processed` y `total`. `--fps` Tiene que ser positivo, `--start-seconds` cero
-o más, `--end-seconds` positivo y `--scale` 1-100, el bounds REST y MCP aplica; un valor
-exterior les es un error de uso (salida 2).
+`--json` para una carpeta imprime un solo documento, el mismo que responde la herramienta `ingest`
+de MCP (`visionset.wire.ingest_outcome`): `source`, `ingest_job_id`, `state`, `batch_id`,
+`batch_name`, `processed`, `total`, `created`, `deduplicated`, `group_label`, `kept_other_label`,
+`failed` y `failures`. Reemplaza la clave anterior `job_id` por `ingest_job_id` y agrega `state`,
+`batch_name`, `processed` y `total` de la fila de la ejecución. `--fps` debe ser positivo,
+`--start-seconds` cero o más, `--end-seconds` positivo y `--scale` 1-100, los límites que aplican
+REST y MCP; un valor fuera de ellos es un error de uso (salida 2).
 
 ### `visionset import`
 
-`FORMAT PATH --project P [--consent-lossy KIND]... [--dry-run]` - Un externo dataset con label
-en, uno lote aprobado fuera: las imágenes (o escáners) es ingested por contenido, el dataset  las clases acaecen
-schema versión 1 cuándo el proyecto tiene ninguno, y cada label está escrita con `import` provenance.
-Nada está completado o promovió. `FORMAT` Es un importer  nombre (`ultralytics`, `yolov5-yaml`,
-`darknet`, `yolo-obb`, `dota`, `icdar2015`, `coco`, `coco-panoptic`, `segmentation-png`, `depth-tiff`, `kitti-depth`, `voc`, `labelme`, `createml`, `open-images`, `tfrecord`, `classification`, `classification-dir`, `openlane-2d`, `kitti`, `mot`, `cvat-images`, `cvat-video`, `nuscenes`); un desconocido uno está rechazado con el
-importable los formatos listaron. Ve [importación.md](import.md).
+`FORMAT PATH --project P [--consent-lossy KIND]... [--dry-run]`: entra un dataset externo con
+etiquetas y sale un lote **aprobado**: las imágenes (o los escaneos) se importan por contenido, las
+clases del dataset pasan a ser la versión 1 del esquema cuando el proyecto no tiene ninguna, y cada
+etiqueta se escribe con procedencia `import`. No se completa ni se promueve nada. `FORMAT` es el
+nombre de un importador (`ultralytics`, `yolov5-yaml`, `darknet`, `yolo-obb`, `dota`, `icdar2015`,
+`coco`, `coco-panoptic`, `segmentation-png`, `depth-tiff`, `kitti-depth`, `voc`, `labelme`,
+`createml`, `open-images`, `tfrecord`, `classification`, `classification-dir`, `openlane-2d`,
+`kitti`, `mot`, `cvat-images`, `cvat-video`, `nuscenes`); uno desconocido se rechaza y se listan los
+formatos importables. Consulta [import.md](import.md).
 
-Un cometer aquello caería cualquier cosa está rechazada con `IMPORT_NOT_CONSENTED` a no ser que cada clase de pérdida
-está nombrada por un `--consent-lossy` (`class`, `geometry`, `label`, `image`, `scan` o `attribute`); debajo
-`--json` la negativa  `detail.losses` es el informe. `--dry-run` Toma las mismas riñas, escribe
-nada, imprime el informe como columnas (`KIND SUBJECT COUNT REASON`, el plan bajo `--json`) y
-sale 1 cuándo la misma orden sin él sería rechazada, en `export --check`  precedente.
-El lote id va a stdout; un re-correr aquello encuentra nada nuevo crea ningún lote e imprime ninguno.
+Una confirmación de la importación que descartaría algo se rechaza con `IMPORT_NOT_CONSENTED` salvo
+que cada tipo de pérdida se nombre con un `--consent-lossy` (`class`, `geometry`, `label`, `image`,
+`scan` o `attribute`); con `--json`, el `detail.losses` del rechazo es el reporte. `--dry-run`
+recibe los mismos argumentos, no escribe nada, imprime el reporte en columnas
+(`KIND SUBJECT COUNT REASON`, o el plan con `--json`) y sale con **1** cuando el mismo comando sin
+esa opción se rechazaría, siguiendo el precedente de `export --check`.
+El ID del lote va a stdout; una nueva ejecución que no encuentra nada nuevo no crea ningún lote ni
+imprime ninguno.
 
 ### `visionset calibration`
 
-`show`, `set FILE` y `clear`, cada cual con `--project P` y exactamente uno de `--source` y
-`--asset` - el cámara detrás de una fuente, o una ventaja  propio override (ve
-[fuentes.md](sources.md#camera-calibration)). `FILE` Es la calibración como JSON, la forma
-`show --json` huellas bajo `calibration` para una fuente y `override` para una ventaja; uno aquello
-no parse es un error de uso (salida 2). `set` Reemplaza entero, y poniendo la calibración idéntica
-otra vez cambia nada. Una calibración medida en una medida otro
-que una ventaja  aplicaría a - incluyendo la fuente es, cuándo `clear --asset` caería atrás a
-él - está rechazado con `CALIBRATION_RESOLUTION_MISMATCH`, y aclarando
-un que 3D label todavía resuelven a, o reemplazando él con un diferente un, con
-`CALIBRATION_IN_USE` - para una ventaja, el en efecto, así que un primer override otro que la
-calibración de fuente  hereda está rechazado también, como es `clear --asset` a un diferente un.
+`show`, `set FILE` y `clear`, cada uno con `--project P` y exactamente una de `--source` y
+`--asset`: la cámara detrás de una fuente, o la anulación propia de un activo (consulta
+[sources.md](sources.md#camera-calibration)). `FILE` es la calibración como JSON, con la forma que
+`show --json` imprime bajo `calibration` para una fuente y bajo `override` para un activo; uno que
+no se puede interpretar es un error de uso (salida 2). `set` reemplaza por completo, y volver a
+definir la misma calibración no cambia nada. Una calibración medida con un tamaño distinto del de un
+activo al que se aplicaría (incluida la de la fuente, cuando `clear --asset` volvería a ella) se
+rechaza con `CALIBRATION_RESOLUTION_MISMATCH`, y limpiar una a la que todavía remiten etiquetas 3D,
+o reemplazarla por una diferente, con `CALIBRATION_IN_USE`: para un activo, la que está en vigor,
+así que una primera anulación distinta de la calibración que hereda de la fuente también se rechaza,
+igual que `clear --asset` hacia una diferente.
 
 ### `visionset depth`
 
-El mapa de profundidad una ventaja de imagen lleva: z-profundidad en metros en la verja de píxel propio de la ventaja, con
-píxelesnofinitos que significan ninguna medida (ve
-[el decision](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md)).
-`set FILE` Lee VSDEPTH1 bytes (qué `export` escribe), un 32-mordió imagen de flotador como un flotador TIFF
-en metros, o un 16-mordió imagen de entero como un PNG de cuentas, el cual necesita `--scale` (metros por
-cuenta) y `--invalid-value` (la cuenta que significa ninguna medida); cualquier bandera en metros está rechazada.
-`--convention ray` Dice los valores son distancias  a lo largo del rayo de cada píxel, convertido a z-profundidad
-con la calibración de la ventaja, su propio o su fuente es, y rechazado con `CALIBRATION_MISSING`
-sin uno. Cada conversión está imprimida, y listado bajo `losses` con `--json`. El cero o una
-distancia negativa es `DEPTH_MAP_INVALID`, un mapa de otra medida que la ventaja
-`DEPTH_RESOLUTION_MISMATCH`, un escáner `DEPTH_NOT_APPLICABLE`. `set` Reemplaza cualquier mapa la ventaja
-llevada y lo graba `imported`, o `measured` con `--measured`; `show` huellas el origen.
-`estimate CONNECTION` Récords el mapa del modelo `estimated`, y sobre un mapa medido o importado está
-rechazado con `DEPTH_WOULD_REPLACE_SUPPLIED` a no ser que `--replace-supplied` está pasado. `clear` Saca
-un mapa, y aclarando ninguno no es un error. `export OUTPUT` Nunca overwrites una archivo. Una release
-publicada mantiene el mapa  congeló cualquier manera; `release publish --exclude-estimated-depth` hojas
-cada mapa estimado fuera de la release.
+El único mapa de profundidad que lleva un activo de imagen: profundidad z en metros sobre la propia
+cuadrícula de píxeles del activo, donde los píxeles no finitos significan que no hay medición
+(consulta
+[la decisión](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md)).
+`set FILE` lee bytes VSDEPTH1 (lo que escribe `export`), una imagen de punto flotante de 32 bits,
+como un TIFF flotante en metros, o una imagen entera de 16 bits, como un PNG de conteos, que
+necesita `--scale` (metros por conteo) y `--invalid-value` (el conteo que significa que no hay
+medición); cualquiera de las dos opciones sobre metros se rechaza. `--convention ray` indica que los
+valores son distancias a lo largo del rayo de cada píxel; se convierten a profundidad z con la
+calibración del activo, la propia o la de su fuente, y sin una se rechaza con
+`CALIBRATION_MISSING`. Cada conversión se imprime, y con `--json` se lista bajo `losses`. Una
+distancia cero o negativa es `DEPTH_MAP_INVALID`, un mapa de otro tamaño que el activo
+`DEPTH_RESOLUTION_MISMATCH`, un escaneo `DEPTH_NOT_APPLICABLE`. `set` reemplaza cualquier mapa que
+llevara el activo y lo registra como `imported`, o como `measured` con `--measured`; `show` imprime
+el origen. `estimate CONNECTION` registra el mapa del modelo como `estimated`, y sobre un mapa
+medido o importado se rechaza con `DEPTH_WOULD_REPLACE_SUPPLIED` salvo que se pase
+`--replace-supplied`. `clear` elimina un mapa, y no es un error limpiar cuando no hay ninguno.
+`export OUTPUT` nunca sobrescribe un archivo. Una release publicada conserva en cualquier caso el
+mapa que congeló; `release publish --exclude-estimated-depth` deja fuera de la release todos los
+mapas estimados.
 
 ### `visionset embed`
 
-El SigLIP 2 vectores de las ventajas de un proyecto y confirmó regiones, almacenados junto a la ventaja (ve
-[el decision](architecture/decisions/dataset-embeddings-are-server-side-vectors-keyed-by-content.md)).
-`run` Toma `--batch ID` o uno o más `--asset ID`, no ambos. Él embeds las 2D regiones del
-confirmó ventajas entre ellos (`--regions`, el default), y con `--assets` cada cual imagen entera también.
-Sólo la confirmación de una persona hace una región elegible; una región sin los píxeles a cosecha es informó
-`excluded` con `no_pixels`, y una ventaja nadie confirmó contribuye ninguna región. Un vector ya
-almacenado bajo el mismo contenido, modelo y regla de región es `reused`; la salida es las cuentas , y
-con `--json` la identidad de modelo y un resultado por @subject. `--context-margin`, `--min-side`,
-`--no-square` y `--mask-outside` puesto la regla de región, el cual es parte  del tono de cada región.
-`--device` Es `cpu` por default; `--model` acepta sólo el curated `google/siglip2-base-patch16-224`.
-Los pesos están leídos del locales Hugging Cara cache sólo: un SigLIP conexión de inferencia tiene que
-existir primero, y `visionset inference download CONNECTION` fetches el punto de asistencia. Sin el
-cached archivos la orden está rechazada como no poner arriba y nada está almacenado.
-`list` Huellas cada vector una ventaja lleva tan `current` o `stale` bajo el modelo y regla de región
-dada, las mismas banderas como `run`; un stale estancias de vector almacenaron. Las órdenes imprimen ninguno valores de vector.
-`search` → `VectorIndexService.search`: El dataset  las imágenes más cercanas una ventaja (`--asset`), o las
-regiones más cercanas la región de una anotación (`--annotation`), por el vector almacenado actual del tema
-bajo el modelo curated; para una ventaja o anotación no corre ningún modelo y lee ningún peso, y
- cambia nada. `--release TAG`
-Búsquedas las imágenes de una release (la ventaja busca única), `--class`, `--geometry` y `--split` angostar los
-candidatos antes de ranking, y `--include-self` mantiene el tema.  Imprime cada golpe  cosine marcador,
-ventaja, anotación y ocurrencia, y un cursor próximo mientras  hay más (ve
-[semejanza search](quality.md#similarity-search)). `--text "two red cars"` Búsquedas por una descripción
-inglesa en cambio: el curated SigLIP 2 torre de texto lo codifica una vez, al espacio de los vectores
-de imagen almacenados, y nunca es almacenó; `--regions` vectores de región de las filas en vez de imágenes enteras. Un
-Espacio o textoencimalargo, o uno con un control o carácter invisible, sale 1 con
-`TEXT_QUERY_INVALID`; pesos no en el cache salida 1 con `INFERENCE_CONNECTION_NOT_SET_UP` (ve
-[texto search](quality.md#text-search)).
-`near-duplicates` → `QualityService.assess_near_duplicates`: Las imágenes del tronco compartiendo un
-contenido digiere, y grupos de imágenes (o, con `--regions`, regiones) de quién corriente almacenó los vectores
-bajo el modelo curated son al menos `--threshold` en cosine par por par, con los pares a través de
-grupos como puentes. `--release TAG` Compara las imágenes de una release. No corre ningún modelo y elimina o
-mueve nada (ve [cercano duplicates](quality.md#near-duplicates)).
+Los vectores SigLIP 2 de los activos y las regiones confirmadas de un proyecto, guardados junto al
+activo (consulta
+[la decisión](architecture/decisions/dataset-embeddings-are-server-side-vectors-keyed-by-content.md)).
+`run` recibe `--batch ID` o uno o más `--asset ID`, no ambos. Calcula embeddings de las regiones 2D
+de los activos confirmados entre ellos (`--regions`, el valor por defecto) y, con `--assets`,
+también de cada imagen completa. Solo la confirmación de una persona hace elegible una región; una
+región sin píxeles que recortar se reporta como `excluded` con `no_pixels`, y un activo que nadie
+confirmó no aporta ninguna región. Un vector ya guardado bajo el mismo contenido, modelo y regla de
+región es `reused`; la salida son los conteos y, con `--json`, la identidad del modelo y un
+resultado por sujeto. `--context-margin`, `--min-side`, `--no-square` y `--mask-outside` definen la
+regla de región, que forma parte de la clave de cada región.
+`--device` es `cpu` por defecto; `--model` solo acepta el modelo curado
+`google/siglip2-base-patch16-224`. Los pesos se leen únicamente de la caché local de Hugging Face:
+primero debe existir una conexión de inferencia SigLIP, y
+`visionset inference download CONNECTION` obtiene el checkpoint. Sin los archivos en caché el
+comando se rechaza por no estar configurado y no se guarda nada.
+`list` imprime cada vector que lleva un activo como `current` o `stale` según el modelo y la regla
+de región indicados, con las mismas opciones que `run`; un vector desactualizado sigue guardado. Los
+comandos no imprimen valores de vectores.
+`search` → `VectorIndexService.search`: las imágenes del dataset más cercanas a un activo
+(`--asset`), o las regiones más cercanas a la región de una anotación (`--annotation`), según el
+vector actual guardado del sujeto con el modelo curado; para un activo o una anotación no
+ejecuta ningún modelo ni lee pesos, y no cambia nada. `--release TAG` busca en las imágenes de una
+release (solo búsquedas de activos), `--class`, `--geometry` y `--split` reducen los candidatos
+antes de ordenarlos, e `--include-self` conserva el sujeto. Imprime la puntuación coseno, el activo,
+la anotación y la aparición de cada resultado, y un cursor siguiente mientras haya más (consulta
+[búsqueda por similitud](quality.md#similarity-search)). `--text "two red cars"` busca en cambio por
+una descripción en inglés: la torre de texto curada de SigLIP 2 la codifica una vez, en el
+espacio de los vectores de imagen guardados, y nunca se guarda; `--regions` ordena vectores de
+región en lugar de imágenes completas. Un texto en blanco o demasiado largo, o uno con un carácter
+de control o invisible, sale con 1 con `TEXT_QUERY_INVALID`; si los pesos no están en la caché, sale
+con 1 con `INFERENCE_CONNECTION_NOT_SET_UP` (consulta
+[búsqueda por texto](quality.md#text-search)).
+`near-duplicates` → `QualityService.assess_near_duplicates`: las imágenes del trunk que comparten un
+mismo digest de contenido, y los grupos de imágenes (o, con `--regions`, de regiones) cuyos vectores
+actuales guardados con el modelo curado tienen al menos `--threshold` de coseno par a par, con
+los pares entre grupos como puentes. `--release TAG` compara las imágenes de una release. No ejecuta
+ningún modelo y no elimina ni mueve nada (consulta
+[casi duplicados](quality.md#near-duplicates)).
 
-### `visionset source` Y `visionset asset`
+### `visionset source` y `visionset asset`
 
-Leído-único, y dirigido con el proyecto primero: `source list PROJECT`, `source show PROJECT
-SOURCE`, *`asset list PROJECT`, *`asset show PROJECT ASSET`, *`asset batches PROJECT ASSET` y *`asset releases PROJECT ASSET`. Un
-proyecto es un nombre  o un id; una fuente o la ventaja es un UUID, y uno aquello pertenece a otro proyecto
-es `SOURCE_NOT_FOUND` o `ASSET_NOT_FOUND`, nunca una respuesta vacía. Una fuente  `kind` dice su
-modalidad. `asset list` Toma `--source ID`, `--limit` y `--offset`, en el orden de REST (más nuevo
-ingest primero, establo dentro de una carrera); `--json` es la página o documentar el regreso de rutas del REST, y
-`asset batches` y `asset releases` respuesta una página vacía para una ventaja en ningún lote o release.
+De solo lectura, y con el proyecto como primer argumento: `source list PROJECT`, `source show PROJECT
+SOURCE`, `asset list PROJECT`, `asset show PROJECT ASSET`, `asset batches PROJECT ASSET` y `asset releases PROJECT ASSET`. Un
+proyecto es un nombre o un ID; una fuente o un activo es un UUID, y uno que pertenezca a otro
+proyecto es `SOURCE_NOT_FOUND` o `ASSET_NOT_FOUND`, nunca una respuesta vacía. El `kind` de una
+fuente dice su modalidad. `asset list` admite `--source ID`, `--limit` y `--offset`, en el orden de
+REST (ingesta más reciente primero, estable dentro de una ejecución); `--json` es la página o el
+documento que devuelven las rutas REST, y `asset batches` y `asset releases` responden una página
+vacía para un activo que no está en ningún lote ni release.
 
-`asset content`, `asset thumbnail` y `asset points` escribir bytes y requerir `--output PATH`.
-Ellos corriente el almacenó bytes en chunks, reemplazar la archivo atomically, y nunca cambiar una
-coordenada: `content` es la ventaja como ingested, `thumbnail` el cached JPEG (un desaparecido uno es
-`THUMBNAIL_NOT_CACHED`; `backfill-thumbnails` llena él), y `points` el VSPC buffer
-`GET .../points` regresos, adelgazados a `--max-points`. `--output -` Escribe a stdout para una pipa y
-está rechazado en un terminal o junto a `--json`. Con `--json` el resultado es `{path, bytes,
-media_type, ...}`.
+`asset content`, `asset thumbnail` y `asset points` escriben bytes y **requieren `--output PATH`**.
+Transmiten los bytes guardados en bloques, reemplazan el archivo de forma atómica y nunca cambian
+una coordenada: `content` es el activo tal como se importó, `thumbnail` el JPEG en caché (uno
+faltante es `THUMBNAIL_NOT_CACHED`; `backfill-thumbnails` lo genera) y `points` el búfer VSPC que
+devuelve `GET .../points`, reducido a `--max-points`. `--output -` escribe en stdout para una
+tubería y se rechaza en una terminal o junto a `--json`. Con `--json` el resultado es
+`{path, bytes, media_type, ...}`.
 
 ### `visionset batch`
 
-`list --project P`, `assets BATCH [--job JOB] [--progress STATE]...`, entonces el-paseo de manera
-`approve [--jobs-of N]` → `start` → `complete`, entonces `promote`. Cada mapas al `BatchService` método del mismo nombre, excepto `promote`, el cual es
-`DatasetService.promote` -  toma un lote id y deriva el dataset, el cual es por qué él vive aquí.
+`list --project P`, `assets BATCH [--job JOB] [--progress STATE]...`, luego el recorrido en un solo
+sentido `approve [--jobs-of N]` → `start` → `complete`, y después `promote`. Cada uno corresponde al
+método de `BatchService` del mismo nombre, salvo `promote`, que es `DatasetService.promote`: recibe
+un ID de *lote* y deriva el dataset, por eso está aquí.
 
-Dos de los pasos del paseo llevan el próximos uno como bandera. `approve --start` Aprueba y entonces
-inicios; `complete --promote` completa y entonces promueve; `ingest --start` ingests, aprueba como un
-trabajo, e inicios. Cada cual es las dos órdenes   nombra, hizo uno tras otro, y nada nuevo
-en el kernel: `start` requiere sólo `approved`, y `promote` sólo `completed`, así que el segundo
-paso es legal exactamente cuándo el primero tuvo éxito. El primer paso comete antes del segundo está
-intentado, y una negativa en las segundas huellas la línea del primer paso, entonces la negativa como la
-ordendepaso solo lo imprimiría, entonces una línea que nombra qué paso rechazado y el estatal el
-lote es de hecho en - `The approve step refused; batch … is draft.` - tan nada tiene que ser
-adivinado del código de salida. La negativa más común es `ingest --start` a un proyecto sin
-schema, el cual deja el borrador el ingest hizo. Huellas de salida sencilla tanto resultados; `--json`
-huellas el lote documenta el paseo acabó encima, excepto `complete --promote --json`, el cual imprime
-`{"batch": …, "promoted": …}` - el lote cerrado junto a la página de ventajas que introdujo el
-dataset. Stdout Estancias el lote id sólo en cada forma compuesta, tan `BATCH=$(visionset ingest
-./incoming --project P --start)` manos la orden próxima un lote abierto.
+**Dos pasos del recorrido incluyen el siguiente como opción.** `approve --start` aprueba y luego
+inicia; `complete --promote` completa y luego promueve; `ingest --start` importa, aprueba como una
+sola tarea e inicia. Cada uno son los dos comandos que nombra, ejecutados uno tras otro, sin nada
+nuevo en el kernel: `start` solo requiere `approved`, y `promote` solo `completed`, así que el
+segundo paso es legal exactamente cuando el primero tuvo éxito. El primer paso se confirma antes
+de intentar el segundo, y un rechazo en el segundo imprime la línea del primer paso, luego el
+rechazo tal como lo imprimiría el comando de un solo paso y después una línea que nombra qué paso
+rechazó y el estado en que realmente está el lote (`The approve step refused; batch … is draft.`),
+así que no hay que adivinar nada a partir del código de salida. El rechazo más común es
+`ingest --start` en un proyecto sin esquema, que deja el borrador que creó la ingesta. La salida
+de texto imprime ambos resultados; `--json` imprime el documento del lote en que terminó el
+recorrido, salvo `complete --promote --json`, que imprime `{"batch": …, "promoted": …}`: el lote
+cerrado junto a la página de activos que entraron al dataset. Stdout sigue siendo solo el ID del
+lote en toda forma compuesta, así que `BATCH=$(visionset ingest
+./incoming --project P --start)` entrega al siguiente comando un lote abierto.
 
 `pre-label BATCH_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry
-SHAPE]... [--label-policy POLICY]` Bloques y llama *`visionset.inference.pre_label` inline porque una terminal no tiene ningún
-expedidor, una vez por trabajo abierto del lote: una carrera es encima un trabajo  ventajas, así que la orden de lote
-es un bucle , cada trabajo anunciado por id en stderr e informado en su línea propia, con el total
-`annotations_written` en stdout. Un lote cuyo cada trabajo está acabado dice tan y escribe `0`.
-Antes de primer pase de delantero del primer trabajo  nombra las clases  está a punto de pide, la forma
-o formas qué  encuentra aterrizará tan, y cada clase del clavó schema  está dejando fuera con
-la razón - una clase el puntual omite etiqueta nada, y después  hay sólo el silencio para
-explicar. `--label-policy` (`multi_label`, el default, o `single_label`) y el piso un corrido que sólo
-clasifica aplica cuándo `--minimum-confidence` queda fuera es en
-[batches](batches.md#pre-labeling). `--class-minimum-confidence CLASS=FLOOR` (repeatable, encima todo
-tres `pre-label` órdenes y `inference propose`) da uno schema clase un piso de su propio; un piso es un corte  en un
-uncalibrated marcador, no una probabilidad, y acepta nada
-([por class](batches.md#confidence-floors-by-class)). `--replace-model-labels` Ensancha el corrido a marcos un anteriores corridos labeled y nadie ha
-tocado desde entonces, superseding aquellas label - exceptuar en una ventaja otro lote, abierto o completado, aguanta
-`annotated`, `review_pending` o `accepted`, o uno ya en el dataset, de quién confirmó las label
-nunca son reemplazadas - y el resumen entonces lee `, replaced K earlier model label(s)`. Cualquier carrera añade
-`, passed over P frame(s) confirmed in another batch` cuándo él skipped cualquiera. `--geometry SHAPE`, repetido para varios, escribe sólo aquellos de las formas los productos
-de modelo - un modelo que contesta una caja y un polígono para cada región escribe ambos a no ser que dichos
-otherwise - y una forma el modelo no produce está rechazado antes de que cualquier cosa corre; omitido, la
-carrera escribe cada forma los productos de modelo. `--task` Corre uno de las tareas las ofertas de modelo
-(`detect`, `segment`, `classify`, ...) Y `--prompt` dice cómo el schema está pedido: `text_detect`
-envía nombres de clase como palabras, `class_list` les nombra del modelo está cerrado lista de clase , y
-`unprompted` pide nada. Omitido, la carrera pide tan siempre tiene. Una tarea o apuntar el modelo hace
-No ofrecer está rechazado antes de unas cargas de modelo, y `inference plan` con las mismas opciones imprime
-el plan la carrera utilizará. `inference plan` También respuestas para un borrador o lote aprobado, así que un
-lote puede ser comprobado antes de que aprobación; el plan de un borrador es provisional, utiliza el activo schema
-versión y dice tan en stderr (`schema_pinned: false` bajo `--json`) - ver
-[lotes.md](batches.md#pre-labeling). El progreso y el resumen están escritos a stderr; normal
-stdout contiene `annotations_written`.
+SHAPE]... [--label-policy POLICY]` se bloquea y llama a `visionset.inference.pre_label` en línea
+porque una terminal no tiene dispatcher, una vez por cada tarea abierta del lote: una ejecución
+abarca los activos de una tarea, así que el comando de lote es un bucle, con cada tarea anunciada
+por ID en stderr y reportada en su propia línea, y el total `annotations_written` en stdout. Un
+lote cuyas tareas están todas terminadas lo dice y escribe `0`. Antes del primer forward pass de la
+primera tarea, nombra las clases que está por pedir, la forma o las formas en que quedará lo que
+encuentre y cada clase del esquema fijado que deja fuera con el motivo: una clase que el prompt
+omite no etiqueta nada, y después solo queda el silencio por explicar. `--label-policy`
+(`multi_label`, el predeterminado, o `single_label`) y el mínimo que aplica una ejecución que solo
+clasifica cuando se omite `--minimum-confidence` están en [lotes](batches.md#pre-labeling).
+`--class-minimum-confidence CLASS=FLOOR` (repetible, en los tres comandos `pre-label` y en
+`inference propose`) da a una clase del esquema su propio mínimo; un mínimo es un corte sobre una
+puntuación sin calibrar, no una probabilidad, y no acepta nada
+([por clase](batches.md#confidence-floors-by-class)). `--replace-model-labels` amplía la ejecución
+a fotogramas que una ejecución anterior etiquetó y nadie ha tocado desde entonces, sustituyendo
+esas etiquetas (salvo en un activo que otro lote, abierto o completado, tenga en `annotated`,
+`review_pending` o `accepted`, o uno que ya esté en el dataset, cuyas etiquetas confirmadas nunca
+se reemplazan), y el resumen entonces dice `, replaced K earlier model label(s)`. Cualquier
+ejecución agrega `, passed over P frame(s) confirmed in another batch` cuando omitió alguno.
+`--geometry SHAPE`, repetida para varias, escribe solo esas formas de las que produce el modelo (un
+modelo que responde una caja y un polígono por cada región escribe ambos salvo que se indique lo
+contrario), y una forma que el modelo no produce se rechaza antes de ejecutar nada; si se omite, la
+ejecución escribe todas las formas que produce el modelo. `--task` ejecuta una de las tareas que
+ofrece el modelo (`detect`, `segment`, `classify`, ...) y `--prompt` dice cómo se pregunta el
+esquema: `text_detect` envía los nombres de clase como palabras, `class_list` los toma de la lista
+cerrada de clases del modelo y `unprompted` no pregunta nada. Si se omiten, la ejecución pregunta
+como siempre lo ha hecho. Una tarea o un prompt que el modelo no ofrece se rechaza antes de cargar
+un modelo, e `inference plan` con las mismas opciones imprime el plan que usará la ejecución.
+`inference plan` también responde para un lote en borrador o aprobado, así que un lote se puede
+verificar antes de aprobarlo; el plan de un borrador es provisional, usa la versión activa del
+esquema y lo dice en stderr (`schema_pinned: false` con `--json`): consulta
+[batches.md](batches.md#pre-labeling). El progreso y el resumen se escriben en stderr; la salida
+normal en stdout contiene `annotations_written`.
 
-`--json` En cualquier del tres pre-órdenes de label imprime uno informa documento, y lo imprime
-incluso cuándo nada corrió: `{"items": [...], "counts": {...}, "annotations_written": N, "stopped": bool}`.
-Cada elemento lleva `batch_id`, `batch_name`, `job_id`, `status` (`completed`, `joined`, `failed`,
-`cancelled` o `skipped`), `joined`, `run_id`, `error` (`code` y `message`, o `null`) y
-`outcome` (los contadores, incluyendo `regions_discarded` para unmappable label de modelo y las regiones en una
-forma dejaron fuera, y `regions_out_of_bounds` para mapped regiones sin overlap con una ventaja
-medida; `null` para un trabajo nunca corrido). Cada resultado también lleva `statistics` (por clase: `annotations`, `geometries` y un `confidence`
-resumen con `known`, `unknown`, `minimum`, `maximum`, `mean`; `null` para una carrera grabada antes de
-las estadísticas existidas), y el informe añade un por-proyectar `statistics` lista, una entrada por `project_id`
-con las clases summed sobre sus trabajos, y `statistics_unavailable`, los trabajos que grabó ninguno.
-Sin `--json` un por-mesa de clase y una línea de confianza están escritas a stderr después del resumen.
-La confianza es el modelo   marcador propio, no calibrado, y ausente para algunos modelos. El progreso es un
-solo actualizando línea en un terminal y throttled el hito tacha otherwise, siempre en stderr y
-nunca en stdout. `counts` Cuentas los estados, y una lancha sin trabajo abierto es
-`items: []` con cada cuenta `0`. Un trabajo que falla es una línea en el informe, no una excepción:
-el informe es todavía imprimido, los trabajos más tardíos leen `skipped`, los trabajos antes de que  mantiene qué
- introdujeron, y la orden entonces sale `1` con el mensaje del fallo en stderr. Sin `--json`
-las mismas líneas van a stderr y el totales a stdout, exceptúa después de un fallo, cuándo stdout las estancias vacías.
+**`--json` en cualquiera de los tres comandos de preetiquetado imprime un solo documento de
+reporte**, y lo imprime aunque no se haya ejecutado nada:
+`{"items": [...], "counts": {...}, "annotations_written": N, "stopped": bool}`. Cada elemento lleva
+`batch_id`, `batch_name`, `job_id`, `status` (`completed`, `joined`, `failed`, `cancelled` o
+`skipped`), `joined`, `run_id`, `error` (`code` y `message`, o `null`) y `outcome` (los contadores,
+incluidos `regions_discarded` para las etiquetas de modelo que no se pueden asignar y las regiones
+en una forma excluida, y `regions_out_of_bounds` para las regiones asignadas sin superposición con
+un activo de medidas conocidas; `null` para una tarea que nunca se ejecutó). Cada resultado lleva
+además `statistics` (por clase: `annotations`, `geometries` y un resumen de `confidence` con
+`known`, `unknown`, `minimum`, `maximum`, `mean`; `null` para una ejecución registrada antes de que
+existieran las estadísticas), y el reporte agrega una lista `statistics` por proyecto, una entrada
+por `project_id` con las clases sumadas sobre sus tareas, y `statistics_unavailable`, las tareas
+que no registraron ninguna. Sin `--json`, se escriben en stderr una tabla por clase y una línea de
+confianza después del resumen. La confianza es la puntuación propia del modelo, sin calibrar, y
+ausente en algunos modelos. El progreso es una sola línea que se actualiza en una terminal y, en
+caso contrario, líneas de hitos espaciadas, siempre en stderr y nunca en stdout. `counts` cuenta
+los estados, y un lanzamiento sin ninguna tarea abierta es `items: []` con todos los conteos en
+`0`. Una tarea que **falla** es una línea en el reporte, no una excepción: el reporte se imprime de
+todos modos, las tareas posteriores dicen `skipped`, las anteriores conservan lo que ingresaron, y
+el comando termina con `1` y el mensaje del error en stderr. Sin `--json`, las mismas líneas van a
+stderr y el total a stdout, salvo después de un error, cuando stdout queda vacío.
 
-La orden pide la misma manera una carrera viva del trabajo estuvo pedida o  está rechazado: un trabajo que ya
-tiene una carrera viva (del navegador, el API, un agente u otro terminal) está unido cuándo la
-petición es equivalente, esperando a él e informando el elemento `joined`, y rechazado
-`PRE_LABEL_RUN_CONFLICT` otherwise, antes de que cualquier cosa corre
-([el rule](architecture/backend/jobs.md#one-live-pre-label-run-per-job)).
-Un inline la carrera es una fila  también, su `worker` nombrando este proceso.
+El comando pregunta de la misma manera en que se preguntó una ejecución viva de la tarea, o se
+rechaza: a una tarea que ya tiene una ejecución viva (desde el navegador, la API, un agente u otra
+terminal) el comando **se une** cuando la solicitud es equivalente, la espera y reporta el elemento
+como `joined`, y en caso contrario se rechaza con `PRE_LABEL_RUN_CONFLICT`, antes de ejecutar nada
+([la regla](architecture/backend/jobs.md#one-live-pre-label-run-per-job)).
+Una ejecución en línea también es una fila, cuyo `worker` nombra a este proceso.
 
 `project pre-label PROJECT CONNECTION [--batch BATCH_ID]... [--minimum-confidence FLOAT]
-[--geometry SHAPE]...` Es igual atropellar cada lote del proyecto que es abierto para
-anotación - o exactamente el `--batch` ids dado - uno tras otro y, dentro cada cual, uno trabajo
-abierto después de que otro; cada lote está anunciado e informado por nombre en stderr, con el total
-`annotations_written` en stdout, y `--geometry` aplica a todo de ellos. La selección está rechazada
-totalidad  antes del primer pase de delantero: un lote fuera del proyecto, un lote nombrado que no es abrir,
-un proyecto sin lote abierto, o un alfiler sin clase una forma la carrera escribe puede ser escrito como (el
-mensaje nombra el lote), o una carrera viva de cualquier trabajo seleccionado pidió de manera diferente. `--json` Huellas
-el informe descrito bajo `batch pre-label`.
+[--geometry SHAPE]...` es la misma ejecución sobre todos los lotes del proyecto abiertos para
+anotación (o exactamente los ID de `--batch` que se indiquen), uno tras otro y, dentro de cada uno,
+una tarea abierta tras otra; cada lote se anuncia y se reporta por nombre en stderr, con el total
+`annotations_written` en stdout, y `--geometry` se aplica a todos. La selección se rechaza completa
+antes del primer forward pass: un lote fuera del proyecto, un lote nombrado que no esté abierto, un
+proyecto sin ningún lote abierto, una versión fijada sin ninguna clase que admita alguna de las
+formas que la ejecución escribe (el mensaje nombra el lote), o una ejecución viva de cualquier
+tarea seleccionada preguntada de otra manera. `--json` imprime el reporte descrito en
+`batch pre-label`.
 
-`list` Espectáculos, junto a la cuenta de ventaja de cada lote, cuántos las ventajas son `PRE_LABELED` (un modelo es etiqueta
-nadie ha juzgado), `ANNOTATED` y `SETTLED`, así que un pre-el marcaje corrido que obrado es visible antes de que
-cualquiera abre el lote. `assets` Es `BatchService.asset_page`: uno rema por ventaja con su id,
-progreso, trabajo, cuenta de anotación y si un bulk la confirmación puesta su progreso
-(`BULK_CONFIRMED`), entonces una línea en stderr contando el listó ventajas por progreso; `--json` es los mismos
- elementos como `GET /batches/{id}/assets`. `--progress`, repetido para varios,
-mantiene sólo aquellos estados y `--job` sólo que las ventajas del trabajo, el cual es cómo un guión encuentra el ids
-`job mark` necesidades después de un pre-label - `pre_labeled`, `skipped` y `review_pending` las ventajas no son
-ofrecidas por `job next`. Un borrador No tiene ningún trabajo, así que cualquier filtro empareja nada allí.
+`list` muestra, junto al conteo de activos de cada lote, cuántos activos están `PRE_LABELED`
+(etiquetas de un modelo que nadie ha juzgado), `ANNOTATED` y `SETTLED`, así que una ejecución de
+preetiquetado que funcionó se ve antes de que alguien abra el lote. `assets` es
+`BatchService.asset_page`: una fila por activo con su ID, progreso, tarea, número de anotaciones y
+si una confirmación masiva fijó su progreso (`BULK_CONFIRMED`), y luego una línea en stderr que
+cuenta los activos listados por progreso; `--json` son los mismos elementos que
+`GET /batches/{id}/assets`. `--progress`, repetida para varios, conserva solo esos estados y `--job`
+solo los activos de esa tarea, que es como un script encuentra los ID que necesita `job mark`
+después de un preetiquetado: `job next` no ofrece activos `pre_labeled`, `skipped` ni
+`review_pending`. Un borrador no tiene tareas, así que ahí ninguno de los dos filtros encuentra
+nada.
 
-`--jobs-of N` Es el `BySize` partición; sin bandera el lote acaece un trabajo . Ve
-[lotes.md](batches.md#at-a-terminal).
+`--jobs-of N` es la división `BySize`; sin la opción, el lote se vuelve una sola tarea. Consulta
+[batches.md](batches.md#at-a-terminal).
 
-`create` Inicios un borrador ventajas escogidas encima de un proyecto (`--asset`, repitió; ninguno da un borrador
-vacío), y `add-assets` / `remove-assets` editar la afiliación de un borrador: todo o nada, un id aquello no
-es una ventaja del proyecto del lote rechaza la llamada entera con `ASSET_NOT_FOUND`, y un lote pasado
-`draft` es `BATCH_NOT_EDITABLE`. Sacando toma la ventaja fuera de aquel lote sólo;  se queda en el
-proyecto, en cada otro lote y en el blob tienda. `show` Es el lote con su schema alfiler,
-cuentas de progreso y trabajos (`--json` es el documento de lote más `jobs`, tan MCP  `get_batch`).
-`repin` Movimientos el alfiler de un lote abierto al activo schema versión: una versión de estrechamiento está rechazada
-tan `DESTRUCTIVE_SCHEMA_CHANGE` hasta `--allow-destructive`, y uno aquello  huérfano las anotaciones de
-este lote es `SCHEMA_CHANGE_WOULD_ORPHAN`, el cual ninguno impulsos de bandera.
-`delete` Saca el lote, sus trabajos y su progreso, y nada más: ventajas, anotaciones
-y otra estancia de lotes.  Pide primero; `--yes` skips la cuestión para guiones, y sin terminales
-de pedir encima  elimina nada. Un `completed` el lote es `BATCH_IMMUTABLE` con o sin `--yes`.
-`--json` De `delete` es `{"deleted": <the batch as it was>}`. `assets --sort`, `--limit` y
-`--offset` es `GET /batches/{id}/assets` es: orden almacenado por default, `confidence` marcador de
-modelo más bajo primero, y un pasado de offset el fin es una página vacía  con el lleno `total`.
+`create` inicia un borrador con activos elegidos de un proyecto (`--asset`, repetida; ninguna da un
+borrador vacío), y `add-assets` / `remove-assets` editan la membresía de un borrador: todo o nada,
+un ID que no sea un activo del proyecto del lote rechaza la llamada completa con `ASSET_NOT_FOUND`,
+y un lote que ya pasó de `draft` es `BATCH_NOT_EDITABLE`. Quitar saca el activo solo de ese lote;
+permanece en el proyecto, en todos los demás lotes y en el almacén de blobs. `show` es el lote con
+su versión fijada, sus conteos de progreso y sus tareas (`--json` es el documento del lote más
+`jobs`, como `get_batch` de MCP). `repin` mueve la versión fijada de un lote abierto a la versión
+activa del esquema: una versión que restringe se rechaza como `DESTRUCTIVE_SCHEMA_CHANGE` hasta
+usar `--allow-destructive`, y una que dejaría huérfanas las anotaciones de este lote es
+`SCHEMA_CHANGE_WOULD_ORPHAN`, que ninguna opción levanta. `delete` elimina el lote, sus tareas y el
+progreso de ellas, y nada más: los activos, las anotaciones y los demás lotes permanecen. Primero
+pregunta; `--yes` omite la pregunta para scripts, y sin una terminal donde preguntar no elimina
+nada. Un lote `completed` es `BATCH_IMMUTABLE` con o sin `--yes`. El `--json` de `delete` es
+`{"deleted": <the batch as it was>}`. `assets --sort`, `--limit` y `--offset` son los de
+`GET /batches/{id}/assets`: el orden guardado de forma predeterminada, `confidence` la puntuación
+de modelo más baja primero, y un desplazamiento más allá del final es una página vacía con el
+`total` completo.
 
 ### `visionset job`
 
 `list --batch B`, `show JOB`, `assign JOB`, `next JOB [-n N]`, `progress JOB`, `start JOB`, `mark JOB ASSET --progress STATE`,
-`confirm-pre-labeled JOB [--min-confidence FLOAT]`, `complete JOB`. Cada cual es uno  `JobService` llamada.
-`mark --help` Listas los movimientos legales de cada estado, leído del kernel  mesa.
+`confirm-pre-labeled JOB [--min-confidence FLOAT]`, `complete JOB`. Cada uno es una llamada a
+`JobService`. `mark --help` enumera los movimientos legales desde cada estado, leídos de la tabla
+del kernel.
 
-`show` Es el trabajo con el lote  estatal y clavado schema versión y sus cuentas de progreso
-(`--json` es MCP  `get_job`). `assign JOB --assignee NAME` Graba quién está obrándolo y
-`assign JOB --clear` saca el nombre;  es `JobService.assign`, legal en cualquier estado, y exactamente uno de
-las dos banderas está requerido.
+`show` es la tarea con el estado y la versión fijada del esquema del lote y sus conteos de progreso
+(`--json` es `get_job` de MCP). `assign JOB --assignee NAME` registra quién la trabaja y
+`assign JOB --clear` quita el nombre; es `JobService.assign`, legal en cualquier estado, y se
+requiere exactamente una de las dos opciones.
 
-`confirm-pre-labeled` Mantiene las label de un modelo en cada `pre_labeled` ventaja del trabajo en una
-transacción, y skips reseña humana: nadie mira en las ventajas. Cada movimientos a `annotated`, nunca
-`accepted`; sus label mantienen `provenance=model`, y `batch assets` lo asoma `BULK_CONFIRMED` hasta
-su movimiento próximo. `--min-confidence` Hojas `pre_labeled` cualquier ventaja con un marcador de modelo abajo lo o un
-unscored label de modelo. Ve
-[trabajos.md](jobs.md#confirming-a-jobs-pre-labeled-frames-in-bulk).
+`confirm-pre-labeled` conserva las etiquetas de un modelo en todos los activos `pre_labeled` de la
+tarea en una sola transacción, y **omite la revisión humana**: nadie mira los activos. Cada uno
+pasa a `annotated`, nunca a `accepted`; sus etiquetas conservan `provenance=model`, y
+`batch assets` lo muestra como `BULK_CONFIRMED` hasta su siguiente movimiento. `--min-confidence`
+deja en `pre_labeled` cualquier activo con una puntuación de modelo inferior a ese valor o con una
+etiqueta de modelo sin puntuación. Consulta
+[jobs.md](jobs.md#confirming-a-jobs-pre-labeled-frames-in-bulk).
 
 `pre-label JOB_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry
-SHAPE]...` Es *`batch pre-label` está atropellado el el trabajo nombró, en las mismas opciones y el mismo
-inline ejecución, y  es lo que  aquellos bucles de orden. Un `completed` el trabajo está rechazado más que
-pasó que nombra encima un trabajo es una decisión para correrlo . Con `--json`  imprime el mismo informe, con
-un elemento.
+SHAPE]...` es la ejecución de `batch pre-label` sobre la única tarea nombrada, con las mismas
+opciones y la misma ejecución en línea, y es lo que ese comando repite en bucle. Una tarea
+`completed` se rechaza en vez de pasarse por alto: nombrar una tarea es decidir ejecutarla. Con
+`--json` imprime el mismo reporte, con un elemento.
 
-`cancel-pre-label JOB` Parones el pre-el marcaje corrido en marcha en el trabajo, whichever la superficie empezó
-él - otro terminal, un agente, el navegador o el API - a través de `JobService.cancel_pre_label`. Un
-queued la carrera está anulada francamente y un corriendo una parones en una frontera de ventaja dentro sobre medio un segundo, así que el marco en
-tierras de vuelo o los corros atrás enteros. Un trabajo sin carrera viva queda tan  es, y un trabajo desconocido es
-`JOB_NOT_FOUND`. `--json` Huellas el trabajo, la forma `complete --json` huellas, con
-`pre_label_run` asomando la carrera. Ctrl-C en un corriendo `pre-label` interrumpe la orden en cambio:
-el marco en corros de vuelo atrás y la carrera lee `failed`. Ve
-[lotes.md](batches.md#pre-labeling) Para qué cada superficie puede anular.
+`cancel-pre-label JOB` detiene la ejecución de preetiquetado en curso sobre la tarea, sin importar
+qué interfaz la inició (otra terminal, un agente, el navegador o la API), mediante
+`JobService.cancel_pre_label`. Una ejecución en cola se cancela de inmediato y una en ejecución se
+detiene en un límite entre activos en aproximadamente medio segundo, así que el fotograma en
+proceso se completa o se revierte por entero. Una tarea sin ejecución viva se deja como está, y una
+tarea desconocida es `JOB_NOT_FOUND`. `--json` imprime la tarea, con la forma que imprime
+`complete --json`, con `pre_label_run` mostrando la ejecución. Ctrl-C sobre un `pre-label` en curso
+interrumpe el comando en cambio: el fotograma en proceso se revierte y la ejecución queda en
+`failed`. Consulta [batches.md](batches.md#pre-labeling) para saber qué puede cancelar cada
+interfaz.
 
-`abandon-pre-label JOB --run RUN_ID --owner OWNER` Resuelve un corriendo pre-el marcaje corre `failed`
-cuándo nadie puede asomar su proceso es vivo: `pre_label_run.owner_liveness` en `job list --json`
-lee `unknown` (otra máquina, o una sonda la programa rechazada) o `gone`. `--run` Y
-`--owner` es que carrera  `job_id` y `owner`, exactamente tan leído. Un corrido que resuelto, una carrera
-más nueva u otro dueño está rechazado `PRE_LABEL_RUN_STALE`, y un dueño provably corriendo aquí
-`PRE_LABEL_RUN_OWNER_ALIVE`; uso `cancel-pre-label` para aquel un.  Imprime la carrera y su
-dueño y pide primero. `--yes` skips La cuestión, y decreciente, o una sesión que no puede contestar,
-rechaza `CONFIRMATION_REQUIRED`.  Mata nada: los marcos la carrera estancia introducida
-`pre_labeled`, la fila lee `failed` con `PRE_LABEL_RUN_ABANDONED`, y el próximo `pre-label`
-resumes qué es todavía unlabeled. Tener que la carrera vieja todavía estar yendo, su luego escribir está rechazado
-y  para. Apoyado para uno workspace encima una máquina; ve
-[recuperación.md](recovery.md#interrupted-work).
+`abandon-pre-label JOB --run RUN_ID --owner OWNER` deja en `failed` una ejecución de preetiquetado
+en curso cuando nadie puede demostrar que su proceso esté vivo: `pre_label_run.owner_liveness` en
+`job list --json` dice `unknown` (otra máquina, o una comprobación que la plataforma rechazó) o
+`gone`. `--run` y `--owner` son el `job_id` y el `owner` de esa ejecución, exactamente como se
+leyeron. Una ejecución que ya se resolvió, una ejecución más nueva u otro dueño se rechazan con
+`PRE_LABEL_RUN_STALE`, y un dueño que de forma comprobable se está ejecutando aquí con
+`PRE_LABEL_RUN_OWNER_ALIVE`; usa `cancel-pre-label` para ese caso. Imprime la ejecución y su dueño
+y primero pregunta. `--yes` omite la pregunta, y responder que no, o una sesión que no pueda responder,
+rechaza con `CONFIRMATION_REQUIRED`. No mata nada: los fotogramas que la ejecución ingresó siguen
+en `pre_labeled`, la fila queda en `failed` con `PRE_LABEL_RUN_ABANDONED`, y el siguiente
+`pre-label` retoma lo que sigue sin etiquetar. Si la ejecución anterior continúa, su siguiente
+escritura se rechaza y se detiene. Se admite para un solo workspace en una sola máquina; consulta
+[recovery.md](recovery.md#interrupted-work).
 
-`--progress annotated` Récords que alguien labeled una ventaja y escribe ninguna label. Las label provienen
- `pre-label`, `inference accept` o `visionset annotation` abajo. Una release publicada de un
-lote conducido sólo con estas órdenes informa `annotation_count: 0`, y su manifestar dice tan. Ve
-[trabajos.md](jobs.md#at-a-terminal).
+**`--progress annotated` registra que alguien etiquetó un activo y no escribe ninguna etiqueta.**
+Las etiquetas provienen de `pre-label`, `inference accept` o `visionset annotation`, más abajo. Una
+release publicada a partir de un lote manejado solo con estos comandos reporta
+`annotation_count: 0`, y su manifiesto lo declara. Consulta [jobs.md](jobs.md#at-a-terminal).
 
 ### `visionset annotation`
 
-`list JOB_ID ASSET_ID` Huellas las anotaciones encima una ventaja de un trabajo; leído lo primero, porque
-`update` y `delete` anotaciones de alocución por id. `add JOB_ID FILE` Y `update JOB_ID FILE` leído un
-UTF-8 JSON variedad de anotaciones de una archivo, o de stdin cuándo `FILE` es `-` (una terminal está
-rechazada); `NaN` y `Infinity` está rechazado; los elementos son los
-MCP  `add_annotations` y `update_annotations` tomar (`asset_id`, `label_class`, `geometry`,
-`attributes`, `provenance`, `model_ref`, `confidence`, y en un modelo nuevo etiqueta un opcional
-`suggested_by` nombrando la conexión que lo sugirió, o `suggested_in_browser` para un modelo corrido
-en el navegador del cliente - ver
-[anotaciones.md](annotations.md#provenance-is-the-models-own-rule-not-the-services); Un elemento de actualización
-está dirigido por `id` y reemplaza la totalidad de anotación, excepto aquel `provenance` el mosto igual el
-almacenado uno y `model_ref` y `confidence` está mantenido de él - izquierdo fuera, o enviado igual, nunca
-cambiado, y su récord de inferencia está mantenido también). `delete JOB_ID ANNOTATION_ID...` Saca el ids nombró.
+`list JOB_ID ASSET_ID` imprime las anotaciones de un activo de una tarea; léelo primero, porque
+`update` y `delete` identifican las anotaciones por ID. `add JOB_ID FILE` y `update JOB_ID FILE`
+leen un arreglo JSON de anotaciones en UTF-8 desde un archivo, o desde stdin cuando `FILE` es `-`
+(una terminal se rechaza); `NaN` e `Infinity` se rechazan; los elementos son los que admiten
+`add_annotations` y `update_annotations` de MCP (`asset_id`, `label_class`, `geometry`,
+`attributes`, `provenance`, `model_ref`, `confidence` y, en una etiqueta de modelo nueva, un
+`suggested_by` opcional que nombra la conexión que la sugirió, o `suggested_in_browser` para un
+modelo ejecutado en el navegador del cliente; consulta
+[annotations.md](annotations.md#provenance-is-the-models-own-rule-not-the-services); un elemento de
+actualización se identifica por `id` y reemplaza la anotación completa, salvo que `provenance` debe
+ser igual a la guardada y `model_ref` y `confidence` se conservan de ella: omitidos o enviados
+iguales, nunca cambiados, y su registro de inferencia también se conserva).
+`delete JOB_ID ANNOTATION_ID...` elimina los ID nombrados.
 
-Esta llamada igual `AnnotationService` tan REST y MCP, así que las reglas son el servicio  es: cada label
-está juzgada contra el schema versión el lote del trabajo clavado (la versión clavada vuelve tan
-`schema_version` en cada anotación), una label en una ventaja que era skipped, entregado o aceptado
-está rechazado como `ASSET_NOT_WRITABLE`, un trabajo completado como `JOB_FINISHED`, y un lote que no es
-`in_annotation` rechaza cada escribir. Aquellos son los tres  escribe puertas: estado de lote, progreso de ventaja
-y estado de trabajo.
+Estos comandos llaman al mismo `AnnotationService` que REST y MCP, así que las reglas son las del servicio:
+cada etiqueta se juzga contra la versión del esquema que fijó el lote de la tarea (la versión
+fijada vuelve como `schema_version` en cada anotación), una etiqueta sobre un activo que fue
+omitido, enviado a revisión o aceptado se rechaza como `ASSET_NOT_WRITABLE`, una tarea completada
+como `JOB_FINISHED`, y un lote que no esté en `in_annotation` rechaza toda escritura. Esos son los
+tres controles de escritura: estado del lote, progreso del activo y estado de la tarea.
 
-`add` Es para una persona es o las label deliberadas propias de un agente. Unattended Salida de modelo pertenece a
-`pre-label`, o a `inference propose` entonces `inference accept`, los cuales graban su propios provenance
-y estado de reseña. Sin `--only`, `inference accept` hojas fuera de las propuestas las listas de documento
-en `already_labeled`, dice cuántos encima stderr, y almacena nada (salida 0) cuándo aquello es todo  de ellos;
-`--only` almacena uno en todo caso. Ve
-[proponiendo antes de writing](batches.md#proposing-before-writing).
-La geometría es en los píxeles propios de la ventaja, nunca normalizados (metros, o el marco de la fuente, para las 3D
-formas). Cada orden es una transacción , todo o ninguno. Un malformed payload es un error de uso (salida
-2) nombrando el elemento, por ejemplo `1.geometry.bbox.width: Input should be greater than 0`; una negativa es salida  1, con el código y detalle
-bajo `--json`. `--json` Huellas `{items, total}`, o `{deleted}` para `delete`.
+`add` es para las etiquetas propias y deliberadas de una persona o un agente. La salida de un
+modelo sin supervisión corresponde a `pre-label`, o a `inference propose` y luego
+`inference accept`, que registran su propia procedencia y estado de revisión. Sin `--only`,
+`inference accept` deja fuera las propuestas que el documento lista en `already_labeled`, dice
+cuántas en stderr y no guarda nada (salida 0) cuando son todas; `--only` guarda una de todos modos.
+Consulta [proponer antes de escribir](batches.md#proposing-before-writing).
+La geometría está en los píxeles propios del activo, nunca normalizada (metros, o el marco de la
+fuente, para las formas 3D). Cada comando es una transacción, todo o nada. Un payload mal formado
+es un error de uso (salida 2) que nombra el elemento, por ejemplo
+`1.geometry.bbox.width: Input should be greater than 0`; un rechazo es salida 1, con el código y el
+detalle con `--json`. `--json` imprime `{items, total}`, o `{deleted}` para `delete`.
 
-Dos diferencias de MCP, tanto a propósito: un escribe no empieza un `pending` trabajo (el escribir la puerta
-acepta uno, y el CLI mantiene `job start` explícito), tan  hay no `job_started`; y `delete`
-pide ninguna confirmación, como el kernel, REST y MCP  que toma no una label fuera es el editar bucle,
-y un lote que es ya no `in_annotation` lo rechaza. `delete` Saca sólo el ids  está
-dado;  hay no "cada anotación en una forma" de ventaja. La póliza para cada operación destructiva
-es en [superficies.md](surfaces.md#destructive-operations).
+Dos diferencias con MCP, ambas a propósito: una escritura no inicia una tarea `pending` (el control
+de escritura la acepta, y la CLI mantiene `job start` explícito), así que no hay `job_started`; y
+`delete` no pide confirmación, igual que el kernel, REST y MCP: quitar una etiqueta es el ciclo de
+edición, y un lote que ya no esté en `in_annotation` lo rechaza. `delete` elimina solo los ID que
+recibe; no existe una forma de «todas las anotaciones de un activo». La política para toda
+operación destructiva está en [surfaces.md](surfaces.md#destructive-operations).
 
 ### `visionset track`
 
-Una pista sigue uno objeta a través de las ocurrencias de marco de un vídeo, imagen-secuencia o punto-nube-fuente de secuencia (ve
-[anotaciones.md](annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks)). `occurrences` Y `list` leído las ocurrencias
-y las pistas de una fuente, `occurrences --asset` las ocurrencias de una ventaja en cada fuente  sienta en (los bytes idénticos
-importaron a dos secuencias son una ventaja  en ambos), `show` uno sigue con sus observaciones en orden de puesto, y `status --batch B` cuentas
-sus observaciones por el progreso su control de ventajas en aquel lote: `OUTSIDE` es aquellos el lote
-no aguanta, y `SETTLED` es sí sólo cuándo la pista tiene una observación, el lote aguanta cada
-un, y cada cual está resuelto. `create` Huellas la pista nueva  id; su clase tiene que ser una  el activo
-schema la versión declara.
+Un track sigue un objeto a través de las apariciones de fotograma de una fuente de video, de
+secuencia de imágenes o de secuencia de nubes de puntos (consulta
+[annotations.md](annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks)).
+`occurrences` y `list` leen las apariciones y los tracks de una fuente, `occurrences --asset` las
+apariciones de un activo en todas las fuentes en que aparece (bytes idénticos importados en dos
+secuencias son un solo activo en ambas), `show` un track con sus observaciones en orden de
+posición, y `status --batch B` cuenta sus observaciones según el progreso que tienen sus activos en
+ese lote: `OUTSIDE` son las que el lote no contiene, y `SETTLED` es afirmativo solo cuando el track
+tiene una observación, el lote las contiene todas y cada una está resuelta. `create` imprime el ID
+del nuevo track; su clase debe ser una que declare la versión activa del esquema.
 
-Cada otra orden nombra el trabajo que obra con `--job`, y pasa las puertas una anotación escribe
-hace contra cada observación  toca - un trabajo que lleva sólo algunos de las ventajas de una pista no lo
-pueden reestructurar. `observe` Adosa una anotación ya dibujada en la ventaja de la ocurrencia, el cual
-necesita una tela o un modelo, y rechaza un `pre_labeled` ventaja con `ASSET_NOT_JUDGED` hasta una
-persona edita o lo confirma; `start` crea una pista de la clase de la anotación en la fuente de la
-ocurrencia y observa la anotación en una escribe, juzgando la clase contra el
-lote está clavada versión, así que una negativa no deja ninguna pista detrás; `unobserve` detaches uno o varios (todo o ninguno) y mantiene las anotaciones; `set-class`
-reescribe la pista y cada anotación  observa en una transacción; `merge` absorbe la
-segunda pista al primero; `split` movimientos la ocurrencia de corte y cada más tardío uno a una pista nueva
-e imprime `{kept, created}` con `--json`. `delete` Mantiene las anotaciones a no ser que
-`--with-annotations` está dado, y `--json` huellas `{track_id, annotations_deleted}`;  hay
-ninguna bandera de confirmación, tan  hay ninguno para eliminar una anotación.
+Todos los demás comandos nombran con `--job` la tarea que actúa, y pasan los mismos controles que
+una escritura de anotación contra cada observación que tocan: una tarea que contenga solo algunos
+de los activos de un track no puede reestructurarlo. `observe` adjunta una anotación ya dibujada en
+el activo de la aparición, lo cual requiere un canvas o un modelo, y rechaza un activo
+`pre_labeled` con `ASSET_NOT_JUDGED` hasta que una persona lo edite o confirme; `start` crea un
+track de la clase de la anotación en la fuente de la aparición y observa la anotación en una sola
+escritura, juzgando la clase contra la versión fijada del lote, así que un rechazo no deja ningún
+track; `unobserve` desvincula una o varias (todas o ninguna) y conserva las anotaciones;
+`set-class` reescribe el track y cada anotación que observa en una sola transacción; `merge`
+absorbe el segundo track en el primero; `split` mueve la aparición de corte y todas las
+posteriores a un track nuevo e imprime `{kept, created}` con `--json`. `delete` conserva las
+anotaciones salvo que se indique `--with-annotations`, y `--json` imprime
+`{track_id, annotations_deleted}`; no hay opción de confirmación, como no la hay para eliminar una
+anotación.
 
 ### `visionset sequence`
 
-Keyframe Propagación: uno objeta llevado de label una persona confirmada (su keyframes) a través de
-una gama de un vídeo o secuencia de imagen, por un modelo que abre una sesión de secuencia (ve
-[superficies.md](surfaces.md#sequence-auto-labeling-on-the-cli-and-mcp)). Las órdenes llaman
-`visionset.inference.SequenceLabeling`, el REST de contrato y MCP llamada, y su `--json`
-los documentos son las respuestas de REST .
+Propagación desde fotogramas clave: un objeto llevado desde etiquetas que una persona confirmó (sus
+fotogramas clave) a lo largo de un rango de un video o una secuencia de imágenes, por un modelo que
+abre una sesión de secuencia (consulta
+[surfaces.md](surfaces.md#sequence-auto-labeling-on-the-cli-and-mcp)). Los comandos llaman a
+`visionset.inference.SequenceLabeling`, el contrato que llaman REST y MCP, y sus documentos
+`--json` son las respuestas REST.
 
-`propose` Nombres el trabajo que obra, la conexión, la fuente, la gama y cada semilla como
-`--seed OCCURRENCE_ID:ANNOTATION_ID`; `--direction` está requerido y tiene no default.  Corre
-inline, graba su corrido bajo el id imprimido en stderr (`id` bajo `--json`), los informes enmarca hechos
-en stderr, y escribe nada al dataset. Una petición rechazada antes de correr salidas 1 con su
-código y graba ninguna carrera. `show` Lee una carrera empezada por cualquier superficie; `cancel` parones un, queued o
-corriendo en otro proceso, a través del queue  propio anula. Ctrl-C durante `propose` anula su
-carrera propia; un segundo Ctrl-C lo interrumpe, resuelve el corrido `failed` y cae sus propuestas. Una
-conexión que no puede correr aquí está rechazado antes de cualquier carrera está grabada. Una carrera anulada mantiene el contestado enmarca' propuestas, y
-`propose` entonces imprime la carrera y sale 1.
+`propose` nombra la tarea que actúa, la conexión, la fuente, el rango y cada semilla como
+`--seed OCCURRENCE_ID:ANNOTATION_ID`; `--direction` es obligatoria y no tiene valor predeterminado.
+Se ejecuta en línea, registra su ejecución con el ID impreso en stderr (`id` con `--json`), reporta
+en stderr los fotogramas terminados y no escribe nada en el dataset. Una solicitud rechazada antes
+de ejecutarse termina con 1 y su código y no registra ninguna ejecución. `show` lee una ejecución
+iniciada por cualquier interfaz; `cancel` detiene una, en cola o en ejecución en otro proceso,
+mediante la cancelación propia de la cola. Ctrl-C durante `propose` cancela su propia ejecución; un
+segundo Ctrl-C la interrumpe, deja la ejecución en `failed` y descarta sus propuestas. Una conexión
+que no puede ejecutarse aquí se rechaza antes de registrar ninguna ejecución. Una ejecución
+cancelada conserva las propuestas de los fotogramas respondidos, y `propose` entonces imprime la
+ejecución y termina con 1.
 
-`review` Y `accept` tomar un `propose` o `show` `--json` documento, o `-` para stdin, y las
-propuestas en él sin cambios. `review` Respuestas cada propuesta  `pending`, `accepted`, `rejected` o
-`stale` estado y escribe nada; `--rejected` ids es el vuestro y nunca almacenó. `accept` Tiendas
-las propuestas del documento, o el `--only` unos, como revisó label, todo o ninguno; uno ya
-almacenó cuentas en `already_accepted`. Tampoco está corrido por `propose`. Una propuesta editada o un documento de
-otro trabajo sale 1 con `PROPOSAL_MISMATCH`, uno cuya semilla, alfiler, la conexión o el marco movieron desde entonces
-con `PROPOSAL_STALE`, y un `--only` id no en el documento sale 2.
+`review` y `accept` reciben un documento `--json` de `propose` o `show`, o `-` para stdin, con las
+propuestas que contiene sin cambios. `review` responde el estado `pending`, `accepted`, `rejected`
+o `stale` de cada propuesta y no escribe nada; los ID de `--rejected` son tuyos y nunca se guardan.
+`accept` guarda las propuestas del documento, o las de `--only`, como etiquetas revisadas, todas o
+ninguna; una ya guardada cuenta en `already_accepted`. `propose` no ejecuta ninguno de los dos. Una
+propuesta editada o un documento de otra tarea termina con 1 y `PROPOSAL_MISMATCH`, uno cuya
+semilla, versión fijada, conexión o fotograma cambió desde entonces con `PROPOSAL_STALE`, y un ID
+de `--only` que no está en el documento termina con 2.
 
 ### `visionset dataset`
 
-El dataset es 1:1 con su proyecto, así que cada orden toma `--project` donde el REST toma un dataset
-id. `quality` Está descrito con `release quality` abajo. `remove-asset ASSET_ID --project P` →
-`DatasetService.remove_asset`: Afiliación sólo, así que la ventaja, sus anotaciones, su almacenó bytes
-y cada release que ya aguanta  es untouched, y  hay no puntual porque nada está
-destruido.  Sale 0 si o no la ventaja era una miembro  y dice qué; `--json` huellas
-`{dataset_id, asset_id, removed}`. Re-Promoviendo el lote pone la ventaja atrás. `changes --project
-P [--limit N] [--offset N]` → *`DatasetService.changes`, el anexar-el registro único más viejo primero, 100
-entradas una página por default y como máximo 1000; `--json` huellas las mismas entradas
-`GET /datasets/{id}/changes` , con `total` contando el registro entero. Ve
-[datasets.md](datasets.md#which-surface-reaches-curation). `show --project P` Huellas el dataset
-y `stats --project P` cuentas lo que los controles de tronco, por clase, tan `GET /datasets/{id}/stats` hace.
+El dataset es 1:1 con su proyecto, así que cada comando recibe `--project` donde REST recibe un ID
+de dataset. `quality` se describe con `release quality` más abajo.
+`remove-asset ASSET_ID --project P` → `DatasetService.remove_asset`: solo la membresía, así que el
+activo, sus anotaciones, sus bytes guardados y toda release que ya lo contenga no se tocan, y no
+hay pregunta porque nada se destruye. Termina con 0 tanto si el activo era miembro como si no, y
+dice cuál fue el caso; `--json` imprime `{dataset_id, asset_id, removed}`. Volver a promover el
+lote devuelve el activo. `changes --project
+P [--limit N] [--offset N]` → `DatasetService.changes`, el log de solo anexado, de lo más antiguo a
+lo más reciente, 100 entradas por página de forma predeterminada y como máximo 1000; `--json`
+imprime las mismas entradas que `GET /datasets/{id}/changes`, con `total` contando el log completo.
+Consulta [datasets.md](datasets.md#which-surface-reaches-curation). `show --project P` imprime el
+dataset y `stats --project P` cuenta lo que contiene el trunk, por clase, como
+`GET /datasets/{id}/stats`.
 `assets --project P [--limit N] [--offset N] [--name Q] [--label-class C]... [--release TAG]` →
-`DatasetService.asset_page`: El tronco en orden de ascenso, así que una página leída dos veces es la misma página,
-cada miembro con su resumen de label, ascenso y etiquetas de release; `total` cuentas el conjunto angostado y
-un pasado de offset el fin es una página vacía . `annotations ASSET_ID --project P` →
-`DatasetService.annotations_for`: El promovió label, nunca los borradores de un lote (aquellos son
-`annotation list`); una ventaja el dataset no aguanta es `ASSET_NOT_IN_DATASET`.
+`DatasetService.asset_page`: el trunk en orden de promoción, así que una página leída dos veces es
+la misma página, con el resumen de etiquetas, la promoción y los tags de release de cada miembro;
+`total` cuenta el conjunto filtrado y un desplazamiento más allá del final es una página vacía.
+`annotations ASSET_ID --project P` → `DatasetService.annotations_for`: las etiquetas
+**promovidas**, nunca los borradores de un lote (esos son `annotation list`); un activo que el
+dataset no contiene es `ASSET_NOT_IN_DATASET`.
 `embeddings --project P [--context-margin F] [--min-side N] [--no-square] [--mask-outside]` →
-`QualityService.assess_embeddings`: Qué miembros llevan actuales, stale o ningún vector bajo el
-modelo curated y la regla de región nombraron, y por qué cada vector listado es stale; lee ningún peso y
-cambia nada (ve [calidad.md](quality.md#embedding-evidence)).
+`QualityService.assess_embeddings`: qué miembros tienen vectores vigentes, obsoletos o ninguno con
+el modelo curado y la regla de región nombrados, y por qué está obsoleto cada vector listado; no
+lee pesos y no cambia nada (consulta [quality.md](quality.md#embedding-evidence)).
 `image-signals --project P [--min-short-edge N] [--max-aspect-ratio X] [--min-sharpness X]
 [--min-brightness X] [--max-brightness X] [--max-clipped-fraction X] [--min-contrast X]` →
-`QualityService.assess_image_signals`: Empaña, exposición y señales de resolución para cada imagen en el
-tronco, cada cual uno `info` y nunca un defecto (ve [calidad.md](quality.md#image-signals)). Un umbral
-omitido toma su default; uno fuera de gama sale 1 con `INVALID_IMAGE_SIGNAL_THRESHOLDS`.
+`QualityService.assess_image_signals`: señales de desenfoque, exposición y resolución para cada
+imagen del trunk, cada una `info` y nunca un defecto (consulta
+[quality.md](quality.md#image-signals)). Un umbral omitido toma su valor predeterminado; uno fuera
+de rango termina con 1 y `INVALID_IMAGE_SIGNAL_THRESHOLDS`.
 `outliers --project P [--kind asset|region] [--method lof|knn] [--k N] [--max-lof X]
 [--max-knn-distance X] [--context-margin F] [--min-side N] [--no-square] [--mask-outside]` →
-`QualityService.assess_embedding_outliers`: El almacenó vectores de uno amable a diferencia de sus vecinos
-bajo el modelo curated, cada bandera `info` y nunca un defecto; stale los vectores están contados y nunca
-juzgados, y demasiado pocos o demasiada bandera de vectores nada y decir tan en el estado (ve
-[calidad.md](quality.md#embedding-outliers)). No corre ningún modelo. Un parámetro omitido toma su
-default; uno fuera de gama sale 1 con `INVALID_OUTLIER_PARAMETERS`.
+`QualityService.assess_embedding_outliers`: los vectores guardados de un tipo que se diferencian de
+sus vecinos con el modelo curado, cada marca `info` y nunca un defecto; los vectores obsoletos se
+cuentan y nunca se juzgan, y con muy pocos o demasiados vectores no se marca nada y el estado lo
+dice (consulta [quality.md](quality.md#embedding-outliers)). No ejecuta ningún modelo. Un parámetro
+omitido toma su valor predeterminado; uno fuera de rango termina con 1 y
+`INVALID_OUTLIER_PARAMETERS`.
 `representativeness --project P [--kind asset|region] [--group-by none|label_class] [--k N] [--clusters N]
 [--min-group-size N] [--coverage-radius X] [--seed N] [--context-margin F] [--min-side N]
-[--no-square] [--mask-outside]` → *`QualityService.assess_embedding_representativeness`: Qué único
-(distancia mala al k vectores más cercanos) y qué representativos (closeness al medoid de un sembrados
-k-grupo de medios) el almacenó vectores de uno amable es, por grupo, con la medida de cada grupo, acción y
-medoid y la acción de vectores cubrió. Cada marcador es `info` y nunca un defecto; stale los vectores están
-contados y nunca puntuados, los miembros sin un vector están contados como desaparecidos, y un grupo demasiado pequeño, o
-más de 500 vectores, no es puntuado y dice tan en el estado (ve
-[calidad.md](quality.md#embedding-uniqueness-and-representativeness)). No corre ningún modelo. Un parámetro
-omitido toma su default; uno fuera de gama, o `--group-by label_class` con `--kind asset`, sale 1
-con `INVALID_REPRESENTATIVENESS_PARAMETERS`.
+[--no-square] [--mask-outside]` → `QualityService.assess_embedding_representativeness`: cuán únicos
+(distancia media a los k vectores más cercanos) y cuán representativos (cercanía al medoide de un
+clúster k-means con semilla) son los vectores guardados de un tipo, por grupo, con el tamaño, la
+proporción y el medoide de cada clúster y la proporción de vectores cubiertos. Toda puntuación es
+`info` y nunca un defecto; los vectores obsoletos se cuentan y nunca se puntúan, los miembros sin
+vector se cuentan como faltantes, y un grupo demasiado pequeño, o de más de 500 vectores, no se
+puntúa y el estado lo dice (consulta
+[quality.md](quality.md#embedding-uniqueness-and-representativeness)). No ejecuta ningún modelo. Un
+parámetro omitido toma su valor predeterminado; uno fuera de rango, o `--group-by label_class` con
+`--kind asset`, termina con 1 y `INVALID_REPRESENTATIVENESS_PARAMETERS`.
 `projection --project P [--kind asset|region] [--method pca] [--limit N] [--k N] [--seed N]
 [--min-per-class N] [--context-margin F] [--min-side N] [--no-square] [--mask-outside]` →
-`QualityService.project_embeddings`: Un bidimensional PCA proyección del almacenó vectores de uno
-amable, cada punto con su ventaja, anotación y ocurrencia y clase, así que unos mapas de selección atrás a
-ventajas (`--kind asset`, donde la anotación y la ocurrencia son null) o a ocurrencias de región. Más de `--limit` (como máximo 500) los vectores son sampled por `--seed`, manteniendo
-`--min-per-class` (default 1) de cada clase de región. El informe lleva la muestra, semilla, método,
-runtime versiones, un `digest` aquello identifica un stale proyección, y trustworthiness en `--k` con el
-Varianza explicada. 2D distancia no es semejanza, y nada está cambiado; ninguno carreras de modelo
-(ve [calidad.md](quality.md#embedding-projection)). Un desconocido `--method`, o un parámetro fuera de
-gama, sale 1 con `INVALID_PROJECTION_PARAMETERS`.
+`QualityService.project_embeddings`: una proyección PCA bidimensional de los vectores guardados de
+un tipo, cada punto con su activo, anotación, aparición y clase, para que una selección se pueda
+relacionar de vuelta con los activos (`--kind asset`, donde anotación y aparición son null) o con
+las apariciones de región. Más de `--limit` (como máximo 500) vectores se muestrean según `--seed`,
+conservando `--min-per-class` (predeterminado 1) de cada clase de región. El reporte lleva la
+muestra, la semilla, el método, las versiones del entorno de ejecución, un `digest` que identifica
+una proyección obsoleta y la confiabilidad (trustworthiness) en `--k` junto con la varianza
+explicada. La distancia 2D no es similitud, y nada cambia; no se ejecuta ningún modelo (consulta
+[quality.md](quality.md#embedding-projection)). Un `--method` desconocido, o un parámetro fuera de
+rango, termina con 1 y `INVALID_PROJECTION_PARAMETERS`.
 `subset --project P --budget N [--kind asset|region] [--method kcenter|facility] [--seed N]
 [--min-per-class N] [--max-per-class N] [--context-margin F] [--min-side N] [--no-square]
-[--mask-outside]` → *`QualityService.preview_embedding_subset`: *`budget` Diverso almacenó vectores de uno
-amable, escogido por sembrado más lejano-primer (`kcenter`, el default) o ubicación de facilidad codiciosa, cada cual elige
-con su fila, clase, distancia al más cercano más temprano elegir y razón, y la selección medida
-contra un sembrado aleatorio y una clase-muestra estratificada de la misma medida. Para vectores de región
-`--min-per-class` (default 1) protege clases raras y `--max-per-class` tapones un.  Es un preestreno :
-nada está seleccionado, movido, eliminado o reasignó. Stale Los vectores están contados y nunca escogidos, y
-más de 500 vectores no son leer (ve [calidad.md](quality.md#embedding-subsets)). No corre ningún
-modelo. Un constreñimiento los vectores no pueden satisfacer, o un constreñimiento de clase con `--kind asset`, sale 1
-con `INVALID_SUBSET_PARAMETERS`.
+[--mask-outside]` → `QualityService.preview_embedding_subset`: `budget` vectores guardados diversos
+de un tipo, elegidos por el punto más lejano con semilla (`kcenter`, el predeterminado) o por
+ubicación de instalaciones voraz, cada elección con su posición, clase, distancia a la elección
+anterior más cercana y motivo, y la selección comparada con una muestra aleatoria con semilla y una
+estratificada por clase del mismo tamaño. Para vectores de región, `--min-per-class`
+(predeterminado 1) protege las clases raras y `--max-per-class` pone un tope por clase. Es una
+vista previa: nada se selecciona, mueve, elimina ni reasigna. Los vectores obsoletos se cuentan y
+nunca se eligen, y si hay más de 500 vectores no se lee ninguno (consulta
+[quality.md](quality.md#embedding-subsets)). No ejecuta ningún modelo. Una restricción que los
+vectores no pueden cumplir, o una restricción de clase con `--kind asset`, termina con 1 y
+`INVALID_SUBSET_PARAMETERS`.
 `suspect-annotations --project P [--predictions FILE] [--min-confidence X] [--match-iou X]
-[--geometry-iou X] [--duplicate-iou X]` → *`QualityService.assess_suspect_annotations`: El tronco está
-revisado etiqueta ranked por evidencia que  pueden ser mal, cada cual una sospecha y nunca un error
-confirmado (ve [calidad.md](quality.md#suspect-annotations)). `FILE` Es un JSON documento
-`{"predictions": [...]}` de predicciones un modelo ya hizo; sin él los duplicados únicos están
-pesados. Un umbral fuera de gama sale 1 con `INVALID_SUSPICION_THRESHOLDS`; una predicción que nombra ningún
-dataset ventaja u ocurrencia de marco de uno sale 1 con `ASSET_NOT_IN_DATASET`.
+[--geometry-iou X] [--duplicate-iou X]` → `QualityService.assess_suspect_annotations`: las
+etiquetas revisadas del trunk ordenadas según la evidencia de que pueden estar mal, cada una una
+sospecha y nunca un error confirmado (consulta [quality.md](quality.md#suspect-annotations)).
+`FILE` es un documento JSON `{"predictions": [...]}` con predicciones que un modelo ya hizo; sin
+él solo se evalúan los duplicados. Un umbral fuera de rango termina con 1 y
+`INVALID_SUSPICION_THRESHOLDS`; una predicción que no nombre ningún activo del dataset ni una
+aparición de fotograma de uno termina con 1 y `ASSET_NOT_IN_DATASET`.
 `missing-annotations --project P [--predictions FILE] [--min-confidence X] [--class-confidence CLASS=X]...
 [--match-iou X] [--duplicate-iou X] [--region-cover X] [--min-area X]` →
-`QualityService.assess_missing_annotations`: Objetos un modelo encontrado que ninguna label en las portadas
-de tronco, cada cual una sugerencia y nunca escrito (ve [calidad.md](quality.md#missing-annotations)).
-`FILE` Es un JSON documento `{"predictions": [...], "negatives": [...], "ignored": [...]}`; sin él
-Nada está sugerido. Un umbral fuera de gama sale 1 con `INVALID_MISSING_THRESHOLDS`; un
-`--class-confidence` aquello no es `CLASS=VALUE` es un error de uso; una predicción o la región que nombra ningún
-dataset ventaja u ocurrencia de marco de uno sale 1 con `ASSET_NOT_IN_DATASET`.
+`QualityService.assess_missing_annotations`: objetos que encontró un modelo y que ninguna etiqueta
+del trunk cubre, cada uno una sugerencia y nunca escrito (consulta
+[quality.md](quality.md#missing-annotations)). `FILE` es un documento JSON
+`{"predictions": [...], "negatives": [...], "ignored": [...]}`; sin él no se sugiere nada. Un
+umbral fuera de rango termina con 1 y `INVALID_MISSING_THRESHOLDS`; un `--class-confidence` que no
+sea `CLASS=VALUE` es un error de uso; una predicción o región que no nombre ningún activo del
+dataset ni una aparición de fotograma de uno termina con 1 y `ASSET_NOT_IN_DATASET`.
 `review-queue --project P [--evidence FILE] [--size N] [--seed N] [--uncertainty entropy|margin]
 [--uncertainty-weight X] [--diversity-weight X] [--coverage-weight X] [--max-per-class N]
 [--max-per-sequence N] [--reopen KEY]... [--reopen-all] [--vectors]` →
-`QualityService.rank_review_queue`: Los candidatos en `FILE` ranked por incertidumbre, diversidad y
-cobertura para una persona para revisar, nunca escrito (ve [calidad.md](quality.md#review-queues)). `FILE`
-Es `{"candidates": [...], "suspect": REPORT, "missing": REPORT, "reviewed": [...], "reopen": [...]}`;
-sin él nada es queued. Un parámetro fuera de gama sale 1 con
-`INVALID_REVIEW_QUEUE_PARAMETERS`; un ilegible o nulo `FILE`, o un `--reopen` tono que no fue
-revisado, es un error de uso; un candidato que nombra ningún dataset ventaja u ocurrencia de marco de uno sale 1
-con `ASSET_NOT_IN_DATASET`.
+`QualityService.rank_review_queue`: los candidatos de `FILE` ordenados por incertidumbre,
+diversidad y cobertura para que una persona los revise, nunca escritos (consulta
+[quality.md](quality.md#review-queues)). `FILE` es
+`{"candidates": [...], "suspect": REPORT, "missing": REPORT, "reviewed": [...], "reopen": [...]}`;
+sin él no se pone nada en la cola. Un parámetro fuera de rango termina con 1 y
+`INVALID_REVIEW_QUEUE_PARAMETERS`; un `FILE` ilegible o no válido, o una clave de `--reopen` que no
+fue revisada, es un error de uso; un candidato que no nombre ningún activo del dataset ni una
+aparición de fotograma de uno termina con 1 y `ASSET_NOT_IN_DATASET`.
 
-### `visionset release` Y `visionset export`
+### `visionset release` y `visionset export`
 
-`release publish --tag T --project P [--split TRAIN,VAL,TEST] [--seed N] [--group-by group_label|sequence] [--block-size N] [--allow-unreviewed]` → `ReleaseService.publish`. Salida 1 con `RELEASE_HAS_UNREVIEWED_WORK` cuándo un lote abierto ha salvado obra en un dataset ventaja; llegada y promover el lote, o añadir `--allow-unreviewed` a snapshot lo tan  está (ve [datasets.md](datasets.md#what-a-release-sees-of-the-trunk)). Salida 1 con `RELEASE_HAS_DELETED_LABELS`, cualquier cosa la bandera, cuándo un miembro que tuvo label cuándo un lote abierto empezó tiene ninguno ahora (ve [datasets.md](datasets.md#a-member-emptied-under-open-work)). `--seed`, `--group-by` y `--block-size` necesidad `--split`; sólo cualquiera es salida  2. `--group-by group_label` Mantiene cada ventaja que comparte la label de grupo de una importación - un nuScenes escena - en uno pliega, y las fracciones entonces grupos de cuenta (ve [releases.md](releases.md#keeping-a-group-in-one-fold)). `--group-by sequence` Necesidades `--block-size N` (`VALIDATION_ERROR`, salida 1, sin él) y mantiene cada bloque de N puesto consecutivas de un navegador-clip importado o una secuencia importada en una pliega, marcos tan vecinos cumplen a través de pliegues sólo en fronteras de bloque; salida 1 con `SEQUENCE_SPLIT_REFUSED` cuándo ninguna ventaja sienta en una secuencia o los bloques dejan un pliegue pedido vacío (ve [releases.md](releases.md#keeping-a-sequences-neighbours-together)). Un dataset cuyas ventajas no llevan ninguna anotación todavía publica, y
-la orden dice tan en stderr (`Warning: this release has no annotations`) — un aviso, no una negativa.
-Cuándo `--allow-unreviewed` lifted el guardia, stderr también dice cuántas ventajas el consentimiento cubrió,
-y `--json` lleva la misma cuenta como `unreviewed_asset_count`.
-`release show TAG --project P` Huellas una release. `release manifest TAG --project P [--output PATH]` Corrientes el congelados manifiesta unparsed, así que los bytes hash a `manifest_hash`: a stdout, o con `--output` a una archivo  rechaza a overwrite, escrito entero o en absoluto. `release assignment TAG --project P` → `ReleaseService.assignment`, la ventaja ids de cada pliegue; una release sin receta es `NO_SPLIT_RECIPE`.
-`release list --project P`, y `release verify TAG --project P`, cuyo código de salida es la respuesta ; `release quality TAG --project P [--format F | --target T]` y `dataset quality --project P` → `QualityService` (ve [calidad.md](quality.md)): Texto, o `--json` para el documento de cable determinista; ambas salida 0 siempre que el informe estuvo producido, cualquier cosa lo encontrado, y salida 1 sólo cuándo la orden él falla (una release desconocida, formato u objetivo; dando `--format` y `--target` junto es un error de uso, salida 2); `release split-report TAG --project P` → `ReleaseService.split_report`, las ventajas, unidades, grupos (un `GROUPS` columna, para una receta agrupada única) y anotaciones por clase de cada pliegue, la acción pedida y real, y los avisos (ve [releases.md](releases.md#what-the-cut-came-to)). `release publish --split` Huellas aquellos avisos en stderr como `Warning: … [code]` en no-JSON modo sólo (con `--json`, llamada `split-report`) y todavía publica. Si computándoles está rechazado (para caso `WORKSPACE_CORRUPT`), la release es
-todavía cometida e informado, stderr nombres el código, y el estado de salida es 1, porque un control que
-no corrió no es un corte limpio; cualquiera otro fallo no es tragado. Una release sin receta hace
-`split-report` salida 1 con `NO_SPLIT_RECIPE`.
-`release split-leakage TAG --project P` → `QualityService.assess_split_leakage`: Pares de las ventajas de la release en dos pliegues diferentes que puede ser una muestra, cada cual con cada clase de evidencia  aguanta (bytes idénticos, una secuencia, clip o label de grupo, o vectores de imagen almacenados actuales del modelo curated al menos `--threshold` en cosine) y el par de pliegue, puesto, label de grupo y semejanza detrás lo. Dos ventajas de una pliegan nunca es listó. Fila de hallazgos por amable de evidencia sin páginas, tan `--evidence near_duplicate` (repeatable para varias clases) lista duplicados cercanos que muchos hallazgos de secuencia pulsarían pasados `--limit`. Puesto de clip provienen el manifestar bajo una receta de secuencia y del workspace otherwise, tan `shared_sequence_status` dice. No lee ningún peso y reasigna, elimina o mueve nada; una release publicada sin una receta sale 1 con `NO_SPLIT_RECIPE` (ve [partido leakage](quality.md#split-leakage)).
-`release split-preview --project P --split TRAIN,VAL,TEST` Toma las opciones de receta de `release publish` y ninguna etiqueta, construye el snapshot un publica congelaría a través de los mismos controles e imprime lo que `split-report` asomaría para él, al mando de un refrán de línea nada estuvo almacenado. Ninguna release, blob, trabajo, caso o cambio-entrada de registro está escrita, así que  es para probar semillas, fracciones y medidas de bloque antes de que uno publica; `--json` da el `SplitPreview` documento. Cualquier `release publish` residuos sobre el dataset  rechaza aquí con el mismo código y salida 1 (`--allow-unreviewed` consentimientos como él  allí); un unused la etiqueta no es comprobada. El resultado es provisional, porque un cambio al dataset antes del publica lo puede cambiar (ve [releases.md](releases.md#previewing-a-split)).
+`release publish --tag T --project P [--split TRAIN,VAL,TEST] [--seed N] [--group-by group_label|sequence] [--block-size N] [--allow-unreviewed]` → `ReleaseService.publish`. Sale con 1 con `RELEASE_HAS_UNREVIEWED_WORK` cuando un lote abierto tiene trabajo guardado sobre un activo del dataset; termina y promueve el lote, o agrega `--allow-unreviewed` para capturarlo en un snapshot tal como está (consulta [datasets.md](datasets.md#what-a-release-sees-of-the-trunk)). Sale con 1 con `RELEASE_HAS_DELETED_LABELS`, sea cual sea la opción, cuando un miembro que tenía etiquetas al empezar un lote abierto ahora no tiene ninguna (consulta [datasets.md](datasets.md#a-member-emptied-under-open-work)). `--seed`, `--group-by` y `--block-size` necesitan `--split`; sin ella, cualquiera de las tres es salida 2. `--group-by group_label` mantiene en una sola partición todos los activos que comparten la etiqueta de grupo de una importación (una escena de nuScenes), y las fracciones pasan a contar grupos (consulta [releases.md](releases.md#keeping-a-group-in-one-fold)). `--group-by sequence` necesita `--block-size N` (sin ella, `VALIDATION_ERROR`, salida 1) y mantiene en una sola partición cada bloque de N posiciones consecutivas de un clip importado desde el navegador o de una secuencia importada, así que los fotogramas vecinos se encuentran entre particiones solo en los límites de bloque; sale con 1 con `SEQUENCE_SPLIT_REFUSED` cuando ningún activo está en una secuencia o los bloques dejan vacía una partición solicitada (consulta [releases.md](releases.md#keeping-a-sequences-neighbours-together)). Un dataset cuyos activos no llevan anotaciones se publica igual, y
+el comando lo dice en stderr (`Warning: this release has no annotations`): una advertencia, no un rechazo.
+Cuando `--allow-unreviewed` levantó el control, stderr además dice cuántos activos abarcó el consentimiento,
+y `--json` lleva la misma cantidad como `unreviewed_asset_count`.
+`release show TAG --project P` imprime una release. `release manifest TAG --project P [--output PATH]` transmite el manifiesto congelado sin interpretarlo, de modo que los bytes producen el hash `manifest_hash`: a stdout, o con `--output` a un archivo que se niega a sobrescribir, escrito entero o no escrito. `release assignment TAG --project P` → `ReleaseService.assignment`, los ID de activos de cada partición; una release sin receta es `NO_SPLIT_RECIPE`.
+`release list --project P`, y `release verify TAG --project P`, cuyo **código de salida es la respuesta**; `release quality TAG --project P [--format F | --target T]` y `dataset quality --project P` → `QualityService` (consulta [quality.md](quality.md)): texto, o `--json` para el documento determinista de la API pública; ambos salen con 0 siempre que se haya producido el reporte, encuentre lo que encuentre, y salen con 1 solo cuando falla el propio comando (una release, un formato o un destino desconocidos; pasar `--format` y `--target` juntos es un error de uso, salida 2); `release split-report TAG --project P` → `ReleaseService.split_report`, los activos, las unidades, los grupos (una columna `GROUPS`, solo para una receta agrupada) y las anotaciones por clase de cada partición, la proporción solicitada y la real, y las advertencias (consulta [releases.md](releases.md#what-the-cut-came-to)). `release publish --split` imprime esas advertencias en stderr como `Warning: … [code]` solo en el modo sin JSON (con `--json`, llama a `split-report`) e igual publica. Si se rechaza calcularlas (por ejemplo, `WORKSPACE_CORRUPT`), la release de todos modos
+queda confirmada y reportada, stderr nombra el código y el estado de salida es 1, porque una comprobación que
+no se ejecutó no es un corte limpio; ninguna otra falla se silencia. Una release sin receta hace que
+`split-report` salga con 1 con `NO_SPLIT_RECIPE`.
+`release split-leakage TAG --project P` → `QualityService.assess_split_leakage`: pares de activos de la release en dos particiones distintas que pueden ser una misma muestra, cada uno con todos los tipos de evidencia que tiene (bytes idénticos, una misma secuencia, clip o etiqueta de grupo, o vectores de imagen actuales guardados del modelo curado con al menos `--threshold` de coseno) y el par de particiones, las posiciones, la etiqueta de grupo y la similitud que la respaldan. Dos activos de una misma partición nunca se listan. Los hallazgos se ordenan por tipo de evidencia, sin páginas, así que `--evidence near_duplicate` (repetible para varios tipos) lista casi duplicados que muchos hallazgos de secuencia empujarían más allá de `--limit`. Las posiciones de clip provienen del manifiesto con una receta por secuencia y del workspace en los demás casos, según indica `shared_sequence_status`. No lee pesos y no reasigna, elimina ni mueve nada; una release publicada sin receta sale con 1 con `NO_SPLIT_RECIPE` (consulta [fuga entre particiones](quality.md#split-leakage)).
+`release split-preview --project P --split TRAIN,VAL,TEST` recibe las opciones de receta de `release publish` y ningún tag, construye el snapshot que una publicación congelaría mediante las mismas comprobaciones e imprime lo que `split-report` mostraría para él, encabezado por una línea que dice que no se guardó nada. No se escribe ninguna release, blob, tarea en segundo plano, evento ni entrada del registro de cambios, así que sirve para probar semillas, fracciones y tamaños de bloque antes de una sola publicación; `--json` entrega el documento `SplitPreview`. Todo lo que `release publish` rechaza sobre el dataset, aquí se rechaza con el mismo código y salida 1 (`--allow-unreviewed` consiente igual que allí); no se comprueba que el tag esté sin usar. El resultado es provisional, porque un cambio en el dataset antes de publicar puede cambiarlo (consulta [releases.md](releases.md#previewing-a-split)).
 
-`export --project P --release TAG --target T|--format F --out DIR [--allow-lossy]` Resuelve el
-objetivo o el formato a través del plugin registro y entrega el caso a `ReleaseService.export` -
-el kernel está prohibido de encontrar un plugin él. `--target` Nombres el modelo la release entrenará
- y resuelve al formato que escribe para él; `--format` nombres un formato y dirige ningún
-entrenador. Exactamente uno del dos: ambos o tampoco es un error de uso en salida 2. Los dos vocabularios no son alias: `--format yolo26` está rechazado con `EXPORT_FORMAT_NOT_FOUND` cuyo mensaje añade `'yolo26' is an export target, not a format. Use --target yolo26. It resolves to format 'ultralytics'.`, y `--target ultralytics` está rechazado con `EXPORT_TARGET_NOT_FOUND` refrán  es un formato instalado  y para utilizar `--format ultralytics`. La corrección está leída de qué está instalado, parece sólo una vez el nombre ha fallado como la clase propia de la bandera (un `--format` real nunca se redirige), cambia el mensaje y no el código, y es igual para `recipe assess` y `release quality`. Nada está escrito después de cualquier negativa. `format list` Dice
-qué formatos están instalados, cada cual con su dirección (`export`, `import` o `both`; `nuscenes` es
-`import`) y si  es disipado, y `target list` qué modelos pueden ser entrenados en su salida, cada cual
-con el formato  resuelve a; ambos toman `--json`, cuya forma es el cable  es (`format list --json` listas los exportadores sólo). `format matrix`
-Listas cada exportador instalado y importer una vez por dirección, con las geometrías  lleva,
-si  es disipado y su estado de verificación - las pruebas grabaron para él y su clase (ve
-[formatos.md](architecture/backend/formats.md#verification-matrix));  Toma `--json` también, y un
-tercer-formato de fiesta asoma `no_recorded_evidence`. `--format yolo`, el
-nombre anterior de `ultralytics`, se rechaza, y el rechazo nombra `ultralytics`.
+`export --project P --release TAG --target T|--format F --out DIR [--allow-lossy]` resuelve el
+destino o el formato mediante el registro de plugins y le entrega la instancia a
+`ReleaseService.export`: el kernel tiene prohibido buscar un plugin por sí mismo. `--target` nombra
+el modelo que la release entrenará y se resuelve en el formato que escribe para él; `--format`
+nombra un formato y no apunta a ningún entrenador. Exactamente una de las dos: ambas o ninguna es un
+error de uso con salida 2. Los dos vocabularios no son alias: `--format yolo26` se rechaza con
+`EXPORT_FORMAT_NOT_FOUND`, cuyo mensaje agrega
+`'yolo26' is an export target, not a format. Use --target yolo26. It resolves to format 'ultralytics'.`,
+y `--target ultralytics` se rechaza con `EXPORT_TARGET_NOT_FOUND`, diciendo que es un formato
+instalado y que uses `--format ultralytics`. La corrección se lee de lo instalado, aparece solo
+cuando el nombre ya falló como el tipo propio de la opción (un `--format` real nunca se redirige),
+cambia el mensaje y no el código, y es la misma para `recipe assess` y `release quality`. No se
+escribe nada después de ninguno de los dos rechazos. `format list` dice qué formatos están
+instalados, cada uno con su dirección (`export`, `import` o `both`; `nuscenes` es `import`) y si es
+con pérdida, y `target list` qué modelos se pueden entrenar con su salida, cada uno con el formato
+en el que se resuelve; ambos aceptan `--json`, cuya forma es la de la API pública
+(`format list --json` lista solo los exportadores). `format matrix`
+lista cada exportador e importador instalado una vez por dirección, con las geometrías que
+transporta, si es con pérdida y su estado de verificación (las pruebas registradas para él y su
+tipo; consulta
+[formats.md](architecture/backend/formats.md#verification-matrix)); también acepta `--json`, y un
+formato de terceros muestra `no_recorded_evidence`. `--format yolo`, el nombre anterior de
+`ultralytics`, se rechaza, y el rechazo nombra `ultralytics`.
 
-`--out` Está resuelto contra el directorio laborable y mentira de mosto fuera del workspace; un directorio
-que ya aguanta las archivos está rechazada a no ser que `--allow-non-empty`, uno otra exportación está escribiendo a
-está rechazado, y una release cuya imagen blobs ya no emparejar su hashes está rechazado antes de que cualquier cosa
-está escrita. Ve
-[releases.md](releases.md#the-destination-is-the-callers) Para las reglas llenas.
+`--out` se resuelve contra el directorio de trabajo y debe estar fuera del workspace; un directorio
+que ya contiene archivos se rechaza salvo con `--allow-non-empty`, uno en el que otra exportación
+está escribiendo se rechaza, y una release cuyos blobs de imagen ya no coinciden con sus hashes se
+rechaza antes de escribir nada. Consulta
+[releases.md](releases.md#the-destination-is-the-callers) para ver las reglas completas.
 
-Una etiqueta de release es caso -sensible donde un nombre de proyecto no es: una etiqueta es un identificador , no una label
-alguien lee. `--allow-lossy` Es una tercera palabra de puerta junto a `--yes` y `--allow-destructive`, nunca
-fusionado con cualquier. Ve [releases.md](releases.md#at-a-terminal).
+Un tag de release **distingue mayúsculas y minúsculas** donde el nombre de un proyecto no: un tag es
+un identificador, no una etiqueta que alguien lee. `--allow-lossy` es una tercera palabra de control
+junto a `--yes` y `--allow-destructive`, nunca fusionada con ninguna de ellas. Consulta
+[releases.md](releases.md#at-a-terminal).
 
-`--include-class NAME` Y `--exclude-class NAME`, cada repeatable y nunca ambos, escribe sólo algunos de
-las clases de la release, resueltos contra sus clases congeladas. El formato está entregado el retuvo clases
-en su orden congelado y les numera por sus reglas propias (el YOLO dialectos contiguously de 0, COCO
-de 1); el vocabulario escrito es autoritario. Cada ventaja está entregada al formato, y uno dejó sin
- la label está escrita como negativo donde el formato escribe negatives. Una clase dejó fuera por la petición no es
-una pérdida y necesita no `--allow-lossy`; un nombre la release no declara, ambas banderas juntas, una
-selección que hojas ninguna clase, uno aquello saca cada label y un objetivo de saldo de la receta en una clase
-sacada está rechazado con `INVALID_CLASS_SELECTION`, salida 1, antes de un directorio de salida existe. `--check`
-Huellas el `class_selection` lo aplicaría; `--check --json` lo lleva como el superior-nivelar
-`class_selection`, y una exportación  `--json` como `compatibility.class_selection`. Ve
+`--include-class NAME` y `--exclude-class NAME`, cada una repetible y nunca ambas, escriben solo
+algunas de las clases de la release, resueltas contra sus clases congeladas. El formato recibe las
+clases conservadas en su orden congelado y las numera según sus propias reglas (los dialectos YOLO
+de forma contigua desde 0, COCO desde 1); el vocabulario escrito es el que manda. Cada activo se
+entrega al formato, y uno que se queda sin etiquetas se escribe como negativo cuando el formato
+escribe negativos. Una clase que se deja fuera a pedido no es una pérdida y no necesita
+`--allow-lossy`; un nombre que la release no declara, ambas opciones juntas, una selección que no
+deja ninguna clase, una que elimina todas las etiquetas y un objetivo de balance de la receta sobre
+una clase eliminada se rechazan con `INVALID_CLASS_SELECTION`, salida 1, antes de que exista un
+directorio de salida. `--check` imprime la `class_selection` que aplicaría; `--check --json` la
+lleva como `class_selection` de nivel superior, y el `--json` de una exportación como
+`compatibility.class_selection`. Consulta
 [releases.md](releases.md#class-selection).
 
-`--allow-lossy` Es para perder anotaciones, geometría o tarea-campos pertinentes (atributos, pistas,
-calibración, keypoint nombres, visibilidad de vértice). Un formato que omite sólo `confidence`,
-`provenance` o `groups` exportaciones sin él, y `--check` salidas 0 mientras todavía nombrándoles.
+`--allow-lossy` es para perder anotaciones, geometría o campos relevantes para la tarea (atributos,
+tracks, calibración, nombres de puntos clave, visibilidad de vértices). Un formato que omite solo
+`confidence`, `provenance` o `groups` exporta sin ellos, y `--check` sale con 0 aunque igual los
+nombra.
 
-`export --check` Pide la cuestión sin cometer a él.  Imprime el por-informe
-de compatibilidad de la clase - una fila por clase: nombre, geometría, qué pasa a él, cuántos anotaciones
-y ventajas, y por qué - y escribe nada. `--out` No es requerido debajo lo; `--allow-lossy` está
-aceptado y  nada, porque el consentimiento tiene nada para aplicar a y rechazando la combinación
-rompería el hacienda la bandera estuvo escogida para, que ambas invocaciones toman las mismas riñas.
+**`export --check` hace la pregunta sin comprometerse a nada.** Imprime el reporte de compatibilidad
+por clase (una fila por clase: nombre, geometría, qué le ocurre, cuántas anotaciones y activos, y
+por qué) y no escribe nada. Con ella no se requiere `--out`; `--allow-lossy` se acepta y no hace
+nada, porque el consentimiento no tiene a qué aplicarse y rechazar la combinación rompería la única
+propiedad por la que se eligió la opción: que ambas invocaciones reciben los mismos argumentos.
 
- Es una bandera  más que un `release compatibility` orden porque las riñas que decide la
-respuesta es exactamente `export` es, y una segunda orden reafirmaría cada uno de ellos.
+Es una opción y no un comando `release compatibility` porque los argumentos que deciden la respuesta
+son exactamente los de `export`, y un segundo comando repetiría cada uno de ellos.
 
- Sale 1 cuándo la respuesta es no, en `release verify`  precedente - el control corrió, y  funda
-que utiliza pérdida el mismo `EXIT_ANSWER_IS_NO`. El predicado es el  `ReleaseService.export` él
-puertas encima, `report.consent_required`, y no `compatible` sólo: un formato disipado pide
-consentimiento sobre una release cuya cada clase  puede llevar cuándo los atributos de control de las label, confianza,
-provenance u otra faceta no escribe - ninguno del cual es una clase  - y el control les
-nombra. Un informe con un `refusal` - la exportación escribiría ninguno de
-las label de la release, rechazó cualquier cosa el consentimiento - salidas 1 también, e imprime que frase. Así que:
+**Sale con 1 cuando la respuesta es no**, siguiendo el precedente de `release verify` (la
+comprobación se ejecutó y encontró pérdida), con el mismo `EXIT_ANSWER_IS_NO`. El predicado es el
+mismo sobre el que decide `ReleaseService.export`, `report.consent_required`, y **no** solo
+`compatible`: un formato con pérdida pide consentimiento sobre una release cuyas clases puede
+transportar todas cuando las etiquetas tienen atributos, confianza, procedencia u otra faceta que no
+escribe (ninguna de las cuales es una clase), y la comprobación las nombra. Un reporte con un
+`refusal` (la exportación no escribiría ninguna de las etiquetas de la release, y se rechaza sea
+cual sea el consentimiento) también sale con 1, e imprime esa oración. Así que:
 
 ```bash
 visionset export --check -p road-signs --release v1.0 -f ultralytics && \
   visionset export -p road-signs --release v1.0 -f ultralytics --out ./out
 ```
 
-Significa qué  parece. La mesa es en stdout y el resumen en stderr, tan `| cut` coge
-clases y nada más; `--json` huellas `visionset.wire.export_compatibility`, el mismo documento
-la ruta de REST y el MCP la herramienta publica.
+significa lo que parece. La tabla va en **stdout** y el resumen en stderr, así que `| cut` recibe
+clases y nada más; `--json` imprime `visionset.wire.export_compatibility`, el mismo documento que
+publican la ruta REST y la herramienta MCP.
 
 ### `visionset curation view`
 
-`curation view create NAME --project P --kind K` Salva un [curation view](curation.md) sobre el
-dataset tronco, o sobre una release con `--release TAG`. `--spec FILE` Controles el resto del spec
-(filtros, clase, umbrales, pesos, semilla y parámetros) como JSON; cualquier cosa  deja fuera toma
-la clase  default, y el almacenado spec está imprimido con cada default escrito fuera. Una vista de consulta
-está computada por `curation view run`; `--frozen` lo computa inmediatamente y mantiene su ordenado ids.
-`show` Lee una revisión y su evidencia y nunca recomputes; `status` récords el estado de reseña de
-un elemento en la vista y escribe nada más. `delete` Pide a no ser que `--yes`, y bajo
-`--json` residuos con `CONFIRMATION_REQUIRED` más que pedir.
+`curation view create NAME --project P --kind K` guarda una [vista de curaduría](curation.md) sobre
+el trunk del dataset, o sobre una release con `--release TAG`. `--spec FILE` contiene el resto de la
+especificación (filtros, orden, umbrales, pesos, semilla y parámetros) como JSON; todo lo que omita
+toma el valor por defecto del tipo, y la especificación guardada se imprime con todos los valores
+por defecto explícitos. Una vista de consulta la calcula `curation view run`; `--frozen` la calcula
+de inmediato y conserva sus ID ordenados.
+`show` lee una revisión y su evidencia y nunca recalcula; `status` registra en la vista el estado de
+revisión de un elemento y no escribe nada más. `delete` pregunta salvo que se pase `--yes`, y con
+`--json` se rechaza con `CONFIRMATION_REQUIRED` en lugar de preguntar.
 
 ```bash
 visionset curation view create low-confidence --project road-signs --kind review_queue --spec queue.json
@@ -1156,113 +1270,126 @@ visionset curation view show low-confidence --project road-signs --status pendin
 
 ### `visionset recipe`, y `export --recipe`
 
-`recipe create NAME --project P` Tiendas un [pre-procesando recipe](preprocessing.md) bajo un nombre,
-y `recipe list`, `recipe show NAME`, `recipe update NAME` y `recipe delete NAME` hacer qué
- dicen; `--json` las formas son el cable  es, y `recipe show --json` huellas bajo `spec` exactamente lo que
-`--spec FILE` lee atrás. Dos maneras para decir lo que una receta , nunca ambos: `--spec FILE` para
-un guión, o la forma de bandera en un puntual - `--resize letterbox:640x640` (o `stretch`, `fill`,
+`recipe create NAME --project P` guarda una [receta de preprocesamiento](preprocessing.md) bajo un
+nombre, y `recipe list`, `recipe show NAME`, `recipe update NAME` y `recipe delete NAME` hacen lo
+que dicen; las formas de `--json` son las de la API pública, y `recipe show --json` imprime bajo
+`spec` exactamente lo que `--spec FILE` vuelve a leer. **Dos maneras de decir qué hace una receta,
+nunca las dos**: `--spec FILE` para un script, o la forma con opciones en la línea de comandos:
+`--resize letterbox:640x640` (o `stretch`, `fill`,
 `center_crop`; `--pad` para el gris),
-`--augment hflip,brightness_contrast` (`--amount` para cómo lejano), `--variants 2`, `--target yolo11`.
-Mezclando la archivo con una bandera, o dando tampoco, una archivo que no es JSON y un `--resize` aquello no
-es `STRATEGY:WxH` es errores de uso en salida 2. Un spec los residuos de gramática de la receta, un desconocidos resize
-estrategia o augmentation, es el `VALIDATION_ERROR` REST y MCP respuesta para él, en salida 1 con la
-regla nombró, porque el ámbito decidió él más que la línea de orden. `recipe update` Reemplaza el spec totalidad y
-toma `--rename`; `recipe delete` pide nada, porque cada exportación que utilizó la receta mantuvo
-su copia propia.
+`--augment hflip,brightness_contrast` (`--amount` para la intensidad), `--variants 2`,
+`--target yolo11`. Mezclar el archivo con una opción, o no dar ninguno, un archivo que no es JSON y
+un `--resize` que no es `STRATEGY:WxH` son errores de uso con salida 2. Una especificación que la
+gramática de recetas rechaza, o una estrategia de redimensionado o una aumentación desconocida, es
+el `VALIDATION_ERROR` que REST y MCP responden para ella, con salida 1 y la regla nombrada, porque
+lo decidió el dominio y no la línea de comandos. `recipe update` reemplaza la especificación
+completa y acepta `--rename`; `recipe delete` no pregunta nada, porque cada exportación que usó la
+receta conservó su propia copia.
 
-`--preset NAME` Inicios la forma de bandera de un [listo-hizo recipe](preprocessing.md#presets) que
-`recipe presets` listas (`--json` para el documento `GET /recipe-presets` y `list_recipe_presets`
-publicar): su estand de pasos, `--resize` entra frente de ellos y `--variants` reemplaza su cuenta;
-`--augment` junto a  es un error de uso . `--balance uniform` O
-`--balance class_target:car=500,person=300` [saldos classes](preprocessing.md#balancing-classes),
-con `--variants` la mayoría de una imagen coge y `--max-variants N` la mayoría de los sorteos de exportación;
-`--max-variants` sin `--balance` o un objetivo que no es `CLASS=N` es un error de uso en salida 2;
-una póliza desconocida, un desconocido preset o un saldo los residuos de receta es `VALIDATION_ERROR` en salida 1. `create`, `update` y `assess` todo toma el tres.
+`--preset NAME` inicia la forma con opciones a partir de una
+[receta predefinida](preprocessing.md#presets) de las que lista `recipe presets` (`--json` para el
+documento que publican `GET /recipe-presets` y `list_recipe_presets`): sus pasos se mantienen,
+`--resize` va delante de ellos y `--variants` reemplaza su cantidad; usar `--augment` junto a ella es
+un error de uso. `--balance uniform` o
+`--balance class_target:car=500,person=300`
+[balancea las clases](preprocessing.md#balancing-classes), con `--variants` como el máximo que
+recibe una imagen y `--max-variants N` como el máximo que genera la exportación;
+`--max-variants` sin `--balance`, o un objetivo que no es `CLASS=N`, es un error de uso con salida
+2; una política desconocida, un preset desconocido o un balance que la receta rechaza es
+`VALIDATION_ERROR` con salida 1. `create`, `update` y `assess` aceptan las tres.
 
-`recipe operations` Listas cada augmentation un paso puede nombrar, una vez por versión registrada, con
-sus parámetros, semantics, pérdida y tareas; `--json` huellas el documento que
-`GET /augmentation-operations` y el `list_augmentation_operations` la herramienta publica. Un paso  `version`
-y `params` está escrito con `--spec FILE`, y `recipe show --json` les imprime atrás en la
-forma `--spec` lee.
+`recipe operations` lista cada aumentación que un paso puede nombrar, una vez por versión
+registrada, con sus parámetros, semántica, pérdida y tareas; `--json` imprime el documento que
+publican `GET /augmentation-operations` y la herramienta `list_augmentation_operations`. El
+`version` y los `params` de un paso se escriben con `--spec FILE`, y `recipe show --json` los vuelve
+a imprimir en la forma que lee `--spec`.
 
-`recipe preview --project P --asset ID --output FILE` renders Una ventaja a través de un spec como una
-exportación  (`--spec FILE` o la forma de bandera, `--variant N`, `--showcase`, `--target`) y escribe
-la imagen, como máximo 512 píxeles en su lado más largo. Nada está salvado. `--json` Huellas el documento
-`POST /projects/{id}/preprocessing-preview` regresos, con `image_base64` reemplazados por `path` y
-`bytes`.
+`recipe preview --project P --asset ID --output FILE` renderiza un activo con una especificación
+como lo haría una exportación (`--spec FILE` o la forma con opciones, `--variant N`, `--showcase`,
+`--target`) y escribe la imagen, de 512 píxeles como máximo en su lado más largo. No se guarda
+nada. `--json` imprime el documento que devuelve `POST /projects/{id}/preprocessing-preview`, con
+`image_base64` reemplazado por `path` y `bytes`.
 
-`recipe assess --project P --release TAG` (Con `--target` o `--format`, exactamente uno, en cuanto a
-`export`, y el mismo `--include-class` o `--exclude-class`, así que el borrador está juzgado sobre el retuvo
-anotaciones sólo) juzga un borrador antes de que  está salvado: el spec proviene `--spec FILE` o la misma forma
-de bandera, excepto aquel `--target` aquí dirige la exportación más que grabar el spec  propio.
- Imprime el veredicto de cada paso por clase y geometría, entonces las imágenes la exportación escribiría -
-imágenes de fuente, aumentó variantes, las imágenes de cada pliegue, y las label un cropping resize cortes fuera
-o abajo, contados como la exportación cuenta las imágenes el formato lee - o la negativa la exportación
-contestaría con dado `--allow-lossy`, y sale 1 entonces. Una receta de equilibrar también imprime las label de tren de cada
-clase antes de que y después de que, su objetivo, y las clases sin label de tren para copiar,
-rechazado o no, en `export --check`
-precedente. Nada está salvado o escrito. `--json` Huellas `visionset.wire.recipe_assessment`, el
-documento la ruta de REST y el `assess_recipe` la herramienta publica.
+`recipe assess --project P --release TAG` (con `--target` o `--format`, exactamente una, como en
+`export`, y la misma `--include-class` o `--exclude-class`, de modo que el borrador se juzga solo
+sobre las anotaciones conservadas) juzga un borrador antes de guardarlo: la especificación viene de
+`--spec FILE` o de la misma forma con opciones, salvo que aquí `--target` apunta la exportación en
+lugar de registrar el destino propio de la especificación.
+Imprime el veredicto de cada paso por clase y geometría, luego las imágenes que la exportación
+escribiría (imágenes de origen, variantes aumentadas, las imágenes de cada partición y las etiquetas
+que un redimensionado con recorte elimina o reduce, contadas como la exportación cuenta las imágenes
+que lee el formato), o el rechazo con el que respondería la exportación aun con `--allow-lossy`, y en
+ese caso sale con 1. Una receta con balance también imprime las etiquetas de entrenamiento de cada
+clase antes y después, su objetivo y las clases sin ninguna etiqueta de entrenamiento que copiar, se
+rechace o no, siguiendo el precedente de `export --check`.
+No se guarda ni se escribe nada. `--json` imprime `visionset.wire.recipe_assessment`, el documento
+que publican la ruta REST y la herramienta `assess_recipe`.
 
-`export --recipe NAME` Aplica uno: la receta está resuelta a través del proyecto de la release, cada
-imagen es resized como  dice, y aumentó variantes del tren-imágenes de pliegue están escritas junto a
-sus fuentes. `--check` Con una receta también rechaza ahora lo que la exportación rechazaría -
-augmentation sobre una release publicada sin una ruptura, o un paso que no puede mover una geometría
-la release lleva - en salida 1 con la razón. La salida humana añade uno tacha nombrar la
-fuente y aumentó cuentas y dice las variantes son para el pliegue de tren sólo; `--json` les lleva tan `source_file_count` y
-`augmented_file_count`, con la receta bajo `preprocessing`.
+`export --recipe NAME` aplica una: la receta se resuelve a través del proyecto de la release, cada
+imagen se redimensiona como dice la receta, y las variantes aumentadas de las imágenes de la
+partición de entrenamiento se escriben junto a sus originales. Además, `--check` con una receta
+rechaza de antemano lo que la exportación rechazaría (aumentación sobre una release publicada sin
+partición, o un paso que no puede mover una geometría que la release contiene), con salida 1 y el
+motivo. La salida para personas agrega una línea que indica las cantidades de imágenes de origen y
+aumentadas y dice que las variantes son solo para la partición de entrenamiento; `--json` las lleva
+como `source_file_count` y `augmented_file_count`, con la receta bajo `preprocessing`.
 
-Las variantes están escritas para el pliegue de tren sólo, así que validación e imágenes de prueba se quedan tan publicadas y
-medir el modelo en datos nunca vio. Toma 120 imágenes de fuente partieron 95 tren, 15 validación y 10
-prueba, y `recipe create hflip-x2 --augment hflip --variants 1`: la exportación añade una variante para cada
-de las 95 imágenes de tren, dando 190 tren, 15 validación y 10 prueba, 215 imágenes en todo. Las otras 25
-imágenes No cogen ninguna variante. Con `--balance`, `--variants` es la mayoría de una imagen de tren coge, así que el
-número de variantes puede ser más bajo. Un resize no es un augmentation y aplica a las
-imágenes de base de cada pliegue. `recipe assess` Huellas esta aritmética como una estimación antes de que cualquier cosa está escrita, y
-`recipe operations` marcas un parámetro una operación nunca lee como "ningún efecto en esta operación":
-`hflip` lleva el compartido `amount` parámetro pero lo ignora, y es todavía aplicado a cada
-variante.
+Las variantes se escriben solo para la partición de entrenamiento, así que las imágenes de
+validación y de prueba se mantienen como se publicaron y miden el modelo con datos que nunca vio.
+Toma 120 imágenes de origen divididas en 95 de entrenamiento, 15 de validación y 10 de prueba, y
+`recipe create hflip-x2 --augment hflip --variants 1`: la exportación agrega una variante por cada
+una de las 95 imágenes de entrenamiento, lo que da 190 de entrenamiento, 15 de validación y 10 de
+prueba, 215 imágenes en total. Las otras 25 imágenes no reciben variante. Con `--balance`,
+`--variants` es el máximo que recibe una imagen de entrenamiento, así que la cantidad de variantes
+puede ser menor. Un redimensionado no es una aumentación y se aplica a las imágenes base de todas las
+particiones. `recipe assess` imprime esta aritmética como estimación antes de escribir nada, y
+`recipe operations` marca un parámetro que una operación nunca lee como "no effect on this
+operation": `hflip` lleva el parámetro compartido `amount`, pero lo ignora, y de todos modos se
+aplica a cada variante.
 
-`recipe replay PATH` [replays](preprocessing.md#determinism-and-its-scope) El informe de una exportación:
-`PATH` es el `visionset-export-report.json` una exportación escribió, o el directorio que lo aguanta.
- Abre no workspace. Cada plan el informe grabó está derivado otra vez de la receta propia del informe
-y comparado, entonces el codec y motor que escribió la exportación está comparada con el instalado
-unos. El resultado es `match`, `environment_differs` (los mismos sorteos, bajo otra Almohada o
-motor, listado), `mismatch` (los planes o la receta hash discrepa, listado) o `unrecorded` (un
-informe de antes de que los planes estuvieron grabados, o una exportación sin una receta).  Sale 1 en
-`mismatch` sólo. Un informe de un más nuevo VisionSet está rechazado con
-`EXPORT_REPORT_VERSION_UNSUPPORTED` y una archivo que no es un informe con
-`EXPORT_REPORT_UNREADABLE`, ambos en salida 1. `--json` Huellas `visionset.wire.export_replay`, el
-documento el `replay_export_report` regresos de herramienta.
+`recipe replay PATH` [reproduce](preprocessing.md#determinism-and-its-scope) el reporte de una
+exportación: `PATH` es el `visionset-export-report.json` que escribió una exportación, o el
+directorio que lo contiene. No abre ningún workspace. Cada plan que registró el reporte se deriva de
+nuevo a partir de la receta del propio reporte y se compara, y luego el códec y los drivers que
+escribieron la exportación se comparan con los instalados. El resultado es `match`,
+`environment_differs` (los mismos sorteos, con otro Pillow o driver, que se listan), `mismatch` (los
+planes o el hash de la receta no coinciden, y se listan) o `unrecorded` (un reporte anterior a que
+se registraran los planes, o una exportación sin receta). Sale con 1 solo en caso de `mismatch`. Un
+reporte de un VisionSet más nuevo se rechaza con `EXPORT_REPORT_VERSION_UNSUPPORTED`, y un archivo
+que no es un reporte con `EXPORT_REPORT_UNREADABLE`, ambos con salida 1. `--json` imprime
+`visionset.wire.export_replay`, el documento que devuelve la herramienta `replay_export_report`.
 
 ### `visionset backfill-thumbnails`
 
-`--project P` → `IngestService.backfill_thumbnails`. Renders Los preestrenos de ventajas que tiene ninguno -
-un preestreno es un cache, no una identidad, así que una ventaja cuyos bytes  no render mantiene un null uno y
-está informado aquí más que haber fallado su ingest. Idempotente. Encima DESCANSAR el mismo pase es un
-trabajo de fondo , `POST /projects/{id}/thumbnail-backfill-jobs`, cuyo `result` es este informe. Ve
+`--project P` → `IngestService.backfill_thumbnails`. Renderiza las vistas previas de los activos que
+no tienen ninguna: una vista previa es una caché, no una identidad, así que un activo cuyos bytes no
+se pueden renderizar conserva una nula y se reporta aquí, en lugar de haber hecho fallar su ingesta.
+Es idempotente. Por REST, la misma pasada es una tarea en segundo plano,
+`POST /projects/{id}/thumbnail-backfill-jobs`, cuyo `result` es este reporte. Consulta
 [ingest.md](ingest.md#the-backfill).
 
 ## `visionset workspace`
 
-Reculando arriba, verificando, restaurando, comprobando y recuperando un entero workspace. Ninguno de ellos lo
-abre, así que ninguno lo emigra, y `backup`, `verify` y `check` encontrar el workspace la manera cada orden
-(`--workspace`, entonces `$VISIONSET_WORKSPACE`, entonces el paseo arriba del directorio laborable).
+Respaldar, verificar, restaurar, comprobar y recuperar un workspace completo. Ninguno de estos
+comandos lo abre, así que ninguno lo migra, y `backup`, `verify` y `check` encuentran el workspace
+como lo hace todo comando (`--workspace`, luego `$VISIONSET_WORKSPACE`, luego el recorrido hacia
+arriba desde el directorio de trabajo).
 
-| Salida | de | Huellas de la orden |
+| Comando | Imprime | Salida |
 | --- | --- | --- |
-| `workspace backup DEST` | el directorio de copia de seguridad en stdout; `--json` el resumen (`path`, `format_version`, `visionset_version`, `created_at`, `files`, `bytes`) | 0, o 1 con `BACKUP_DESTINATION_REFUSED` cuándo `DEST` aguanta cualquier cosa o es dentro del workspace |
-| `workspace verify [PATH]` | hallazgos en stderr; `--json` el informe (`subject`, `ok`, `format_version`, `files_checked`, `missing`, `mismatched`, `unexpected`, `database`) | 0 cuando todo empareja, 1 cuando cualquier cosa  no - la respuesta es el código de salida , en cuanto a `release verify` |
-| `workspace restore BACKUP DEST` | el restauró workspace en stdout; `--json` el resumen (`path`, `format_version`, `files`, `bytes`, `migrates_on_open`) | 0, o 1 con `RESTORE_DESTINATION_REFUSED`, `BACKUP_VERIFICATION_FAILED` o `WORKSPACE_FORMAT_TOO_NEW` |
-| `workspace check [PATH]` | si esta build lo abre, en stderr; `--json` el informe (`path`, `outcome`, `opens`, `format_version`, `latest_format_version`, `differences`, `repairs`, `blockers`, `refusal`) | 0 cuándo el `outcome` es `current` o `upgradable`, 1 cuándo  es `recoverable` o `refused` |
-| `workspace recover SOURCE DEST` | el recuperó workspace en stdout; `--json` el resumen (`path`, `source_format_version`, `format_version`, `repairs`, `files`, `bytes`) | 0, o 1 con `WORKSPACE_SCHEMA_MISMATCH` cuándo no puede reparar una diferencia, o cuándo un ido a la deriva schema viene con otra falta, como un malformed workspace id, `WORKSPACE_RECOVERY_NOT_NEEDED` cuándo `SOURCE` abre tan  es, `RESTORE_DESTINATION_REFUSED`, o la negativa sus marcadores o un desaparecidos o averiados blob da |
+| `workspace backup DEST` | el directorio del respaldo en stdout; con `--json`, el resumen (`path`, `format_version`, `visionset_version`, `created_at`, `files`, `bytes`) | 0, o 1 con `BACKUP_DESTINATION_REFUSED` cuando `DEST` contiene algo o está dentro del workspace |
+| `workspace verify [PATH]` | los hallazgos en stderr; con `--json`, el reporte (`subject`, `ok`, `format_version`, `files_checked`, `missing`, `mismatched`, `unexpected`, `database`) | 0 cuando todo coincide, **1 cuando algo no coincide**: la respuesta es el código de salida, como en `release verify` |
+| `workspace restore BACKUP DEST` | el workspace restaurado en stdout; con `--json`, el resumen (`path`, `format_version`, `files`, `bytes`, `migrates_on_open`) | 0, o 1 con `RESTORE_DESTINATION_REFUSED`, `BACKUP_VERIFICATION_FAILED` o `WORKSPACE_FORMAT_TOO_NEW` |
+| `workspace check [PATH]` | si esta compilación lo abre, en stderr; con `--json`, el reporte (`path`, `outcome`, `opens`, `format_version`, `latest_format_version`, `differences`, `repairs`, `blockers`, `refusal`) | 0 cuando el `outcome` es `current` o `upgradable`, **1 cuando es `recoverable` o `refused`** |
+| `workspace recover SOURCE DEST` | el workspace recuperado en stdout; con `--json`, el resumen (`path`, `source_format_version`, `format_version`, `repairs`, `files`, `bytes`) | 0, o 1 con `WORKSPACE_SCHEMA_MISMATCH` cuando no puede reparar una diferencia, o cuando un esquema desviado viene con otra falla, como un ID de workspace mal formado, `WORKSPACE_RECOVERY_NOT_NEEDED` cuando `SOURCE` se abre tal como está, `RESTORE_DESTINATION_REFUSED`, o el rechazo que den sus marcadores o un blob ausente o dañado |
 
-`backup` Es seguro junto a un servidor de correr. `verify` Toma una copia de seguridad o un workspace, y defaults al
- workspace. `restore` Escribe sólo a un directorio que no existe o es vacío, así que  puede
-nunca overwrite un workspace: restaura junto a él, entonces intercambio. `check` Nunca escribe el workspace, y
-`recover` nunca escribe su fuente:  repara un fue a la deriva schema en un directorio nuevo, dentro de los límites
-en [recuperación.md](recovery.md#a-workspace-whose-schema-drifted). Qué está reculado arriba y dejó fuera, y
-la copia de seguridad `open` apechuga con su propio antes de una migración, es en
+`backup` es seguro junto a un servidor en ejecución. `verify` recibe un respaldo o un workspace, y
+por defecto toma el workspace. `restore` escribe solo en un directorio que no existe o está vacío,
+así que nunca puede sobrescribir un workspace: restaura al lado y luego intercambia. `check` nunca
+escribe en el workspace, y `recover` nunca escribe en su origen: repara un esquema desviado en un
+directorio nuevo, dentro de los límites de
+[recovery.md](recovery.md#a-workspace-whose-schema-drifted). Qué se respalda y qué se deja fuera, y
+el respaldo que `open` hace por su cuenta antes de una migración, están en
 [workspaces.md](workspaces.md#backup-verify-and-restore).
 
 ```bash
@@ -1273,208 +1400,225 @@ visionset workspace restore /mnt/backups/road-signs-2026-11-29 ./road-signs-rest
 
 ## `visionset token`
 
-Emitiendo, listando y revocando por-workspace API tokens. Cubierto en que incluye lleno por qué sólo un
-digerir está almacenado, y por qué revocation no libera el nombre - en [auth.md](auth.md#at-a-terminal).
+Emitir, listar y revocar tokens de API por workspace. Se explica por completo (incluido por qué solo
+se guarda un digest, y por qué revocar no libera el nombre) en [auth.md](auth.md#at-a-terminal).
 
 ## `visionset inference`
 
-Configurando donde un modelo puede ser pedido para pronosticar, y fetching los pesos unos nombres de
-conexión locales. `download` Es la orden única en este producto que descargas un modelo, y  descarga
-uno sólo porque  lo pediste a - nada más aquí logra una red, y creando una
-conexión escribe una fila.  Bloquea, porque no hay ningún trabajador en un terminal de entregar la obra a,
-y  necesita la inferencia runtime que `visionset` instala por default; en una máquina que
-no puede correr uno  coges el runtime está escrito negativa antes de que cualquier cosa es fetched.
-`providers` También imprime esta máquina  runtime perfil en stderr y un RUNTIME columna por modelo
-curated (`ok` o el código de negativa una carrera local cogería); `--json` lleva igual bajo `runtime`.
+Configurar dónde se le puede pedir a un modelo que prediga, y obtener los pesos que nombra una
+conexión local. **`download` es el único comando de este producto que descarga un modelo, y descarga
+uno solo porque se lo pediste**: nada más aquí accede a una red, y crear una conexión escribe una
+fila. Es bloqueante, porque en una terminal no hay un worker a quien pasarle el trabajo, y necesita
+el runtime de inferencia que `visionset` instala por defecto; en una máquina que no puede ejecutarlo
+recibes el rechazo tipificado del runtime antes de que se descargue nada.
+`providers` además imprime el perfil del runtime de esta máquina en stderr y una columna RUNTIME por
+modelo curado (`ok` o el código de rechazo que obtendría una ejecución local); `--json` lleva
+lo mismo bajo `runtime`.
 
-Dos órdenes junto a él leído más que fetch. `size` Dice lo que una descarga costaría antes de que
-cualquiera lo apalabra, del hub  listado de archivo propia, y es el manda en este grupo que
-abre no workspace —  pide sobre un modelo publicado más que una fila configurada.
-`check-integrity` re-Lee un `ready` los pesos de la conexión en llenos y compara cada cual digiere
-contra el publicado uno grabado en descarga, el cual es la cuestión  `download` no puede contestar: una archivo ya en el
-cache está regresado unread, así que un truncado o pudrió la copia pasa el completeness control para siempre.
- Saca nada del compartido cache; averió las archivos están reemplazadas sólo por
-`download --repair` ([Reparando averiados files](inference.md#repairing-damaged-files)).
-Su `--json` es `{connection_id, files_checked, bytes_read}`, el mismo documento el MCP respuestas
-de herramienta y el REST récords de trabajo de fondo como su `result`.
-`delete --json` Huellas `{"deleted": <the connection as it was>}`, como `delete_inference_connection` , y
-no pide: sin `--yes`  está rechazado con `CONFIRMATION_REQUIRED` y saca nada, y una conexión
-desconocida lleva `INFERENCE_CONNECTION_NOT_FOUND`.
+Dos comandos a su lado leen en lugar de descargar. `size` dice cuánto costaría una descarga antes de
+que alguien la acepte, a partir del listado de archivos del propio hub, y es el único comando de este
+grupo que no abre ningún workspace: pregunta por un modelo publicado y no por una fila configurada.
+`check-integrity` vuelve a leer por completo los pesos de una conexión `ready` y compara cada digest
+con el publicado que se registró al descargar, que es la pregunta que `download` no puede responder:
+un archivo que ya está en la caché se devuelve sin leerlo, así que una copia truncada o corrupta pasa
+la comprobación de completitud para siempre.
+No elimina nada de la caché compartida; los archivos dañados solo los reemplaza
+`download --repair` ([Reparar archivos dañados](inference.md#repairing-damaged-files)).
+Su `--json` es `{connection_id, files_checked, bytes_read}`, el mismo documento que responde la
+herramienta MCP y que la tarea en segundo plano de REST registra como su `result`.
+`delete --json` imprime `{"deleted": <the connection as it was>}`, igual que
+`delete_inference_connection`, y no pregunta: sin `--yes` se rechaza con `CONFIRMATION_REQUIRED` y no
+elimina nada, y una conexión desconocida lleva `INFERENCE_CONNECTION_NOT_FOUND`.
 
-`test-endpoint` Pide un `http` conexión  endpoint qué  contesta — uno pide al URL los
-nombres de conexión — y graba lo que el endpoint declarado en la fila.  Imprime la familia
-grabada: el nombre de capacidad, o para un endpoint aquello declaró ofertas su ortografía canónica,
-como `detect/text_detect:bbox;segment/text_detect:polygon`; `--json` huellas la conexión,
-con las ofertas bajo `offers`. Una conexión local está rechazada:  hay no endpoint para pedir.
+`test-endpoint` le pregunta al endpoint de una conexión `http` qué responde (una solicitud a la URL
+que nombra la conexión) y registra en la fila lo que declaró el endpoint. Imprime la familia
+registrada: el nombre de la capacidad, o, para un endpoint que declaró ofertas, su notación canónica,
+como `detect/text_detect:bbox;segment/text_detect:polygon`; `--json` imprime la conexión, con las
+ofertas bajo `offers`. Una conexión local se rechaza: no hay endpoint al que preguntar.
 
-`plan BATCH_ID CONNECTION` Huellas el plan un `batch pre-label` con el mismo `--geometry`,
-`--task` y `--prompt` carreras debajo, y corre ningún modelo. `propose JOB_ID ASSET_ID CONNECTION [--class-geometry CLASS=SHAPE[,SHAPE]]...` Pide
-el modelo aproximadamente una ventaja e imprime qué  escribiría - clase, la label propia del modelo,
-confianza y forma, geometría en los píxeles nativos de la ventaja - y escribe nada. Su `--json`
-el documento es lo que  `accept FILE` (o `-` para stdin) lee atrás: cada propuesta en él, o sólo el
-`--only` ids, almacenado en uno escribe o en absoluto. Sin `--reviewed`  aterrizan en un untouched
-ventaja como `pre_labeled`, como pre-etiquetar corrido les escribe; `--reviewed` dice una persona miraba, y
-la ventaja aterriza `annotated`. Una label almacenada nunca es reemplazó. Una propuesta editada está rechazada con
-`PROPOSAL_MISMATCH`, uno hecho contra píxeles, un schema alfiler o una revisión de modelo aquello desde entonces ha
-cambiado con `PROPOSAL_STALE`, y aceptando el mismo documento dos veces lo almacena una vez - mientras
-las label son todavía almacenó; ve [proponiendo antes de writing](batches.md#proposing-before-writing)
-para los bordes. `--reviewed` Es para la persona quién miraba, nunca para un guión que obra en su propio.
+`plan BATCH_ID CONNECTION` imprime el plan con el que se ejecuta un `batch pre-label` con los mismos
+`--geometry`, `--task` y `--prompt`, y no ejecuta ningún modelo.
+`propose JOB_ID ASSET_ID CONNECTION [--class-geometry CLASS=SHAPE[,SHAPE]]...` le pregunta al modelo
+por un activo e imprime lo que escribiría (clase, la etiqueta propia del modelo, confianza y forma,
+geometría en los píxeles nativos del activo), y **no escribe nada**. Su documento de `--json` es lo
+que `accept FILE` (o `-` para stdin) vuelve a leer: todas las propuestas que contiene, o solo los ID
+de `--only`, guardadas en una sola escritura o ninguna. Sin `--reviewed`, sobre un activo sin tocar
+quedan como `pre_labeled`, como las escribe una ejecución de preetiquetado; `--reviewed` dice que una
+persona las miró, y el activo queda `annotated`. Una etiqueta guardada nunca se reemplaza. Una
+propuesta editada se rechaza con `PROPOSAL_MISMATCH`, una hecha contra píxeles, una versión fijada
+del esquema o una revisión del modelo que han cambiado desde entonces con `PROPOSAL_STALE`, y aceptar
+el mismo documento dos veces lo guarda una vez, mientras las etiquetas sigan guardadas; consulta
+[proponer antes de escribir](batches.md#proposing-before-writing) para ver los casos límite.
+`--reviewed` es para la persona que miró, nunca para un script que actúa por su cuenta.
 
-Cubierto en lleno, incluyendo las dos clases, donde la tierra de pesos y por qué eliminando una conexión
-nunca toca una anotación  provenance, en [inferencia.md](inference-model-reference.md#at-a-terminal).
+Se explica por completo, incluidos los dos tipos, dónde quedan los pesos y por qué eliminar una
+conexión nunca toca la procedencia de una anotación, en
+[inference.md](inference-model-reference.md#at-a-terminal).
 
-### Descubrimiento de aparato
+### Detección de dispositivos
 
-`visionset inference providers` Nunca importa linterna, tan los aparatos leen `not probed`. Con
-`--probe-devices` (con o sin `--json`)  importa linterna y enumera aparatos, cargando ningún
-modelo, descargando nada y abriendo ningún workspace.  Imprime un `Detected devices` lista como
-`cuda  (index 0; also cuda:0; NVIDIA GeForce RTX 4070; GPU-<uuid>; 11.6 GiB)`; el ids es
-`cpu`, `cuda` (el mismo tan `cuda:0`), `cuda:N` y `mps`. Cuándo `CUDA_VISIBLE_DEVICES` está puesto los
-índices son lógicos; el partido físico GPUs por UUID con `nvidia-smi -L`.
+`visionset inference providers` nunca importa torch, así que los dispositivos aparecen como
+`not probed`. Con `--probe-devices` (con o sin `--json`) importa torch y enumera los dispositivos,
+sin cargar ningún modelo, descargar nada ni abrir ningún workspace. Imprime una lista
+`Detected devices` como
+`cuda  (index 0; also cuda:0; NVIDIA GeForce RTX 4070; GPU-<uuid>; 11.6 GiB)`; los ID son
+`cpu`, `cuda` (lo mismo que `cuda:0`), `cuda:N` y `mps`. Cuando `CUDA_VISIBLE_DEVICES` está
+definida, los índices son lógicos; identifica las GPU físicas por UUID con `nvidia-smi -L`.
 
 ```bash
 visionset inference providers --probe-devices
 visionset inference create gpu-sam --type local --model ID --revision REV --device cuda:1 --precision fp16
 ```
 
-En JSON la sonda es el aditivo `runtime.device_probe`: `status`, `cuda_visible_devices` y
-`devices` (`id`, `kind`, `index`, `name`, `memory_bytes`, `uuid`). `status` Es
-`not_probed` (el default, y siempre para REST y MCP, el cual nunca sonda en su propio),
-`probed`, `no_accelerator` (único `cpu`), `runtime_not_installed`, `unsupported_platform` o
-`probe_failed` (la linterna falló para importar o la motor falló; `runtime.devices` es entonces null).
+En JSON, el sondeo es el campo aditivo `runtime.device_probe`: `status`, `cuda_visible_devices` y
+`devices` (`id`, `kind`, `index`, `name`, `memory_bytes`, `uuid`). `status` es
+`not_probed` (el valor por defecto, y siempre para REST y MCP, que nunca sondean por su cuenta),
+`probed`, `no_accelerator` (solo `cpu`), `runtime_not_installed`, `unsupported_platform` o
+`probe_failed` (torch no se pudo importar o el driver falló; `runtime.devices` es entonces null).
 
-Un aparato detectado no es modelo readiness: admisión, por-aparato de modelo y límites de precisión y
-el no-silenciosos-CPU-fallback la regla es sin cambios, y un visible CPU nunca permite un modelo cuya
-póliza necesita un acelerador.
+Un dispositivo detectado no significa que un modelo esté listo: la admisión, los límites de
+dispositivo y precisión por modelo y la regla de no recurrir silenciosamente a la CPU no cambian, y
+una CPU visible nunca habilita un modelo cuya política necesita un acelerador.
 
 ## `visionset settings`
 
-Qué este proceso está configurado con: el VisionSet versión, el MLflow siguiendo estado y los valores del ejecutor
-de trabajo junto a su defaults. Leído-único,  abre no workspace, y `--json` huellas el mismo
- documento como `GET /settings` y el `get_workspace_settings` MCP herramienta.  Informa el
-entorno las carreras de orden en: siguiendo es lo que las carreras propias de esta orden utilizarían, y los
-valores de ejecutor son lo que  `visionset server` empezaría con del mismo entorno. Ningún secreto
-está imprimido - ver [experimento tracking](tracking.md#reading-the-status).
+Con qué está configurado este proceso: la versión de VisionSet, el estado del seguimiento con MLflow
+y los valores del ejecutor de tareas en segundo plano junto a sus valores por defecto. Es de solo
+lectura, no abre ningún workspace, y `--json` imprime el mismo documento que `GET /settings` y la
+herramienta MCP `get_workspace_settings`. Reporta el entorno en el que se ejecuta el comando: el
+seguimiento es el que usarían las ejecuciones propias de este comando, y los valores del ejecutor son
+aquellos con los que arrancaría `visionset server` desde el mismo entorno. No se imprime ningún
+secreto; consulta [seguimiento de experimentos](tracking.md#reading-the-status).
 
 ## `visionset mcp`
 
-Inicios el MCP servidor en stdio, sirviendo este workspace a un agente. Las herramientas que cubren
-el ciclo entero; [mcp.md](mcp.md) Tiene la lista, cómo para configurar un cliente, y lo que una negativa de herramienta
-parece.
+Inicia el servidor MCP sobre stdio, sirviendo este workspace a un agente. Hay herramientas que
+cubren el ciclo completo; [mcp.md](mcp.md) tiene la lista, cómo configurar un cliente y qué forma
+tiene el rechazo de una herramienta.
 
 ```
 visionset mcp [--workspace PATH]
 ```
 
-Normalmente unas huevas de cliente él más que una persona que lo corre. Como `server`,  resuelve el workspace
-con la precedencia llena y entonces declara la respuesta en `VISIONSET_WORKSPACE`, así que el servidor
- empieza no puede discrepar con él, y  abre el workspace primero de modo que `NotAWorkspace` es uno
-sentencia en salida 1 más que una negativa dentro de primera llamada de herramienta del agente.
+Normalmente lo lanza un cliente y no una persona. Igual que `server`, resuelve el workspace con la
+precedencia completa y luego **declara** la respuesta en `VISIONSET_WORKSPACE`, así que el servidor
+que inicia no puede discrepar, y primero abre el workspace para que `NotAWorkspace` sea una oración
+con salida 1 en lugar de un rechazo dentro de la primera llamada a una herramienta del agente.
 
-El objetivo está nombrado como módulo para un subprocess más que importado, para la razón `server` nombres
-uvicorn  aplicación por serie de importación - importación-linter prohíbe `visionset.cli` importador `visionset.mcp`.
-El subprocess hereda stdin y stdout, porque aquellos dos corrientes son el transporte , el cual es
-también por qué esto es el  manda aquello imprime nada en absoluto en stdout: una línea perdida corrompería
- el JSON-RPC corriente antes del primer mensaje.
+El destino se nombra como módulo para un subproceso en lugar de importarse, por la misma razón por
+la que `server` nombra la app de uvicorn mediante una cadena de importación: import-linter prohíbe
+que `visionset.cli` importe `visionset.mcp`.
+El subproceso hereda stdin y stdout, porque esos dos flujos *son* el transporte, y por eso también
+este es el único comando que no imprime **nada en absoluto** en stdout: una línea suelta corrompería
+el flujo JSON-RPC antes del primer mensaje.
 
-El subprocess carreras con `-P`, así que el directorio laborable no es en su ruta de importación. Un cliente empieza el servidor en un
-proyecto, el cual no es entrada confiada en, y un `mcp/` o `visionset/` directorio allí  otherwise ser importado en sitio del
- envase instalado. Vacío y relativo `PYTHONPATH` entradas, el cual también significa el directorio laborable, está caído
-del entorno del niño.
+El subproceso se ejecuta con `-P`, así que el directorio de trabajo no está en su ruta de
+importación. Un cliente inicia el servidor en un proyecto, que no es una entrada de confianza, y de
+otro modo un directorio `mcp/` o `visionset/` que hubiera allí se importaría en lugar del paquete
+instalado. Las entradas vacías y relativas de `PYTHONPATH`, que también se refieren al directorio de
+trabajo, se quitan del entorno del proceso hijo.
 
-## Diferencias de superficie
+## Diferencias entre interfaces
 
-Uso la comparación abajo para encontrar qué superficie ofrece una operación.
+Usa la comparación de abajo para saber qué interfaz ofrece una operación.
 
-### No en el CLI
+### No está en la CLI
 
-| Capacidad | Reachable encima |
+| Capacidad | Disponible por |
 | --- | --- |
-| Modelo-sugerido bounds | REST |
-| Ingest trabajos, importaciones de vídeo, anulacióndetrabajo de fondo, y el REST de | resumen de la casa |
+| Contornos sugeridos por un modelo | REST |
+| Tareas de ingesta, importaciones de video, cancelación de tareas en segundo plano y el resumen de inicio | REST |
 
-`background-job` Sólo lee:  lista, espectáculos (`--json` es `visionset.wire.background_job`, los campos `GET /background-jobs/{id}` respuestas) y descarga el archivo de un trabajo tenido éxito a través del mismo control de ruta como `GET /background-jobs/{id}/artifact` (`visionset.jobs.artifacts`), y anula nada (`job cancel-pre-label` parones un pre-carrera de marcaje, `sequence cancel` una secuencia propone corrida). `track proposals` Lee una carrera grabada por REST, MCP o el CLI; `track propose` récords su carrera inline como MCP  `propose_tracks` e imprime el corrido id (el `run_id` tono bajo `--json`). El CLI no expone el resto. `job mark` Progreso de movimientos y escribe ninguna label; las label están
-escritas por `annotation` y `pre-label`.
+`background-job` solo lee: lista, muestra (`--json` es `visionset.wire.background_job`, los campos que responde `GET /background-jobs/{id}`) y descarga el archivo comprimido de una tarea en segundo plano exitosa mediante la misma comprobación de ruta que `GET /background-jobs/{id}/artifact` (`visionset.jobs.artifacts`), y no cancela nada (`job cancel-pre-label` detiene una ejecución de preetiquetado, `sequence cancel` una ejecución de propuesta sobre una secuencia). `track proposals` lee una ejecución registrada por REST, MCP o la CLI; `track propose` registra su ejecución en línea como `propose_tracks` de MCP e imprime el ID de la ejecución (la clave `run_id` con `--json`). La CLI no expone el resto. `job mark` mueve el progreso y no escribe etiquetas; las etiquetas las
+escriben `annotation` y `pre-label`.
 
-### No encima REST o MCP
+### No está en REST ni en MCP
 
-`init` Y `token` (`create`, `list`, `revoke`) es CLI órdenes sólo. Resto y MCP asumir un
-workspace y, para REST, un token emitido del CLI. `workspace backup`, `verify` y `restore`
-es en el CLI y MCP y no encima REST:  leen y escribir directorios en la máquina que controles
-el workspace.
+`init` y `token` (`create`, `list`, `revoke`) son solo comandos de la CLI. REST y MCP suponen un
+workspace y, en el caso de REST, un token emitido desde la CLI. `workspace backup`, `verify` y
+`restore` están en la CLI y en MCP y no en REST: leen y escriben directorios en la máquina que
+contiene el workspace.
 
-Máquina-las operaciones locales son CLI-y-MCP-únicos por diseño, porque el REST tiene no filesystem para
-señalar en: `ingest` y `import` (un directorio en esta máquina) y `export` (un directorio
-de destino) ha sin descanso ruta que toma una ruta; `import` ha sin descanso equivalente todavía. Resto  la misma obra a través de cargó fuentes y ingest trabajos,
-y a través de un trabajo de exportación de la release cuyo archivo está descargado. `backfill-thumbnails` Toma sólo un
-proyecto, así que el REST lo tiene demasiado, como el trabajo de fondo `POST /projects/{id}/thumbnail-backfill-jobs`.
+Las operaciones locales de la máquina son solo de la CLI y MCP **por diseño**, porque REST no tiene
+un sistema de archivos al que apuntar: `ingest` e `import` (un directorio en esta máquina) y
+`export` (un directorio de destino) no tienen ninguna ruta REST que reciba una ruta de archivos;
+`import` todavía no tiene equivalente en REST. REST hace el mismo trabajo mediante fuentes cargadas y
+tareas de ingesta, y mediante una tarea de exportación de release cuyo archivo comprimido se
+descarga. `backfill-thumbnails` recibe solo un proyecto, así que REST también lo tiene, como la tarea
+en segundo plano `POST /projects/{id}/thumbnail-backfill-jobs`.
 
-### Declaró acciones sin orden
+### Acciones declaradas sin comando
 
-`--json` Los documentos llevan `allowed_actions`, el cual el kernel declara para cada superficie:
+Los documentos de `--json` llevan `allowed_actions`, que el kernel declara para todas las
+interfaces:
 
-- `batch list --json` Puede listar `repin`, `create_correction`, `edit_membership` y `delete`; cada cual
-  es una orden  (`batch repin`, `batch correct`, `batch add-assets` / `remove-assets`, `batch delete`).
-- `job` Los documentos listan `start`, `pre_label` y `complete`; todo tres es órdenes.
+- `batch list --json` puede listar `repin`, `create_correction`, `edit_membership` y `delete`; cada
+  una es un comando (`batch repin`, `batch correct`, `batch add-assets` / `remove-assets`,
+  `batch delete`).
+- Los documentos de `job` listan `start`, `pre_label` y `complete`; las tres son comandos.
 
-MCP trims `start` De un trabajo pendiente  `allowed_actions`, porque  tiene no `start_job` herramienta: el
-primero escribir inicios el trabajo - ver [mcp.md](mcp.md#actions-with-no-matching-tool).
+MCP quita `start` de las `allowed_actions` de una tarea pendiente, porque no tiene una herramienta
+`start_job`: la primera escritura inicia la tarea; consulta
+[mcp.md](mcp.md#actions-with-no-matching-tool).
 
 ### Nombres y formas
 
-`project create --json` Huellas el proyecto sólo, como el REST hace; el MCP herramienta `create_project`
-regresos `{project, dataset}`. `job next --count` (`-n`) Es MCP  `count` y REST  `n`, todo defaulting a 10. Nombres de parámetro son
-por superficie; ve [mcp.md](mcp.md#per-surface-names-and-shapes).
+`project create --json` imprime solo el proyecto, como hace REST; la herramienta MCP
+`create_project` devuelve `{project, dataset}`. `job next --count` (`-n`) es el `count` de MCP y el
+`n` de REST, todos con 10 por defecto. Los nombres de los parámetros son propios de cada interfaz;
+consulta [mcp.md](mcp.md#per-surface-names-and-shapes).
 
-## Para colaboradores
+## Para quienes contribuyen
 
-Cuatro módulos privados y uno el envase compartido lleva todo unas necesidades de orden:
+Cuatro módulos privados y un paquete compartido contienen todo lo que necesita un comando:
 
 | | |
 | --- | --- |
-| `cli/_errors.py` | Los códigos de salida y `domain_errors()` |
+| `cli/_errors.py` | los códigos de salida y `domain_errors()` |
 | `cli/_workspace.py` | `WorkspaceOption` y `opened_workspace()` |
-| `cli/_output.py` | `JsonOption`, la columna formatter, `document()`, `note()` |
-| `cli/_resolve.py` | `ProjectOption`; nombre-o-id la resolución es el kernel  `ProjectService.resolve` |
-| `visionset/wire/` | una mano-proyección escrita por recurso - compartido con el MCP superficie, el cual publica las mismas formas (ve `docs/content/mcp.md`) |
+| `cli/_output.py` | `JsonOption`, el formateador de columnas, `document()`, `note()` |
+| `cli/_resolve.py` | `ProjectOption`; la resolución por nombre o ID es `ProjectService.resolve` del kernel |
+| `visionset/wire/` | una proyección escrita a mano por recurso, **compartida con la interfaz MCP**, que publica las mismas formas (consulta `docs/content/mcp.md`) |
 
-Una orden nueva es un módulo  junto a ellos y una línea de inscripción en `cli/main.py` - grupos por
-`add_typer`, bare órdenes por `app.command("name")(fn)`, el cual es donde  están registrados más que
- en su sitio de definición porque un decorator allí importaría `main` y `main` les importa.
-La firma acaba `json_out: JsonOption = False, workspace: WorkspaceOption = None`, con
-`workspace` último. Envolver cada kernel llamada en `opened_workspace()` -  compone el abierto, el
-cercano y la negativa, y  cierra en un `finally` así que ningún `visionset.db-wal` queda rezagado.
+Un comando nuevo es un módulo junto a ellos y una línea de registro en `cli/main.py`: los grupos con
+`add_typer`, los comandos sueltos con `app.command("name")(fn)`, que es donde se registran en lugar
+de en su sitio de definición, porque un decorador allí importaría `main` y `main` los importa a ellos.
+La firma termina en `json_out: JsonOption = False, workspace: WorkspaceOption = None`, con
+`workspace` **al final**. Envuelve cada llamada al kernel en `opened_workspace()`: compone la
+apertura, el cierre y el rechazo, y cierra en un `finally` para que no quede ningún
+`visionset.db-wal`.
 
-Unos mapas de orden a exactamente una llamada de servicio, y dice tan en su docstring cuándo él  no.
-`ingest` Es el único uno aquello  no, y su módulo explica por qué.
+**Un comando corresponde exactamente a una llamada a un servicio, y lo dice en su docstring cuando
+no es así.** `ingest` es el único que no, y su módulo explica por qué.
 
-Nunca `model_dump()` un modelo de ámbito a `--json`. Escribir la proyección en `visionset/wire/`
-y añadir el par a `tests/cli/test_json_contract.py`, el cual afirma clave-para-paridad clave con el
-modelo de cable del REST. Aquella prueba puede importar ambos `visionset.wire` y `visionset.server` porque `tests/`
-es fuera del envase el contrato de independencia rige - los envases ellos tener que no. Una
-proyección añadió allí está publicado por el CLI y por MCP, el cual es por qué él es un envase de su
-propio más que un módulo privado bajo `cli/`.
+**Nunca hagas `model_dump()` de un modelo de dominio hacia `--json`.** Escribe la proyección en
+`visionset/wire/` y agrega el par a `tests/cli/test_json_contract.py`, que comprueba la paridad clave
+por clave con el modelo de la API pública de REST. Esa prueba puede importar tanto `visionset.wire`
+como `visionset.server` porque `tests/` está fuera del paquete que gobierna el contrato de
+independencia; los paquetes en sí no deben hacerlo. Una proyección agregada allí la publican la CLI
+**y** MCP, y por eso es un paquete propio en lugar de un módulo privado bajo `cli/`.
 
-Un atado el ámbito aplica con un pydantic `Field` tiene que ser mirrored en el Typer opción, o
-la negativa llega como traceback: un pydantic `ValidationError` y un bare `ValueError` no es
-`VisionSetError`s y `domain_errors()` intencionadamente no coge tampoco. `--jobs-of` Lleva
-`min=1`, y `--split` es parsed a un `SplitRecipe` dentro de un `try`.
+**Un límite que el dominio impone con un `Field` de pydantic debe replicarse en la opción de Typer**,
+o el rechazo llega como un traceback: un `ValidationError` de pydantic y un `ValueError` a secas no
+son `VisionSetError`, y `domain_errors()` deliberadamente no captura ninguno de los dos. `--jobs-of`
+lleva `min=1`, y `--split` se interpreta como un `SplitRecipe` dentro de un `try`.
 
-Las órdenes están probadas a través de `typer.testing.CliRunner` contra el reales `visionset.cli.main:app`, con
-`result.stdout` y `result.stderr` afirmados por separado.  hay no `conftest.py` anywhere en este
-repositorio; cada módulo declara su propio fixtures, incluyendo un autouse uno aquello aclara
-`VISIONSET_WORKSPACE` así que un desarrollador con él exportado coge CI  resultados. Uso
-`monkeypatch.setenv(VAR, "")` si cualquier orden los ejercicios de módulo pueden escribir `os.environ`, y
-`delenv(VAR, raising=False)` otherwise - `delenv` récords ningún deshacer cuándo la variable era ya
-ausente, así que un escrito uno filtra a cada módulo más tardío. Sólo `server` lo escribe hoy.
+Los comandos se prueban con `typer.testing.CliRunner` contra el `visionset.cli.main:app` real, con
+`result.stdout` y `result.stderr` comprobados por separado. No hay ningún `conftest.py` en ninguna
+parte de este repositorio; cada módulo declara sus propios fixtures, incluido uno autouse que limpia
+`VISIONSET_WORKSPACE` para que un desarrollador que la tenga exportada obtenga los resultados de CI.
+**Usa `monkeypatch.setenv(VAR, "")` si algún comando que ejercita el módulo puede escribir en
+`os.environ`, y `delenv(VAR, raising=False)` en caso contrario**: `delenv` no registra cómo deshacer
+cuando la variable ya estaba ausente, así que una escrita se filtra a todos los módulos posteriores.
+Hoy solo `server` la escribe.
 
-Un módulo de prueba  basename tiene que ser único a través del entero suite. Sin `__init__.py` anywhere,
-pytest importaciones un módulo de prueba bajo su bare basename, así que `tests/cli/test_batches.py` junto a
-`tests/server/test_batches.py` es un error de colección más que dos módulos - cuál es por qué el CLI
-unos son `test_<noun>_commands.py`. Privado helpers es exime: `tests/cli/_flow.py` y
-`tests/server/_flow.py` convivir porque  están importados por su ruta salpicada llena, el cual PEP 420
-namespace los envases resuelven.
+**El nombre base de un módulo de pruebas debe ser único en toda la suite.** Sin ningún `__init__.py`
+en ninguna parte, pytest importa un módulo de pruebas bajo su nombre base a secas, así que
+`tests/cli/test_batches.py` junto a `tests/server/test_batches.py` es un error de recolección y no
+dos módulos; por eso los de la CLI son `test_<noun>_commands.py`. Los helpers privados están
+exentos: `tests/cli/_flow.py` y `tests/server/_flow.py` coexisten porque se importan por su ruta
+completa con puntos, que los paquetes de espacio de nombres de PEP 420 resuelven.
 
-`tests/cli/_flow.py` Paseos el CLI hasta un dado rung por invocar el CLI, así que el ladder se es
-debajo prueba en el camino arriba. Ci carreras el completos workflow a través del instalados CLI en
+`tests/cli/_flow.py` recorre la CLI hasta un peldaño dado *invocando la CLI*, así que la propia
+escalera queda probada en el camino. CI ejecuta el flujo completo mediante la CLI instalada en
 `examples/cli_end_to_end.sh`.

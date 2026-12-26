@@ -1,15 +1,15 @@
-# Informe de calidad
+# Reporte de calidad
 
-El informe de calidad dice qué es mal, o el valor que sabe, sobre un dataset antes de que  lo publicas, sobre
-una release antes de que  entrenas encima lo, y sobre una release antes de que  exportas él para un formato o entrenador.
- Es una lectura  de controles el kernel ya marcas, no un segundo validator. Dónde una regla tiene un guardia
-duro, las llamadas de informe igual funcionan las llamadas de guardia, así que los dos no pueden discrepar. Todo
-más es labeled informe-único.
+El reporte de calidad dice qué está mal, o qué conviene saber, de un dataset antes de publicarlo, de
+una release antes de entrenar con ella y de una release antes de exportarla para un formato o
+entrenador. Es una lectura de comprobaciones que el kernel ya hace, no un segundo validador. Donde
+una regla tiene un control duro, el reporte llama a la misma función que el control, así que ambos
+no pueden discrepar. Todo lo demás se marca como solo de reporte.
 
-El informe nunca cambia dato y nunca fija cualquier cosa. No añade ninguna negativa de su propio: residuos editoriales
-exactamente lo que sus residuos de guardias, y el informe te dices por adelantado.
-Un `remedy` es consejo: el fijar está hecho dónde las vidas de obra (anotando, completando o promoviendo
-lotes, editando dataset afiliación, publicando un schema), a través del CLI, REST, MCP o el navegador.
+El reporte nunca cambia datos ni corrige nada. No añade ningún rechazo propio: publicar rechaza
+exactamente lo que rechazan sus controles, y el reporte te lo avisa de antemano. Un `remedy` es un
+consejo: la corrección se hace donde está el trabajo (anotar, completar o promover lotes, editar la
+membresía del dataset, publicar un esquema), por la CLI, REST, MCP o el navegador.
 
 ```python
 from visionset.kernel.services import QualityService
@@ -22,210 +22,219 @@ quality.assess_release(release.id, exporter=exporter, target=target)  # scope "t
 
 ## Alcances
 
-| Jueces | de alcance | Lee |
+| Alcance | Juzga | Lee |
 | --- | --- | --- |
-| `draft` | Un dataset  tronco vivo, el puesto un publica congelaría. | Metadata Sólo. Un blob está comprobado para presencia, nunca descodificado o hashed. |
-| `release` | Una release publicada y su congelado manifiesta. | El manifestar y, como [`verify`](releases.md#verification) , cada blob  nombra. |
-| `target` | Un plus de release un formato de exportación u objetivo de entrenador. | Todo `release` lee, más las filas [`check_export`](releases.md#what-a-format-can-carry-and-what-this-release-actually-holds) regresos. |
+| `draft` | El trunk vivo de un dataset, el conjunto que una publicación congelaría. | Solo metadatos. De un blob se comprueba que exista; nunca se decodifica ni se calcula su hash. |
+| `release` | Una release publicada y su manifiesto congelado. | El manifiesto y, como hace [`verify`](releases.md#verification), cada blob que nombra. |
+| `target` | Una release más un formato de exportación o destino de entrenador. | Todo lo que lee `release`, más las filas que devuelve [`check_export`](releases.md#what-a-format-can-carry-and-what-this-release-actually-holds). |
 
-Un asunto  propio `scope` es donde  estuvo encontrado. El informe  `scope` es qué estuvo pedido.
+El `scope` de un problema es donde se encontró. El `scope` del reporte es lo que se pidió.
 
 ## Severidad
 
-| Significado | de severidad |
+| Severidad | Significado |
 | --- | --- |
-| `blocking` | Un publicar o la exportación está rechazada hoy, o fallaría o salida de producto que no puede ser confiado en, hasta que esto está tratado. |
-| `warning` | Una cobertura sabida, metadata o exportación-problema de pérdida. Nada rechaza encima lo, o rechazando toma una bandera de consentimiento. |
-| `info` | Un valor de hecho que sabe, nunca un defecto. |
+| `blocking` | Hoy se rechaza una publicación o exportación, o fallaría o produciría una salida no confiable, hasta que esto se resuelva. |
+| `warning` | Un problema conocido de cobertura, metadatos o pérdida al exportar. Nada lo rechaza, o el rechazo se levanta con una opción de consentimiento. |
+| `info` | Un dato que conviene saber, nunca un defecto. |
 
-## Qué un asunto lleva
+## Qué contiene un problema
 
-| Significado | de campo |
+| Campo | Significado |
 | --- | --- |
-| `code` | Un estable `UPPER_SNAKE` nombre. El vocabulario es abierto: un cliente tolera un código una build más tardía añade. |
-| `severity`, `scope` | Tan encima. |
-| `message`, `remedy` | Qué estuvo encontrado, y lo que una persona hace aproximadamente lo. |
-| `count` | Cuántas cosas el asunto es aproximadamente. La unidad depende en el código: ventajas, anotaciones, clases. |
-| `evidence`, `evidence_total` | Como máximo 20 ordenó ids (ventaja ids, nombres de clase, contenido hashes, `class:geometry`), y cuántos  hay en todo. `truncated` Es cierto cuándo la lista está cortada. Para `UNREVIEWED_WORK` el ids provenido el subconjunto el publicar negativa él lista (como máximo 20 lotes, como máximo 20 ventajas cada), no del globalmente primer 20; `count` y `evidence_total` es el número exacto de ventajas. |
-| `guard` | El código de error del guardia duro que residuos en este asunto, o null cuándo sólo el informe dice tan. `enforced` Es `guard != null`. |
-| `consent` | La bandera que deja el guarded la acción va adelante: `allow_unreviewed` o `allow_lossy`. Concediendo  es la persona responsable   decisión. |
+| `code` | Un nombre estable en `UPPER_SNAKE`. El vocabulario es abierto: un cliente tolera un código que añada una versión posterior. |
+| `severity`, `scope` | Como arriba. |
+| `message`, `remedy` | Qué se encontró y qué hace una persona al respecto. |
+| `count` | De cuántas cosas trata el problema. La unidad depende del código: activos, anotaciones, clases. |
+| `evidence`, `evidence_total` | A lo sumo 20 ID ordenados (ID de activos, nombres de clase, hashes de contenido, `class:geometry`) y cuántos hay en total. `truncated` es true cuando la lista se corta. En `UNREVIEWED_WORK` los ID salen del subconjunto que lista el propio rechazo de publicación (a lo sumo 20 lotes, a lo sumo 20 activos cada uno), no de los primeros 20 globales; `count` y `evidence_total` son el número exacto de activos. |
+| `guard` | El código de error del control duro que rechaza por este problema, o null cuando solo lo dice el reporte. `enforced` es `guard != null`. |
+| `consent` | La opción que permite que la acción controlada siga adelante: `allow_unreviewed` o `allow_lossy`. Concederla es decisión de la persona responsable. |
 
-El informe él lleva `version` (actualmente 1), `scope`, `subject_id` (el dataset es o release
-id), `format` y `target` para un `target` informe, `assets`, `issues`, `counts` por severidad,
-`class_counts`, `truncated` y `limits`. No lleva ningún tiempo. Los asuntos están ordenados por severidad, entonces
-código, entonces evidencia, tan igual workspace el estado da bytes iguales (un informe de release también lee récords de lote actual, ve [below](#negative-samples-are-valid)), e insertando los miembros en otro orden da
-el mismo informe. Añadiendo un código no cambia `version`; sacando, rebautizando o re-significado uno hace.
+El reporte contiene `version` (actualmente 1), `scope`, `subject_id` (el ID del dataset o de la
+release), `format` y `target` en un reporte `target`, `assets`, `issues`, `counts` por severidad,
+`class_counts`, `truncated` y `limits`. No lleva hora. Los problemas se ordenan por severidad, luego
+código y luego evidencia, así que un mismo estado del workspace da los mismos bytes (un reporte de
+release también lee los registros actuales de lotes, consulta [más abajo](#negative-samples-are-valid)), e insertar los miembros en otro orden da el mismo reporte.
+Añadir un código no cambia `version`; eliminar, renombrar o cambiar el significado de uno sí.
 
-## Quién posee cada control
+## Quién es responsable de cada comprobación
 
-Un dueño por código. Unos residuos de guardia duros por él; informe-único significa este informe es el sitio
-único  el hallazgo está hecho, y nada rechaza encima lo.
+Un responsable por código. Un *control duro* rechaza por sí mismo; *solo de reporte* significa que
+este reporte es el único lugar donde se hace el hallazgo, y nada rechaza por él.
 
-| Severidad | de código | Encontrada en | Aplicado por | Fuente del veredicto |
+| Código | Severidad | Se halla en | Lo impone | Origen del veredicto |
 | --- | --- | --- | --- | --- |
-| `DATASET_EMPTY` | borrador | bloqueador | `EMPTY_RELEASE` encima publicar | el tronco es vacío |
-| `SCHEMA_MISSING` | borrador | bloqueador | `SCHEMA_NOT_FOUND` encima publicar | el proyecto tiene no schema |
-| `ANNOTATION_SCHEMA_VIOLATION` | borrador | bloqueador | `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA` encima publicar | la función publica llamadas para juzgar label contra el activos schema; la evidencia es la clase  nombra |
-| `MEMBER_EMPTIED_UNDER_OPEN_WORK` | borrador | bloqueador | `RELEASE_HAS_DELETED_LABELS` encima publicar, ningún consentimiento | la función publica llamadas; regla misma. Ninguno impulsos de consentimiento él: llegada el lote, label las ventajas otra vez, o sacarles del dataset. La evidencia es ventaja  ids; el lote abierto ids es en el publicar negativa  `detail` |
-| `UNREVIEWED_WORK` | borrador | bloqueador | `RELEASE_HAS_UNREVIEWED_WORK` encima publicar, consentimiento `allow_unreviewed` | la función publica llamadas; regla misma, tapón mismo, y  deja fuera obra en un miembro que `MEMBER_EMPTIED_UNDER_OPEN_WORK` informes. El remedio es para completar o corregir los lotes abiertos (o re-label o sacar las ventajas). La evidencia es ventaja  ids; el lote abierto ids es en el publicar negativa  `detail`, no en el informe |
-| `CALIBRATION_MISSING`, `CALIBRATION_RESOLUTION_MISMATCH` | borrador | bloqueador | los mismos códigos encima publican | construir el fondo bloqueado |
-| `MEDIA_MISSING` | borrador | bloqueador, informe | de release-borrador | único: el blob es ausente. Emisión: `verify`  `missing` |
-| `MEDIA_CORRUPT` | informe | de | release bloqueadora-único | `verify`  `corrupt` |
-| `MANIFEST_ALTERED` | informe | de | release bloqueadora-único | `verify`  `manifest_intact`; informado sólo, desde un alterado manifiesta no es el valor que anda |
-| `RELEASE_CACHE_MISMATCH` | informe | de | release del aviso-único | `verify`  `cache_mismatches`; un defecto en la build, no averiar |
-| `UNLABELED_ASSET` | borrador | de aviso, informe | de release-único | ver [below](#negative-samples-are-valid) |
-| `NO_ANNOTATIONS` | borrador | de aviso, informe | de release-único | ninguna ventaja lleva una anotación |
-| `CLASS_WITHOUT_EXAMPLES` | borrador | de aviso, informe | de release-único | un schema clase sin anotación, una vez algunos otra clase tiene cualquiera. Un borrador utiliza el proyecto  activo schema; una release utiliza las clases su manifestar congeló |
-| `DUPLICATE_CONTENT` | Borrador | de aviso, informe | de release-bytes | idénticos únicos debajo más de una ventaja; la evidencia es el contenido  hash |
-| `ASSET_SIZE_MISSING` | borrador | de aviso, informe | de release-único | una imagen sin cota o ancho grabados |
-| `EXPORT_CLASS_DROPPED` | objetivo | de aviso | `LOSSY_EXPORT_NOT_CONSENTED`, consentimiento `allow_lossy` | las filas de compatibilidad de la exportación con estado `dropped`; la evidencia es `class:geometry` |
-| `EXPORT_CLASS_DEGRADED` | objetivo | de aviso | `LOSSY_EXPORT_NOT_CONSENTED`, consentimiento `allow_lossy` | las filas con estado `degraded` |
-| `EXPORT_MODALITY_DROPPED` | objetivo | de aviso | `LOSSY_EXPORT_NOT_CONSENTED`, consentimiento `allow_lossy` | ventajas de una modalidad el formato no puede escribir |
-| `EXPORT_ASSETS_UNTAGGED` | informe | de | objetivo del aviso-ventajas | únicas un formatodeetiqueta sola recibe sin una etiqueta |
-| `SPLIT_TOO_FEW_UNITS`, `SPLIT_EMPTY_FOLD`, `SPLIT_NO_GROUP_LABELS`, `SPLIT_PARTIAL_GROUP_LABELS`, `SPLIT_LABELS_BRIDGED`, `SPLIT_DUPLICATES_MERGED`, `SPLIT_CLASS_MISSING_FROM_FOLD`, `SPLIT_NO_SEQUENCES`, `SPLIT_UNSEQUENCED_ASSETS`, `SPLIT_BLOCKS_BRIDGED`, `SPLIT_SEQUENCE_BOUNDARIES` | informe | de | release del aviso-único | el [partido report](releases.md#what-the-cut-came-to)  avisos, un asunto por código: `count` es cuántos avisos lo llevaron, `message` une el suyo, y `SPLIT_EMPTY_FOLD` listas el pliegue vacío nombra tan evidencia. `SPLIT_TOO_FEW_UNITS`, `SPLIT_PARTIAL_GROUP_LABELS`, `SPLIT_NO_SEQUENCES`, `SPLIT_UNSEQUENCED_ASSETS` y `SPLIT_SEQUENCE_BOUNDARIES` llevar su remedio propio; la acción de resto un |
-| `SPLIT_NOT_DEFINED` | info | informe | de release-único | la release estuvo publicada sin una receta de ruptura |
+| `DATASET_EMPTY` | blocking | draft | `EMPTY_RELEASE` al publicar | el trunk está vacío |
+| `SCHEMA_MISSING` | blocking | draft | `SCHEMA_NOT_FOUND` al publicar | el proyecto no tiene esquema |
+| `ANNOTATION_SCHEMA_VIOLATION` | blocking | draft | `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA` al publicar | la función que la publicación llama para juzgar las etiquetas contra el esquema activo; la evidencia son los nombres de clase |
+| `MEMBER_EMPTIED_UNDER_OPEN_WORK` | blocking | draft | `RELEASE_HAS_DELETED_LABELS` al publicar, sin consentimiento | la función que llama la publicación; la misma regla. Ningún consentimiento lo levanta: termina el lote, vuelve a etiquetar los activos o quítalos del dataset. La evidencia son ID de activos; los ID de los lotes abiertos están en el `detail` del rechazo de publicación |
+| `UNREVIEWED_WORK` | blocking | draft | `RELEASE_HAS_UNREVIEWED_WORK` al publicar, consentimiento `allow_unreviewed` | la función que llama la publicación; la misma regla, el mismo límite, y omite el trabajo sobre un miembro que reporta `MEMBER_EMPTIED_UNDER_OPEN_WORK`. El remedio es completar o corregir los lotes abiertos (o volver a etiquetar o quitar los activos). La evidencia son ID de activos; los ID de los lotes abiertos están en el `detail` del rechazo de publicación, no en el reporte |
+| `CALIBRATION_MISSING`, `CALIBRATION_RESOLUTION_MISMATCH` | blocking | draft | los mismos códigos al publicar | la construcción del activo congelado |
+| `MEDIA_MISSING` | blocking | draft, release | solo de reporte | draft: falta el blob. Release: el `missing` de `verify` |
+| `MEDIA_CORRUPT` | blocking | release | solo de reporte | el `corrupt` de `verify` |
+| `MANIFEST_ALTERED` | blocking | release | solo de reporte | el `manifest_intact` de `verify`; se reporta solo, pues no vale la pena recorrer un manifiesto alterado |
+| `RELEASE_CACHE_MISMATCH` | warning | release | solo de reporte | el `cache_mismatches` de `verify`; un defecto de la construcción, no un daño |
+| `UNLABELED_ASSET` | warning | draft, release | solo de reporte | consulta [más abajo](#negative-samples-are-valid) |
+| `NO_ANNOTATIONS` | warning | draft, release | solo de reporte | ningún activo tiene una anotación |
+| `CLASS_WITHOUT_EXAMPLES` | warning | draft, release | solo de reporte | una clase del esquema sin anotaciones, una vez que alguna otra clase tiene alguna. Un borrador usa el esquema activo del proyecto; una release usa las clases que congeló su manifiesto |
+| `DUPLICATE_CONTENT` | warning | draft, release | solo de reporte | bytes idénticos en más de un activo; la evidencia es el hash de contenido |
+| `ASSET_SIZE_MISSING` | warning | draft, release | solo de reporte | una imagen sin ancho o alto registrado |
+| `EXPORT_CLASS_DROPPED` | warning | target | `LOSSY_EXPORT_NOT_CONSENTED`, consentimiento `allow_lossy` | las filas de compatibilidad de exportación con estado `dropped`; la evidencia es `class:geometry` |
+| `EXPORT_CLASS_DEGRADED` | warning | target | `LOSSY_EXPORT_NOT_CONSENTED`, consentimiento `allow_lossy` | las filas con estado `degraded` |
+| `EXPORT_MODALITY_DROPPED` | warning | target | `LOSSY_EXPORT_NOT_CONSENTED`, consentimiento `allow_lossy` | activos de una modalidad que el formato no puede escribir |
+| `EXPORT_ASSETS_UNTAGGED` | warning | target | solo de reporte | activos que un formato de tag único recibe sin tag |
+| `SPLIT_TOO_FEW_UNITS`, `SPLIT_EMPTY_FOLD`, `SPLIT_NO_GROUP_LABELS`, `SPLIT_PARTIAL_GROUP_LABELS`, `SPLIT_LABELS_BRIDGED`, `SPLIT_DUPLICATES_MERGED`, `SPLIT_CLASS_MISSING_FROM_FOLD`, `SPLIT_NO_SEQUENCES`, `SPLIT_UNSEQUENCED_ASSETS`, `SPLIT_BLOCKS_BRIDGED`, `SPLIT_SEQUENCE_BOUNDARIES` | warning | release | solo de reporte | las advertencias del [reporte de partición](releases.md#what-the-cut-came-to), un problema por código: `count` es cuántas advertencias lo llevaban, `message` une las suyas y `SPLIT_EMPTY_FOLD` lista como evidencia los nombres de las particiones vacías. `SPLIT_TOO_FEW_UNITS`, `SPLIT_PARTIAL_GROUP_LABELS`, `SPLIT_NO_SEQUENCES`, `SPLIT_UNSEQUENCED_ASSETS` y `SPLIT_SEQUENCE_BOUNDARIES` tienen su propio remedio; las demás comparten uno |
+| `SPLIT_NOT_DEFINED` | info | release | solo de reporte | la release se publicó sin receta de partición |
 
-Las filas de exportación son mapped, nunca recomputed: `target` llamadas de alcance igual `check_export` una exportación
-y su llamada de diálogo del consentimiento. Una clase caída con cero anotaciones excluye nada y no es
-informado.
+Las filas de exportación se asignan, nunca se recalculan: el alcance `target` llama al mismo
+`check_export` que llaman una exportación y su diálogo de consentimiento. Una clase descartada sin
+anotaciones no excluye nada y no se reporta.
 
 ### Las muestras negativas son válidas
 
-Una ventaja de tronco sin las anotaciones no es sospechar en él. Una ventaja una persona resolvió tan `annotated`
-o `accepted` con nada dibujado es un revisado-muestra negativa vacía, y el informe nunca banderas él.
-`UNLABELED_ASSET` Es una ventaja sin anotaciones que ningún trabajo ha resuelto que manera. Ventajas un lote
-skipped nunca lograr el tronco, y sacó los miembros no son contados.
+Un activo del trunk sin anotaciones no es sospechoso en sí. Un activo que una persona resolvió como
+`annotated` o `accepted` sin nada dibujado es una muestra negativa revisada y vacía, y el reporte
+nunca lo marca. `UNLABELED_ASSET` es un activo sin anotaciones que ninguna tarea ha resuelto así.
+Los activos que un lote omitió nunca llegan al trunk, y los miembros eliminados no se cuentan.
 
-Un congelado manifiesta no graba por qué una ventaja no tiene ninguna label, así que una release está juzgada por la misma
-regla contra el lote graba el workspace controles ahora. El estado de reseña en un informe de release
-por tanto refleja récords de lote actual, no sólo la release congelada, y puede cambiar entre dos
-llamadas incluso aunque la release puede no.
+Un manifiesto congelado no registra por qué un activo no tiene etiquetas, así que una release se
+juzga con la misma regla contra los registros de lotes que el workspace contiene **ahora**. Por eso
+el estado de revisión en un reporte de release refleja los registros actuales de lotes, no solo la
+release congelada, y puede cambiar entre dos llamadas aunque la release no pueda.
 
 ### Duplicados
 
-Dentro un proyecto, los bytes idénticos son una ventaja , tan `DUPLICATE_CONTENT` fuegos sólo en datos que
-bypassed que regla, como una mano-construido o importado manifiesta.  Es exacto-hash sólo; imágenes que
-cariz igualmente con otros bytes son el separados [cercanos-duplicados report](#near-duplicates).
+Dentro de un proyecto, bytes idénticos son un solo activo, así que `DUPLICATE_CONTENT` solo se activa
+con datos que eludieron esa regla, como un manifiesto hecho a mano o importado. Es solo por hash
+exacto; las imágenes parecidas con otros bytes van en el
+[reporte de casi duplicados](#near-duplicates), aparte.
 
-## Leyéndolo
+## Cómo leerlo
 
-| Emisión | de | Borrador de la superficie u objetivo |
+| Interfaz | Borrador | Release o destino |
 | --- | --- | --- |
 | SDK | `QualityService.assess_dataset(dataset_id)` | `QualityService.assess_release(release_id, exporter=, target=)` |
-| REST | `GET /datasets/{id}/quality` | `GET /releases/{id}/quality?format=\|target=` (como máximo un) |
+| REST | `GET /datasets/{id}/quality` | `GET /releases/{id}/quality?format=\|target=` (a lo sumo uno) |
 | CLI | `visionset dataset quality -p PROJECT [--json]` | `visionset release quality TAG -p PROJECT [--format F \| --target T] [--json]` |
 | MCP | `get_quality_report(project)` | `get_quality_report(project, tag, target?, format?)` |
 
-Todo cuatro regreso las mismas cuentas, severidades y códigos para el mismo estado. Las CLI salidas 0 siempre que
-el informe estuvo producido, cualquier cosa  encontró: las cuentas son la respuesta , y un no-cero salida significa la
-orden él fallado (una release desconocida o formato, o un error de uso).
+Las cuatro devuelven los mismos conteos, severidades y códigos para el mismo estado. La CLI sale
+con 0 siempre que se produjo el reporte, haya encontrado lo que sea: la respuesta son los conteos,
+y un código de salida distinto de cero significa que falló el propio comando (una release o formato
+desconocido, o un error de uso).
 
-El navegador asoma el `draft` y `release` informes como panel de Calidad en el Dataset el raíl de
-la sección (ve [el dataset section](ui.md#the-dataset-its-releases-and-getting-the-data-out)): las
-cuentas, el mensaje de cada hallazgo, remedio y cuenta, si unos residuos de guardia encima lo, y un enlace a la
-Visión general o Clases donde el remedio está hecho. El informe de una release está leído sólo cuándo pedido, porque lo
-re-lee cada blob. El navegador tiene no `target` informe; la panel de Exportación  propio preflight lee las mismas
- filas de compatibilidad. No lista evidencia ids.
+El navegador muestra los reportes `draft` y `release` como un panel *Quality* en la barra lateral
+(rail) de la sección Dataset (consulta [la sección del
+dataset](ui.md#the-dataset-its-releases-and-getting-the-data-out)): los conteos, el mensaje, remedio
+y conteo de cada hallazgo, si un control rechaza por él y un enlace a Overview o Classes, donde se
+hace el remedio. El reporte de una release se lee solo cuando se pide, porque vuelve a leer cada
+blob. El navegador no tiene reporte `target`; la comprobación previa del panel Export lee las mismas
+filas de compatibilidad. El navegador no lista ID de evidencia.
 
 ## Señales de imagen
 
-La imagen-informe de señal mide los píxeles de cada imagen en un dataset  tronco y lista los
-pasados un umbral.  Es un separado, leído-informe único junto al informe de calidad, no separar de él:
-una señal es un hecho medido , no un defecto confirmado. Un marco oscuro de un paseo de noche o un
-marco borroso de un objeto rápido puede ser exactamente el dato de formación  quieres, así que nada rechaza,
-rehusa, saca o relabels una imagen en una señal, y cada señal tiene severidad `info`.
+El reporte de señales de imagen mide los píxeles de cada imagen del trunk de un dataset y lista las
+que quedan fuera de un umbral. Es un reporte aparte, de solo lectura, junto al de calidad y no parte
+de él: una **señal es un hecho medido, no un defecto confirmado**. Un fotograma oscuro de una
+conducción nocturna o uno borroso de un objeto rápido pueden ser justo los datos de entrenamiento
+que quieres, así que nada rechaza, descarta, elimina ni reetiqueta una imagen por una señal, y toda
+señal tiene severidad `info`.
 
 ```python
 quality.assess_image_signals(dataset.id)  # the defaults below
 quality.assess_image_signals(dataset.id, ImageSignalThresholds(min_short_edge=320))
 ```
 
-| Llamada | de superficie |
+| Interfaz | Llamada |
 | --- | --- |
 | SDK | `QualityService.assess_image_signals(dataset_id, thresholds=None)` |
 | REST | `GET /datasets/{id}/image-signals?min_short_edge=&max_aspect_ratio=&...` |
 | CLI | `visionset dataset image-signals -p PROJECT [--min-short-edge N ...] [--json]` |
 | MCP | `get_image_signals(project, min_short_edge?, ...)` |
 
-Todo cuatro regreso el mismo informe para el mismo estatal y umbrales. Las CLI salidas 0 siempre que el
-informe estuvo producido.
+Las cuatro devuelven el mismo reporte para el mismo estado y umbrales. La CLI sale con 0 siempre
+que se produjo el reporte.
 
-### Qué está medido
+### Qué se mide
 
-Cada imagen está descodificada como ingest lo descodifica, con su EXIF la orientación aplicó, tan `width` y
-`height` es la medida unos espectáculos de espectador. Las otras medidas están apechugadas con un grayscale copia: la
-imagen está convertida a 8-mordió luma (0.299 R + 0.587 G + 0.114 B) y entonces encogido por cajas averaging
-hasta su borde largo es como máximo 512 píxeles, nunca ampliado, así que un umbral significa la misma cosa en
-cualquier resolución.
+Cada imagen se decodifica como lo hace la ingesta, con su orientación EXIF aplicada, así que `width`
+y `height` son el tamaño que muestra un visor. Las demás medidas se toman sobre una copia en escala
+de grises: la imagen se convierte a luma de 8 bits (0.299 R + 0.587 G + 0.114 B) y luego se reduce
+promediando por bloques hasta que su lado largo mida a lo sumo 512 píxeles, sin ampliarla nunca, de
+modo que un umbral significa lo mismo a cualquier resolución.
 
-- La agudeza es la varianza  del 4-el vecino Laplaciano (kernel `0 1 0 / 1 -4 1 / 0 1 0`)
-  del grayscale copia, su bordedeun píxeles dejó fuera. Cada respuesta está almacenada offset  por 128 y
-  clamped a 0-255, así que un borde más fuerte que 128 cuentas como 128 y la varianza es como máximo 16384.
-- El brillo es el valor gris malo , 0 a 255, y contrastar su población desviación
-  estándar.
-- Clipping Es la acción de los píxeles de la copia en grises 0 a 2 o 253 a 255.
+- **La nitidez** es la varianza del laplaciano de 4 vecinos (kernel `0 1 0 / 1 -4 1 / 0 1 0`) de la
+  copia en grises, sin su borde de un píxel. Cada respuesta se guarda desplazada en 128 y limitada a
+  0-255, así que un borde más fuerte que 128 cuenta como 128 y la varianza es a lo sumo 16384.
+- **El brillo** es el valor de gris medio, de 0 a 255, y **el contraste** su desviación estándar
+  poblacional.
+- **El recorte** es la proporción de píxeles de la copia con gris de 0 a 2 o de 253 a 255.
 
-| Código | Umbral de | valor Medido | Default | Gama |
+| Código | Valor medido | Umbral | Predeterminado | Rango |
 | --- | --- | --- | --- | --- |
-| `IMAGE_TOO_SMALL` | el borde más corto, en píxeles | bajo `min_short_edge` | 64 | 1 a 100000 |
-| `IMAGE_ASPECT_EXTREME` | el borde largo dividido por borde corto | por encima de `max_aspect_ratio` | 4 | 1 a 1000 |
-| `IMAGE_BLURRY` | varianza del Laplaciano (agudeza) | bajo `min_sharpness` | 25 | 0 a 16384 |
-| `IMAGE_UNDEREXPOSED` | brillo malo, 0 a 255 | bajo `min_brightness` | 40 | 0 a 255 |
-| `IMAGE_OVEREXPOSED` | brillo malo, 0 a 255 | por encima de `max_brightness` | 215 | 0 a 255 |
-| `IMAGE_CLIPPED` | acción de píxeles en 0-2 o 253-255 | por encima de `max_clipped_fraction` | 0.25 | 0 a 1 |
-| `IMAGE_LOW_CONTRAST` | desviación estándar de brillo | bajo `min_contrast` | 10 | 0 a 128 |
-| `IMAGE_UNMEASURABLE` | ninguno: el blob falta o no descodifica | | | |
+| `IMAGE_TOO_SMALL` | el lado más corto, en píxeles | menor que `min_short_edge` | 64 | 1 a 100000 |
+| `IMAGE_ASPECT_EXTREME` | lado largo dividido entre lado corto | mayor que `max_aspect_ratio` | 4 | 1 a 1000 |
+| `IMAGE_BLURRY` | varianza del laplaciano (nitidez) | menor que `min_sharpness` | 25 | 0 a 16384 |
+| `IMAGE_UNDEREXPOSED` | brillo medio, 0 a 255 | menor que `min_brightness` | 40 | 0 a 255 |
+| `IMAGE_OVEREXPOSED` | brillo medio, 0 a 255 | mayor que `max_brightness` | 215 | 0 a 255 |
+| `IMAGE_CLIPPED` | proporción de píxeles en 0-2 o 253-255 | mayor que `max_clipped_fraction` | 0.25 | 0 a 1 |
+| `IMAGE_LOW_CONTRAST` | desviación estándar del brillo | menor que `min_contrast` | 10 | 0 a 128 |
+| `IMAGE_UNMEASURABLE` | ninguno: falta el blob o no se decodifica | | | |
 
-Una imagen puede criar varios códigos: un marco muy oscuro es normalmente también abajo-contraste y blando. Cada
-umbral es opcional; un omitido uno toma su default. Un valor fuera de su gama, un valor que no
-es finito, o `min_brightness` no bajo `max_brightness` está rechazado con
-`INVALID_IMAGE_SIGNAL_THRESHOLDS` (422 encima REST) antes de que cualquier cosa está medida. El defaults es
-intencionadamente suelto, así que el informe empieza tranquilo; les aprieta para el cámara y tarea a mano.
+Una imagen puede generar varios códigos: un fotograma muy oscuro suele tener además bajo contraste y
+poca nitidez. Todos los umbrales son opcionales; uno omitido toma su valor predeterminado. Un valor
+fuera de rango, un valor no finito o `min_brightness` no menor que `max_brightness` se rechaza con
+`INVALID_IMAGE_SIGNAL_THRESHOLDS` (422 por REST) antes de medir nada. Los valores predeterminados
+son laxos a propósito, para que el reporte empiece silencioso; hazlos más estrictos según la cámara
+y el caso de uso.
 
-### Qué el informe lleva
+### Qué contiene el reporte
 
-El informe lleva `version` (actualmente 1), `subject_id` (el dataset  id), `assets` (miembros
-de tronco), `measured` (las imágenes descodificadas), `skipped` (miembros que no es imágenes, como punto-escáners
-de nube), `flagged` (ventajas distintas con al menos una señal), el `thresholds` lo estuvo medido
-en contra, `signals`, `truncated` y `limits`. Cada señal tiene un `code`, `severity` (siempre `info`),
-`message`, `remedy`, `count` (exacto) y como máximo 20 `evidence` las filas ordenaron por ventaja id, cada cual con
-`asset_id`, `measured` y `threshold` (ambos null para `IMAGE_UNMEASURABLE`). Las señales están ordenadas por
-código. El informe No lleva ningún tiempo, así que las mismas imágenes y los umbrales dan los mismos bytes. Añadiendo un
-código no cambia `version`; sacando, rebautizando o re-significando un código o una medida hace.
+El reporte contiene `version` (actualmente 1), `subject_id` (el ID del dataset), `assets` (miembros
+del trunk), `measured` (imágenes decodificadas), `skipped` (miembros que no son imágenes, como
+escaneos de nube de puntos), `flagged` (activos distintos con al menos una señal), los `thresholds`
+contra los que se midió, `signals`, `truncated` y `limits`. Cada señal tiene `code`, `severity`
+(siempre `info`), `message`, `remedy`, `count` (exacto) y a lo sumo 20 filas de `evidence` ordenadas
+por ID de activo, cada una con `asset_id`, `measured` y `threshold` (ambos null en
+`IMAGE_UNMEASURABLE`). Las señales se ordenan por código. El reporte no lleva hora, así que las
+mismas imágenes y umbrales dan los mismos bytes. Añadir un código no cambia `version`; eliminar,
+renombrar o cambiar el significado de un código o una medida sí.
 
-Medios de comunicación desaparecidos o corruptos es `IMAGE_UNMEASURABLE` aquí y nunca es un accidente; el informe de calidad
-`MEDIA_MISSING` y `MEDIA_CORRUPT` es donde aquello es un hallazgo .
+Un archivo multimedia faltante o dañado es aquí `IMAGE_UNMEASURABLE` y nunca un fallo; donde eso es
+un hallazgo es en `MEDIA_MISSING` y `MEDIA_CORRUPT` del reporte de calidad.
 
-### Profundidad de bit y color
+### Profundidad de bits y color
 
-Cada medida es encima 8 bits. Un color, paleta o imagen de alfa está convertida a luma tan encima;
-la alfa está ignorada, así que el color almacenado bajo unas cuentas de píxel transparentes. Un PNG con 16 bits por
-canal de color está reducido a 8 bits por canal cuándo  está descodificado, y medidas exactamente como su
-8-mordió la versión hace. Un 16-mordió greyscale PNG no es scaled: cada muestra encima 255 lee tan
-blanco, así que tales unas medidas de imagen como brillantes y clipped cualquier cosa  asoma, y su exposición,
-clipping, contraste y señales de agudeza dicen nada aproximadamente lo. JPEG Es siempre 8 bits aquí. El
-kernel  las pruebas aguantan cada cual de estos comportamientos, el 16-mordió greyscale uno incluido.
+Toda medida es sobre 8 bits. Una imagen en color, de paleta o con alfa se convierte a luma como
+arriba; el alfa se ignora, así que cuenta el color guardado bajo un píxel transparente. Un PNG con
+16 bits por canal de color se reduce a 8 bits por canal al decodificarlo, y mide exactamente como su
+versión de 8 bits. **Un PNG en escala de grises de 16 bits no se escala:** toda muestra por encima
+de 255 se lee como blanco, así que esa imagen se mide como brillante y recortada muestre lo que
+muestre, y sus señales de exposición, recorte, contraste y nitidez no dicen nada sobre ella. JPEG
+aquí siempre es de 8 bits. Las pruebas del kernel verifican cada uno de estos comportamientos,
+incluido el de grises de 16 bits.
 
-### Qué señales de imagen no te pueden decir
+### Qué no pueden decirte las señales de imagen
 
-- Si una imagen es inusual para este dataset. Aquello es una cuestión  aproximadamente almacenó embeddings,
-  no píxeles: ve [embedding outliers](#embedding-outliers). Cercano-grupos duplicados de almacenó
-  los vectores son el analytics [`diversity`](analytics.md#a-result) métricos, no una señal.
-- Si unos asuntos de señal. Un umbral es un número , no un juicio sobre la tarea.
-- Defectos locales. Cada medida es sobre la imagen entera, así que un fondo agudo detrás de un
-  tema borroso lee tan agudo.
-- Ruido y artefactos de compresión crian la medida de agudeza más que bajarlo.
+- **Si una imagen es inusual para este dataset.** Eso es una pregunta sobre embeddings guardados,
+  no sobre píxeles: consulta [valores atípicos de embeddings](#embedding-outliers). Los grupos de
+  casi duplicados de vectores guardados son la métrica de analítica
+  [`diversity`](analytics.md#a-result), no una señal.
+- **Si una señal importa.** Un umbral es un número, no un juicio sobre el caso de uso.
+- **Defectos locales.** Toda medida es sobre la imagen completa, así que un fondo nítido tras un
+  sujeto borroso se lee como nítido.
+- **El ruido y los artefactos de compresión** elevan la medida de nitidez en vez de bajarla.
 
-El informe descodifica cada imagen blob en el tronco, uno a la vez, así que  toma más largo que el informe
-de calidad del borrador en un grande dataset. El navegador no lo asoma.
+El reporte decodifica cada blob de imagen del trunk, de a uno, así que en un dataset grande tarda más
+que el reporte de calidad del borrador. El navegador no lo muestra.
 
-## Anotaciones de sospechoso
+## Anotaciones sospechosas
 
-El sospechoso-filas de informe de la anotación el revisó label en un dataset  tronco por evidencia que
- pueden ser incorrectos.  Es un separado, leído-diagnóstico único junto al informe de calidad, no separar de él:
-cada hallazgo es una sospecha , no un error confirmado, y su `reason` dice tan. Nada edita,
-elimina, relabels o demotes una label en un hallazgo; unos carices de persona y decide, a través de la corrección
-normal-lote workflow.
+El reporte de anotaciones sospechosas ordena las etiquetas revisadas del trunk de un dataset según
+la evidencia de que podrían estar mal. Es un diagnóstico aparte, de solo lectura, junto al reporte
+de calidad y no parte de él: **cada hallazgo es una sospecha, no un error confirmado**, y su
+`reason` lo dice. Nada edita, borra, reetiqueta ni degrada una etiqueta por un hallazgo; una persona
+mira y decide, con el flujo normal de lote de corrección.
 
 ```python
 predictions = SuspectPredictions(predictions=(...))  # SuspectPrediction values
@@ -233,162 +242,172 @@ quality.assess_suspect_annotations(dataset.id)  # duplicates only
 quality.assess_suspect_annotations(dataset.id, predictions, SuspicionThresholds(min_confidence=0.7))
 ```
 
-| Llamada | de superficie |
+| Interfaz | Llamada |
 | --- | --- |
 | SDK | `QualityService.assess_suspect_annotations(dataset_id, predictions=None, thresholds=None)` |
-| REST | `POST /datasets/{id}/suspect-annotations?min_confidence=&match_iou=&...` con ente `{"predictions": [...]}` |
+| REST | `POST /datasets/{id}/suspect-annotations?min_confidence=&match_iou=&...` con cuerpo `{"predictions": [...]}` |
 | CLI | `visionset dataset suspect-annotations -p PROJECT [--predictions FILE] [--min-confidence X ...] [--json]` |
 | MCP | `get_suspect_annotations(project, predictions?, min_confidence?, ...)` |
 
-Todo cuatro regreso el mismo informe para el mismo estado, predicciones y umbrales. El resto utiliza `POST`
-sólo porque el viaje de predicciones en el ente;  es un leído. Las CLI salidas 0 siempre que el informe
-estuvo producido.
+Las cuatro devuelven el mismo reporte para el mismo estado, predicciones y umbrales. REST usa `POST`
+solo porque las predicciones viajan en el cuerpo; es una lectura. La CLI sale con 0 siempre que se
+produjo el reporte.
 
-### Dónde la evidencia proviene
+### De dónde sale la evidencia
 
-- Predicciones los pases de visita en. VisionSet Tiendas ninguna predicción aparte de label, y este
-  informe no corre ningún modelo, así que ningún runtime la admisión está consultada: corrido un modelo aun así tú ya
-  (pre-marcaje a un proyecto de arañazo, un guión, otra herramienta) y pasar qué  dijo. Cada
-  predicción nombra su `model` (un punto de asistencia id o nombre de conexión, como  escoges), un distinto `id`
-  dentro de aquel modelo, un `unit_id`, un `label_class`, un `bbox` en los píxeles de la ventaja y un opcionales
-  `confidence` en [0, 1]. `unit_id` Es la ventaja de un miembro de tronco id o el id de una ocurrencia de marco de
-  uno; cualquier cosa más está rechazada con `ASSET_NOT_IN_DATASET` (404 encima REST). Cada modelo está pesado
-  en su propio.
-- El revisado los etiqueta, para duplicados. Esto No necesita ninguna predicción.
-- Embeddings No es utilizado. Encontrando una label cuyos carices de cosecha a diferencia del resto de su imagen
-  de necesidades de la clase embeddings. VisionSet Les almacena (#1769) pero ningún hallazgo les lee todavía, así que ninguno
-  es embedding-basado y ninguno está en para uno.
+- **Predicciones que pasa quien llama.** VisionSet no guarda predicciones aparte de las etiquetas, y
+  este reporte no ejecuta ningún modelo, así que no se consulta ninguna admisión de runtime: ejecuta
+  un modelo del modo en que ya lo haces (preetiquetado en un proyecto desechable, un script, otra
+  herramienta) y pasa lo que dijo. Cada predicción nombra su `model` (un ID de checkpoint o nombre
+  de conexión, a tu elección), un `id` distinto dentro de ese modelo, un `unit_id`, un
+  `label_class`, un `bbox` en píxeles del activo y un `confidence` opcional en [0, 1]. `unit_id` es
+  el ID de activo de un miembro del trunk o el ID de una aparición de fotograma de uno; cualquier
+  otra cosa se rechaza con `ASSET_NOT_IN_DATASET` (404 por REST). Cada modelo se pondera por
+  separado.
+- **Las propias etiquetas revisadas**, para duplicados. Esto no necesita predicciones.
+- **No se usan embeddings.** Hallar una etiqueta cuyo recorte no se parece al resto de su clase
+  requiere embeddings de imagen. VisionSet los guarda (#1769) pero ningún hallazgo los lee todavía,
+  así que ninguno se basa en embeddings ni los sustituye.
 
-Qué está revisado. Cada label en un miembro de tronco, exceptúa uno cuyo trabajo aguanta su ventaja en
-`unannotated`, `pre_labeled` o `skipped` (el [keyframe rule](annotations.md#keyframes-a-judged-annotation-at-an-occurrence)):
-nadie lo juzgó, así que  está contado en `unreviewed` y nunca pesó. Un caso típico es un modelo
-pre-etiquetar escrito por un lote de corrección abierto a una ventaja ya en el tronco. Una label cuyo trabajo
-ya no existe (su lote estuvo eliminado) es unreviewed también, y así que es la label de un modelo escrito sin
- trabajo; una persona es o la label de una importación escrito sin el trabajo está revisado.
+**Qué está revisado.** Toda etiqueta de un miembro del trunk, excepto aquella cuya tarea tiene su
+activo en `unannotated`, `pre_labeled` o `skipped` (la [regla de fotogramas clave](annotations.md#keyframes-a-judged-annotation-at-an-occurrence)):
+nadie la juzgó, así que se cuenta en `unreviewed` y nunca se pondera. Un caso típico es la
+preetiqueta de un modelo que un lote de corrección abierto escribió en un activo que ya está en el
+trunk. Una etiqueta cuya tarea ya no existe (se borró su lote) tampoco está revisada, ni la de un
+modelo escrita sin tarea; la de una persona o de una importación escrita sin tarea sí.
 
 ### El protocolo
 
-Emparejando es [la predicción comparison](#comparing-predictions-with-confirmed-annotations) es, por
-modelo y por unidad, bajo `box_iou` con `iou_threshold = match_iou` y
-`min_confidence = min_confidence`: predicciones bajo el mínimos o sin un marcador no es
-evidencia, paresdeclase misma están emparejados primero, y qué queda es paired a través de clases.
+El emparejamiento es el de [la comparación de predicciones](#comparing-predictions-with-confirmed-annotations),
+por modelo y por unidad, bajo `box_iou` con `iou_threshold = match_iou` y
+`min_confidence = min_confidence`: las predicciones por debajo del mínimo o sin puntuación no son
+evidencia, primero se emparejan los pares de la misma clase y lo que queda se empareja entre clases.
 
-| Clase | Cuándo | Marcador | `model` |
+| Tipo | Cuándo | Puntuación | `model` |
 | --- | --- | --- | --- |
-| `class` | una predicción de otra clase es paired con la label (IoU al menos `match_iou`) | confianza × IoU | el modelo |
-| `geometry` | una prediccióndeclase misma está emparejada, pero en IoU bajo `geometry_iou` | confianza × (1 − IoU) | el modelo |
-| `duplicate` | dos sellodeclase misma encima una ventaja overlap en IoU al menos `duplicate_iou` | IoU | null |
+| `class` | una predicción de otra clase se empareja con la etiqueta (IoU de al menos `match_iou`) | confianza × IoU | el modelo |
+| `geometry` | se empareja una predicción de la misma clase, pero con IoU menor que `geometry_iou` | confianza × (1 − IoU) | el modelo |
+| `duplicate` | dos etiquetas de la misma clase en un activo se solapan con IoU de al menos `duplicate_iou` | IoU | null |
 
-| Umbral | Default | Gama |
+| Umbral | Predeterminado | Rango |
 | --- | --- | --- |
 | `min_confidence` | 0.5 | 0 a 1 |
-| `match_iou` | 0.3 | encima 0, como máximo 1, y bajo `geometry_iou` |
-| `geometry_iou` | 0.7 | encima 0, como máximo 1 |
-| `duplicate_iou` | 0.8 | encima 0, como máximo 1 |
+| `match_iou` | 0.3 | mayor que 0, a lo sumo 1, y menor que `geometry_iou` |
+| `geometry_iou` | 0.7 | mayor que 0, a lo sumo 1 |
+| `duplicate_iou` | 0.8 | mayor que 0, a lo sumo 1 |
 
-Cada umbral es opcional; un omitido uno toma su default. Un valor fuera de gama, no finito, o
-`match_iou` no bajo `geometry_iou` está rechazado con `INVALID_SUSPICION_THRESHOLDS` (422 encima REST)
-antes de que cualquier cosa está leída. Dos predicciones de un modelo con uno id, más de 100,000 predicciones, o un `model` o
-`label_class` más largos que 255 caracteres son un error de validación  (`VALIDATION_ERROR` encima REST y
-MCP, un error de uso del CLI).
+Todos los umbrales son opcionales; uno omitido toma su valor predeterminado. Un valor fuera de rango,
+no finito, o `match_iou` no menor que `geometry_iou` se rechaza con `INVALID_SUSPICION_THRESHOLDS`
+(422 por REST) antes de leer nada. Dos predicciones de un modelo con un mismo ID, más de 100,000
+predicciones, o un `model` o `label_class` de más de 255 caracteres son un error de validación
+(`VALIDATION_ERROR` por REST y MCP, un error de uso en la CLI).
 
-Un duplicado está informado una vez por par: `annotation_id` es el par  más bajo id y `related_id` el
-otro. Para `class` y `geometry`, `related_id` es la predicción  id y `unit_id` la unidad
- nombró, así que una ventaja asomada en dos ocurrencias mantiene la ocurrencia cada hallazgo provino. Las
-cajas únicas están medidas: una label revisada de cualquier otra geometría está contada en `unmeasured` y nunca
-flagged, y así que es una caja cuya área no es positiva o demasiado grande a suma.
+Un duplicado se reporta una vez por par: `annotation_id` es el ID menor del par y `related_id` el
+otro. En `class` y `geometry`, `related_id` es el ID de la predicción y `unit_id` la unidad que
+nombró, así que un activo mostrado en dos apariciones conserva la aparición de donde salió cada
+hallazgo. Solo se miden cajas: una etiqueta revisada de cualquier otra geometría se cuenta en
+`unmeasured` y nunca se marca, igual que una caja cuya área no es positiva o es demasiado grande
+para sumar.
 
-### Qué un informe de sospechoso lleva
+### Qué contiene un reporte de sospechas
 
-`version` (Actualmente 1), `subject_id` (el dataset  id), `annotations` (revisado etiqueta pesado),
-`unreviewed`, `unmeasured`, `models` (ordenado, distinto), `predictions` (cuántos estuvieron pasados),
-el `thresholds`, `count` y el exactos por-amables `class_count`, `geometry_count` y
-`duplicate_count`, `flagged` (distintos `annotation_id`s), `findings`, `truncated` y `limits`.
-Cada hallazgo ha `kind`, `score` (redondeado a 4 sitios), `annotation_id`, `asset_id`, `unit_id`,
+`version` (actualmente 1), `subject_id` (el ID del dataset), `annotations` (etiquetas revisadas
+ponderadas), `unreviewed`, `unmeasured`, `models` (ordenados, distintos), `predictions` (cuántas se
+pasaron), los `thresholds`, `count` y los exactos por tipo `class_count`, `geometry_count` y
+`duplicate_count`, `flagged` (`annotation_id` distintos), `findings`, `truncated` y `limits`. Cada
+hallazgo tiene `kind`, `score` (redondeado a 4 decimales), `annotation_id`, `asset_id`, `unit_id`,
 `label_class`, `related_id`, `related_class`, `model`, `iou`, `confidence` y `reason`.
 
-Los hallazgos son ranked por marcador, más alto primero, entonces por amable, anotación id, narró id, modelo y unidad
-id, tan iguales workspace el estado y las entradas dan bytes iguales en cualquier orden de entrada. Como máximo 20 está listado;
-las cuentas son exactas y `truncated` dice cuándo la lista estuvo cortada. El informe No lleva ningún tiempo.
+Los hallazgos se ordenan por puntuación, de mayor a menor, luego por tipo, ID de anotación, ID
+relacionado, modelo e ID de unidad, así que un mismo estado del workspace y mismas entradas dan los
+mismos bytes en cualquier orden de entrada. Se listan a lo sumo 20; los conteos son exactos y
+`truncated` dice cuándo se cortó la lista. El reporte no lleva hora.
 
-### Evaluándolo
+### Cómo evaluarlo
 
-Un ranking vale qué  encuentra antes de unas carreras de persona fuera de tiempo. Para  medirlo encima vuestro dato:
+Un ordenamiento vale lo que encuentra antes de que a una persona se le acabe el tiempo. Para medirlo
+con tus datos:
 
-1. Inicio de un dataset cuyas label  confías en, o un público autorizó un, y copiarlo.
-2. Inyecta errores sabidos a la copia: cambio la clase de algunas label, turno o resize algunas cajas,
-   y duplicados algunas label con un offset pequeño. Mantener una lista de qué  cambiaste.
-3. Corrido el modelo  quieres utilizar tan evidencia sobre las imágenes de la copia y pasar sus predicciones en.
-4. Leído el ranking y contar cuántos inyectaron los errores parecen en el superiores k (precisión en k)
-   y cuántos de todo inyectó los errores parecen en absoluto (retira). Untouched label que la fila alto es
-   cualquier ruido o errores reales la fuente ya tuvo: cariz en ellos.
+1. Parte de un dataset en cuyas etiquetas confíes, o de uno público con licencia, y cópialo.
+2. Inyecta errores conocidos en la copia: cambia la clase de algunas etiquetas, desplaza o
+   redimensiona algunas cajas y duplica algunas etiquetas con un pequeño desfase. Anota qué
+   cambiaste.
+3. Ejecuta el modelo que quieras usar como evidencia sobre las imágenes de la copia y pasa sus
+   predicciones.
+4. Lee el ordenamiento y cuenta cuántos errores inyectados aparecen en los primeros *k* (precisión
+   en *k*) y cuántos de todos los inyectados aparecen (recall). Las etiquetas intactas que quedan
+   arriba son ruido o errores reales que la fuente ya tenía: míralas.
 
-Fila cada clase en su propio (filtro `findings` por `kind`). Los tres marcadores no son encima una escala:
-un duplicado es es un IoU, el otros pesan la confianza de un modelo. Sólo la copa 20 hallazgos están listados,
-así que un ranking más largos que aquello no puede ser leído a través del informe.
+Ordena cada tipo por separado (filtra `findings` por `kind`). Las tres puntuaciones no comparten
+escala: la de un duplicado es un IoU, las otras ponderan la confianza de un modelo. Solo se listan
+los primeros 20 hallazgos, así que un ordenamiento más largo no se puede leer en el reporte.
 
-La confianza no es calibrada. `confidence` Es cualquier cosa el modelo informó, pasado a través de
-sin cambios. Un `class` o `geometry` el marcador multiplica él por un overlap, así que  ordena hallazgos de un
-modelo; no es la probabilidad que una label es mal, y marcadores de dos modelos no son
+**La confianza no está calibrada.** `confidence` es lo que reportó el modelo, sin cambios. Una
+puntuación `class` o `geometry` la multiplica por un solapamiento, así que ordena hallazgos de un
+modelo; no es la probabilidad de que una etiqueta esté mal, y las puntuaciones de dos modelos no son
 comparables.
 
-Un hallazgo es sólo tan bien como el modelo detrás lo; un modelo débil cria sospechas débiles.
+Un hallazgo es tan bueno como el modelo que lo respalda; un modelo débil genera sospechas débiles.
 
-### Medido en un sintético fixture
+### Medido en un fixture sintético
 
-El método seleccionado es el  encima: la comparación de predicción está emparejando, un marcador por amable, y
-el default umbrales. No otro método estuvo comparado. `tests/kernel/test_suspect_annotation_evaluation.py`
-Carreras el protocolo en un sembrado sintético fixture: ningún contenido de imagen, ningún modelo real, ningún público
-dataset. Los números abajo describen que fixture sólo.  Dicen nada sobre un detector real.
+El método elegido es el de arriba: el emparejamiento de la comparación de predicciones, una
+puntuación por tipo y los umbrales predeterminados. No se comparó ningún otro método.
+`tests/kernel/test_suspect_annotation_evaluation.py` ejecuta el protocolo sobre un fixture sintético
+con semilla: sin contenido de imagen, sin modelo real, sin dataset público. Las cifras siguientes
+solo describen ese fixture. No dicen nada sobre un detector real.
 
-- label limpias: 80 ventajas de 640 × 480, dos a cuatro boxea cada cual, de clases `car`, `person` y
-  `van`, uno por verjade160 píxeles celda, así que ellos  no overlap. Cada quinta ventaja también tiene un
-  pardeclase misma legítimo overlapping en IoU 0.33 a 0.82.
-- Inyectó errores, 12 por amables en label distintas: una clase cambió a otro; una caja movió
-  de lado por 25 a 50 % de su ancho o crecido 1.4 a 1.9 tiempo sobre su centro; y una copiadeclase
-  misma movida por hasta 5 % de cada lado.
-- Detector simulado, el cual ve los objetos limpios sólo:  pierde 5 % de ellos; pronostica
-  otra clase para 4 % en confianza 0.5 a 0.75, otherwise la clase derecha en una confianza
-  triangular encima 0.55 a 0.99 (modo 0.9); movimientos cada borde por ruido Gaussiano (σ 4 % del lado para
-  puesto, 5 % en escala de registro para medida); y añade uno 30-píxel caja de fondo a 30 % de ventajas en
-  confianza 0.3 a 0.7.
-- Puntuando: para cada clase, el marcador de una label es su hallazgo más alto de aquella clase, 0 sin uno;
-  unas cuentas duplicadas para ambas label de su par. El inyectó los errores de aquella clase son ranked
-  contra el 212 etiqueta nada tocó; la label unos duplicados de copia es tampoco. K Es 12.
-  La precisión mediana es el paso -área sensata bajo la precisión-retirar curva, con las label de marcadora
-  igual recuperaron juntas. El outscore la tasa es la acción  de (inyectado, limpio) los pares en qué la
-  label inyectada puntúa más altos, liga contar mitad (ROC AUC).
+- **Etiquetas limpias:** 80 activos de 640 × 480, de dos a cuatro cajas cada uno, de las clases
+  `car`, `person` y `van`, una por celda de una cuadrícula de 160 píxeles, así que no se solapan.
+  Uno de cada cinco activos tiene además un par legítimo de la misma clase que se solapa con IoU de
+  0.33 a 0.82.
+- **Errores inyectados**, 12 por tipo en etiquetas distintas: una clase cambiada por otra; una caja
+  desplazada lateralmente de un 25 a un 50 % de su ancho o agrandada de 1.4 a 1.9 veces respecto a
+  su centro; y una copia de la misma clase desplazada hasta un 5 % de cada lado.
+- **Detector simulado**, que solo ve los objetos limpios: omite el 5 % de ellos; predice otra clase
+  en el 4 % con confianza de 0.5 a 0.75, y en los demás la clase correcta con una confianza de
+  distribución triangular entre 0.55 y 0.99 (moda 0.9); mueve cada borde con ruido gaussiano (σ 4 %
+  del lado en posición, 5 % en escala logarítmica en tamaño); y añade una caja de fondo de 30
+  píxeles al 30 % de los activos con confianza de 0.3 a 0.7.
+- **Puntuación:** en cada tipo, la puntuación de una etiqueta es su hallazgo más alto de ese tipo, 0
+  si no tiene; un duplicado cuenta para las dos etiquetas de su par. Los errores inyectados de ese
+  tipo se ordenan contra las 212 etiquetas que nada tocó; la etiqueta que duplica una copia no cuenta
+  como inyectada ni como limpia. K es 12. La precisión media es el área escalonada bajo la curva
+  precisión-recall, recuperando juntas las etiquetas con igual puntuación. La tasa de superación es
+  la proporción de pares (inyectada, limpia) en los que la inyectada puntúa más, contando los
+  empates como medio (ROC AUC).
 
-| La clase | Inyectó flagged | Limpio flagged | Precisión en 12 | precisión Mediana | Outscore tasa |
+| Tipo | Inyectadas marcadas | Limpias marcadas | Precisión en 12 | Precisión media | Tasa de superación |
 | --- | --- | --- | --- | --- | --- |
 | `class` | 10 de 12 | 9 de 212 | 0.8333 | 0.8194 | 0.9123 |
 | `geometry` | 11 de 12 | 2 de 212 | 0.9167 | 0.9167 | 0.9579 |
 | `duplicate` | 12 de 12 | 3 de 212 | 0.75 | 0.8856 | 0.9941 |
 
-La prueba clava estos números y requiere cada amable de lograr al menos 0.7 precisión en K, 0.75
-precisión mediana y un 0.9 outscore tasa. Un detector que pronostica clases y cajas aleatorias cae
-abajo todo tres para `class` y `geometry`. Sin la ponderación de confianza, `class` gotas a 0.5
-precisión en K. Qué el fixture perdido asoma los límites del método:
+La prueba fija estas cifras y exige que cada tipo alcance al menos 0.7 de precisión en K, 0.75 de
+precisión media y 0.9 de tasa de superación. Un detector que predice cajas y clases al azar queda
+por debajo de las tres en `class` y `geometry`. Sin la ponderación por confianza, `class` baja a 0.5
+de precisión en K. Lo que el fixture no detectó muestra los límites del método:
 
-- Un error de clase es invisible cuándo el detector hace la misma equivocación. Junto a un vecinodeclase misma
-  legítimo también puede acaecer un `geometry` hallazgo: paresdeclase misma están emparejados primero,
-  así que la predicción del vecino toma la label.
-- Una caja movida o crecido pasado `match_iou` es ya no paired con su predicción, así que no es un
-  `geometry` hallazgo. La comparación ve un perder y un falso positivo en cambio.
-- Dos de las label limpias flagged como mentira de duplicados bajo un inyectó caja movida: el par es real,
-  pero unos nombres de hallazgo duplicados tanto label y no puede decir cuál es mal. El tercio es a medias de un
-  par llenado legítimo en IoU 0.81, por encima de `duplicate_iou`; una copia inyectada de su socio
-  overlaps lo demasiado.
-- Limpio `class` los hallazgos provienen las confusiones propias del detector, en confianza hasta 0.75.
+- Un error de clase es invisible cuando el detector comete la misma equivocación. Junto a un vecino
+  legítimo de la misma clase también puede volverse un hallazgo `geometry`: los pares de la misma
+  clase se emparejan primero, así que la predicción del vecino se queda con la etiqueta.
+- Una caja movida o agrandada más allá de `match_iou` ya no se empareja con su predicción, así que
+  no es un hallazgo `geometry`. La comparación ve en cambio una omisión y un falso positivo.
+- Dos de las etiquetas limpias marcadas como duplicadas están bajo una caja movida inyectada: el
+  par es real, pero un hallazgo de duplicado nombra ambas etiquetas y no puede decir cuál está mal.
+  La tercera es la mitad de un par legítimo muy junto con IoU 0.81, por encima de `duplicate_iou`;
+  una copia inyectada de su pareja también la solapa.
+- Los hallazgos `class` sobre etiquetas limpias vienen de las confusiones del propio detector, con
+  confianza de hasta 0.75.
 
-## Anotaciones desaparecidas
+## Anotaciones faltantes
 
-El informedeanotación desaparecida sugiere objeta un modelo encontrado que ninguna label en un dataset  portadas
-de tronco.  Es un leído-diagnóstico único junto al informe de calidad, gusta
-[sospechoso annotations](#suspect-annotations): cada sugerencia es una sugerencia , no una omisión
-confirmada, y su `reason` dice tan. Nada está escrito: ninguna label está añadida, ningún progreso o revisar
-movimientos estatales, y una sugerencia nunca acaece una label en su propio. Unos carices de persona y label a través de
-la corrección normal-lote workflow.
+El reporte de anotaciones faltantes sugiere objetos que halló un modelo y que ninguna etiqueta del
+trunk de un dataset cubre. Es un diagnóstico de solo lectura junto al reporte de calidad, como las
+[anotaciones sospechosas](#suspect-annotations): **cada sugerencia es una sugerencia, no una omisión
+confirmada**, y su `reason` lo dice. No se escribe nada: no se añade ninguna etiqueta, no se mueve
+ningún estado de progreso o revisión, y una sugerencia nunca se vuelve etiqueta por sí sola. Una
+persona mira y etiqueta con el flujo normal de lote de corrección.
 
 ```python
 evidence = MissingEvidence(predictions=(...), negatives=(...), ignored=(...))
@@ -398,105 +417,108 @@ quality.assess_missing_annotations(
 )
 ```
 
-| Llamada | de superficie |
+| Interfaz | Llamada |
 | --- | --- |
 | SDK | `QualityService.assess_missing_annotations(dataset_id, evidence=None, thresholds=None)` |
-| SDK, dentro de un alcance | `QualityService.assess_scoped_missing_annotations(project_id, scope, evidence=None, thresholds=None, *, expected_revision=None, expected_schema_version=None)`: ve [descubrimiento dentro de un scope](#discovery-within-a-scope) |
-| REST | ninguno: un [pretendido limit](surfaces.md#intended-limits) |
+| SDK, en un alcance | `QualityService.assess_scoped_missing_annotations(project_id, scope, evidence=None, thresholds=None, *, expected_revision=None, expected_schema_version=None)`: consulta [detección en un alcance](#discovery-within-a-scope) |
+| REST | ninguna: un [límite intencional](surfaces.md#intended-limits) |
 | CLI | `visionset dataset missing-annotations -p PROJECT [--predictions FILE] [--min-confidence X] [--class-confidence CLASS=X ...] [--json]` |
 | MCP | `get_missing_annotations(project, predictions?, negatives?, ignored?, min_confidence?, class_confidence?, ...)` |
 
-Todo tres regreso el mismo informe para el mismo estado, evidencia y umbrales. Las CLI salidas 0
-siempre que el informe estuvo producido. Su `FILE` es `{"predictions": [...], "negatives": [...],
-"ignored": [...]}`; un sospechoso-archivo de predicciones de la anotación está aceptada como  es.
+Las tres devuelven el mismo reporte para el mismo estado, evidencia y umbrales. La CLI sale con 0
+siempre que se produjo el reporte. Su `FILE` es `{"predictions": [...], "negatives": [...],
+"ignored": [...]}`; un archivo de predicciones de anotaciones sospechosas se acepta tal cual.
 
-### Qué la evidencia es
+### Cuál es la evidencia
 
-- Predicciones los pases de visita en, en la misma forma como
-  [sospechoso annotations](#where-the-evidence-comes-from): `model`, un `id` distinto dentro del modelo,
-  `unit_id`, `label_class`, `bbox` y `confidence`. El informe No corre ningún modelo, así que ningún runtime
-  la admisión está consultada aquí: el detector  corres, y su admisión, estancia vuestra elección explícita.
-  Cada modelo está pesado en su propio.
-- Negatives Unos estados de persona: las regiones revisadas y encontrados para aguantar ningún objeto de `label_class`
-  (cada clase cuándo  es null), o el marco entero cuándo `bbox` es null.
-- Ignoró regiones: sitios ninguna sugerencia tendría que provenir, como una multitud, un cartel o un
-  reflejo, en la misma forma.
+- **Predicciones que pasa quien llama**, con la misma forma que en
+  [anotaciones sospechosas](#where-the-evidence-comes-from): `model`, un `id` distinto dentro del
+  modelo, `unit_id`, `label_class`, `bbox` y `confidence`. El reporte no ejecuta ningún modelo, así
+  que aquí no se consulta ninguna admisión de runtime: el detector que ejecutes, y su admisión,
+  siguen siendo tu elección explícita. Cada modelo se pondera por separado.
+- **Negativos que declara una persona**: regiones revisadas en las que no hay ningún objeto de
+  `label_class` (de ninguna clase cuando es null), o la imagen entera cuando `bbox` es null.
+- **Regiones ignoradas**: lugares de donde no debe salir ninguna sugerencia, como una multitud, un
+  póster o un reflejo, con la misma forma.
 
-Cada `unit_id` es la ventaja de un miembro de tronco id o una ocurrencia de marco de uno; cualquier cosa más está rechazada
-con `ASSET_NOT_IN_DATASET`. Una región aplica a su ventaja en cada ocurrencia de él. Como máximo 100,000
-predicciones y 10,000 negatives e ignoró regiones cada está aceptado.
+Cada `unit_id` es el ID de activo de un miembro del trunk o una aparición de fotograma de uno;
+cualquier otra cosa se rechaza con `ASSET_NOT_IN_DATASET`. Una región se aplica a su activo en todas
+sus apariciones. Se aceptan a lo sumo 100,000 predicciones y hasta 10,000 tanto de negativos como de
+regiones ignoradas.
 
-Qué lejos una persona juzgó cada ventaja decide lo que una predicción encima  puede significar:
+**Hasta dónde juzgó una persona cada activo** decide qué puede significar una predicción sobre él:
 
-| Ventaja | Cuándo | Una predicción encima él |
+| Activo | Cuándo | Una predicción sobre él |
 | --- | --- | --- |
-| `labeled` | al menos uno de sus label estuvo juzgado (el [sospechoso-anotación rule](#where-the-evidence-comes-from)) | puede ser un `missing` sugerencia |
-| `reviewed_empty` | no tiene ninguna label, y un trabajo lo resolvió tan `annotated` o `accepted` | sólo puede ser un `reviewed_negative` sugerencia |
-| `unreviewed` | tampoco:  es unlabeled, o los controles sólo etiqueta nadie juzgó | está contado en `tally.on_unreviewed` y nunca sugirió |
+| `labeled` | al menos una de sus etiquetas fue juzgada (la [regla de anotaciones sospechosas](#where-the-evidence-comes-from)) | puede ser una sugerencia `missing` |
+| `reviewed_empty` | no tiene etiquetas y una tarea lo resolvió como `annotated` o `accepted` | solo puede ser una sugerencia `reviewed_negative` |
+| `unreviewed` | ninguna de las dos: no tiene etiquetas, o solo tiene etiquetas que nadie juzgó | se cuenta en `tally.on_unreviewed` y nunca se sugiere |
 
-Un unreviewed la ventaja es marcaje inacabado , no una omisión, así que  queda a la anotación
-workflow.
+Un activo sin revisar es etiquetado sin terminar, no una omisión, así que se deja al flujo de
+anotación.
 
-### Cómo una predicción acaece una sugerencia
+### Cómo una predicción se vuelve sugerencia
 
-Para cada modelo y cada unidad, en orden, cada tierras de predicción en exactamente uno coloca:
+Para cada modelo y cada unidad, en orden, cada predicción cae en exactamente un lugar:
 
-1. Bajo la confianza de su clase (`class_confidence`, más `min_confidence`), o sin un marcador:
-   `below_confidence`.
-2. Una caja que no es medible, más pequeño que `min_area` píxeles cuadrados, o completamente fuera del marco
-   cuándo la ventaja graba su medida: `rejected_geometry`.
-3. Clase-supresión duplicada consciente, más seguro primero: una caja overlapping una caja mantenida de la misma
-   clase en IoU `duplicate_iou` o más es `suppressed`. Otras clases nunca suprimen cada cual otro.
-4. En un `unreviewed` ventaja: `on_unreviewed`.
-5. [La predicción comparison](#comparing-predictions-with-confirmed-annotations) está emparejando bajo
-   `box_iou` con `iou_threshold = match_iou`, contra cada label almacenada en la ventaja, juzgado
-   o no: una label pendiente ya cubre qué  cubre. Paresdeclase misma son `matched`; una
-   predicción dejó encima y paired con una label de otra clase es un `class_mismatch`, el cual es
-   [un sospechoso annotation](#suspect-annotations), no un desaparecido un.
-6. Qué queda y mentiras en una región ignorada (al menos `region_cover` de su interior de caja él, y la clase de la
-   región, si cualquiera, su propio): `ignored`.
-7. El resto es una sugerencia : `reviewed_negative` en un `reviewed_empty` ventaja o dentro de un declarado
-   negativo, `missing` otherwise.
+1. Por debajo de la confianza de su clase (`class_confidence`, o si no `min_confidence`), o sin
+   puntuación: `below_confidence`.
+2. Una caja no medible, menor que `min_area` píxeles cuadrados, o del todo fuera de la imagen cuando
+   el activo registra su tamaño: `rejected_geometry`.
+3. Supresión de duplicados por clase, de mayor a menor confianza: una caja que se solapa con una
+   caja conservada de la misma clase con IoU de `duplicate_iou` o más es `suppressed`. Clases
+   distintas nunca se suprimen entre sí.
+4. En un activo `unreviewed`: `on_unreviewed`.
+5. El emparejamiento de [la comparación de predicciones](#comparing-predictions-with-confirmed-annotations)
+   bajo `box_iou` con `iou_threshold = match_iou`, contra **toda etiqueta guardada** en el activo,
+   juzgada o no: una etiqueta pendiente ya cubre lo que cubre. Los pares de la misma clase son
+   `matched`; una predicción sobrante emparejada con una etiqueta de otra clase es un
+   `class_mismatch`, que es [una anotación sospechosa](#suspect-annotations), no una faltante.
+6. Lo que queda y está en una región ignorada (al menos `region_cover` de su caja dentro, y la
+   clase de la región, si tiene, es la suya): `ignored`.
+7. El resto es una sugerencia: `reviewed_negative` en un activo `reviewed_empty` o dentro de un
+   negativo declarado, `missing` en caso contrario.
 
-| Umbral | Default | Gama |
+| Umbral | Predeterminado | Rango |
 | --- | --- | --- |
 | `min_confidence` | 0.5 | 0 a 1 |
-| `class_confidence` | ninguno | un nombre de clase de 1 a 255 caracteres y un valor de 0 a 1; como máximo 1,000 clases |
-| `match_iou` | 0.5 | encima 0, como máximo 1 |
-| `duplicate_iou` | 0.7 | encima 0, como máximo 1 |
-| `region_cover` | 0.5 | encima 0, como máximo 1 |
-| `min_area` | 0 | 0 o más, finitos |
+| `class_confidence` | ninguno | un nombre de clase de 1 a 255 caracteres y un valor de 0 a 1; a lo sumo 1,000 clases |
+| `match_iou` | 0.5 | mayor que 0, a lo sumo 1 |
+| `duplicate_iou` | 0.7 | mayor que 0, a lo sumo 1 |
+| `region_cover` | 0.5 | mayor que 0, a lo sumo 1 |
+| `min_area` | 0 | 0 o más, finito |
 
-Un umbral omitido toma su default. Un valor fuera de gama o no finito está rechazado con
-`INVALID_MISSING_THRESHOLDS` antes de que cualquier cosa está leída. Predicción repetida ids dentro de un modelo, o
-listas sobre sus tapones, es un error de validación. Las cajas únicas están medidas.
+Un umbral omitido toma su valor predeterminado. Un valor fuera de rango o no finito se rechaza con
+`INVALID_MISSING_THRESHOLDS` antes de leer nada. Los ID de predicción repetidos dentro de un modelo,
+o las listas que superan sus límites, son un error de validación. Solo se miden cajas.
 
-### Qué un informedeanotación desaparecida lleva
+### Qué contiene un reporte de anotaciones faltantes
 
-`version` (Actualmente 1), `subject_id` (el dataset  id), `labeled_assets`,
-`reviewed_empty_assets` y `unreviewed_assets`, `models` (ordenado, distinto), `predictions`,
-`negatives` y `ignored_regions` (cuántos estuvieron pasados), el `thresholds`, el `tally`
+`version` (actualmente 1), `subject_id` (el ID del dataset), `labeled_assets`,
+`reviewed_empty_assets` y `unreviewed_assets`, `models` (ordenados, distintos), `predictions`,
+`negatives` e `ignored_regions` (cuántos se pasaron), los `thresholds`, el `tally`
 (`below_confidence`, `rejected_geometry`, `suppressed`, `on_unreviewed`, `matched`,
-`class_mismatch`, `ignored`), `count` con el exactos `missing_count` y `negative_count`,
-`suggestions`, `truncated` y `limits`. La cuenta y `count` añadir hasta `predictions`.
+`class_mismatch`, `ignored`), `count` con los exactos `missing_count` y `negative_count`,
+`suggestions`, `truncated` y `limits`. El tally y `count` suman `predictions`.
 
-Cada sugerencia ha `kind`, `score` (la confianza, redondeado a 4 sitios), `model`,
-`prediction_id`, `asset_id`, `unit_id` (la ventaja u ocurrencia de marco la predicción nombró, así que una
-ventaja asomada en dos ocurrencias mantiene la ocurrencia cada sugerencia provino; cada ocurrencia es
-su unidad propia , así que uno objeta pronosticado en dos ocurrencias es dos sugerencias ), `label_class`,
-`bbox`, `confidence`, `overlap` (el más altos IoU de su caja con cualquier label almacenada en la ventaja, 0
-sin un) y `reason`. Cada `missing` filas de sugerencia antes de cada `reviewed_negative` un,
-entonces por marcador, más alto primero, entonces por unidad id, predicción id y modelo, estado tan igual y las entradas
-dan bytes iguales en cualquier orden de entrada. Como máximo 20 está listado; las cuentas son exactas y `truncated`
-dice cuándo la lista estuvo cortada. El informe No lleva ningún tiempo.
+Cada sugerencia tiene `kind`, `score` (la confianza, redondeada a 4 decimales), `model`,
+`prediction_id`, `asset_id`, `unit_id` (el activo o aparición de fotograma que nombró la predicción,
+así que un activo mostrado en dos apariciones conserva la aparición de donde salió cada sugerencia;
+cada aparición es su propia unidad, así que un objeto predicho en dos apariciones son dos
+sugerencias), `label_class`, `bbox`, `confidence`, `overlap` (el IoU más alto de su caja con
+cualquier etiqueta guardada del activo, 0 si no hay ninguna) y `reason`. Toda sugerencia `missing`
+va antes que toda `reviewed_negative`, luego por puntuación, de mayor a menor, y luego por ID de
+unidad, ID de predicción y modelo, así que un mismo estado y mismas entradas dan los mismos bytes en
+cualquier orden de entrada. Se listan a lo sumo 20; los conteos son exactos y `truncated` dice
+cuándo se cortó la lista. El reporte no lleva hora.
 
-### Descubrimiento dentro de un alcance
+### Detección en un alcance
 
-`assess_scoped_missing_annotations` Aplica la misma regla a una parte de un proyecto en vez del
-tronco entero, así que una persona puede pedir encima demanda sobre la imagen o lote delante de ellos.  Está
-leído-único y stateless como el dataset informe: nada está escrito, ningún estado está añadido a un lote,
-trabajo o ventaja, y nada sobre una carrera está almacenado.  Es en el SDK sólo; el editor, acotado atropella
- selecciones y lotes, y las otras superficies están seguidas por
+`assess_scoped_missing_annotations` aplica la misma regla a una parte de un proyecto en vez de a todo
+el trunk, así que una persona puede preguntar bajo demanda por la imagen o el lote que tiene delante.
+Es de solo lectura y sin estado, como el reporte del dataset: no se escribe nada, no se añade estado
+a un lote, tarea o activo, y no se guarda nada sobre una ejecución. Está solo en el SDK; el editor,
+las ejecuciones acotadas sobre selecciones y lotes, y las demás interfaces se siguen en
 [#1900](https://github.com/Robomous/VisionSet/issues/1900),
 [#1901](https://github.com/Robomous/VisionSet/issues/1901) y
 [#1902](https://github.com/Robomous/VisionSet/issues/1902).
@@ -509,157 +531,164 @@ again = quality.assess_scoped_missing_annotations(
 )
 ```
 
-| Modo | de | Unidades | de Nombres de alcance | Schema una clase está comprobada en contra |
+| Alcance | Nombra | Unidades | Modo | Esquema contra el que se comprueba una clase |
 | --- | --- | --- | --- | --- |
-| `DiscoveryScope.asset(asset_id, occurrence_ids=())` | una ventaja del proyecto | la ventaja en cada ocurrencia, o sólo las ocurrencias nombraron | `diagnostic` | el proyecto  activo schema |
-| `DiscoveryScope.batch(batch_id)` | un lote del proyecto | cada miembro | por estado de lote, bajo | el alfiler del lote |
-| `DiscoveryScope.selection(batch_id, asset_ids=(), occurrence_ids=())` | ventajas y ocurrencias de marco interior un lote | las ventajas en cada ocurrencia, y las ocurrencias nombraron | por estado de lote, bajo | el alfiler del lote |
-| `DiscoveryScope.release(release_id)` | una release del proyecto  dataset | cada miembro, con su congelado etiqueta | `diagnostic` | la release  schema versión y clases |
+| `DiscoveryScope.asset(asset_id, occurrence_ids=())` | un activo del proyecto | el activo en todas sus apariciones, o solo las apariciones nombradas | `diagnostic` | el esquema activo del proyecto |
+| `DiscoveryScope.batch(batch_id)` | un lote del proyecto | todos los miembros | según el estado del lote, abajo | la versión fijada del lote |
+| `DiscoveryScope.selection(batch_id, asset_ids=(), occurrence_ids=())` | activos y apariciones de fotograma dentro de un lote | los activos en todas sus apariciones y las apariciones nombradas | según el estado del lote, abajo | la versión fijada del lote |
+| `DiscoveryScope.release(release_id)` | una release del dataset del proyecto | todos los miembros, con sus etiquetas congeladas | `diagnostic` | la versión de esquema y las clases de la release |
 
-| Lote Modo | estatal | Qué  significa |
+| Estado del lote | Modo | Qué significa |
 | --- | --- | --- |
-| `draft` | rechazó: `DISCOVERY_SCOPE_NOT_READY` | ningún schema está clavado antes de que aprobación |
-| `approved`, `in_annotation` | `editable` | el lote es abierto: una persona etiqueta qué está encontrado en el lote él, a través de la anotación normal escribe |
-| `completed` | `diagnostic` | la obra resuelta es adelante-único: qué está encontrado está corregido a través de un [corrección batch](batches.md#corrections-open-on-the-labels-that-are-already-there) |
+| `draft` | rechazado: `DISCOVERY_SCOPE_NOT_READY` | no se fija ningún esquema antes de la aprobación |
+| `approved`, `in_annotation` | `editable` | el lote está abierto: una persona etiqueta lo hallado en el propio lote, con las escrituras de anotación normales |
+| `completed` | `diagnostic` | el trabajo cerrado solo avanza: lo hallado se corrige con un [lote de corrección](batches.md#corrections-open-on-the-labels-that-are-already-there) |
 
-Descubrimiento él nunca escribe en cualquier modo, y el modo concede nada: cada escribir todavía pasa por
- el lote, trabajo y ventaja-puertas de progreso. Una ventaja solitaria es `diagnostic` porque  nombra ningún
-lote para obrar en; para buscar omisiones en un lote abierto, uso una selección. Una release está juzgada en
-las label  congeló, no encima hoy es: un miembro con label es `labeled`, un vacío uno
-`reviewed_empty`, y un miembro el publicar consentido a tan unreviewed es `unreviewed`. La release
-y su manifestar es sólo leído.
+La detección en sí nunca escribe en ningún modo, y el modo no concede nada: cada escritura sigue
+pasando por los controles de lote, tarea y progreso de activo. Un activo suelto es `diagnostic`
+porque no nombra ningún lote donde actuar; para buscar omisiones en un lote abierto, usa una
+selección. Una release se juzga con las etiquetas que congeló, no con las de hoy: un miembro con
+etiquetas es `labeled`, uno vacío `reviewed_empty`, y un miembro que la publicación admitió como no
+revisado es `unreviewed`. La release y su manifiesto solo se leen.
 
-La evidencia es igual como el dataset el informe es. Una predicción, región negativa o ignorada que nombra una
-unidad fuera del alcance no es pesado:  está contado en `outside_scope`, así que una archivo de predicciones
-puede ser pasada a varios scoped carreras.
+La evidencia es la misma que la del reporte del dataset. Una predicción, negativo o región ignorada
+que nombre una unidad fuera del alcance no se pondera: se cuenta en `outside_scope`, así que un
+mismo archivo de predicciones puede pasarse a varias ejecuciones con alcance.
 
-Negativas. Un alcance fuera del proyecto lee tan desaparecido, nunca tan prohibido:  hay no
-por-autorización de persona, así que otro proyecto es o workspace  lote, la ventaja o la release es
+**Rechazos.** Un alcance fuera del proyecto se lee como inexistente, nunca como prohibido: no hay
+autorización por persona, así que el lote, activo o release de otro proyecto o workspace es
 `BATCH_NOT_FOUND`, `ASSET_NOT_FOUND` o `RELEASE_NOT_FOUND`, y un proyecto desconocido es
 `PROJECT_NOT_FOUND`.
 
-| Código | Cuando |
+| Código | Cuándo |
 | --- | --- |
-| `ASSET_NOT_IN_BATCH` | una selección nombra una ventaja su lote no aguanta |
-| `FRAME_OCCURRENCE_NOT_FOUND` | una ocurrencia nombrada no existe, no es el scoped la ventaja es, o no es en el lote de la selección. Estos leen igual, y el mensaje resuena no id, así que una visita no puede decir una ocurrencia desconocida de uno de otro proyecto |
-| `DISCOVERY_SCOPE_NOT_READY` | un lote de borrador, o un alcance de ventaja en un proyecto sin schema |
-| `EMPTY_DISCOVERY_SCOPE` | una selección que nombra nada. Evidencia que nombra nada no es rechazado:  da un informe vacío |
-| `LABEL_CLASS_NOT_IN_SCHEMA` | un en-predicción de alcance nombra una clase el alcance  schema no declara, como una clase publicada después de un lote completó |
-| `DISCOVERY_SCOPE_STALE` | `expected_schema_version` no es el alfiler del alcance, o `expected_revision` no es su `scope_revision` ahora |
+| `ASSET_NOT_IN_BATCH` | una selección nombra un activo que su lote no contiene |
+| `FRAME_OCCURRENCE_NOT_FOUND` | una aparición nombrada no existe, no es del activo del alcance, o no está en el lote de la selección. Se leen igual, y el mensaje no repite ningún ID, así que quien llama no puede distinguir una aparición desconocida de una de otro proyecto |
+| `DISCOVERY_SCOPE_NOT_READY` | un lote en borrador, o un alcance de activo en un proyecto sin esquema |
+| `EMPTY_DISCOVERY_SCOPE` | una selección que no nombra nada. La evidencia que no nombra nada no se rechaza: da un reporte vacío |
+| `LABEL_CLASS_NOT_IN_SCHEMA` | una predicción dentro del alcance nombra una clase que el esquema del alcance no declara, como una clase publicada después de completarse un lote |
+| `DISCOVERY_SCOPE_STALE` | `expected_schema_version` no es la versión fijada del alcance, o `expected_revision` no es su `scope_revision` actual |
 
-El informe es un `ScopedMissingReport`: el `scope` como dado (ids ordenado y distinto), `mode`,
-`project_id`, el `schema_version` comprobado en contra, `scope_revision`, `evidence_revision`,
-`outside_scope`, y `report`, el [desaparecido-anotación report](#what-a-missing-annotation-report-carries)
-de las ventajas del alcance, cuyo `subject_id` es la ventaja, lote o liberar id.
+**El reporte** es un `ScopedMissingReport`: el `scope` tal como se dio (ID ordenados y distintos),
+`mode`, `project_id`, el `schema_version` contra el que se comprobó, `scope_revision`,
+`evidence_revision`, `outside_scope` y `report`, el
+[reporte de anotaciones faltantes](#what-a-missing-annotation-report-carries) de los activos del
+alcance, cuyo `subject_id` es el ID del activo, lote o release.
 
-- `scope_revision` Es un SHA-256 digiere de qué estuvo leído: el alcance, el modo, el estado de lote, el
-  schema versión, una release es manifestar hash, las unidades y las ocurrencias nombraron con la ventaja
-  cada cual pertenece a, y para cada ventaja su medida de marco, qué lejos una persona lo juzgó y cada
-  label  id,
-  [revision](annotations.md#keyframes-a-judged-annotation-at-an-occurrence), provenance y
-  confianza. No lleva ningún tiempo.
-- `evidence_revision` Es un SHA-256 digiere de la evidencia suministrada, en cualquier orden, y los
-  umbrales.
+- `scope_revision` es un digest SHA-256 de lo que se leyó: el alcance, el modo, el estado del lote,
+  la versión del esquema, el hash del manifiesto de una release, las unidades y las apariciones
+  nombradas con el activo al que pertenece cada una, y de cada activo su tamaño de fotograma, hasta
+  dónde lo juzgó una persona y el ID,
+  [revisión](annotations.md#keyframes-a-judged-annotation-at-an-occurrence), procedencia y
+  confianza de cada etiqueta. No lleva hora.
+- `evidence_revision` es un digest SHA-256 de la evidencia suministrada, en cualquier orden, y de
+  los umbrales.
 
-Repite carreras. Las revisiones iguales dan un informe igual, byte para byte, en cualquier orden de entrada. Una
-sugerencia una persona aceptó acaece una label, el cual empareja la predicción en la carrera próxima, así que
- está ido y `scope_revision` ha cambiado. Una sugerencia una persona rehusó vuelve a no ser que el
-rechazo está pasado como negativo, el cual lo hace un `reviewed_negative` sugerencia; el
-`evidence_revision` cambios y el `scope_revision`  no. Cualquier cambio a una label, una reseña,
-el estado de lote o el alfiler cambia `scope_revision`, y una visita que pases la revisión  lee
-tan `expected_revision` está rechazado con `DISCOVERY_SCOPE_STALE` en vez de suplente en un stale
-respuesta. Nada recuerda lo que una carrera más temprana asomó.
+**Ejecuciones repetidas.** Revisiones iguales dan un reporte igual, byte por byte, en cualquier
+orden de entrada. Una sugerencia que una persona aceptó se vuelve etiqueta, que coincide con la
+predicción en la siguiente ejecución, así que desaparece y `scope_revision` cambió. Una sugerencia
+que una persona rechazó vuelve salvo que el rechazo se pase como negativo, lo que la convierte en
+una sugerencia `reviewed_negative`; cambia la `evidence_revision` y no la `scope_revision`.
+Cualquier cambio en una etiqueta, una revisión, el estado del lote o la versión fijada cambia
+`scope_revision`, y a quien pasa como `expected_revision` la revisión que leyó se le rechaza con
+`DISCOVERY_SCOPE_STALE` en vez de dejar que actúe sobre una respuesta desactualizada. Nada recuerda
+lo que mostró una ejecución anterior.
 
-### Medido encima aguantado-fuera de omisiones
+### Medido sobre omisiones reservadas
 
-El método seleccionado es el  encima en su default umbrales. No otro método estuvo comparado.
-`tests/kernel/test_missing_annotation_evaluation.py` Carreras él en un sembrado sintético fixture: ningún
-contenido de imagen, ningún modelo real, ningún público dataset. Los números describen que fixture únicos y decir
-nada sobre un detector real.
+El método elegido es el de arriba con sus umbrales predeterminados. No se comparó ningún otro.
+`tests/kernel/test_missing_annotation_evaluation.py` lo ejecuta sobre un fixture sintético con
+semilla: sin contenido de imagen, sin modelo real, sin dataset público. Las cifras describen solo
+ese fixture y no dicen nada sobre un detector real.
 
-- label: 80 juzgó ventajas de 640 × 480, dos a cuatro boxea cada cual de clases `car`, `person` y
-  `van`, uno por verjade160 píxeles celda. Cada cuarta ventaja también aguanta una multitud de tres ladodecajas
-  de clase misma por lado, vecinos overlapping en IoU 0.29 a 0.54. Diez más las ventajas están confirmadas
-  vacías.
-- Aguantado-fuera de omisiones: 24 label sacaron, 8 de ellos de multitudes y 16 en otro lugar, nunca la última label de una
-  ventaja.  Son el positives.
-- Detector simulado, el cual ve cada objeto, aguantó fuera o no:  pierde 5 %; pronostica otra
-  clase para 4 % en confianza 0.5 a 0.75, otherwise la clase derecha en una confianza triangular
-  encima 0.55 a 0.99 (modo 0.9); movimientos cada borde por ruido Gaussiano (σ 4 % del lado para puesto,
-  5 % en escala de registro para medida); pronostica una segunda caja para 10 % de objetos en 0.8 tiempo la
-  confianza; añade uno 30-píxel caja de fondo a 30 % de ventajas en confianza 0.3 a 0.7; y
-  dispara sobre un cartel en una celda vacía de cada décima ventaja, el cual está pasado como una región ignorada.
-- Puntuando: un `missing` la sugerencia encuentra un aguantado-fuera objeto de su clase en su ventaja en IoU 0.5
-  o más, cada objeto como máximo una vez, greedily por IoU. La precisión es la acción  de sugerencias que
-  encuentra uno, retirar la acción de aguantado-fuera de los objetos encontraron. Las sugerencias son ranked por marcador; precisión
-  en K (K = 24) y precisión mediana (el paso-área sensata bajo la precisión-retirar curva, los lazos
-  recuperaron juntos) leyó que ranking.
+- **Etiquetas:** 80 activos juzgados de 640 × 480, de dos a cuatro cajas cada uno de las clases
+  `car`, `person` y `van`, una por celda de una cuadrícula de 160 píxeles. Uno de cada cuatro
+  activos contiene además una multitud de tres cajas de la misma clase lado a lado, con vecinas que
+  se solapan con IoU de 0.29 a 0.54. Otros diez activos están confirmados como vacíos.
+- **Omisiones reservadas:** 24 etiquetas quitadas, 8 de ellas de multitudes y 16 de otras partes,
+  nunca la última etiqueta de un activo. Son los positivos.
+- **Detector simulado**, que ve todos los objetos, reservados o no: omite el 5 %; predice otra clase
+  en el 4 % con confianza de 0.5 a 0.75, y en los demás la clase correcta con una confianza de
+  distribución triangular entre 0.55 y 0.99 (moda 0.9); mueve cada borde con ruido gaussiano (σ 4 %
+  del lado en posición, 5 % en escala logarítmica en tamaño); predice una segunda caja para el 10 %
+  de los objetos con 0.8 veces la confianza; añade una caja de fondo de 30 píxeles al 30 % de los
+  activos con confianza de 0.3 a 0.7; y se dispara sobre un póster en una celda vacía de uno de cada
+  diez activos, que se pasa como región ignorada.
+- **Puntuación:** una sugerencia `missing` halla un objeto reservado de su clase en su activo con
+  IoU de 0.5 o más, cada objeto a lo sumo una vez, de forma voraz por IoU. La precisión es la
+  proporción de sugerencias que hallan uno; el recall, la de objetos reservados hallados. Las
+  sugerencias se ordenan por puntuación; la precisión en K (K = 24) y la precisión media (el área
+  escalonada bajo la curva precisión-recall, recuperando juntos los empates) leen ese ordenamiento.
 
-| Los encuadres | Sugirieron | Fundar | Encontrado en Precisión | de multitudes | Retira | Precisión en 24 | precisión Mediana |
+| Ajustes | Sugeridas | Halladas | Halladas en multitudes | Precisión | Recall | Precisión en 24 | Precisión media |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| defaults | 45 | 24 de 24 | 8 de 8 | 0.5333 | 1.0 | 0.8333 | 0.9017 |
-| `duplicate_iou` 1.0 (ninguna supresión) | 68 | 24 de 24 | 8 de 8 | 0.3529 | 1.0 | 0.6667 | 0.6442 |
+| predeterminados | 45 | 24 de 24 | 8 de 8 | 0.5333 | 1.0 | 0.8333 | 0.9017 |
+| `duplicate_iou` 1.0 (sin supresión) | 68 | 24 de 24 | 8 de 8 | 0.3529 | 1.0 | 0.6667 | 0.6442 |
 | `min_confidence` 0.7 | 20 | 20 de 24 | 7 de 8 | 1.0 | 0.8333 | 0.8333 | 0.8333 |
 
-La prueba clava estos números y requiere el defaults para lograr 0.5 precisión, 0.8 retira y 0.75
-precisión mediana; un detector que pronostica clases y cajas aleatorias encuentra nada. La supresión
-saca 23 mismo-clase cajas duplicadas en el defaults sin perder un aguantado-fuera objeto. Nada en un marco
-vacío confirmado y nada en una región ignorada acaecía un `missing` sugerencia. Qué el fixture espectáculos
-sobre los límites del método:
+La prueba fija estas cifras y exige que los valores predeterminados alcancen 0.5 de precisión, 0.8
+de recall y 0.75 de precisión media; un detector que predice cajas y clases al azar no halla nada.
+Con los predeterminados, la supresión elimina 23 cajas duplicadas de la misma clase sin perder un
+objeto reservado. Nada en un fotograma confirmado como vacío y nada en una región ignorada se volvió
+una sugerencia `missing`. Lo que el fixture muestra sobre los límites del método:
 
-- En el defaults, 18 de las 21 sugerencias que encuentra nada es cajas de fondo  puntuando 0.5 a
-  0.7. La confianza del detector es el defensa único en contra les, y un por-clase
-  `class_confidence` es el @knob; en 0.7 ellos todos van, con 4 aguantados-fuera de objetos.
-- El otros 3 son un labeled la segunda caja del objeto overlapping el primer bajo `duplicate_iou`: la
-  label empareja una caja, y el otro queda encima.
-- Un aguantado-fuera objetar el detector pierde, o nombres con otra clase junto a una label él entonces pares
-  con, no puede ser sugerido. La confianza no es calibrada, tan marcadores de dos modelos no son
-  comparables.
-- Dos objetos reales de una clase overlapping en `duplicate_iou` o más derrumbamiento a una predicción
-  antes de emparejar, así que el segundo nunca es sugirió.
+- Con los predeterminados, 18 de las 21 sugerencias que no hallan nada son cajas de fondo con
+  puntuación de 0.5 a 0.7. La confianza del detector es la única defensa contra ellas, y un
+  `class_confidence` por clase es el ajuste para eso; con 0.7 desaparecen todas, junto con 4 objetos
+  reservados.
+- Las otras 3 son la segunda caja de un objeto etiquetado que se solapa con la primera por debajo de
+  `duplicate_iou`: la etiqueta coincide con una caja y la otra sobra.
+- Un objeto reservado que el detector omite, o que nombra con otra clase junto a una etiqueta con
+  la que entonces se empareja, no puede sugerirse. La confianza no está calibrada, así que las
+  puntuaciones de dos modelos no son comparables.
+- Dos objetos reales de una clase que se solapan con `duplicate_iou` o más se funden en una sola
+  predicción antes del emparejamiento, así que el segundo nunca se sugiere.
 
-### Descubrimiento verificado fixtures
+### Fixtures de detección verificados
 
-Puntuando las sugerencias en contra aguantadas-fuera de los objetos necesita remisiones nadie duda y un aguantado-fuera puesto el
-método nunca adaptado a. `visionset.kernel.domain.discovery_fixtures` Estados tanto como manifestar de
-valores, sin medios de comunicación y ningún modelo.  Es un SDK módulo y un guión; sin descanso, CLI o MCP la superficie
-lo lee.
+Puntuar sugerencias contra objetos reservados requiere referencias que nadie dude y un conjunto
+reservado al que el método nunca se adaptó. `visionset.kernel.domain.discovery_fixtures` declara
+ambos como un manifiesto de valores, sin archivos multimedia ni modelo. Es un módulo del SDK y un
+script; ninguna interfaz REST, CLI o MCP lo lee.
 
-- Provenance: Un fixture es sintético, con la semilla que lo reconstruye, o público, con su
-  fuente URL, y siempre lleva una licencia. `scripts/build_discovery_fixture.py` Escribe el
-  sintético un: multitudes densas, escenas escasas, objetos pequeños y occluded pares, cajas y polígonos,
-  con regiones ignoradas y negativas. El contenido de una imagen hash es el SHA-256 de su descripción
-  de escena, y la misma semilla da igual manifestar byte para byte. Las máscaras se mantienen con el
-  modelo, el generador  no emit les.
-- Particiones y denominadores: cada imagen es `adaptive`, los cuales pueden alimentar bancos de ejemplo y
-  calibración, o `held_out`, el cual es sólo puntuado. El manifestar declara por partición las
-  imágenes, las remisiones y cuántos están verificados, ambiguos o unverified, y un manifestar de quién
-  declaró las cuentas difieren de sus remisiones está rechazada. Retira está medido encima verificó
-  remisiones sólo.
-- Completeness Y verificación: un aguantado-fuera la imagen tiene que ser marcada completo (cada objeto en él
-  es una remisión) y puede aguantar ningún unverified remisión. Una remisión verificada nombra quién lo comprobó;
-  un `ambiguous` uno nunca es un golpe ni un perder.
-- Aislamiento: `DiscoveryFixture.assert_isolated()` cria `BenchmarkLeakage` cuándo un aguantado-fuera y
-  un adaptive la imagen comparte un grupo, una fuente o los bytes de una imagen, el mismo control el
-  [secuencia benchmark](performance.md#benchmarking-sequence-auto-labeling) aplica a su ruptura.
-- Emparejando: la regla está declarada una vez por fixture y pasado a `judge(rule, image, class, box,
-  geometry)`: clase-consciente o no, un overlap umbral, y una portada de región para regiones ignoradas y
-  negativas. Una máscara o remisión de polígono está medida bajo su propio métrico contra una predicción de
-  la misma geometría, y por cajas IoU contra su alcance otherwise. Una predicción es `ambiguous`,
-  fuera de cada denominador, cuándo su remisión mejor se es ambiguo, cuándo una remisión
-  de subcampeón overlaps lo dentro `threshold_band` del umbral y dentro `tie_margin` del
-  mejor, o cuándo su overlap es dentro de `threshold_band` bajo el umbral. Otherwise  Es un
-  `match`, `ignored`, `negative` o `unmatched`. Una predicción overlapping una remisión ambigua
-  bajo aquella banda está juzgada como cualquier otro, así que  puede ser `unmatched`.
+- **Procedencia:** un fixture es sintético, con la semilla que lo reconstruye, o público, con su
+  URL de origen, y siempre lleva una licencia. `scripts/build_discovery_fixture.py` escribe el
+  sintético: multitudes densas, escenas dispersas, objetos pequeños y pares ocluidos, cajas y
+  polígonos, con regiones ignoradas y negativas. El hash de contenido de una imagen es el SHA-256
+  de la descripción de su escena, y la misma semilla da el mismo manifiesto byte por byte. El modelo
+  admite máscaras; el generador no las emite.
+- **Particiones y denominadores:** cada imagen es `adaptive`, que puede alimentar bancos de ejemplos
+  y calibración, o `held_out`, que solo se puntúa. El manifiesto declara por partición las imágenes,
+  las referencias y cuántas están verificadas, ambiguas o sin verificar, y se rechaza un manifiesto
+  cuyos conteos declarados difieren de sus referencias. El recall se mide solo sobre referencias
+  verificadas.
+- **Completitud y verificación:** una imagen reservada debe marcarse como completa (cada objeto de
+  ella es una referencia) y no puede contener referencias sin verificar. Una referencia verificada
+  nombra quién la comprobó; una `ambiguous` nunca es acierto ni fallo.
+- **Aislamiento:** `DiscoveryFixture.assert_isolated()` lanza `BenchmarkLeakage` cuando una imagen
+  reservada y una adaptativa comparten un grupo, una fuente o los bytes de una imagen, la misma
+  comprobación que el [benchmark de secuencias](performance.md#benchmarking-sequence-auto-labeling)
+  aplica a su partición.
+- **Emparejamiento:** la regla se declara una vez por fixture y se pasa a
+  `judge(rule, image, class, box, geometry)`: por clase o no, un umbral de solapamiento y una
+  cobertura de región para regiones ignoradas y negativas. Una referencia de máscara o polígono se
+  mide con su propia métrica contra una predicción de la misma geometría, y si no, por IoU de caja
+  contra su extensión. Una predicción es `ambiguous`, fuera de todo denominador, cuando su mejor
+  referencia es ambigua, cuando la segunda mejor referencia la solapa a no más de `threshold_band`
+  del umbral y a no más de `tie_margin` de la mejor, o cuando su solapamiento está a no más de
+  `threshold_band` por debajo del umbral. En otro caso es `match`, `ignored`, `negative` o
+  `unmatched`. Una predicción que solapa una referencia ambigua por debajo de esa banda se juzga
+  como cualquier otra, así que puede ser `unmatched`.
 
-## Reseña queues
+## Colas de revisión
 
-Una reseña queue candidatos de reseña de los órdenes para una persona para mirar en: qué label de sospechoso, objeto
-desaparecido sugerido u otra tarea para abrir primero. Él filas sólo lo que los suministros de visita, bajo pesos
-la visita puede cambiar, y está leído sólo como los informes encima: cada elemento es un candidato para
-revisar , no un error confirmado. Nada es labeled, ninguna ventaja, lote, trabajo o movimientos de anotación, y
-ninguno carreras de modelo, tan runtime la admisión se queda el paso explícito  es wherever las predicciones están hechas.
-Él  no retrain cualquier cosa y hace ninguna reclamación sobre un modelo entrenado en qué está revisado.
+Una cola de revisión ordena candidatos a revisión para que una persona los mire: qué etiqueta
+sospechosa, objeto faltante sugerido u otra tarea abrir primero. Ordena solo lo que suministra quien
+llama, con pesos que este puede cambiar, y es de solo lectura como los reportes de arriba: **cada
+elemento es un candidato a revisar, no un error confirmado**. No se etiqueta nada, no se mueve
+ningún activo, lote, tarea o anotación, y no se ejecuta ningún modelo, así que la admisión de
+runtime sigue siendo un paso explícito, como lo es dondequiera que se hagan predicciones. No
+reentrena nada ni afirma nada sobre un modelo entrenado con lo revisado.
 
 ```python
 evidence = review_evidence(suspect=suspect_report, missing=missing_report, reviewed=done)
@@ -672,241 +701,253 @@ quality.rank_review_queue(
 )
 ```
 
-| Llamada | de superficie |
+| Interfaz | Llamada |
 | --- | --- |
 | SDK | `QualityService.rank_review_queue(dataset_id, evidence=None, parameters=None, *, embedding_model=None)` |
-| REST | `POST /datasets/{id}/review-queue?size=&seed=&...` con ente `{"candidates": [...], "suspect_report": REPORT, "missing_report": REPORT, "reviewed": [...], "reopen": [...], "reopen_all": false}` |
+| REST | `POST /datasets/{id}/review-queue?size=&seed=&...` con cuerpo `{"candidates": [...], "suspect_report": REPORT, "missing_report": REPORT, "reviewed": [...], "reopen": [...], "reopen_all": false}` |
 | CLI | `visionset dataset review-queue -p PROJECT [--evidence FILE] [--size N] [--seed N] [--reopen KEY ...] [--reopen-all] [--vectors] [--json]` |
 | MCP | `get_review_queue(project, candidates?, suspect_report?, missing_report?, reviewed?, reopen?, reopen_all?, size?, seed?, ...)` |
 
-Cada regresos de superficie igual queue para el mismo estado, evidencia y parámetros. Las CLI salidas 0
-siempre que el queue estuvo producido; su `FILE` es `{"candidates": [...], "suspect": REPORT,
-"missing": REPORT, "reviewed": [...], "reopen": [...]}`, donde cada cual *`REPORT` es el *`--json`
-salida de `dataset suspect-annotations` o `dataset missing-annotations`. `--vectors`, y
-`use_vectors` sobre MCP y REST, diversidad de medida con el curated embedding el modelo es almacenó
-vectores. Encima DESCANSAR un malformed informe, un repetido clave o un `reopen` tono que no fue revisado es
-422 `VALIDATION_ERROR`.
+Cada interfaz devuelve la misma cola para el mismo estado, evidencia y parámetros. La CLI sale con 0
+siempre que se produjo la cola; su `FILE` es `{"candidates": [...], "suspect": REPORT,
+"missing": REPORT, "reviewed": [...], "reopen": [...]}`, donde cada `REPORT` es la salida `--json`
+de `dataset suspect-annotations` o `dataset missing-annotations`. `--vectors`, y `use_vectors` en
+MCP y REST, miden la diversidad con los vectores guardados del modelo de embeddings curado. Por
+REST, un reporte mal formado, una clave repetida o una clave de `reopen` que no estaba revisada es
+un 422 `VALIDATION_ERROR`.
 
-### Qué un candidato es
+### Qué es un candidato
 
-Un candidato tiene un `key` distinto dentro de la evidencia (1 a 1,024 caracteres), un `kind` (cualquier label
-de 1 a 64 caracteres), un `unit_id` (la ventaja de un miembro de tronco id o una ocurrencia de marco de uno; cualquier cosa
-más está rechazada con `ASSET_NOT_IN_DATASET`), un `label_class`, y opcionalmente el `annotation_id`
- es aproximadamente, un `model`, un `reason`, y su evidencia:
+Un candidato tiene una `key` distinta dentro de la evidencia (1 a 1,024 caracteres), un `kind`
+(cualquier etiqueta de 1 a 64 caracteres), un `unit_id` (el ID de activo de un miembro del trunk o
+una aparición de fotograma de uno; cualquier otra cosa se rechaza con `ASSET_NOT_IN_DATASET`), un
+`label_class` y opcionalmente el `annotation_id` del que trata, un `model`, un `reason` y su
+evidencia:
 
-- `probabilities`: Una distribución de clase llena, al menos dos clases cuya suma de probabilidades a 1
-  dentro 0.001;
-- `disagreement`: qué fuertemente la evidencia discrepa con qué está almacenado, en [0, 1];
-- `confidence`: un modelo está informado confianza  en su label propia, en [0, 1].
+- `probabilities`: una **distribución completa de clases**, al menos dos clases cuyas
+  probabilidades suman 1 con un margen de 0.001;
+- `disagreement`: cuánto discrepa la evidencia de lo guardado, en [0, 1];
+- `confidence`: la confianza que reporta un modelo en su propia etiqueta, en [0, 1].
 
-`review_evidence` builds la evidencia de candidatos  aguantas y de qué un
-[suspect](#suspect-annotations) y un [desaparecido-annotation](#missing-annotations) lista de informe. Un
-hallazgo acaece un `suspect_class`, `suspect_geometry` o `suspect_duplicate` candidato keyed
-`suspect/KIND/MODEL/ANNOTATION/RELATED` (`-` para ningún modelo) y una sugerencia un `missing` candidato
-keyed `missing/MODEL/PREDICTION`; cada cual lleva el marcador de su informe como `disagreement`, su razón, y
-su unidad id, así que una ocurrencia mantiene su identidad propia. Un `reviewed_negative` la sugerencia contradice
-lo que una persona declaró, así que  acaece un `missing_reviewed_negative` candidato que es ya
-revisó. Cada listas de informe como máximo 20 entradas: `sources` récords cada informe utilizado con su
-exacto `count`, cuántos lo `listed` y si  era `truncated`. Para un más largo queue, build los
-candidatos de vuestra evidencia propia. Como máximo 10,000 candidatos y 10,000 revisó los tonos están aceptados.
+`review_evidence` construye la evidencia a partir de los candidatos que tienes y de lo que listan un
+reporte de [sospechas](#suspect-annotations) y uno de
+[anotaciones faltantes](#missing-annotations). Un hallazgo se vuelve un candidato `suspect_class`,
+`suspect_geometry` o `suspect_duplicate` con clave `suspect/KIND/MODEL/ANNOTATION/RELATED` (`-` sin
+modelo) y una sugerencia un candidato `missing` con clave `missing/MODEL/PREDICTION`; cada uno lleva
+la puntuación de su reporte como `disagreement`, su razón y su ID de unidad, así que una aparición
+conserva su propia identidad. Una sugerencia `reviewed_negative` contradice lo que declaró una
+persona, así que se vuelve un candidato `missing_reviewed_negative` ya revisado. Cada reporte lista
+a lo sumo 20 entradas: `sources` registra cada reporte usado con su `count` exacto, cuántas `listed`
+y si quedó `truncated`. Para una cola más larga, construye los candidatos con tu propia evidencia.
+Se aceptan a lo sumo 10,000 candidatos y 10,000 claves revisadas.
 
-### Revisó candidatos y reapertura
+### Candidatos revisados y reapertura
 
-`reviewed` Nombres los tonos una persona ya revisó;  quedan fuera del queue y contados en
-`reviewed_excluded`. `reopen` Los nombres revisaron tonos a queue otra vez, y `reopen_all` reabre cada un;
-un elemento reabierto dice tan en `reopened` y su razón. Un `reopen` tono que no fue revisado es un
-error de validación. Un candidato cuyo `annotation_id` es ya no almacenado en su ventaja estuvo obrada encima
-desde su evidencia estuvo reunida, o nunca fue uno de sus label:  está contado en `gone`, nunca
-queued, así que un mistyped id gotas su candidato más que rechazar la llamada.
+`reviewed` nombra las claves que una persona ya revisó; quedan fuera de la cola y se cuentan en
+`reviewed_excluded`. `reopen` nombra claves revisadas que volver a encolar, y `reopen_all` las reabre
+todas; un elemento reabierto lo dice en `reopened` y en su razón. Una clave de `reopen` que no estaba
+revisada es un error de validación. Un candidato cuyo `annotation_id` ya no está guardado en su
+activo se atendió después de reunir su evidencia, o nunca fue una de sus etiquetas: se cuenta en
+`gone` y nunca se encola, así que un ID mal escrito descarta su candidato en vez de rechazar la
+llamada.
 
-### Cómo el queue es ranked
+### Cómo se ordena la cola
 
-El queue está construido greedily, como máximo `size` elementos. En cada paso cada candidato abierto coge tres
-componentes , cada normalizado en su propio a [0, 1]:
+La cola se construye de forma voraz, a lo sumo `size` elementos. En cada paso, cada candidato
+abierto recibe tres componentes, cada uno normalizado por sí solo a [0, 1]:
 
-| Componente | el valor Crudo | Normalizado |
+| Componente | Valor bruto | Normalizado |
 | --- | --- | --- |
-| `uncertainty` | la entropía normalizada de `probabilities` (`uncertainty=entropy`, el default) o uno minus el margen entre su copa dos (`margin`); sin una distribución llena, el proxy `disagreement`, más uno minus `confidence`, más 0 | min-max sobre los candidatos elegibles; 0 para todo cuando  son iguales |
-| `diversity` | la distancia al elemento más cercano ya queued: codicioso k-centrar | dividido por el más grande tal distancia entre los candidatos abiertos; 1 para todo el mundo en el primer paso |
-| `coverage` | cuántos de su clase y su grupo (la secuencia  sienta en, o su ventaja cuándo  es en ninguno) el queue no aguanta todavía | dividido por la mayoría de candidato muy abierto añade |
+| `uncertainty` | la entropía normalizada de `probabilities` (`uncertainty=entropy`, el predeterminado) o uno menos el margen entre sus dos primeras (`margin`); sin distribución completa, el sustituto `disagreement`, si no uno menos `confidence`, si no 0 | min-max sobre los candidatos elegibles; 0 para todos cuando son iguales |
+| `diversity` | la distancia al elemento ya encolado más cercano: k-center voraz | dividida entre la mayor de esas distancias entre los candidatos abiertos; 1 para todos en el primer paso |
+| `coverage` | cuántos de los dos, su clase y su grupo (la secuencia en que está, o su activo cuando no está en ninguna), no contiene todavía la cola | dividido entre lo máximo que añade cualquier candidato abierto |
 
-El candidato con el más alto weighted malo del tres está tomado. Un lazo, después de redondear el marcador
-a 9 sitios, va al candidato más temprano en una permutación de los tonos dibujados de `seed`, y el
-elemento dice `tied`. `max_per_class` Y `max_per_sequence` tapón cuántos elementos una clase o una
-secuencia pueden tomar; un candidato que pasaría un tapón no es abrir, y cuándo los tapones paran el
-queue antes de que `size` el resto está contado en `held_by_quota`.
+Se toma el candidato con la mayor media ponderada de los tres. Un empate, tras redondear la
+puntuación a 9 decimales, va al candidato anterior en una permutación de las claves derivada de
+`seed`, y el elemento dice `tied`. `max_per_class` y `max_per_sequence` limitan cuántos elementos
+puede tomar una clase o una secuencia; un candidato que superaría un límite no está abierto, y
+cuando los límites detienen la cola antes de `size` los demás se cuentan en `held_by_quota`.
 
-La distancia entre dos candidatas es a medias el cosine distancia de sus ventajas' almacenados vectoresdeimagen
-entera bajo `embedding_model` (`vector`), o la acción de ventaja, clase y grupo  difieren en
-(`categorical`). Los dos no son en balanza comparable, así que uno queue utiliza uno de ellos: vectores sólo
-cuándo la ventaja de cada candidato elegible aguanta un utilizable un, categórico otherwise. Los vectores están leídos
-sólo para los candidatos' ventajas, y sólo cuándo  hay como máximo 500; `vector_reason` dice por qué ninguno
-estuvo utilizado. La secuencia de una ocurrencia
-de marco es su fuente; una unidad de ventaja es es la fuente de su primera ocurrencia.
+La distancia entre dos candidatos es la mitad de la distancia coseno de los vectores de imagen
+completa guardados de sus activos con `embedding_model` (`vector`), o la proporción de activo, clase
+y grupo en que difieren (`categorical`). Las dos no tienen escalas comparables, así que una cola usa
+una de ellas: vectores solo cuando el activo de cada candidato elegible tiene uno utilizable,
+categórica en otro caso. Los vectores se leen solo de los activos de los candidatos, y solo cuando
+hay a lo sumo 500; `vector_reason` dice por qué no se usó ninguno. La secuencia de una aparición de
+fotograma es su fuente; la de una unidad de activo es la fuente de su primera aparición.
 
-| Parámetro | Default | Gama |
+| Parámetro | Predeterminado | Rango |
 | --- | --- | --- |
 | `size` | 50 | 1 a 500 |
-| `weights` (`uncertainty`, `diversity`, `coverage`) | 1, 1, 1 | cada cual 0 a 1,000, al menos uno encima 0 |
+| `weights` (`uncertainty`, `diversity`, `coverage`) | 1, 1, 1 | cada uno de 0 a 1,000, al menos uno mayor que 0 |
 | `seed` | 0 | 0 a 2,147,483,647 |
 | `uncertainty` | `entropy` | `entropy` o `margin` |
 | `max_per_class`, `max_per_sequence` | ninguno | 1 a 10,000 |
 
-Un valor fuera de gama o no finito, o cada peso 0, está rechazado con
-`INVALID_REVIEW_QUEUE_PARAMETERS` antes de que cualquier cosa está leída. Ninguno del defaults está calibrado. La
-incertidumbre cruda está redondeada a 9 sitios antes de que  está normalizado, tan los valores iguales pero para ruido de flotador
-normaliza igualmente. Cada paso pesa cada candidato abierto, así que el coste crece con `size` tiempo el
-número de candidatos: segundos, no milisegundos, en 10,000 candidatos y un `size` de 500.
+Un valor fuera de rango o no finito, o todos los pesos en 0, se rechaza con
+`INVALID_REVIEW_QUEUE_PARAMETERS` antes de leer nada. Ningún valor predeterminado está calibrado. La
+incertidumbre bruta se redondea a 9 decimales antes de normalizarla, así que valores iguales salvo
+ruido de coma flotante se normalizan igual. Cada paso pondera todos los candidatos abiertos, así que
+el costo crece con `size` multiplicado por el número de candidatos: segundos, no milisegundos, con
+10,000 candidatos y un `size` de 500.
 
-### Qué una reseña queue lleva
+### Qué contiene una cola de revisión
 
-`version` (Actualmente 1), `subject_id` (el dataset  id), el `parameters`, un leído-único `note`,
-`workspace_revision` (un digerir de qué estuvo leído: la ventaja de cada candidato, revisión de label y
-secuencia, y los vectores utilizados), `evidence_revision` (un digerir de la evidencia suministrada, en cualquier
-orden), `sources`, `embedding_model`, `vectors` (candidatos elegibles' ventajas con un vector) y
-`vector_reason`, entonces las cuentas `candidates`, `gone`, `reviewed_excluded`, `eligible`,
-`reopened`, `queued`, `remaining`, `held_by_quota` y `ties`, `uncertainty_sources` (cuántos
-candidatos elegibles tomaron cada fuente), y `items`. Parámetros y revisiones iguales dan un iguales
-queue; el queue lleva ningún tiempo.
+`version` (actualmente 1), `subject_id` (el ID del dataset), los `parameters`, una `note` de solo
+lectura, `workspace_revision` (un digest de lo que se leyó: el activo, la revisión de etiqueta y la
+secuencia de cada candidato, y los vectores usados), `evidence_revision` (un digest de la evidencia
+suministrada, en cualquier orden), `sources`, `embedding_model`, `vectors` (activos de candidatos
+elegibles con un vector) y `vector_reason`, luego los conteos `candidates`, `gone`,
+`reviewed_excluded`, `eligible`, `reopened`, `queued`, `remaining`, `held_by_quota` y `ties`,
+`uncertainty_sources` (cuántos candidatos elegibles usaron cada fuente) e `items`. Revisiones y
+parámetros iguales dan una cola igual; la cola no lleva hora.
 
-Cada elemento tiene su `rank`, `key`, `kind`, `unit_id`, `asset_id`, `annotation_id` con su actual
-`annotation_revision`, `sequence_id`, `label_class`, `model`, `score` (el weighted malo, redondeado
-a 4 sitios), el tres `components`, el crudo `uncertainty` y su `uncertainty_source`
-(`entropy`, `margin`, `disagreement`, `confidence` o `none`), el `distance` al elemento
-más temprano más cercano con su `distance_basis`, `adds_class` y `adds_group`, `tied`, `reopened`, un
-`reason`, y el candidato  propio `evidence` texto.
+Cada elemento tiene su `rank`, `key`, `kind`, `unit_id`, `asset_id`, `annotation_id` con su
+`annotation_revision` actual, `sequence_id`, `label_class`, `model`, `score` (la media ponderada,
+redondeada a 4 decimales), los tres `components`, la `uncertainty` bruta y su `uncertainty_source`
+(`entropy`, `margin`, `disagreement`, `confidence` o `none`), la `distance` al elemento anterior más
+cercano con su `distance_basis`, `adds_class` y `adds_group`, `tied`, `reopened`, un `reason` y el
+texto de `evidence` del propio candidato.
 
-### Medido en un grupo de reseña sintético
+### Medido sobre un conjunto de revisión sintético
 
-El método seleccionado es el  encima. `tests/kernel/test_review_queue_evaluation.py` Compara cuatro
-orderings de uno sembró grupo de candidato sintético: ningún contenido de imagen, ningún modelo real, ningún annotator
-y no público dataset. Los números describen aquel grupo sólo.
+El método elegido es el de arriba. `tests/kernel/test_review_queue_evaluation.py` compara cuatro
+ordenamientos de un mismo conjunto de candidatos sintético con semilla: sin contenido de imagen, sin
+modelo real, sin anotador y sin dataset público. Las cifras describen solo ese conjunto.
 
-- Grupo: 12 secuencias de 10 marcos, cada marco con un 16-vector de unidad dimensional cercano el centro de su
-  secuencia, dos candidatos un marco (240), de clases `car`, `person`, `van` y `bike` en
-  acciones 0.5, 0.25, 0.15 y 0.1. Los errores están dibujados a razón de 0.06 por default, 0.45 en seis
-  sembró clase y secuencia duras pares, y 0.7 en uno cercano-secuencia duplicada de quién 20
-  candidatos son todo `car`, cuyos marcos casi coinciden, y cuya evidencia es un cercano-distribución
-  plana; 30 candidatos son errores , 9 de ellos en aquella secuencia. Un grupo de error es una secuencia  y la clase que aguanta un error;  hay 14.
-- Evidencia simulada: 40 % de los otros candidatos llevan una distribucióndecuatro clases cuya acción
-  superior es 0.3 a 0.75 para un error y 0.45 a 0.95 otherwise, 40 % un `disagreement` de 0.35 a
-  0.95 o 0.05 a 0.8, y 20 % un `confidence` de 0.3 a 0.8 o 0.45 a 0.99, así que la evidencia
-  overlaps.
-- Orderings: Un orden aleatorio (el malo de 20 semillas), el queue con pesos 1, 0, 0
-  (la incertidumbre única), 0, 1, 0 (la diversidad única), y el defaults 1, 1, 1, todo con vectores y
+- **Conjunto:** 12 secuencias de 10 fotogramas, cada fotograma con un vector unitario de 16
+  dimensiones cercano al centro de su secuencia, dos candidatos por fotograma (240), de las clases
+  `car`, `person`, `van` y `bike` en proporciones 0.5, 0.25, 0.15 y 0.1. Los errores se sortean a
+  una tasa de 0.06 por defecto, 0.45 en seis pares difíciles de secuencia y clase elegidos con la
+  semilla, y 0.7 en una **secuencia casi duplicada** cuyos 20 candidatos son todos `car`, cuyos
+  fotogramas casi coinciden y cuya evidencia es una distribución casi plana; 30 candidatos son
+  errores, 9 de ellos en esa secuencia. Un clúster de errores es una secuencia y clase que contiene
+  un error; hay 14.
+- **Evidencia simulada:** el 40 % de los demás candidatos tiene una distribución de cuatro clases
+  cuya mayor probabilidad es de 0.3 a 0.75 en un error y de 0.45 a 0.95 en otro caso, el 40 % un
+  `disagreement` de 0.35 a 0.95 o de 0.05 a 0.8, y el 20 % un `confidence` de 0.3 a 0.8 o de 0.45 a
+  0.99, así que la evidencia se solapa.
+- **Ordenamientos:** un orden aleatorio (la media de 20 semillas), la cola con pesos 1, 0, 0 (solo
+  incertidumbre), 0, 1, 0 (solo diversidad) y los predeterminados 1, 1, 1, todos con vectores y
   semilla 0.
-- Puntuando en K = 20 y 40: precisión en K es la acción del primer K aquello es errores ;
-  cobertura la acción de grupos de error con un error entre ellos; y esfuerzo simulado por el error
-  encontrado tasa el primer K en orden bajo un hecho-modelo costado arriba, nunca medido annotator dato:
-  1 para revisar un elemento, 0.5 más cuándo  es en otra secuencia que el anterior un, y 1, 2 o
-  3 más para corregir una clase, una geometría o un objeto desaparecido. "Cercano-los duplicados" cuenta elementos del
-   cercanos-secuencia duplicada.
+- **Puntuación en K = 20 y 40:** la precisión en K es la proporción de los primeros K que son
+  errores; la cobertura, la de clústeres de errores con un error entre ellos; y el **esfuerzo
+  simulado por error hallado** valora los primeros K en orden con un modelo de costo inventado,
+  nunca datos medidos de anotadores: 1 por revisar un elemento, 0.5 más cuando es de otra secuencia
+  que el anterior, y 1, 2 o 3 más por corregir una clase, una geometría o un objeto faltante. "Casi
+  duplicados" cuenta los elementos de la secuencia casi duplicada.
 
-| Ordenando | Precisión en 20 | Cobertura en 20 | esfuerzo Simulado por error en 20 | Cercano-duplicados en 20 | Precisión en 40 | Cobertura en 40 | esfuerzo Simulado por error en 40 | Cercano-duplicados en 40 |
+| Ordenamiento | Precisión en 20 | Cobertura en 20 | Esfuerzo simulado por error en 20 | Casi duplicados en 20 | Precisión en 40 | Cobertura en 40 | Esfuerzo simulado por error en 40 | Casi duplicados en 40 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| aleatorios (malos de 20 semillas) | 0.1375 | 0.1714 | 12.4545 | 1.95 | 0.135 | 0.3143 | 12.662 | 3.85 |
-| incertidumbre sólo (pesos 1, 0, 0) | 0.6 | 0.4286 | 3.875 | 12 | 0.45 | 0.5714 | 4.9722 | 18 |
-| diversidad sólo (pesos 0, 1, 0) | 0.05 | 0.0714 | 31.5 | 1 | 0.075 | 0.2143 | 21.8333 | 1 |
-| combinados (defaults 1, 1, 1) | 0.4 | 0.5 | 5.8125 | 1 | 0.3 | 0.6429 | 7.0417 | 1 |
+| aleatorio (media de 20 semillas) | 0.1375 | 0.1714 | 12.4545 | 1.95 | 0.135 | 0.3143 | 12.662 | 3.85 |
+| solo incertidumbre (pesos 1, 0, 0) | 0.6 | 0.4286 | 3.875 | 12 | 0.45 | 0.5714 | 4.9722 | 18 |
+| solo diversidad (pesos 0, 1, 0) | 0.05 | 0.0714 | 31.5 | 1 | 0.075 | 0.2143 | 21.8333 | 1 |
+| combinado (predeterminados 1, 1, 1) | 0.4 | 0.5 | 5.8125 | 1 | 0.3 | 0.6429 | 7.0417 | 1 |
 
-La prueba clava estos números y la mesa, requiere el combinó queue para cubrir más grupos de error
-que incertidumbre sólo y para batir el orden aleatorio en ambas precisión y cobertura, y comprueba
-que un grupo cuyos errores son shuffled fuera de la evidencia pierde que precisión. Qué los espectáculos
-de grupo, y qué él  no:
+La prueba fija estas cifras y la tabla, exige que la cola combinada cubra más clústeres de errores
+que la incertidumbre sola y supere al orden aleatorio en precisión y en cobertura, y comprueba que
+un conjunto cuyos errores se barajan respecto a la evidencia pierde esa precisión. Qué muestra el
+conjunto y qué no:
 
-- La incertidumbre sólo pasa 12 de sus primeros 20 elementos encima uno cercano-secuencia duplicada y encuentra 6 de
-  los 9 errores de aquella secuencia, los cuales son uno  equivocación repetida. El combinado queue toma un elemento
-  allí y propagaciones encima más secuencias y clases: cobertura más alta, precisión más baja y un esfuerzo
-  simulado más alto por error encontró. Qué comercio adapta una reseña depende encima si repitió los errores
-  valen encontrar uno por uno; los pesos son el @knob .
-- La diversidad sólo ignora la evidencia y  peor que casualidad en este grupo: k-favores de centro
-  enmarca lejos del resto, y los errores aquí no son.
-- La incertidumbre proxies está mezclado encima una escala, así que un grupo cuyos candidatos llevan clases diferentes
-  de filas de evidencia les en contra cada cual otro como si  eran comparables; no son calibrados.
-- El modelo de coste está inventado para hacer la columna de esfuerzo computable. No es una medida de cualquier
-  annotator, y ninguna curva de aprendizaje estuvo corrida, así que nada aquí dice que revisando en este orden
-  entrena un modelo mejor.
+- La incertidumbre sola gasta 12 de sus primeros 20 elementos en una secuencia casi duplicada y
+  halla 6 de los 9 errores de esa secuencia, que son una misma equivocación repetida. La cola
+  combinada toma un elemento allí y se reparte entre más secuencias y clases: mayor cobertura, menor
+  precisión y mayor esfuerzo simulado por error hallado. Qué intercambio conviene a una revisión
+  depende de si vale la pena hallar los errores repetidos uno por uno; los pesos son el ajuste para
+  eso.
+- La diversidad sola ignora la evidencia y rinde peor que el azar en este conjunto: k-center
+  favorece fotogramas lejanos del resto, y aquí los errores no lo son.
+- Los sustitutos de incertidumbre se mezclan en una misma escala, así que un conjunto cuyos
+  candidatos traen distintos tipos de evidencia los ordena entre sí como si fueran comparables; no
+  están calibrados.
+- El modelo de costo se inventó para poder calcular la columna de esfuerzo. No es una medición de
+  ningún anotador, y no se trazó ninguna curva de aprendizaje, así que nada aquí dice que revisar en
+  este orden entrene un modelo mejor.
 
-## Embedding Evidencia
+## Evidencia de embeddings
 
-El embedding-informe de evidencia dice que qué miembros de tronco llevan almacenados embeddings y cuál almacenó
-los vectores son stale.  Es un separado, leído-informe único junto al informe de calidad, no separar de él,
-y tampoco añade un asunto de calidad ni cambia `DatasetStats`. Un stale el vector es evidencia , no un
-defecto: nada es recomputed, eliminado o movido, y un stale estancias de vector almacenaron, como embedding
-siempre lo deja.
+El reporte de evidencia de embeddings dice qué miembros del trunk tienen embeddings guardados y qué
+vectores guardados están desactualizados. Es un reporte aparte, de solo lectura, junto al de calidad
+y no parte de él, y no añade un problema de calidad ni cambia `DatasetStats`. **Un vector
+desactualizado es evidencia, no un defecto**: nada se recalcula, borra ni mueve, y un vector
+desactualizado sigue guardado, como siempre lo deja la generación de embeddings.
 
 ```python
 quality.assess_embeddings(dataset.id, model)  # the default region rule
 quality.assess_embeddings(dataset.id, model, RegionExtraction(mask_outside=True))
 ```
 
-| Llamada | de superficie |
+| Interfaz | Llamada |
 | --- | --- |
 | SDK | `QualityService.assess_embeddings(dataset_id, model, extraction=DEFAULT_REGION_EXTRACTION)` |
 | REST | `GET /datasets/{id}/embeddings?context_margin=&min_side=&square=&mask_outside=` |
 | CLI | `visionset dataset embeddings -p PROJECT [--context-margin F --min-side N --no-square --mask-outside] [--json]` |
 | MCP | `get_embedding_evidence(project, context_margin?, min_side?, square?, mask_outside?)` |
 
-El SDK jueces contra el `EmbeddingModel`  está dado; REST, el CLI y MCP juez contra el
-curated SigLIP 2 modelo, cuya identidad está sabida sin cargar sus pesos. La regla de región
-toma los mismos cuatro parámetros, y el mismo defaults, como listando una ventaja  embeddings. Un
-desconocido dataset es `DATASET_NOT_FOUND`.
+El SDK juzga contra el `EmbeddingModel` que recibe; REST, la CLI y MCP juzgan contra el modelo
+SigLIP 2 curado, cuya identidad se conoce sin cargar sus pesos. La regla de región admite los mismos
+cuatro parámetros, con los mismos valores predeterminados, que el listado de embeddings de un activo.
+Un dataset desconocido es `DATASET_NOT_FOUND`.
 
-Un vector es corriente  cuándo su tono es uno  su ventaja o uno de sus anotaciones cogería ahora
-bajo el modelo y gobernar nombrado, el mismo juicio como listando una ventaja  embeddings, y
-stale otherwise. Sólo que el modelo está juzgado: un vector de cualquier otro modelo es stale.
+Un vector está **vigente** cuando su clave es una que su activo o una de sus anotaciones obtendría
+ahora con el modelo y la regla nombrados, el mismo juicio que al listar los embeddings de un activo,
+y **desactualizado** en otro caso. Solo se juzga ese modelo: un vector de cualquier otro modelo está
+desactualizado.
 
-### Qué la evidencia lleva
+### Qué contiene la evidencia
 
-`version` (Actualmente 1), `subject_id` (el dataset  id), `model` y `extraction` (qué  estuvo
-juzgado en contra), entonces:
+`version` (actualmente 1), `subject_id` (el ID del dataset), `model` y `extraction` (contra qué se
+juzgó), y luego:
 
-| Cuentas | de campo |
+| Campo | Cuenta |
 | --- | --- |
-| `assets` | miembros de tronco |
-| `assets_current` | los miembros que aguantan al menos uno vector actual |
-| `assets_stale_only` | los miembros que aguantan vectores, ninguno actual |
-| `assets_without` | los miembros que aguantan ningún vector; la tres partición `assets` |
-| `regions_eligible` | 2D regiones embedding computaría hoy: en una imagen unos estands de persona confirmaron para, con píxeles a cosecha |
-| `regions_current` | regiones elegibles cuyo tono actual está almacenado |
-| `vectors_stored`, `vectors_stale` | almacenó vectores, y cuántos de ellos son stale |
-| `provenance` | almacenó vectores por `model_id`, `revision` y `preprocessing_hash`, ordenados por aquellos |
-| `stale`, `stale_total`, `truncated` | como máximo 20 stale los vectores ordenaron por ventaja id entonces clave, la cuenta exacta, y si la lista está cortada |
+| `assets` | miembros del trunk |
+| `assets_current` | miembros con al menos un vector vigente |
+| `assets_stale_only` | miembros con vectores, ninguno vigente |
+| `assets_without` | miembros sin vector; los tres se reparten `assets` |
+| `regions_eligible` | regiones 2D cuyo embedding se calcularía hoy: en una imagen que una persona tiene confirmada, con píxeles que recortar |
+| `regions_current` | regiones elegibles cuya clave vigente está guardada |
+| `vectors_stored`, `vectors_stale` | vectores guardados y cuántos de ellos están desactualizados |
+| `provenance` | vectores guardados por `model_id`, `revision` y `preprocessing_hash`, ordenados por ellos |
+| `stale`, `stale_total`, `truncated` | a lo sumo 20 vectores desactualizados ordenados por ID de activo y luego clave, el conteo exacto y si la lista se cortó |
 
-Cada stale la fila ha `key`, `asset_id`, `annotation_id` y `occurrence_id` (null para un vectordeventaja
-entera), `kind` y un `reason`, probado en este orden:
+Cada fila desactualizada tiene `key`, `asset_id`, `annotation_id` y `occurrence_id` (null en un
+vector de activo completo), `kind` y un `reason`, probados en este orden:
 
-| Significado | de razón |
+| Razón | Significado |
 | --- | --- |
-| `model_changed` | el modelo del vector id, revisión o preprocessing hash no es el modelo juzgó |
-| `content_changed` | un vectordeventaja entera de aquel modelo cuyo tono difiere. Defensivo: el contenido de una ventaja hash nunca cambia una vez almacenado, así que ninguna corriente escribe la ruta lo produce |
-| `annotation_gone` | su anotación está eliminada, o ya no tiene una 2D región |
-| `occurrence_changed` | su anotación es ahora observada en otra ocurrencia, o en ninguno |
-| `region_changed` | su geometría movió, o la regla de región difiere del  estuvo computado debajo |
+| `model_changed` | el ID de modelo, la revisión o el hash de preprocesamiento del vector no es el del modelo juzgado |
+| `content_changed` | un vector de activo completo de ese modelo cuya clave difiere. Defensivo: el hash de contenido de un activo nunca cambia una vez guardado, así que ninguna escritura actual lo produce |
+| `annotation_gone` | su anotación se borró o ya no tiene una región 2D |
+| `occurrence_changed` | su anotación ahora se observa en otra aparición, o en ninguna |
+| `region_changed` | su geometría se movió, o la regla de región difiere de aquella con la que se calculó |
 
-La razón está derivada del descriptor almacenado sólo, sin blob leído y ninguna carrera de modelo. La
-región gobierna un vector estuvo computado debajo no es almacenado, así que una geometría movida y otra regla son
-una razón, `region_changed`. Añadiendo una razón o un campo no cambia `version`; sacando,
-rebautizando o re-significado uno hace.
+La razón se deriva solo del descriptor guardado, sin leer ningún blob ni ejecutar ningún modelo. La
+regla de región con la que se calculó un vector no se guarda, así que una geometría movida y otra
+regla son una sola razón, `region_changed`. Añadir una razón o un campo no cambia `version`;
+eliminar, renombrar o cambiar el significado de uno sí.
 
-### Coste
+### Costo
 
-El informe lee descriptors y anotaciones, nunca los bytes de un vector.  Carga el
-récord de ventaja de cada miembro arriba frente, como el otro dataset informes , así que su memoria crece con el número de miembros.
-Entonces anda los miembros en id orden, leyendo descriptors 500 miembros a la vez y las anotaciones de
-un miembro a la vez, y mantiene como máximo 40 stale filas entre miembros, así que la memoria no crece
-con el número de anotaciones o stale vectores. La obra hace: una anotación leída por miembro, una
-observación leída por 2D anotación, y una computación de cosecha por región de una imagen confirmada, así que
- toma tiempo en proporción a las label del tronco. Ningún ató tapones tampoco todavía; analytics que reutilización esto
-leído sobre grande datasets necesidad una consulta acotada primero (#1847). El navegador no lo asoma.
+El reporte lee descriptores y anotaciones, nunca los bytes de un vector. Carga de entrada el
+registro de activo de cada miembro, como los demás reportes de dataset, así que su memoria crece con
+el número de miembros. Luego recorre los miembros en orden de ID, leyendo descriptores de 500
+miembros a la vez y anotaciones de un miembro a la vez, y conserva a lo sumo 40 filas
+desactualizadas entre miembros, así que la memoria no crece con el número de anotaciones ni de
+vectores desactualizados. El trabajo sí: una lectura de anotaciones por miembro, una de observación
+por anotación 2D y un cálculo de recorte por región de una imagen confirmada, así que tarda en
+proporción a las etiquetas del trunk. Ni la memoria ni el trabajo tienen todavía un límite; la
+analítica que reutilice esta lectura en datasets grandes necesita primero una consulta acotada
+(#1847). El navegador no lo muestra.
 
-## Embedding outliers
+## Valores atípicos de embeddings
 
-El embedding-outlier el informe puntúa el almacenó vectores de un dataset  tronco contra sus
-vecinos y lista los diferentes les.  Es un separado, leído-informe único junto al informe
-de calidad, no separar de él: un outlier es una señal, no un defecto confirmado. Un raro pero escena válida
-(el marco de nieve único, el paseo de noche) es exactamente qué  encuentra, así que nada rechaza, rehusa,
-saca o relabels cualquier cosa encima uno, y cada fila tiene severidad `info`.
+El reporte de valores atípicos de embeddings puntúa los vectores guardados del trunk de un dataset
+frente a sus vecinos y lista los que no se parecen a ellos. Es un reporte aparte, de solo lectura,
+junto al de calidad y no parte de él: **un valor atípico es una señal, no un defecto confirmado**.
+Una escena rara pero válida (el único fotograma con nieve, la única conducción nocturna) es justo lo
+que encuentra, así que nada rechaza, descarta, elimina ni reetiqueta nada por uno, y toda fila tiene
+severidad `info`.
 
 ```python
 quality.assess_embedding_outliers(dataset.id, model)  # the defaults below
@@ -914,121 +955,127 @@ quality.assess_embedding_outliers(dataset.id, model, OutlierParameters(k=10))
 quality.assess_embedding_outliers(dataset.id, model, kind=EmbeddingSubjectKind.REGION)
 ```
 
-| Llamada | de superficie |
+| Interfaz | Llamada |
 | --- | --- |
 | SDK | `QualityService.assess_embedding_outliers(dataset_id, model, parameters=None, *, kind=ASSET, extraction=DEFAULT_REGION_EXTRACTION)` |
 | REST | `GET /datasets/{id}/outliers?kind=&method=&k=&max_lof=&max_knn_distance=&context_margin=&min_side=&square=&mask_outside=` |
 | CLI | `visionset dataset outliers -p PROJECT [--kind asset\|region] [--method lof\|knn] [--k N] [--max-lof X] [--max-knn-distance X] [--json]` |
 | MCP | `get_embedding_outliers(project, kind?, method?, k?, max_lof?, max_knn_distance?, ...)` |
 
-Todo cuatro regreso el mismo informe para el mismo estatal y parámetros; las CLI salidas 0 siempre que el
-informe estuvo producido. Como con [embedding evidence](#embedding-evidence), el SDK jueces contra el
-`EmbeddingModel`  está dado, cuya revisión tiene que ser clavada, y REST, el CLI y MCP contra el
-curated SigLIP 2 modelo. No corre ningún modelo: los vectores ya tienen que ser almacenados, por embedding el dataset
-primero.
+Las cuatro devuelven el mismo reporte para el mismo estado y parámetros; la CLI sale con 0 siempre
+que se produjo el reporte. Como con la [evidencia de embeddings](#embedding-evidence), el SDK juzga
+contra el `EmbeddingModel` que recibe, cuya revisión debe estar fijada, y REST, la CLI y MCP contra
+el modelo SigLIP 2 curado. No ejecuta ningún modelo: los vectores deben estar ya guardados, tras
+generar antes los embeddings del dataset.
 
-### Qué vectores están juzgados
+### Qué vectores se juzgan
 
-Un vector está juzgado sólo cuándo  es actual: su tono es el  su ventaja, o su región,
-cogería ahora bajo el modelo y la regla de región nombraron, el juicio embedding marcas de evidencia.
-`kind=asset` (El default) juzga vectoresdeimagen entera entre ellos; `kind=region` vectores
-de región de los jueces entre ellos, bajo los cuatro parámetros de la regla de región. Los dos nunca son mezclados.
-Un stale el vector de aquella clase está contado en `stale` y nunca juzgado, y un vector actual que
-no puede ser comparado (todo cero, o de una dimensión menos vectores tienen) está contado en `unusable`.
+Un vector se juzga solo cuando está **vigente**: su clave es la que su activo, o su región,
+obtendría ahora con el modelo y la regla de región nombrados, el juicio que hace la evidencia de
+embeddings. `kind=asset` (el predeterminado) juzga los vectores de imagen completa entre sí;
+`kind=region` juzga los vectores de región entre sí, con los cuatro parámetros de la regla de
+región. Los dos nunca se mezclan. Un vector desactualizado de ese tipo se cuenta en `stale` y nunca
+se juzga, y un vector vigente que no puede compararse (todo ceros, o de una dimensión menos
+frecuente) se cuenta en `unusable`.
 
-### Cómo un vector está puntuado
+### Cómo se puntúa un vector
 
-Las distancias son cosine distancias, uno minus el cosine del ángulo entre dos vectores, así que 0 para
-la misma dirección y 2 para opuesto unos; la periodo no importa. Cada par está comparado, en Python
-pura, y cada vector  `k` los vecinos más cercanos están tomados por distancia, entonces por @subject id, así que un
-lazo está roto la misma manera  en todas partes. Dos marcadores están computados para cada vector:
+Las distancias son distancias coseno, uno menos el coseno del ángulo entre dos vectores, así que 0
+es la misma dirección y 2, direcciones opuestas; la longitud no importa. Se compara cada par, en
+Python puro, y los `k` vecinos más cercanos de cada vector se toman por distancia y luego por ID de
+sujeto, así que un empate se resuelve igual en todas partes. Se calculan dos puntuaciones por
+vector:
 
-- `knn_distance`: La distancia mala a su `k` vecinos más cercanos.  Mide qué lejos un vector
-  es del resto, en plazos absolutos.
-- `lof`, el Local Outlier Factor: la densidad local mala de sus vecinas dividió por su propio,
-  donde una densidad local es el inverse del malo reachability distancia al `k` vecinos
-  más cercanos. Aproximadamente 1 significa tan denso como su barrio; bien encima 1 significa sparser que sus
-  vecinos son. Un piso de 1e-10 mantiene la densidad de los duplicados exactos finitos, pero no pequeños:
-  ver los duplicados limitan abajo. LOF Tiene no superior atado, y los valores en los millones ocurren.
+- **`knn_distance`**: la distancia media a sus `k` vecinos más cercanos. Mide cuán lejos está un
+  vector del resto, en términos absolutos.
+- **`lof`**, el Local Outlier Factor: la densidad local media de sus vecinos dividida entre la suya,
+  donde una densidad local es el inverso de la distancia de alcanzabilidad media a los `k` vecinos
+  más cercanos. Cerca de 1 significa tan denso como su vecindario; muy por encima de 1, más disperso
+  que sus vecinos. Un mínimo de 1e-10 mantiene finita, pero no pequeña, la densidad de duplicados
+  exactos: consulta abajo el límite de duplicados. LOF no tiene cota superior, y hay valores de
+  millones.
 
-`method` Escoge qué banderas de marcador; ambos son siempre informados, y `score` es el aquel flagged.
+`method` elige qué puntuación marca; siempre se reportan ambas, y `score` es la que marcó.
 
-| Parámetro | Default | Gama |
+| Parámetro | Predeterminado | Rango |
 | --- | --- | --- |
 | `method` | `lof` | `lof` o `knn` |
 | `k` | 5 | 1 a 50 |
 | `max_lof` | 1.5 | 1 a 100 |
 | `max_knn_distance` | 0.5 | 0 a 2 |
 
-Cada parámetro es opcional; un omitido uno toma su default. Un valor fuera de gama o no finito
-está rechazado con `INVALID_OUTLIER_PARAMETERS` (422 encima REST), y ningún vector está leído antes de los
-parámetros están validados; un `method` o
-`kind` fuera de su vocabulario es un error de validación . `lof` Es el default porque el
-[evaluation](#evaluation-protocol) encontrado que él banderas outliers en barrios estancos y
-difusos igualmente, mientras un fijos `max_knn_distance` cualquiera pierde un outlier junto a un grupo
-estanco o banderas los miembros de un difusos un, y un valor bueno depende en el embedding modelo.
+Todos los parámetros son opcionales; uno omitido toma su valor predeterminado. Un valor fuera de
+rango o no finito se rechaza con `INVALID_OUTLIER_PARAMETERS` (422 por REST), y no se lee ningún
+vector antes de validar los parámetros; un `method` o `kind` fuera de su vocabulario es un error de
+validación. `lof` es el predeterminado porque la [evaluación](#evaluation-protocol) halló que marca
+valores atípicos en vecindarios compactos y difusos por igual, mientras que un `max_knn_distance`
+fijo omite un atípico junto a un grupo compacto o marca los miembros de uno difuso, y un buen valor
+depende del modelo de embeddings.
 
-### Cuándo nada está juzgado
+### Cuando no se juzga nada
 
-`status` Dice si cualquier cosa estuvo juzgada:
+`status` dice si se juzgó algo:
 
-| `status` | Cuándo | Banderas |
+| `status` | Cuándo | Marcas |
 | --- | --- | --- |
-| `judged` | al menos `k + 1` vectores comparables, y como máximo 500 actuales unos | como puntuables |
-| `not_enough_vectors` | menos que `k + 1` vectores comparables | ninguno |
-| `too_many_vectors` | más de 500 vectores actuales | ninguno, y ningún vector está leído |
+| `judged` | al menos `k + 1` vectores comparables, y a lo sumo 500 vigentes | según la puntuación |
+| `not_enough_vectors` | menos de `k + 1` vectores comparables | ninguna |
+| `too_many_vectors` | más de 500 vectores vigentes | ninguna, y no se lee ningún vector |
 
-Un grupo demasiado pequeño al juez nunca es flagged: cada vector necesita `k` vecinos, y con menos los
-marcadores describirían el grupo, no un vector. `reason` Dice qué caso  era y es null cuándo
-`status` es `judged`.
+Un grupo demasiado pequeño para juzgarse nunca se marca: cada vector necesita `k` vecinos, y con
+menos las puntuaciones describirían el grupo, no un vector. `reason` dice cuál fue el caso y es null
+cuando `status` es `judged`.
 
-### Qué el informe lleva
+### Qué contiene el reporte
 
-`version` (Actualmente 1), `evidence_version` (el [embedding evidence](#embedding-evidence)
-versión cuya regla de moneda escogió los vectores), `subject_id` (el dataset  id), `model`, `kind`,
-`extraction` y `parameters` (qué  estuvo juzgado en contra), `status`, `reason`, `current`,
-`stale`, `unusable`, `compared` (los vectores juzgaron; 0 a no ser que `judged`), `digest` (un SHA-256 del
-ordenó los temas y los tonos compararon, así que un reestrenados puede decir la misma entrada de un cambiado un),
-`flagged` (exacto), `outliers`, `truncated` y `limits`. Cada outlier ha `asset_id`,
-`annotation_id` y `occurrence_id` (null para un vectordeimagen entera; una región mantiene la ocurrencia
- está observado en), `key`, `severity` (siempre `info`), `score`, `knn_distance`, `lof` (cada redondeado
-a 4 sitios) y un `reason` nombrando el marcador, el umbral y que  es una señal . Como máximo 20
-outliers está listado, marcador más alto primero, entonces por ventaja id, anotación id y tono; el informe
-no lleva ningún tiempo, así que los mismos vectores y los parámetros dan los mismos bytes. Añadiendo un campo no cambia
- `version`; sacando, rebautizando o re-significando un campo, un marcador o un estado hace.
+`version` (actualmente 1), `evidence_version` (la versión de la
+[evidencia de embeddings](#embedding-evidence) cuya regla de vigencia eligió los vectores),
+`subject_id` (el ID del dataset), `model`, `kind`, `extraction` y `parameters` (contra qué se
+juzgó), `status`, `reason`, `current`, `stale`, `unusable`, `compared` (los vectores juzgados; 0
+salvo `judged`), `digest` (un SHA-256 de los sujetos y claves comparados, ordenados, para que una
+nueva ejecución distinga la misma entrada de una cambiada), `flagged` (exacto), `outliers`,
+`truncated` y `limits`. Cada valor atípico tiene `asset_id`, `annotation_id` y `occurrence_id`
+(null en un vector de imagen completa; una región conserva la aparición en que se observa), `key`,
+`severity` (siempre `info`), `score`, `knn_distance`, `lof` (cada uno redondeado a 4 decimales) y un
+`reason` que nombra la puntuación, el umbral y que es una señal. Se listan a lo sumo 20 valores
+atípicos, de mayor a menor puntuación y luego por ID de activo, ID de anotación y clave; el reporte
+no lleva hora, así que los mismos vectores y parámetros dan los mismos bytes. Añadir un campo no
+cambia `version`; eliminar, renombrar o cambiar el significado de un campo, una puntuación o un
+estado sí.
 
 ### Límites
 
-- Como máximo 500 vectores por llamada, por diseñar por ahora. Cada par está comparado por brute fuerza en
-  Python pura, así que el tiempo crece con la plaza de los vectores: 500 vectores de 768 dimensiones
-  toman aproximadamente 2.5 segundos de puntuar en un portátil, además leyéndoles. Por encima del atado la llamada
-  contesta `too_many_vectors` más que muestreo, así que ningún resultado silenciosamente cubre parte de un dataset.
-  Un índicedevecino cercano acotado es qué  impulso él.
-- Una señal, no un veredicto. Bajo `lof`, un raro pero escena válida con menos que `k` miembros de
-  su propios es flagged, porque nada cercano se lo parece a (18 de 27 tales miembros en el
-  [evaluation](#evaluation-protocol)); uno con al menos `k + 1` los miembros cercanos es normalmente no.
-  Criando `k` marcas los grupos raros más grandes parecen outliers también. `knn` En su default flagged ninguno
-  de aquellos 27.
-- Los duplicados exactos hinchan su cercanos-gemelos. Cuándo `k` o más los vectores son idénticos, como los
-  vectores de `DUPLICATE_CONTENT` las ventajas son, su densidad local es casi infinita, así que un
-  vector que es meramente cerrar a ellos coge un LOF en los millones y outranks un reales outlier,
-  aun así pequeños su `knn_distance`. Leído el informe de calidad  `DUPLICATE_CONTENT` primero, o
-  sacar los duplicados, antes de leer la lista, y cariz en `knn_distance` junto a `lof`.
-- Evaluado en 32 dimensiones sólo. El defaults estuvo evaluado encima 32-vectores sintéticos
-  dimensionales; en bajo-dimensional embeddings  pueden bandera más.
-- Único como bueno como el embedding modelo. Dos imágenes los mapas de modelo cierran juntos es
-  vecinos cualquier  asoman.
-- El navegador no lo asoma.
+- **A lo sumo 500 vectores por llamada, por diseño por ahora.** Cada par se compara por fuerza bruta
+  en Python puro, así que el tiempo crece con el cuadrado del número de vectores: 500 vectores de
+  768 dimensiones tardan unos 2.5 segundos en puntuarse en una laptop, además de leerlos. Por encima
+  del límite la llamada responde `too_many_vectors` en vez de muestrear, así que ningún resultado
+  cubre sin avisar solo parte de un dataset. Un índice acotado de vecinos más cercanos es lo que lo
+  levantaría.
+- **Una señal, no un veredicto.** Con `lof`, una escena rara pero válida con menos de `k` miembros
+  propios se marca, porque nada cercano se le parece (18 de 27 de esos miembros en la
+  [evaluación](#evaluation-protocol)); una con al menos `k + 1` miembros cercanos normalmente no.
+  Subir `k` hace que grupos raros más grandes también parezcan atípicos. `knn` con su valor
+  predeterminado no marcó ninguno de esos 27.
+- **Los duplicados exactos inflan a sus casi gemelos.** Cuando `k` o más vectores son idénticos, como
+  los de activos `DUPLICATE_CONTENT`, su densidad local es casi infinita, así que un vector que solo
+  está cerca de ellos obtiene un LOF de millones y supera a un atípico real, por pequeña que sea su
+  `knn_distance`. Lee primero `DUPLICATE_CONTENT` en el reporte de calidad, o quita los duplicados,
+  antes de leer la lista, y mira `knn_distance` junto a `lof`.
+- **Evaluado solo en 32 dimensiones.** Los valores predeterminados se evaluaron con vectores
+  sintéticos de 32 dimensiones; en embeddings de baja dimensión pueden marcar más.
+- **Solo tan bueno como el modelo de embeddings.** Dos imágenes que el modelo ubica cerca son
+  vecinas muestren lo que muestren.
+- El navegador no lo muestra.
 
-## Embedding Unicidad y representatividad
+## Unicidad y representatividad de embeddings
 
-La unicidad e informe de representatividad puntúa el almacenó vectores de un dataset  tronco dos
-maneras, independientemente, y dice qué vectores son raros y cuáles son típicos.  Es un separado,
-leído-informe único junto al informe de calidad y el [embedding outliers](#embedding-outliers):
-la rareza no es un defecto. Un vector raro es a menudo exactamente la escena inusual un dataset tendría que
-mantener, así que cada fila tiene severidad `info`, nada rechaza, rehusa, saca o relabels cualquier cosa en
-un marcador, y nada es nunca sugerido para deletion. Cada default abajo es uncalibrated:  estuvo
-escogido para ser razonable, no cabido a dato real.
+El reporte de unicidad y representatividad puntúa los vectores guardados del trunk de un dataset de
+dos formas, independientes, y dice qué vectores son raros y cuáles típicos. Es un reporte aparte, de
+solo lectura, junto al de calidad y los [valores atípicos de embeddings](#embedding-outliers): **la
+rareza no es un defecto**. Un vector raro suele ser justo la escena inusual que un dataset debe
+conservar, así que toda fila tiene severidad `info`, nada rechaza, descarta, elimina ni reetiqueta
+nada por una puntuación, y nunca se sugiere borrar nada. Ningún valor predeterminado de abajo está
+calibrado: se eligieron para ser razonables, no ajustados a datos reales.
 
 ```python
 quality.assess_embedding_representativeness(dataset.id, model)  # the defaults below
@@ -1040,160 +1087,173 @@ quality.assess_embedding_representativeness(
 )
 ```
 
-| Llamada | de superficie |
+| Interfaz | Llamada |
 | --- | --- |
 | SDK | `QualityService.assess_embedding_representativeness(dataset_id, model, parameters=None, *, kind=ASSET, extraction=DEFAULT_REGION_EXTRACTION)` |
 | REST | `GET /datasets/{id}/representativeness?kind=&k=&clusters=&min_group_size=&coverage_radius=&seed=&group_by=&context_margin=&min_side=&square=&mask_outside=` |
 | CLI | `visionset dataset representativeness -p PROJECT [--kind asset\|region] [--group-by none\|label_class] [--k N] [--clusters N] [--min-group-size N] [--coverage-radius X] [--seed N] [--json]` |
 | MCP | `get_embedding_representativeness(project, kind?, k?, clusters?, min_group_size?, coverage_radius?, seed?, group_by?, ...)` |
 
-Todo cuatro regreso el mismo informe para el mismo estatal y parámetros; las CLI salidas 0 siempre que el
-informe estuvo producido. Las reglas de modelo son aquellas  de [embedding outliers](#embedding-outliers): el
-SDK marcadores contra el `EmbeddingModel`  está dado, cuya revisión tiene que ser clavada, y REST, el
-CLI y MCP contra el curated SigLIP 2 modelo. No corre ningún modelo: los vectores ya tienen que ser almacenados.
+Las cuatro devuelven el mismo reporte para el mismo estado y parámetros; la CLI sale con 0 siempre
+que se produjo el reporte. Las reglas de modelo son las de los
+[valores atípicos de embeddings](#embedding-outliers): el SDK puntúa contra el `EmbeddingModel` que
+recibe, cuya revisión debe estar fijada, y REST, la CLI y MCP contra el modelo SigLIP 2 curado. No
+ejecuta ningún modelo: los vectores deben estar ya guardados.
 
-### Qué vectores están puntuados, y en qué grupo
+### Qué vectores se puntúan y en qué grupo
 
-Moneda, `kind`, `stale` y `unusable` malo qué  hacen para embedding outliers: vectores actuales
-únicos de uno amable está puntuado, un stale uno está contado y nunca puntuado, y un vector que no puede
-ser comparado (todo cero, o de una dimensión menos vectores tienen) está contado en `unusable`.
+La vigencia, `kind`, `stale` y `unusable` significan lo mismo que en los valores atípicos de
+embeddings: solo se puntúan los vectores vigentes de un tipo, uno desactualizado se cuenta y nunca
+se puntúa, y uno que no puede compararse (todo ceros, o de una dimensión menos frecuente) se cuenta
+en `unusable`.
 
-`group_by=none` (El default) puntúa todos los vectores como uno agrupa. `group_by=label_class` Marcadores los
-vectores de región de cada clase de anotación entre ellos, así que una clase está juzgada contra sus miembros
-propios sólo;  necesita `kind=region`, porque un vectordeimagen entera tiene no clase sola, y
-`kind=asset` con `group_by=label_class` está rechazado con `INVALID_REPRESENTATIVENESS_PARAMETERS`. Cada
-grupo está juzgado por separado y por la misma reglademedida mínima. Las listas de informe como máximo 20 grupos,
-más grandes primero, y `groups_total` es exacto.
+`group_by=none` (el predeterminado) puntúa todos los vectores como un grupo. `group_by=label_class`
+puntúa entre sí los vectores de región de cada clase de anotación, así que una clase se juzga solo
+contra sus propios miembros; requiere `kind=region`, porque un vector de imagen completa no tiene una
+clase única, y `kind=asset` con `group_by=label_class` se rechaza con
+`INVALID_REPRESENTATIVENESS_PARAMETERS`. Cada grupo se juzga por separado y con la misma regla de
+tamaño mínimo. El reporte lista a lo sumo 20 grupos, del más grande al más chico, y `groups_total`
+es exacto.
 
-Desaparecido embeddings. `missing` Cuentas los miembros que aguanta no vector actual bajo el modelo:
-cada ventaja del dataset sin uno para `kind=asset`, y cada confirmado 2D región sin uno
-para `kind=region`.  Está informado para el informe entero y para cada grupo (el grupo de una región es su
-clase), incluyendo un grupo con nada para puntuar, así que una clase que nunca fue embedded aparece tan
-desaparecido más que en absoluto.
+**Embeddings faltantes.** `missing` cuenta los miembros sin vector vigente con el modelo: cada activo
+del dataset sin uno en `kind=asset`, y cada región 2D confirmada sin uno en `kind=region`. Se reporta
+para todo el reporte y para cada grupo (el grupo de una región es su clase), incluido un grupo sin
+nada que puntuar, así que una clase que nunca tuvo embeddings aparece como faltante en vez de no
+aparecer.
 
-La ruptura y la secuencia no son ofrecidas. Una ruptura existe sólo en una release publicada, y este
-informe lee el tronco, así que  tiene ninguno para agrupar por. Una secuencia es una fuente   ocurrencias de marco,
-el cual los servicios este informe lee a través de no expone para un conjunto de ventajas, y una ventaja puede
-sentar en varias secuencias; la agrupación por cualquiera tendría que ser inventada. No son.
+**No se ofrecen partición ni secuencia.** Una partición solo existe en una release publicada, y este
+reporte lee el trunk, así que no tiene ninguna por la que agrupar. Una secuencia son las apariciones
+de fotograma de una fuente, que los servicios por los que lee este reporte no exponen para un
+conjunto de activos, y un activo puede estar en varias secuencias; agrupar por cualquiera de ellas
+tendría que inventarse. No se ofrecen.
 
-### Cómo un vector está puntuado
+### Cómo se puntúa un vector
 
-Las distancias son cosine distancias, en cuanto a [embedding outliers](#embedding-outliers), computó
-pairwise en Python pura sobre la unidad del grupo-normalizó vectores.
+Las distancias son distancias coseno, como en los
+[valores atípicos de embeddings](#embedding-outliers), calculadas por pares en Python puro sobre los
+vectores del grupo normalizados a la unidad.
 
-- `uniqueness` Es la distancia mala al vector  `k` más cercano otros vectores (lazos por distancia,
-  entonces por orden @subject), de 0 a 2. Más alto es más raro. Un vector con `k` o gemelos más idénticos
-  puntúa 0; uno con menos que `k` los gemelos es más cercanos 0 que un vector solitario pero no 0.
-- `representativeness` Proviene un sembrado esférico k-medios. Los vectores de unidad del grupo son
-  clustered; cada grupo  medoid es el miembro con la distancia mala más pequeña a los miembros del
-   grupo (lazos por orden @subject), y la representatividad de un vector es `1 - d / 2`, donde `d` es
-  su cosine distancia a su grupo propio  medoid.  Corre de 0 a 1, más alto es más típico, y
-  el medoid marcadores 1. La fila lleva su `cluster`.
-- `coverage` De un grupo es la acción  de sus vectores dentro de `coverage_radius` de algún medoid.
+- **`uniqueness`** es la distancia media a los `k` otros vectores más cercanos del vector (empates
+  por distancia y luego por orden de sujeto), de 0 a 2. Más alto es más raro. Un vector con `k` o
+  más gemelos idénticos puntúa 0; uno con menos de `k` gemelos está más cerca de 0 que un vector
+  solitario, pero no es 0.
+- **`representativeness`** sale de un k-means esférico con semilla. Los vectores unitarios del grupo
+  se agrupan en clústeres; el **medoide** de cada clúster es el miembro con la menor distancia media
+  a los miembros del clúster (empates por orden de sujeto), y la representatividad de un vector es
+  `1 - d / 2`, donde `d` es su distancia coseno al medoide de su propio clúster. Va de 0 a 1, más
+  alto es más típico, y el medoide puntúa 1. La fila lleva su `cluster`.
+- **`coverage`** de un grupo es la proporción de sus vectores a no más de `coverage_radius` de algún
+  medoide.
 
-Los dos están definidos por separado: un vector puede ser único y bien representado (un vector solitario que
-semillas un grupo de uno es su propio medoid, así que  puntúa 1 para representatividad y filas quietas
-primero para unicidad), y un vector típico puede distar mucho de su medoid en un grupo difuso. Leído
-les lado por lado.
+Las dos se definen por separado: un vector puede ser único y estar bien representado (un vector
+solitario que inicia un clúster de uno es su propio medoide, así que puntúa 1 en representatividad y
+aun así queda primero en unicidad), y un vector típico puede estar lejos de su medoide en un clúster
+difuso. Léelas juntas.
 
-El clustering es determinista. Los vectores están ordenados por nombre @subject. Los centros están sembrados por
-k-medios++ de un SplitMix64 la corriente empezada de nuevo de `seed` para cada grupo (el estado es `seed`;
-cada sorteo añade `0x9E3779B97F4A7C15` a él modulo 2^64, entonces toma `z = (z ^ z>>30) * 0xBF58476D1CE4E5B9`,
-`z = (z ^ z>>27) * 0x94D049BB133111EB`, cada modulo 2^64, y regresa `z ^ z>>31`; el primer sorteo para semillas 0 es
-`0xe220a8397b1dcdaf`). Un sorteo bajo un atado `n` es la salida modulo `n`, y un sorteo en [0, 1) es la
-salida movió bien por 11 bits, encima 2^53. El primer centro está dibujado uniformemente, cada cual
-luego con el peso proporcional a la distancia cuadrada al más cercano escogido uno; cuándo cada
-vector restante duplica un escogido uno, el más bajo unchosen la puesto está tomada. Entonces como máximo 30
-rondas del algoritmo de Lloyd: cada vector va al centro de más alto cosine (el centro más bajo en
-un lazo), y cada movimientos de centro a la suma normalizada de sus miembros, manteniendo su puesto vieja cuándo
-aquella suma es cero. Un centro dejó sin los miembros está movido al vector más lejano de su centro
-propio, una vez por vector; un grupo todavía vacío después de la última ronda está caída, así que menos grupos
-que pedidos puede volver (vectores idénticos siempre marca un). Los grupos están numerados por su
-más bajos-miembro nombrado. Los mismos vectores, parámetros y `seed` dar los mismos bytes; otra semilla puede
-dar otra partición.
+**El agrupamiento es determinista.** Los vectores se ordenan por nombre de sujeto. Los centros se
+siembran con k-means++ desde un flujo SplitMix64 reiniciado desde `seed` en cada grupo (el estado es
+`seed`; cada sorteo le suma `0x9E3779B97F4A7C15` módulo 2^64, luego toma
+`z = (z ^ z>>30) * 0xBF58476D1CE4E5B9`, `z = (z ^ z>>27) * 0x94D049BB133111EB`, cada uno módulo
+2^64, y devuelve `z ^ z>>31`; el primer sorteo con semilla 0 es `0xe220a8397b1dcdaf`). Un sorteo
+bajo una cota `n` es la salida módulo `n`, y un sorteo en [0, 1) es la salida desplazada 11 bits a
+la derecha, dividida entre 2^53. El primer centro se sortea de forma uniforme, cada uno de los
+siguientes con peso proporcional al cuadrado de la distancia al centro elegido más cercano; cuando
+todos los vectores restantes duplican uno elegido, se toma la posición más baja sin elegir. Luego, a
+lo sumo 30 rondas del algoritmo de Lloyd: cada vector va al centro de mayor coseno (el de menor
+índice si hay empate), y cada centro se mueve a la suma normalizada de sus miembros, conservando su
+posición anterior cuando esa suma es cero. Un centro que se queda sin miembros se mueve al vector
+más lejano de su propio centro, una vez por vector; un clúster aún vacío tras la última ronda se
+descarta, así que pueden volver menos clústeres de los pedidos (vectores idénticos siempre forman
+uno). Los clústeres se numeran por su miembro de nombre menor. Los mismos vectores, parámetros y
+`seed` dan los mismos bytes; otra semilla puede dar otra partición.
 
-Cada grupo informa `id`, `size`, `share` del grupo, su `medoid` (una fila como el otros) y
-`mean_distance`, el malos sobre sus miembros de la distancia al medoid. Un grupo pequeño es una
-minoría , informado con su medida y acción y nunca flagged. Cada grupo lista su
-`most_unique` filas (unicidad más alta primero) y su `least_represented` filas (representatividad
-más baja primero), entonces por orden @subject, como máximo 20 cada cual; `truncated` dice una lista estuvo cortada.
-Cada fila lleva `asset_id`, `annotation_id` y `occurrence_id` (null para un vectordeimagen entera),
-`key`, `severity` (siempre `info`), ambos marcadores redondearon a 4 sitios, `cluster` y un `reason`.
+Cada clúster reporta `id`, `size`, `share` del grupo, su `medoid` (una fila como las demás) y
+`mean_distance`, la media entre sus miembros de la distancia al medoide. Un clúster pequeño es una
+**minoría**, reportada con su tamaño y proporción y nunca marcada. Cada grupo lista sus filas
+`most_unique` (mayor unicidad primero) y sus filas `least_represented` (menor representatividad
+primero), y luego por orden de sujeto, a lo sumo 20 de cada una; `truncated` dice que una lista se
+cortó. Cada fila lleva `asset_id`, `annotation_id` y `occurrence_id` (null en un vector de imagen
+completa), `key`, `severity` (siempre `info`), ambas puntuaciones redondeadas a 4 decimales,
+`cluster` y un `reason`.
 
-| Parámetro | Default | Gama |
+| Parámetro | Predeterminado | Rango |
 | --- | --- | --- |
 | `k` | 5 | 1 a 50 |
-| `clusters` | `min(8, compared // min_group_size)` por grupo | 1 a 50; capped en la medida del grupo |
+| `clusters` | `min(8, compared // min_group_size)` por grupo | 1 a 50; limitado al tamaño del grupo |
 | `min_group_size` | 5 | 2 a 500 |
 | `coverage_radius` | 0.3 | 0 a 2 |
 | `seed` | 0 | 0 a 2147483647 |
 | `group_by` | `none` | `none` o `label_class` |
 
-Cada parámetro es opcional. Un valor fuera de gama o no finito está rechazado con
-`INVALID_REPRESENTATIVENESS_PARAMETERS` (422 encima REST), y ningún vector está leído antes de los
-parámetros están validados; un `group_by` o `kind` fuera de su vocabulario es un error de validación .
+Todos los parámetros son opcionales. Un valor fuera de rango o no finito se rechaza con
+`INVALID_REPRESENTATIVENESS_PARAMETERS` (422 por REST), y no se lee ningún vector antes de validar
+los parámetros; un `group_by` o `kind` fuera de su vocabulario es un error de validación.
 
-### Cuándo nada está puntuado
+### Cuando no se puntúa nada
 
-Unas necesidades de grupo al menos `max(min_group_size, k + 1)` vectores comparables, así que cada vector tiene `k`
-los vecinos y un grupo tiene empresa. Un grupo más pequeño no es puntuado: su `status` es
-`not_enough_vectors` con un `reason`, y no tiene ningún grupo, ninguna cobertura y ninguna fila. En la copa,
-`status` es:
+Un grupo necesita al menos `max(min_group_size, k + 1)` vectores comparables, para que cada vector
+tenga `k` vecinos y un clúster tenga compañía. Un grupo más pequeño no se puntúa: su `status` es
+`not_enough_vectors` con un `reason`, y no tiene clústeres, cobertura ni filas. En el nivel
+superior, `status` es:
 
-| `status` | Cuándo | Marcadores |
+| `status` | Cuándo | Puntuaciones |
 | --- | --- | --- |
-| `judged` | al menos uno agrupa estuvo puntuado, y  hay como máximo 500 vectores actuales | por agrupar |
-| `not_enough_vectors` | ningún grupo hubo bastante vectores comparables | ninguno |
-| `too_many_vectors` | más de 500 vectores actuales | ninguno, y ningún vector está leído |
+| `judged` | se puntuó al menos un grupo, y hay a lo sumo 500 vectores vigentes | por grupo |
+| `not_enough_vectors` | ningún grupo tenía suficientes vectores comparables | ninguna |
+| `too_many_vectors` | más de 500 vectores vigentes | ninguna, y no se lee ningún vector |
 
-### Qué el informe lleva
+### Qué contiene el reporte
 
-`version` (Actualmente 1), `evidence_version`, `subject_id`, `model`, `kind`, `extraction` y
-`parameters` (qué  estuvo puntuado en contra), `status`, `reason` (null cuándo `judged`), `current`,
-`stale`, `unusable`, `compared` (los vectores de los grupos que estuvo puntuado), `missing`, `digest`
-(un SHA-256 del ordenó los temas y los tonos comparados), `groups_total`, `groups`, `truncated` y
-`limits`. Cada grupo ha `label` (la clase, null cuando no agrupado), `status`, `reason`,
-`compared`, `missing`, `coverage` (null a no ser que puntuable), `clusters`, `most_unique`,
-`least_represented` y `truncated`. El informe No lleva ningún tiempo. Añadiendo un campo no cambia
-`version`; sacando, rebautizando o re-significando un campo, un marcador o un estado hace.
+`version` (actualmente 1), `evidence_version`, `subject_id`, `model`, `kind`, `extraction` y
+`parameters` (contra qué se puntuó), `status`, `reason` (null cuando es `judged`), `current`,
+`stale`, `unusable`, `compared` (los vectores de los grupos puntuados), `missing`, `digest` (un
+SHA-256 de los sujetos y claves comparados, ordenados), `groups_total`, `groups`, `truncated` y
+`limits`. Cada grupo tiene `label` (la clase, null sin agrupar), `status`, `reason`, `compared`,
+`missing`, `coverage` (null salvo si se puntuó), `clusters`, `most_unique`, `least_represented` y
+`truncated`. El reporte no lleva hora. Añadir un campo no cambia `version`; eliminar, renombrar o
+cambiar el significado de un campo, una puntuación o un estado sí.
 
 ### Límites
 
-- Cada default es uncalibrated. `k`, la cuenta de grupo, `min_group_size` y
-  `coverage_radius` es puntos de partida razonables en dato sintético (ve
-  [Evaluación protocol](#evaluation-protocol)), no medido en real embeddings, cuyas distancias
-  dependen en el modelo. Tratar los marcadores como ranking para mirar en, no un umbral para obrar encima.
-- El número de grupos tiene que ser escogido. El default es una función de la medida del grupo, no
-  de su estructura, y menos grupos que el dato tiene escondrijo una minoría: con la escena de minoría de
-  la evaluación bajo izquierdo fuera de la cuenta, ningún medoid cayó en él. Cria `clusters`, o leer el
-  `most_unique` filas, los cuales no dependen encima lo.
-- Los grupos esféricos están asumidos. k-Particiones de medios por centro más cercano, tan elongated o
-  nested los grupos están cortados arbitrariamente, y el medoid de tal grupo puede distar mucho de muchos de sus
-  miembros.
-- La partición depende en la semilla.  Es igual para la misma semilla, y puede diferir para
-  otro; `seed` es un parámetro así que una carrera puede ser repetida, no una reclamación que una partición es bien.
-  Un vector aislado puede sembrar un grupo de su propio, acaeciendo su propio medoid y puntuando 1 para
-  representatividad, así que un `least_represented` la lista lo puede perder; `most_unique` lo encuentra.
-- Agrupación de clase es de vectores de región sólo, y una clase con menos que el mínimo está listado
-  y no puntuado. Agrupación por partido o la secuencia no es ofrecida, para las razones encima.
-- Como máximo 500 vectores por llamada, por diseñar por ahora, en cuanto a embedding outliers: cada par está
-  comparado en Python pura, y el clustering añade unos cuantos pases sobre los vectores. 500 vectores de
-  768 dimensiones toman aproximadamente 3 segundos de puntuar en un portátil con el default grupos, además
-  leyéndoles, y un poco más con 50 grupos. Por encima del atado la llamada contesta
-  `too_many_vectors` más que muestreo.
-- Los duplicados exactos pesan en cada marcador:  tienen unicidad 0, y un grupo duplicado grande
-  estira un medoid. Leído el informe de calidad  `DUPLICATE_CONTENT` primero.
-- Único como bueno como el embedding modelo, y el navegador no lo asoma.
+- **Ningún valor predeterminado está calibrado.** `k`, el número de clústeres, `min_group_size` y
+  `coverage_radius` son puntos de partida razonables sobre datos sintéticos (consulta el
+  [protocolo de evaluación](#evaluation-protocol)), no medidos sobre embeddings reales, cuyas
+  distancias dependen del modelo. Trata las puntuaciones como un ordenamiento que mirar, no como un
+  umbral sobre el que actuar.
+- **El número de clústeres hay que elegirlo.** El predeterminado es función del tamaño del grupo, no
+  de su estructura, y con menos clústeres de los que tienen los datos se oculta una minoría: dejando
+  fuera del conteo la escena minoritaria de la evaluación de abajo, ningún medoide cayó en ella.
+  Sube `clusters`, o lee las filas `most_unique`, que no dependen de él.
+- **Se suponen clústeres esféricos.** k-means reparte por centro más cercano, así que los grupos
+  alargados o anidados se cortan arbitrariamente, y el medoide de un clúster así puede estar lejos
+  de muchos de sus miembros.
+- **La partición depende de la semilla.** Es la misma con la misma semilla y puede diferir con otra;
+  `seed` es un parámetro para poder repetir una ejecución, no una afirmación de que una partición
+  sea la correcta. Un vector aislado puede iniciar un clúster propio, volverse su propio medoide y
+  puntuar 1 en representatividad, así que una lista `least_represented` puede no incluirlo;
+  `most_unique` lo encuentra.
+- **Se agrupan por clase solo vectores de región**, y una clase con menos del mínimo se lista y no
+  se puntúa. No se ofrece agrupar por partición ni secuencia, por las razones de arriba.
+- **A lo sumo 500 vectores por llamada, por diseño por ahora**, como en los valores atípicos de
+  embeddings: cada par se compara en Python puro, y el agrupamiento añade unas pasadas sobre los
+  vectores. 500 vectores de 768 dimensiones tardan unos 3 segundos en puntuarse en una laptop con
+  los clústeres predeterminados, además de leerlos, y algo más con 50 clústeres. Por encima del
+  límite la llamada responde `too_many_vectors` en vez de muestrear.
+- **Los duplicados exactos** pesan en toda puntuación: tienen unicidad 0, y un grupo duplicado
+  grande atrae un medoide. Lee primero `DUPLICATE_CONTENT` en el reporte de calidad.
+- **Solo tan bueno como el modelo de embeddings**, y el navegador no lo muestra.
 
-## Embedding Subconjuntos
+## Subconjuntos de embeddings
 
-El preestreno de subconjunto recomienda un subconjuntodiverso, representativo de un dataset es almacenó vectores bajo
-un presupuesto, para una persona para revisar.  Es un leído-informe único junto al
-[unicidad y representativeness](#embedding-uniqueness-and-representativeness) informe, y
-sólo un preestreno: el dataset nunca es cambiado, nada está eliminado, movido o reasignado a una
-ruptura, y ninguno ofertas de llamada para aplicar el subconjunto. Aplicándolo, si nunca, es una acción separada una persona
-apechuga con propósito, y cada informe dice tan en `preview` y `note`. Cada default abajo es
-uncalibrated: escogido para ser razonable en dato sintético, no cabido a real embeddings.
+La vista previa de subconjunto recomienda, para revisión humana, un subconjunto diverso y
+representativo de los vectores almacenados de un dataset dentro de un presupuesto. Es un reporte de
+solo lectura junto al de [unicidad y
+representatividad](#embedding-uniqueness-and-representativeness), y **solo una vista previa**: el
+dataset nunca cambia, nada se elimina, se mueve ni se reasigna a una partición, y ninguna llamada
+ofrece aplicar el subconjunto. Aplicarlo, si llega a hacerse, es una acción aparte que una persona
+realiza a propósito, y cada reporte lo dice en `preview` y `note`. Ningún valor predeterminado está
+calibrado: se eligieron para ser razonables con datos sintéticos, no se ajustaron a embeddings
+reales.
 
 ```python
 quality.preview_embedding_subset(dataset.id, model, SubsetParameters(budget=50))
@@ -1205,154 +1265,166 @@ quality.preview_embedding_subset(
 )
 ```
 
-| Llamada | de superficie |
+| Interfaz | Llamada |
 | --- | --- |
 | SDK | `QualityService.preview_embedding_subset(dataset_id, model, parameters, *, kind=ASSET, extraction=DEFAULT_REGION_EXTRACTION)` |
 | REST | `GET /datasets/{id}/subset?budget=&kind=&method=&seed=&min_per_class=&max_per_class=&context_margin=&min_side=&square=&mask_outside=` |
 | CLI | `visionset dataset subset -p PROJECT --budget N [--kind asset\|region] [--method kcenter\|facility] [--seed N] [--min-per-class N] [--max-per-class N] [--json]` |
 | MCP | `get_embedding_subset(project, budget, kind?, method?, seed?, min_per_class?, max_per_class?, ...)` |
 
-Todo cuatro regreso el mismo informe para el mismo estatal y parámetros; las CLI salidas 0 siempre que el
-preestreno estuvo producido. Las reglas de modelo son aquellas  de [embedding outliers](#embedding-outliers): el
-SDK escoge entre los vectores del `EmbeddingModel`  está dado, cuya revisión tiene que ser clavada,
-y REST, el CLI y MCP entre aquellos del curated SigLIP 2 modelo. No corre ningún modelo: los vectores ya
-tienen que ser almacenados.
+Las cuatro dan el mismo reporte con igual estado y parámetros; la CLI termina con 0
+si se produjo la vista previa. Las reglas de modelo son las de los
+[valores atípicos de embeddings](#embedding-outliers): el SDK elige entre los vectores del
+`EmbeddingModel` que recibe, cuya revisión debe estar fijada, y REST, la CLI y MCP entre los del
+modelo SigLIP 2 curado. No ejecuta ningún modelo: los vectores ya deben estar almacenados.
 
-### Qué vectores están escogidos entre
+### Entre qué vectores se elige
 
-Moneda, `kind`, `stale` y `unusable` malo qué  hacen para
-[embedding unicidad y representativeness](#which-vectors-are-scored-and-in-which-group): vectores
-actuales únicos de uno amable está escogido entre, un stale uno está contado y nunca escogido, y uno aquello
-no puede ser comparado está contado en `unusable`. `missing` Cuentas los miembros que aguanta no vector
-actual bajo el modelo (cada ventaja sin uno para `kind=asset`, cada confirmado 2D región sin
-uno para `kind=region`), así que un dataset aquello era sólo en parte embedded dice cuánto el preestreno no
-podría ver. Un tema es un vector : para regiones  es una anotación , y un elegir nombres su `asset_id`,
-`annotation_id`, `occurrence_id` y `key`.
+La vigencia, `kind`, `stale` y `unusable` significan lo mismo que en
+[unicidad y representatividad de embeddings](#which-vectors-are-scored-and-in-which-group): solo se
+elige entre vectores vigentes de un mismo tipo, uno desactualizado se cuenta y nunca se elige, y
+uno que no se puede comparar se cuenta en `unusable`. `missing` cuenta los miembros que no tienen
+un vector vigente con el modelo (cada activo sin uno para `kind=asset`, cada región 2D confirmada
+sin uno para `kind=region`), así que un dataset con embeddings parciales dice cuánto no
+pudo ver la vista previa. Un sujeto es un vector: para las regiones es una anotación, y cada
+elemento elegido indica su `asset_id`, `annotation_id`, `occurrence_id` y `key`.
 
-### Cómo un subconjunto está escogido
+### Cómo se elige un subconjunto
 
-Las distancias son cosine distancias encima unidad-normalizó vectores, computó pairwise en Python pura en cuanto a
- [embedding outliers](#embedding-outliers). Los vectores están ordenados por nombre @subject, cada lazo va
-al más temprano un, y `budget` los temas están escogidos uno  a la vez:
+Las distancias son distancias coseno sobre vectores normalizados a la unidad, calculadas por pares
+en Python puro como en [valores atípicos de embeddings](#embedding-outliers). Los vectores se
+ordenan por nombre del sujeto, todo empate favorece al anterior, y los `budget` sujetos se eligen
+de uno en uno:
 
-- `kcenter` (El default) es más lejano-primer traversal. El primer centro está dibujado de `seed`
-  (el SplitMix64 la corriente describió debajo
-  [representativeness](#embedding-uniqueness-and-representativeness): un sorteo bajo `n` es la salida modulo `n`, sobre los
-  temas elegibles en orden de nombre), y cada cual luego es el @subject cuya distancia al más cercano
-  escogido uno es más grande.
-- `facility` Es ubicación de facilidad codiciosa. La semejanza de dos temas es `1 - d / 2`; un
-  tema está cubierto por su la mayoría de similar escogido uno, y cada cual luego elige es el @subject aquello añade la cobertura
-   más total.  Está evaluado perezosamente, el cual da igual elige tan escaneando cada
-  candidato cada vez.  Es determinista e ignora `seed`.
+- **`kcenter`** (el predeterminado) es un recorrido del más lejano primero. El primer centro se
+  sortea a partir de `seed` (el flujo SplitMix64 descrito en
+  [representatividad](#embedding-uniqueness-and-representativeness): una extracción por debajo de
+  `n` es la salida módulo `n`, sobre los sujetos elegibles en orden de nombre), y cada siguiente es
+  el sujeto cuya distancia al elegido más cercano es la mayor.
+- **`facility`** es una ubicación de instalaciones voraz. La similitud de dos sujetos es
+  `1 - d / 2`; un sujeto queda cubierto por su elegido más similar, y cada siguiente elección es el
+  sujeto que añade más cobertura total. Se evalúa de forma perezosa, con las mismas
+  elecciones que al recorrer todos los candidatos cada vez. Es determinista e ignora `seed`.
 
-Los mismos vectores, parámetros y `seed` da igual elige, cualquier cosa ordena los vectores entraron.
+Los mismos vectores, parámetros y `seed` dan las mismas elecciones, sea cual sea el orden
+de los vectores.
 
-Constreñimientos de clase aplican a vectores de región, por la clase de cada anotación.  Están aplicados en
-dos fases. Mientras cualquier clase está debida elige, sólo los miembros de debió las clases compiten, todavía por el criterio propio del
-método; entonces todo el mundo bajo el tapón compite hasta el presupuesto está pasado.
+**Las restricciones de clase** se aplican a los vectores de región, según la clase de cada
+anotación. Se imponen en dos fases. Mientras se deban elecciones a una clase, solo compiten
+los miembros de las clases en deuda, todavía según el criterio propio del método; después compiten
+todos los que estén bajo el tope hasta agotar el presupuesto.
 
-- `min_per_class` Es proteccióndeclase rara: cada clase coge al menos esto muchos elige, o todo de
-  sus miembros cuándo  tiene menos, en qué caso la clase está informada `short`. El default es 1 para
-  vectores de región, así que ninguna clase está caída del preestreno; también rechaza un presupuesto más pequeño que
-  el número de clases, el cual `min_per_class=0` (dejado) gira fuera.
-- `max_per_class` Tapones el elige de cualquiera clase.
+- `min_per_class` es la **protección de clases raras**: cada clase recibe al menos esa cantidad de
+  elecciones, o todos sus miembros cuando tiene menos, en cuyo caso la clase se reporta como
+  `short`. El valor predeterminado es 1 para vectores de región, así que ninguna clase falta
+  en la vista previa; también rechaza un presupuesto menor que el número de clases, lo que
+  `min_per_class=0` (permitido) desactiva.
+- `max_per_class` limita las elecciones de cualquier clase.
 
-Vectoresdeimagen entera tienen no clase sola, así que `kind=asset` con cualquier constreñimiento está rechazado con
-`INVALID_SUBSET_PARAMETERS`; no tiene ninguna clase default tampoco, y `min_per_class` lee tan null.
+Los vectores de imagen completa no tienen una sola clase, así que `kind=asset` con cualquiera de las
+dos restricciones se rechaza con `INVALID_SUBSET_PARAMETERS`; tampoco tiene un valor de clase
+predeterminado, y `min_per_class` se lee como null.
 
-Los constreñimientos nunca son relajados silenciosamente. Una petición los vectores no pueden satisfacer está rechazado con
-`INVALID_SUBSET_PARAMETERS` (422 encima REST, salida 1 en el CLI), y el mensaje nombra el constreñimiento
-y los números  estuvo juzgado en contra: `budget=40 is more than the 9 comparable vectors`,
+**Las restricciones nunca se relajan sin aviso.** Una solicitud imposible de cumplir con los vectores
+se rechaza con `INVALID_SUBSET_PARAMETERS` (422 por REST, código de salida 1 en la CLI), y el
+mensaje nombra la restricción y los números con los que se juzgó:
+`budget=40 is more than the 9 comparable vectors`,
 `min_per_class=2 over 3 class(es) needs 6 picks, more than budget=3`, `max_per_class=2 over 3
-class(es) allows 6 picks, fewer than budget=8`, o *`min_per_class=4 is above max_per_class=2`.
-Nada está leído antes de los parámetros y la clase están validados.
+class(es) allows 6 picks, fewer than budget=8` o `min_per_class=4 is above max_per_class=2`.
+No se lee nada antes de validar los parámetros y el tipo.
 
-Ruptura y constreñimientos de secuencia no son ofrecidas. Una ruptura existe sólo en una release publicada,
-y este informe lee el tronco, así que  tiene ninguno para apremiar. Una secuencia es una fuente   ocurrencias
-de marco, el cual los servicios este informe lee a través de no expone para un conjunto de ventajas, y una
-ventaja puede sentar en varias secuencias; un constreñimiento de secuencia tendría que ser inventado. Los marcos de una
-secuencia son cercanos-duplicados de cada otro, así que la redundancia midió abajo es la cosa más cercana a
-un.
+**No hay restricciones de partición ni de secuencia.** Una partición solo existe en una
+release publicada, y este reporte lee el trunk, así que no tiene ninguna que restringir. Una
+secuencia son las apariciones de fotogramas de una fuente, que los servicios mediante los que lee
+este reporte no exponen para un conjunto de activos, y un activo puede pertenecer a varias
+secuencias; habría que inventar una restricción de secuencia. Los fotogramas de una misma secuencia
+son casi duplicados entre sí, así que la redundancia medida más abajo es lo más parecido a una.
 
-| Parámetro | Default | Gama |
+| Parámetro | Predeterminado | Rango |
 | --- | --- | --- |
-| `budget` | requirió | 1 a 500 |
+| `budget` | obligatorio | 1 a 500 |
 | `method` | `kcenter` | `kcenter` o `facility` |
 | `seed` | 0 | 0 a 2147483647 |
 | `min_per_class` | 1 para `region`, ninguno para `asset` | 0 a 500; como máximo `max_per_class` |
 | `max_per_class` | ninguno | 1 a 500 |
 
-Un valor fuera de gama está rechazado con `INVALID_SUBSET_PARAMETERS` antes de cualquier vector está leído.
+Un valor fuera de rango se rechaza con `INVALID_SUBSET_PARAMETERS` antes de leer ningún vector.
 
-### Cuándo nada está escogido
+### Cuando no se elige nada
 
-`status` Es `judged` cuándo `budget` los temas estuvieron escogidos, `not_enough_vectors` cuándo ningún vector puede ser
-comparado (nada está escogido, con un `reason`), y `too_many_vectors` cuando más de 500 vectores
-actuales existen, en qué caso ninguno está leído y nada está escogido. Un presupuesto por encima de los vectores
-comparables no es un estado:  está rechazado tan encima.
+`status` es `judged` cuando se eligieron `budget` sujetos, `not_enough_vectors` cuando no se puede
+comparar ningún vector (no se elige nada, con un `reason`), y `too_many_vectors` cuando existen más
+de 500 vectores vigentes, y entonces no se lee ni se elige ninguno. Un presupuesto superior a los
+vectores comparables no es un estado: se rechaza como se indica arriba.
 
-### Qué el informe lleva
+### Qué contiene el reporte
 
-`version` (Actualmente 1), `evidence_version`, `subject_id`, `model`, `kind`, `extraction` y
-`parameters` (con el mínimo de clase resolvió: null para `asset`), `preview` (siempre cierto), `note`,
-`status`, `reason`, `current`, `stale`, `unusable`, `compared`, `missing`, `digest` (un SHA-256 del
- ordenó los temas y los tonos comparados), `selected`, `picks`, `classes`, `quality` y `baselines`.
+`version` (actualmente 1), `evidence_version`, `subject_id`, `model`, `kind`, `extraction` y
+`parameters` (con el mínimo de clase resuelto: null para `asset`), `preview` (siempre true), `note`,
+`status`, `reason`, `current`, `stale`, `unusable`, `compared`, `missing`, `digest` (un SHA-256 de
+los sujetos y claves comparados, ordenados), `selected`, `picks`, `classes`, `quality` y
+`baselines`.
 
-Cada cual elige, en el orden  estuvo escogido, ha `asset_id`, `annotation_id`, `occurrence_id`, `key`,
-`label_class` (null para vectoresdeimagen entera), `rank` de 1, `distance` (el cosine distancia al
-tema más cercano escogido antes de que lo, null para el primero, redondeado a 4 sitios) y un `reason`. Todo el
-elige está listado:  hay como máximo `budget`, el cual es como máximo 500. `classes` Listas cada clase
-entre los vectores de región comparados con su `members`, `selected` y `short`, aquellos `short` primero.
-El informe No lleva ningún tiempo. Añadiendo un campo no cambia `version`; sacando, rebautizando o
-re-significando un campo, un marcador o un estado hace.
+Cada elección, en el orden en que se hizo, tiene `asset_id`, `annotation_id`, `occurrence_id`,
+`key`, `label_class` (null para vectores de imagen completa), `rank` desde 1, `distance` (la
+distancia coseno al sujeto más cercano elegido antes, null para el primero, redondeada a 4
+decimales) y un `reason`. Se listan todas las elecciones: hay como máximo `budget`, que es como
+máximo 500. `classes` lista cada clase presente entre los vectores de región comparados con sus
+`members`, `selected` y `short`, primero las `short`. El reporte no lleva hora. Añadir un campo no
+cambia `version`; eliminar, renombrar o cambiar el significado de un campo, una puntuación o un
+estado sí la cambia.
 
-`quality` Medidas la selección, y `baselines` dos muestras de la misma medida dibujada de una corriente
-del mismo `seed` aquello es distinto de la selección es (la semilla con una sal fija), así que  son
-deterministas todavía nunca replay los sorteos de la selección: `random`, y entre vectores de región `stratified`, el cual da
-cada clase su acción proporcional (restos más grandes, lazos por nombre de clase). Cada cual tiene:
+`quality` mide la selección, y `baselines` dos muestras del mismo tamaño extraídas de un flujo con
+la misma `seed` pero distinto del de la selección (la semilla con una sal fija), así que son
+deterministas pero nunca repiten las extracciones de la selección: `random` y, entre los vectores de
+región, `stratified`, que da a cada clase su parte proporcional (restos mayores, empates por nombre
+de clase). Cada una tiene:
 
-- `coverage_radius`, la distancia más grande de cualquier vector comparado al miembro más cercano (más bajo es
-  mejor; k-el centro lo minimiza greedily);
-- `mean_distance`, el malo de aquellas distancias más cercanas;
+- `coverage_radius`, la mayor distancia desde cualquier vector comparado hasta el miembro más
+  cercano (menor es mejor; k-center la minimiza de forma voraz);
+- `mean_distance`, la media de esas distancias al más cercano;
 - `classes_selected` de `classes_present`;
-- `redundancy`, la acción del conjunto con otro miembro dentro de un cosine distancia de 0.1 (más bajo es
-  mejor).
+- `redundancy`, la proporción del conjunto que tiene otro miembro a una distancia coseno de 0.1 o
+  menos (menor es mejor).
 
 ### Límites
 
-- Cada default es uncalibrated. El radio de 0.1 para redundancia, `kcenter` como el método y un
-  mínimo de clase de 1 es los puntos de partida evaluaron en dato sintético (ve
-  [Evaluación protocol](#evaluation-protocol)), no medido en real embeddings, cuyas distancias
-  dependen en el modelo.
-- K-El centro es outlier-sensible. Más lejano-primer logra los vectores más aislados primero, escenas
-  tan raras, y cualquier cosa aquello es un artefacto  del modelo o el dato, está elegido temprano: en la
-  evaluación, mitad del inyectado outliers (6 de 12) era entre un presupuesto de cinco elige.  Protege cobertura,
-  no typicality. Par él con el [outliers](#embedding-outliers) informe y revisar el elige.
-- Diversidad de comercios de ubicación de facilidad para typicality.  Va donde el dato es, así que  tiene distancias
-  malas más bajas y, en la evaluación, elige vecinos de qué él ya controles (redundancia
-  más alta). Su coste es cuadrático en los vectores por
-  elegir antes de la evaluación perezosa, así que  es acotado por los mismos 500 vectores.
-- Un preestreno no es una ruptura. El subconjunto dice qué estand de vectores para el resto debajo un modelo;
-  no sabe qué imágenes están filtradas, etiquetó erróneamente o duplicó. Leído el informe de calidad
-  primero.
-- Como máximo 500 vectores por llamada, por diseñar por ahora. El pairwise las distancias dominan: 500 vectores
-  de 768 dimensiones toman aproximadamente 3 segundos en un portátil con cualquier método y cualquier presupuesto hasta 500,
-  además leyéndoles, y aproximadamente 17 MiB allende los vectores ellos. Por encima del atado la llamada
-  contesta `too_many_vectors` más que muestreo.
-- Constreñimientos de clase son de vectores de región sólo, y ruptura y constreñimientos de secuencia no son
-  ofrecidas, para las razones encima.
-- Los duplicados exactos son legítimos elige cuándo el presupuesto outruns los vectores distintos, y `distance`
-  es entonces 0. Leído el informe de calidad  `DUPLICATE_CONTENT` primero.
-- Único como bueno como el embedding modelo, y el navegador no lo asoma.
+- **Ningún valor predeterminado está calibrado.** El radio de 0.1 para la redundancia, `kcenter`
+  como método y un mínimo de clase de 1 son puntos de partida evaluados con datos sintéticos
+  (consulta el [protocolo de evaluación](#evaluation-protocol)), no medidos con embeddings reales,
+  cuyas distancias dependen del modelo.
+- **K-center es sensible a los valores atípicos.** El recorrido del más lejano primero llega antes a
+  los vectores más aislados, así que las escenas raras, y cualquier artefacto del modelo o de los
+  datos, se eligen pronto: en la evaluación, 5 de los 12 valores atípicos inyectados
+  estaban entre un presupuesto de cinco elecciones. Protege la cobertura, no la tipicidad. Combínalo
+  con el reporte de [valores atípicos](#embedding-outliers) y revisa las elecciones.
+- **La ubicación de instalaciones cambia diversidad por tipicidad.** Va adonde están los datos,
+  así que tiene distancias medias más bajas y, en la evaluación, elige vecinos de lo que ya tiene
+  (mayor redundancia). Sin la evaluación perezosa, su costo por elección es
+  cuadrático en los vectores, así que rigen los mismos 500.
+- **Una vista previa no es una partición.** El subconjunto dice qué vectores representan al resto
+  con un modelo; no sabe qué imágenes se filtraron entre particiones, están mal etiquetadas o
+  duplicadas. Lee primero el reporte de calidad.
+- **Como máximo 500 vectores por llamada, por diseño por ahora.** Dominan las distancias por pares:
+  500 vectores de 768 dimensiones tardan unos 3 segundos en una laptop con cualquiera de los métodos
+  y cualquier presupuesto hasta 500, sin contar su lectura, y ocupan unos 17 MiB además de los
+  vectores. Por encima del límite, la llamada responde `too_many_vectors` en lugar de muestrear.
+- **Las restricciones de clase son solo para vectores de región**, y no se ofrecen restricciones de
+  partición ni de secuencia, por lo ya dicho.
+- **Los duplicados exactos** son elecciones legítimas cuando el presupuesto supera a los vectores
+  distintos, y entonces `distance` es 0. Lee primero `DUPLICATE_CONTENT` en el reporte de calidad.
+- **Solo es tan bueno como el modelo de embeddings**, y el navegador no lo muestra.
 
-## Búsqueda de semejanza
+## Búsqueda por similitud
 
-Filas de búsqueda de la semejanza un dataset  imágenes, o regiones, por cómo cercanos su almacenados embeddings es a
-una ventaja o región que es ya embedded.  Está leído-único: no corre ningún modelo, lee ningún peso,
-carga nada y cambia ninguna anotación, embedding u otra fila.  Es la superficie de consulta  de
-[el vector exacto index](architecture/decisions/a-vector-index-is-an-exact-scan-over-stored-embeddings.md).
-Una búsqueda por una descripción inglesa en vez de un embedded el tema es [texto search](#text-search),
-el forma aquello corre un modelo.
+La búsqueda por similitud ordena las imágenes o regiones de un dataset según lo cerca que estén sus
+embeddings almacenados de un activo o región que ya tiene embedding. Es de solo lectura: no ejecuta
+ningún modelo, no lee pesos, no carga nada y no cambia ninguna anotación, embedding ni otra fila.
+Es la interfaz de consulta del
+[índice vectorial
+exacto](architecture/decisions/a-vector-index-is-an-exact-scan-over-stored-embeddings.md).
+Una búsqueda mediante una descripción en inglés en lugar de un sujeto con embedding es la
+[búsqueda por texto](#text-search), la única forma que ejecuta un modelo.
 
 ```python
 from visionset.kernel.domain import SimilarityQuery, SimilaritySubject
@@ -1362,105 +1434,113 @@ query = SimilarityQuery(subject=SimilaritySubject(asset_id=asset.id), limit=20)
 page = VectorIndexService(workspace).search(project.id, query, model)
 ```
 
-| Llamada | de superficie |
+| Interfaz | Llamada |
 | --- | --- |
 | SDK | `VectorIndexService.search(project_id, SimilarityQuery, model)` |
-| REST | `POST /projects/{id}/embeddings/search` con `asset_id` o `annotation_id` (y `occurrence_id`), `release_id`, `filters`, `exclude_self`, `limit`, `cursor` y la cuatro región-campos de regla |
+| REST | `POST /projects/{id}/embeddings/search` con `asset_id` o `annotation_id` (y `occurrence_id`), `release_id`, `filters`, `exclude_self`, `limit`, `cursor` y los cuatro campos de la regla de región |
 | CLI | `visionset embed search -p PROJECT --asset ID \| --annotation ID [--occurrence ID] [--release TAG] [--class C] [--geometry G] [--split S] [--include-self] [--limit N] [--cursor C] [--context-margin F] [--min-side N] [--no-square] [--mask-outside] [--json]` |
 | MCP | `search_similar(project, asset_id? \| annotation_id?, occurrence_id?, tag?, classes?, geometry_kinds?, splits?, exclude_self?, limit?, cursor?, ...)` |
 
-El SDK búsquedas los vectores del `EmbeddingModel`  está dado; REST, el CLI y MCP búsqueda los
-vectores del comisariados SigLIP 2 modelo, cuya identidad está sabida sin cargar sus pesos.
+El SDK busca en los vectores del `EmbeddingModel` que recibe; REST, la CLI y MCP buscan en los
+vectores del modelo SigLIP 2 curado, cuya identidad se conoce sin cargar sus pesos.
 
-### El tema
+### El sujeto
 
-Una búsqueda nombra su tema por remisión sólo: una ventaja del proyecto, o una anotación de
-él, cuya corriente propia el vector almacenado bajo el modelo es el vector de consulta. Un vector es actual
-como [embedding evidence](#embedding-evidence) lo juzga. Un tema sin vector actual, nunca
-embedded o stale, es `EMBEDDING_NOT_FOUND`: embed lo primero. Una imagen o cosecha que no es en el
-proyecto no puede ser un tema; corriendo el modelo en bytes exteriores es una decisión separada.
+Una búsqueda nombra su sujeto **solo por referencia**: un activo del proyecto, o una anotación de
+él, cuyo propio vector **vigente** almacenado con el modelo es el vector de consulta. La vigencia de
+un vector se juzga como en la [evidencia de embeddings](#embedding-evidence). Un sujeto sin vector
+vigente, sin embedding o desactualizado, es `EMBEDDING_NOT_FOUND`: genera su embedding primero. Una
+imagen o recorte que no esté en el proyecto no puede ser sujeto; ejecutar el modelo sobre bytes
+externos es una decisión aparte.
 
-La búsqueda es misma-amable: un tema de ventaja está comparado con vectoresdeimagen entera, y un
-tema de anotación con vectores de región bajo la regla de región dada (los cuatro parámetros de
-embedding, con su defaults). no hay ninguna cruz-búsqueda amable. `occurrence_id`, cuándo dado, es un
-control que la anotación está observada en aquella ocurrencia de marco ahora; otro es `EMBEDDING_INVALID`,
-y así que es una anotación sin región de píxeles, como una etiqueta de clasificación. El tema necesita
-no ser en el alcance  busca.
+La búsqueda es **del mismo tipo**: un sujeto que es un activo se compara con vectores de imagen
+completa, y una anotación con vectores de región según la regla de región indicada (los cuatro
+parámetros del embedding, con sus valores predeterminados). No hay búsqueda entre tipos.
+`occurrence_id`, cuando se indica, comprueba que la anotación se observe ahora en esa aparición de
+fotograma; otro valor es `EMBEDDING_INVALID`, igual que una anotación sin región de píxeles, como un
+tag de clasificación. El sujeto no tiene que estar en el ámbito buscado.
 
-### Candidatos, filtros y marcadores
+### Candidatos, filtros y puntuaciones
 
-Los candidatos son el alcance  es: el proyecto  dataset tronco por default, o las imágenes de una release
-(`release_id`, `--release TAG`, `tag`). Los filtros toman el analytics forma de filtro y está aplicado
-antes de ranking, así que un filtrado-fuera el vector nunca parece y nunca toma un sitio en una página:
+Los candidatos son los del ámbito: el trunk del dataset del proyecto de forma predeterminada, o las
+imágenes de una release (`release_id`, `--release TAG`, `tag`). Los filtros tienen la forma de los
+filtros de analytics y se aplican **antes de ordenar**, así que un vector filtrado nunca aparece ni
+ocupa nunca un lugar en una página:
 
-| Región | de búsqueda | de Ventaja de filtro búsqueda |
+| Filtro | Búsqueda de activos | Búsqueda de regiones |
 | --- | --- | --- |
-| `classes`, `geometry_kinds` | los controles de imagen al menos uno etiqueta el filtro admite | la anotación propia de la región es de aquella clase y amable |
-| `splits` | la imagen es en uno de aquellos pliegues; una release publicada con una receta de ruptura sólo | rechazó |
+| `classes`, `geometry_kinds` | la imagen contiene al menos una etiqueta que el filtro admite | la anotación propia de la región es de esa clase y tipo |
+| `splits` | la imagen está en una de esas particiones; solo en una release publicada con receta de partición | rechazado |
 
-`exclude_self` (default Cierto; `--include-self` turnos él fuera en el CLI) cae la
-ventaja propia del tema de una búsqueda de ventaja y el vector propio del tema de una búsqueda de región.
+`exclude_self` (true de forma predeterminada; `--include-self` lo desactiva en la CLI) descarta el
+propio activo del sujeto en una búsqueda de activos y el propio vector del sujeto en una de regiones.
 
-Una búsqueda de región sobre una release está rechazada con `EMBEDDING_INVALID`: el índice aguanta las
-regiones de las anotaciones actuales del proyecto, y las label de una release son una copia congelada que puede
-diferir, así que un golpe de región no podría ser dicho para pertenecer a la release. Búsqueda una release por ventaja, o
-buscar el dataset  regiones. Un filtro de ruptura sobre el dataset  tronco, o sobre una release publicada
-sin una receta de ruptura, es `EMBEDDING_INVALID`, tan analytics informes tal alcance como habiendo ningún
-pliegue: los pliegues existen sólo en una release publicada con una receta de ruptura, y desde una búsqueda de región sobre
-una release está rechazada, filtro por partido en una búsqueda de ventaja de tal release.
+Una **búsqueda de regiones sobre una release se rechaza** con `EMBEDDING_INVALID`: el índice contiene
+las regiones de las anotaciones actuales del proyecto, y las etiquetas de una release son una copia
+congelada que puede diferir, así que no podría decirse que un resultado de región pertenezca a la
+release. Busca en una release por activo, o busca en las regiones del dataset. Un filtro de
+partición sobre el trunk del dataset, o sobre una release publicada sin receta de partición, es
+`EMBEDDING_INVALID`, ya que analytics reporta que ese ámbito no tiene particiones: solo existen en
+una release publicada con receta de partición y, como sobre una release no se buscan regiones,
+filtra por partición en una búsqueda de activos de esa release.
 
-El marcador es el cosine del dos almacenó `float32` vectores en `[-1, 1]`; más alto es
-más cercano, y 1 es la misma dirección.  Es exacto: la búsqueda es el escáner exacto , así que  es su oráculo
-propio  y no aproximado-el índice retira aplica. Caída de lazos por ventaja id, anotación id y
-ocurrencia id ascendente, un ausente id primero, entonces el embedding tono, así que orden de llegada nunca
-decide. Una región observada en dos ocurrencias de marco de una imagen es dos golpes, cada nombrando su
+La **puntuación** es el coseno de los dos vectores `float32` almacenados, en `[-1, 1]`; **cuanto
+más alta, más cerca**, y 1 es la misma dirección. Es exacta: la búsqueda es el recorrido exacto, así
+que es su propio oráculo y no se aplica ningún recall de índice aproximado. **Los empates** se
+resuelven por ID de activo, ID de anotación e ID de aparición en orden ascendente, con un ID ausente
+primero, y luego por la clave del embedding, así que el orden de llegada nunca decide. Una
+región observada en dos apariciones de fotograma de una imagen son dos resultados, cada uno con su
 `occurrence_id`.
 
-### Qué un resultado lleva
+### Qué contiene un resultado
 
-`identity` Y `version` del índice que ranked (`VECTOR_INDEX_VERSION`, 1), `metric`
-(`cosine`), `score` (una declaracióndeuna líneas del significado del marcador), `model`, `extraction` (la
-regla de región, null para una búsqueda de ventaja), `subject_kind`, `scope` y su `evidence_revision`, entonces
-`size` (vectores actuales indexed; el índice está construido para la llamada de vectores actuales sólo, así que un
-stale el vector nunca es en él), `considered` (aquellos el alcance, filtros y `exclude_self` dejados
-a través de), `hits` (cada cual con `key`, `asset_id`, `annotation_id`, `occurrence_id` y `score`, más
-primero) y `next_cursor`.
+`identity` y `version` del índice que ordenó (`VECTOR_INDEX_VERSION`, 1), `metric` (`cosine`),
+`score` (una declaración de una línea sobre el significado de la puntuación), `model`, `extraction`
+(la regla de región, null para una búsqueda de activos), `subject_kind`, `scope` y su
+`evidence_revision`, después `size` (vectores vigentes indexados; el índice se crea para la
+llamada solo con vectores vigentes, así que nunca contiene uno desactualizado), `considered` (los
+que dejaron pasar el ámbito, los filtros y `exclude_self`), `hits` (cada uno con `key`, `asset_id`,
+`annotation_id`, `occurrence_id` y `score`, el mejor primero) y `next_cursor`.
 
 ### Páginas y cursores
 
-`limit` Es 1 a 200, default 50; un valor exterior es `VALIDATION_ERROR`. Una página que logra fila
-1,000 lleva ningún cursor: unas páginas de búsqueda a profundidad 1,000 y no más lejano. Un cursor está atado al
-tema, alcance, filtros, `exclude_self`, regla de región, modelo y `limit`; uno utilizado con cualquier cosa
-más, malformed o alterado, es `ANALYTICS_TOKEN_INVALID`. Los filtros están comparados como conjuntos, así que nombrando
-las mismas clases en otro orden, o uno dos veces, mantiene un cursor válido. Es también atado a la identidad de índice
-y la revisión de evidencia del alcance cuándo  estuvo emitido, así que un vector embedded o sacado, o una label
-cuya clase, geometría o revisar cambiado, lo hace `ANALYTICS_SELECTION_STALE`: búsqueda otra vez. Las
-páginas de una buscan, leídos con evidencia sin cambios, concatena al página grande.
+`limit` va de 1 a 200, con 50 como valor predeterminado; un valor fuera de rango es
+`VALIDATION_ERROR`. Una página que llega a la posición 1,000 no lleva cursor: una búsqueda pagina
+hasta la profundidad 1,000 y no más. Un cursor queda ligado al sujeto, el ámbito, los filtros,
+`exclude_self`, la regla de región, el modelo y `limit`; uno usado con cualquier otra cosa, mal
+formado o alterado, es `ANALYTICS_TOKEN_INVALID`. Los filtros se comparan como conjuntos, así que
+nombrar las mismas clases en otro orden, o una dos veces, mantiene válido el cursor. También queda
+ligado a la identidad del índice y a la revisión de la evidencia del ámbito al emitirlo, así que un
+vector generado o eliminado, o una etiqueta cuya clase, geometría o revisión cambió, lo convierte en
+`ANALYTICS_SELECTION_STALE`: busca de nuevo. Las páginas de una búsqueda, leídas con la evidencia sin
+cambios, concatenadas forman la única página grande.
 
-### Pretendió límites
+### Límites previstos
 
-- Por remisión sólo. Ninguna búsqueda por una imagen cargada o arbitraria, y ninguna consulta por un vector;
-  el otro tema es un [text](#text-search).
-- Mismo-amable sólo. Ninguna ventaja-a-región o región-a-búsqueda de ventaja.
-- Ninguna búsqueda de región sobre una release. Búsqueda las imágenes de una release por ventaja.
-- El índice está construido para cada llamada. Nada es cached y ningún estado escondido está mantenido: cada
-  búsqueda lee cada vector actual del modelo, filas y cae el índice. Encima una máquina
-  ([performance](performance.md#similarity-search)) una búsqueda tomó aproximadamente 0.4 s en 1,000 vectores de ventaja
-  y aproximadamente 4 s en 10,000 (medians) sobre un tronco cuyas imágenes llevan uno boxea cada cual; un tronco con más
-  las label por imagen paga más, como la evidencia del alcance lee una lista de anotación por miembro y
-  juzga cada label contra los filtros. 100,000 no fue medido a través del servicio, y una
-  búsqueda de región no fue medida. El coste crece linearly con los vectores del proyecto y los miembros del
-   alcance, cualquier `limit` pide.
-- Profundidad 1,000. Parón de páginas en fila 1,000.
-- Exacto sólo. Ningún índice aproximado; un más tardío uno sería medido contra esta búsqueda.
+- **Solo por referencia.** No hay búsqueda por una imagen cargada o arbitraria ni consulta mediante
+  un vector; el único otro sujeto es un [texto](#text-search).
+- **Solo del mismo tipo.** No hay búsqueda de activo a región ni de región a activo.
+- **No hay búsqueda de regiones sobre una release.** Busca las imágenes de una release por activo.
+- **El índice se construye en cada llamada.** No se guarda nada en caché ni hay estado oculto: cada
+  búsqueda lee todos los vectores vigentes del modelo, ordena y desecha el índice. En una máquina
+  ([rendimiento](performance.md#similarity-search)), una búsqueda tardó unos 0.4 s con 1,000 vectores
+  de activos y unos 4 s con 10,000 (medianas) sobre un trunk cuyas imágenes tienen una caja cada una;
+  un trunk con más etiquetas por imagen paga más, ya que la evidencia del ámbito lee una lista de
+  anotaciones por miembro y juzga cada etiqueta según los filtros. No se midieron 100,000 a través
+  del servicio, ni tampoco una búsqueda de regiones. El costo crece linealmente con los vectores del
+  proyecto y los miembros del ámbito, pida lo que pida `limit`.
+- **Profundidad 1,000.** Las páginas se detienen en la posición 1,000.
+- **Solo exacta.** No hay índice aproximado; uno posterior se mediría contra esta búsqueda.
 
-## Búsqueda de texto
+## Búsqueda por texto
 
-Filas de búsqueda del texto un dataset  imágenes, o regiones, por cómo cercanos su almacenados embeddings es a una
-descripción inglesa.  Es [semejanza search](#similarity-search) con un tema de texto: los mismos
-candidatos, alcance, filtros, marcador, lazos, páginas, cursores y resultado, con el texto resonó.  Está
-leído-único: la torre de texto del texto de/imagen admitida encoder codifica la consulta una vez, en memoria;
-nada está cargado, almacenado o logged, y ninguna anotación, embedding u otros cambios de fila.
+La búsqueda por texto ordena las imágenes o regiones de un dataset según lo cerca que estén sus
+embeddings almacenados de una descripción en inglés. Es la
+[búsqueda por similitud](#similarity-search) con un texto como sujeto: los mismos candidatos,
+ámbito, filtros, puntuación, empates, páginas, cursores y resultado, con el texto repetido. Es de
+solo lectura: la torre de texto del único codificador de imagen y texto admitido codifica la
+consulta una vez, en memoria; nada se carga, almacena ni registra, y ninguna anotación, embedding ni
+otra fila cambia.
 
 ```python
 from visionset.inference import text_session
@@ -1474,131 +1554,145 @@ with text_session() as encoder:
     )
 ```
 
-| Llamada | de superficie |
+| Interfaz | Llamada |
 | --- | --- |
-| SDK | `VectorIndexService.search(project_id, SimilarityQuery.checked(text=..., kind=...), model, encoder=...)`; `visionset.inference.text_session()` controles el comisariados encoder |
-| REST | `POST /projects/{id}/embeddings/search` con `text` y, opcionalmente, `kind` (`asset` o `region`), junto a los otros campos de búsqueda |
+| SDK | `VectorIndexService.search(project_id, SimilarityQuery.checked(text=..., kind=...), model, encoder=...)`; `visionset.inference.text_session()` contiene el codificador curado |
+| REST | `POST /projects/{id}/embeddings/search` con `text` y, opcionalmente, `kind` (`asset` o `region`), junto a los demás campos de búsqueda |
 | CLI | `visionset embed search -p PROJECT --text TEXT [--regions] [...the other search options]` |
 | MCP | `search_similar(project, text, kind?, ...)` |
 
-Resto, el CLI y MCP búsqueda el curated SigLIP los vectores de 2 modelo con la torre
-de texto propio de aquel punto de asistencia; el SDK búsquedas los vectores del `EmbeddingModel`  está dado con el encoder  está dado.
+REST, la CLI y MCP buscan en los vectores del modelo SigLIP 2 curado con la torre de texto del mismo
+checkpoint; el SDK busca en los vectores del `EmbeddingModel` que recibe con el codificador que
+recibe.
 
-### Matriz de modelo soportado
+### Matriz de modelos admitidos
 
-| Encoder | Vectores de imagen su texto está comparado con | búsqueda de | Texto de lado de Texto |
+| Codificador | Vectores de imagen con los que se compara su texto | Lado de texto | Búsqueda por texto |
 | --- | --- | --- | --- |
-| `google/siglip2-base-patch16-224` en `75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2`, admitió | el curated embedder es: aquel punto de asistencia y revisión bajo su imagen preprocessing hash | la torre de texto del mismo punto de asistencia y Gemma tokenizer, `tokenizer.json` clavado por su SHA-256 en el curated manifiesta | apoyado, inglés |
-| el mismo punto de asistencia, admisión no `admitted` | ninguno | ninguno | rechazó, `TEXT_ENCODER_UNSUPPORTED` |
-| cualquiera otro punto de asistencia o revisión: otro SigLIP 2 medidas, NaFlex variantes, SigLIP 1, CLIP y el resto | ninguno | ninguno | rechazó, `TEXT_ENCODER_UNSUPPORTED` |
+| `google/siglip2-base-patch16-224` en `75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2`, admitido | los del generador de embeddings curado: ese checkpoint y revisión con su hash de preprocesamiento de imagen | la torre de texto y el tokenizador Gemma del mismo checkpoint, con `tokenizer.json` fijado por su SHA-256 en el manifiesto curado | admitida, en inglés |
+| mismo checkpoint, admisión distinta de `admitted` | ninguno | ninguno | rechazada, `TEXT_ENCODER_UNSUPPORTED` |
+| cualquier otro checkpoint o revisión: otros tamaños de SigLIP 2, variantes NaFlex, SigLIP 1, CLIP y los demás | ninguno | ninguno | rechazada, `TEXT_ENCODER_UNSUPPORTED` |
 
-Un encoder nombres su par: la identidad del lado de texto (modelo id, revisión y un texto preprocessing
-hash) y la imagen `EmbeddingModel` sus tierras de texto en. Unos residuos de búsqueda, antes de que cualquier cosa está
-leída o corrido, un encoder aquello no es admitido o cuyo lado de imagen no es exactamente el modelo de los
-vectores buscó, el mismo modelo id, revisión e imagen preprocessing hash: los espacios incompatibles nunca
-son comparó. El curated encoder residuos otro punto de asistencia en construcción, antes de cualquier archivo está
-leída. Admitiendo otro par es una admisión de modelo  con su evaluación propia, nunca un encuadre.
+Un codificador nombra su par: la identidad del lado de texto (ID de modelo, revisión y un hash de
+preprocesamiento de texto) y el `EmbeddingModel` de imagen en cuyo espacio cae su texto. Una
+búsqueda rechaza, **antes de leer o ejecutar nada**, un codificador que no esté admitido o cuyo lado
+de imagen no sea exactamente el modelo de los vectores buscados, con el mismo ID de modelo, revisión
+y hash de preprocesamiento de imagen: nunca se comparan espacios incompatibles. El codificador curado
+rechaza otro checkpoint al construirse, antes de leer ningún archivo. Admitir otro par es una
+admisión de modelo con su propia evaluación, nunca un ajuste.
 
-### El contrato de consulta
+### El contrato de la consulta
 
-| Respuesta | de entrada |
+| Entrada | Respuesta |
 | --- | --- |
-| texto inglés, trimmed, 1 a 300 caracteres y como máximo 64 tokens | espacio |
-| buscado una vez trimmed, más largo que 300 caracteres, o más de 64 tokens del punto de asistencia  tokenizer, fin-de-la secuencia incluida | `TEXT_QUERY_INVALID`; nunca truncó |
-| anywhere en el texto, dirigiendo y final incluido: un carácter de control (Unicode `Cc`: NUL, tabulador, newline, evasión y el resto), un carácter de formato (`Cf`: espaciosdecero anchos y joiners, el byte-marca de orden, marcas bidireccionales y overrides), una línea o párrafo separator (`Zl`, `Zp`) o un solitario surrogate | `TEXT_QUERY_INVALID`; nunca trimmed fuera |
-| no una serie | `TEXT_QUERY_INVALID` en el SDK; `VALIDATION_ERROR` encima REST y MCP, cuyos campos son escribió |
-| `text` junto a `asset_id`, `annotation_id` o `occurrence_id`, o `kind` sin `text` | `EMBEDDING_INVALID` |
-| una lengua otro que inglés | buscado, no detectado y no rechazado: el punto de asistencia estuvo entrenado en dato multilingüe, pero no otra lengua estuvo medida aquí, así que sus resultados son unverified |
+| Texto en inglés, de 1 a 300 caracteres tras quitar los espacios de los extremos y como máximo 64 tokens | se busca |
+| en blanco al quitar los espacios de los extremos, de más de 300 caracteres o de más de 64 tokens del tokenizador del checkpoint, incluido el de fin de secuencia | `TEXT_QUERY_INVALID`; nunca se trunca |
+| en cualquier parte del texto, incluidos el principio y el final: un carácter de control (Unicode `Cc`: NUL, tabulación, salto de línea, escape y los demás), un carácter de formato (`Cf`: espacios y uniones de ancho cero, la marca de orden de bytes, marcas y anulaciones bidireccionales), un separador de línea o de párrafo (`Zl`, `Zp`) o un sustituto suelto | `TEXT_QUERY_INVALID`; nunca se descarta al recortar |
+| no es una cadena | `TEXT_QUERY_INVALID` en el SDK; `VALIDATION_ERROR` por REST y MCP, cuyos campos tienen tipo |
+| `text` junto a `asset_id`, `annotation_id` u `occurrence_id`, o `kind` sin `text` | `EMBEDDING_INVALID` |
+| un idioma distinto del inglés | se busca, no se detecta ni se rechaza: el checkpoint se entrenó con datos multilingües, pero aquí no se midió ningún otro idioma, así que sus resultados **no están verificados** |
 
-El 300-el carácter ató está comprobado primero, sin el tokenizer; el 64-token la ventana está contada
-por el punto de asistencia  propio tokenizer una vez el encoder está cargado, después del proyecto, el alcance y el cursor
-están comprobados. Los pesos desaparecidos son `INFERENCE_CONNECTION_NOT_SET_UP`; nada descarga.
+El límite de 300 caracteres se comprueba primero, sin el tokenizador; la ventana de 64 tokens la
+cuenta el propio tokenizador del checkpoint una vez cargado el codificador, después de comprobar el
+proyecto, el ámbito y el cursor. Si faltan los pesos, es `INFERENCE_CONNECTION_NOT_SET_UP`; nada se
+descarga.
 
-### Cómo un texto está codificado
+### Cómo se codifica un texto
 
-Whitespace Derrumbamiento de carreras a uno espacial y el texto es más bajo-cased, tan SigLIP 2 estuvo entrenado en
-más bajo-cased texto y su tokenizer no baja-caso. Ninguna plantilla puntual está aplicada: cero-la
-clasificación disparada envuelve un nombre de clase en `this is a photo of {label}.`, y un retrieval la consulta es ya
-una descripción. La Gemma tokenizer anexa un fin-de-secuencia token y ningún comienzo un, y el
-ids está acolchado a 64 como el modelo estuvo entrenado. El vector es `get_text_features(...).pooler_output`
-en float32, no normalizado, como los vectores de imagen almacenados no son; el marcador es un cosine, el cual no
-depende en la periodo. El texto preprocessing hash es el SHA-256 de estas reglas (esquema
-`visionset.siglip-text-query.v1`) y del clavado `tokenizer.json`. Las carreras de texto en el proceso es
-una modelo compartido en float32, aguantó uno corrido a la vez con embedding carreras sólo mientras el texto está
-codificado, así que el resto de una búsqueda nunca espera encima lo.
+Las secuencias de espacios en blanco se reducen a un espacio y el texto pasa a minúsculas, porque
+SigLIP 2 se entrenó con texto en minúsculas y su tokenizador no lo convierte. **No se aplica ninguna
+plantilla de prompt**: la clasificación zero-shot envuelve un nombre de clase en
+`this is a photo of {label}.`, y una consulta de recuperación ya es una descripción. El tokenizador
+Gemma añade un token de fin de secuencia y ninguno de inicio, y los ID se rellenan hasta 64, como se
+entrenó el modelo. El vector es `get_text_features(...).pooler_output` en float32, sin normalizar,
+igual que los vectores de imagen almacenados; la puntuación es un coseno, que no depende de la
+longitud. El hash de preprocesamiento de texto es el SHA-256 de estas reglas (esquema
+`visionset.siglip-text-query.v1`) y del `tokenizer.json` fijado. El texto se procesa en float32 en
+el único modelo compartido del proceso, que se reserva para una ejecución a la vez, incluidas las de
+embeddings, solo mientras se codifica el texto, así que el resto de la búsqueda nunca espera por él.
 
-### Qué un resultado de texto lleva
+### Qué contiene un resultado de texto
 
-Todo un [semejanza result](#what-a-result-carries) lleva, con `subject_kind` el `kind`
-pedido (`asset` por default), y `text`: el texto como buscado (trimmed), `model` (la identidad del
- lado de texto), `language` (`en`) y `limits` (una frase de este contrato). `text` Es null para una
-búsqueda por una ventaja o región. `exclude_self` Tiene no self para caer. Un cursor es también atado al
-texto, su `kind` y la identidad del lado de texto. El texto está aguantado para la llamada y resonado en la
-respuesta sólo: no es escrito al workspace, un embedding o un registro, y un cursor lleva sólo un
-digerir de él.
+Lo mismo que un [resultado de similitud](#what-a-result-carries), con `subject_kind` igual
+al `kind` pedido (`asset` de forma predeterminada), y `text`: el texto tal como se buscó (sin
+espacios en los extremos), `model` (la identidad del lado de texto), `language` (`en`) y `limits`
+(una frase de este contrato). `text` es null en una búsqueda por un activo o una región.
+`exclude_self` no tiene nada propio que descartar. Un cursor también queda ligado al texto, a su
+`kind` y a la identidad del lado de texto. El texto se conserva durante la llamada y solo se repite
+en la respuesta: no se escribe en el workspace, en un embedding ni en un log, y un cursor lleva solo
+un digest de él.
 
-### Evaluando búsqueda de texto
+### Evaluación de la búsqueda por texto
 
-`scripts/eval_text_search.py` Medidas retrieval en un aguantados-fuera del conjunto sintético juzgado por
-construcción; nada está cabido o puso a punto encima lo. Cada imagen es una tierra gris ligera  con uno, dos o
-tres formas planas de uno amable y un color, todo en su mitad izquierda o derecha, dibujado con Almohada de
-la semilla: cuatro factores, `shape` (círculo, plaza, triángulo), `colour` (rojo, verde, azul, amarillo),
-`count` (un a tres) y `side` (dejado, derecho), 72 combinaciones, cada dibujados `--per-caption` tiempo
-con su sombra de tierra propia, medidas y sitios. Cada combinación es una consulta , su generado caption
-(`two red circles on the left`), leído tan escrito. Las imágenes pertinentes de una consulta son su combinación
-propia es; su duro negatives diferir en exactamente un factor, un swapped color, forma, cuenta o
-lado. RECALL@K Es la acción de consultas con una imagen pertinente en el primer K, y nDCG@10 usos pertinencia
-binaria sobre cada imagen pertinente. Duro superior-1 es la acción de consultas de quién primera imagen es un duro
-negativo; cada columna de factor es la acción  de quién primera imagen está de acuerdo con la consulta en aquel factor.
+`scripts/eval_text_search.py` mide la recuperación en un conjunto sintético reservado, juzgado por
+construcción; nada se ajusta con él. Cada imagen es un fondo gris claro con una, dos o tres figuras
+planas de un mismo tipo y color, todas en su mitad izquierda o derecha, dibujadas con Pillow a partir
+de la semilla: cuatro factores, `shape` (círculo, cuadrado, triángulo), `colour` (rojo, verde, azul,
+amarillo), `count` (de una a tres) y `side` (izquierda, derecha), 72 combinaciones, cada una dibujada
+`--per-caption` veces con su propio tono de fondo, tamaños y posiciones. Cada combinación es una
+consulta, su descripción generada (`two red circles on the left`), leída tal como está escrita. Las
+imágenes **relevantes** de una consulta son las de su propia combinación; sus **negativos difíciles**
+difieren en exactamente un factor: color, figura, cantidad o lado cambiados. Recall@K es la
+proporción de consultas con una imagen relevante entre las primeras K, y nDCG@10 usa relevancia
+binaria sobre todas las imágenes relevantes. El top-1 difícil es la proporción de consultas cuya
+primera imagen es un negativo difícil; cada columna de factor es la proporción en que la primera
+imagen coincide con la consulta en ese factor.
 
-`siglip` Carreras el SDK ruta: las imágenes son ingested, promovidos, embedded por el comisariados embedder y
-buscados con `VectorIndexService.search` y el texto curated encoder. `pixels` Es un piso sin
-modelo, la acción de los píxeles de una imagen dentro 60 de la palabra de color de la consulta; `chance` es la expectativa
-exacta de un uniformemente aleatorio ranking. Medido encima 2026-12-18 en `3584503e` más este cambio,
-semilla 1772, dos imágenes por caption (144 imágenes, 72 consultas), 224 px, encima una máquina de Linux (12.º Gen
-Intel Núcleo i7-12700K, 20 lógico CPUs), Python 3.13, CPU sólo, con
-`python scripts/eval_text_search.py`:
+`siglip` recorre la ruta del SDK: las imágenes se importan, se promueven, reciben embeddings del
+generador curado y se buscan con `VectorIndexService.search` y el codificador de texto curado.
+`pixels` es un mínimo sin modelo, la proporción de píxeles de una imagen a menos de 60 de la palabra
+de color de la consulta; `chance` es la esperanza exacta de un orden uniformemente aleatorio. Medido
+el 2026-12-18 en `3584503e` más este cambio, semilla 1772, dos imágenes por descripción (144
+imágenes, 72 consultas), 224 px, en una máquina Linux (Intel Core i7-12700K de 12.ª generación, 20
+CPU lógicas), Python 3.13, solo CPU, con `python scripts/eval_text_search.py`:
 
-| Consultas | de | Imágenes del método | R@1 | R@5 | R@10 | nDCG@10 | Duros superiores-1 | Forma | de Color | Lado | de Cuenta |
+| Método | Imágenes | Consultas | R@1 | R@5 | R@10 | nDCG@10 | Top-1 difícil | Color | Figura | Cantidad | Lado |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | siglip | 144 | 72 | 0.5278 | 1.0 | 1.0 | 0.786 | 0.4722 | 1.0 | 1.0 | 1.0 | 0.5278 |
-| píxeles | 144 | 72 | 0.0556 | 0.1944 | 0.3333 | 0.1548 | 0.2778 | 1.0 | 0.3333 | 0.3333 | 0.5 |
-| casualidad | 144 | 72 | 0.0139 | 0.0685 | 0.1345 | 0.0387 | 0.1111 | 0.25 | 0.3333 | 0.3333 | 0.5 |
+| pixels | 144 | 72 | 0.0556 | 0.1944 | 0.3333 | 0.1548 | 0.2778 | 1.0 | 0.3333 | 0.3333 | 0.5 |
+| chance | 144 | 72 | 0.0139 | 0.0685 | 0.1345 | 0.0387 | 0.1111 | 0.25 | 0.3333 | 0.3333 | 0.5 |
 
-Dos carreras dieron la misma mesa. Con `--per-caption 4` (288 imágenes) SigLIP 2 dio R@1 0.5278, R@5
-0.9861, R@10 1.0 y nDCG@10 0.744, con las mismas columnas de factor. Embedding Las 144 imágenes tomaron aproximadamente
-16 s y las 72 búsquedas aproximadamente 6 s.
+Dos ejecuciones dieron la misma tabla. Con `--per-caption 4` (288 imágenes), SigLIP 2 dio R@1 0.5278,
+R@5 0.9861, R@10 1.0 y nDCG@10 0.744, con las mismas columnas de factores. Los embeddings de
+las 144 imágenes tomaron unos 16 s y las 72 búsquedas unos 6 s.
 
-Qué estos números dicen, y  no: en este conjunto SigLIP 2  primera imagen siempre tiene el color pedido,
-forma y cuenta, y el lado pedido sólo tan a menudo tan casualidad; cada fila-1 pierde es el swapped-el lado
-duro negativo. Izquierdo y derecho no es leído, así que una consulta que depende encima dónde algo es en
-el marco no es apoyado en práctica. El piso de color asoma color qué lejano sólo va. El conjunto es
-formas sintéticas planas , no fotografías, y estuvo medido en inglés sólo; búsqueda de región, otras
-lenguas, la negación y el dato real no fueron evaluados, y nada aquí calibra un marcador.
-`--photos DIR` (O `VISIONSET_TEXT_SEARCH_PHOTOS`) corre igual metrics en fotografías  suministras,
-con `DIR/captions.json` mapeo cada nombre de archivo a su inglés captions; nada de ellos está
-cometido, y no tal carrera está grabada aquí.
+Qué dicen y qué no estos números: en este conjunto, la primera imagen de SigLIP 2 siempre tiene el
+color, la figura y la cantidad pedidos, y el lado pedido solo con la frecuencia del azar; cada fallo
+en la posición 1 es el negativo difícil del lado cambiado. **No se leen izquierda y derecha**, así
+que en la práctica no sirve una consulta que dependa de dónde está algo en el encuadre. El mínimo de
+color muestra hasta dónde llega el color por sí solo. El conjunto son figuras sintéticas planas, no
+fotografías, y se midió solo en inglés; no se evaluaron la búsqueda de regiones, otros idiomas, la
+negación ni datos reales, y nada aquí calibra una puntuación. `--photos DIR` (o
+`VISIONSET_TEXT_SEARCH_PHOTOS`) ejecuta las mismas métricas sobre fotografías que tú aportes, con
+`DIR/captions.json` asignando a cada nombre de archivo sus descripciones en inglés; nada de ellas se
+confirma en el repositorio, y aquí no se registra ninguna ejecución de ese tipo.
 
-### Límites de búsqueda del texto
+### Límites de la búsqueda por texto
 
-- Un par, inglés. Sólo el admitido SigLIP 2 par de base; las consultas multilingües son unverified.
-- No relaciones espaciales. Izquierdo y bien era en casualidad en la evaluación encima.
-- 64 tokens, nunca truncó. Una descripción más larga está rechazada; lo acorta.
-- No plantillas puntuales o ensembles. La consulta está leída tan escrita, más bajo-cased.
-- Los marcadores son uncalibrated cosines. No una probabilidad, no comparable entre dos consultas, y
-  ningún umbral está ofrecido: una página es los vectores más cercanos , pertinente o no.
-- Almacenó vectores sólo. Una imagen o región sin un vector actual nunca es encontrado; embed primero.
-- El coste de búsqueda de semejanza, plus un pase de delantero de la torre de texto, y el modelo carga el
-  primer tiempo un proceso codifica un texto.
+- **Un par, en inglés.** Solo el par base SigLIP 2 admitido; las consultas multilingües no están
+  verificadas.
+- **Sin relaciones espaciales.** Izquierda y derecha quedaron al nivel del azar en la evaluación
+  anterior.
+- **64 tokens, nunca truncados.** Una descripción más larga se rechaza; acórtala.
+- **Sin plantillas de prompt ni ensambles.** La consulta se lee como está escrita, en minúsculas.
+- **Las puntuaciones son cosenos sin calibrar.** No son una probabilidad, no son comparables entre
+  dos consultas y no se ofrece ningún umbral: una página son los vectores más cercanos, relevantes o
+  no.
+- **Solo vectores almacenados.** Una imagen o región sin vector vigente nunca se encuentra; genera
+  primero su embedding.
+- **El costo de la búsqueda por similitud, más una pasada hacia adelante de la torre de texto**, y la
+  carga del modelo la primera vez que un proceso codifica un texto.
 
-## Duplicados cercanos
+## Casi duplicados
 
-El cercano-listas de informe duplicado, para un alcance, las imágenes que es duplicados exactos (un
-contenido digiere) y los grupos de imágenes o regiones que es duplicados cercanos (almacenó vectores
-al menos un cosine umbral aparte).  Está leído-único, un informe separado junto al informe de calidad:
-no corre ningún modelo, lee ningún peso, añade ningún asunto de calidad y elimina, fusiona o re-rupturas
-nada. Un grupo es evidencia  para una persona para revisar, nunca un veredicto. La regla es
-[un cercano-el grupo duplicado es un anclado clique](architecture/decisions/a-near-duplicate-group-is-an-anchored-clique.md).
+El reporte de casi duplicados lista, para un ámbito, las imágenes que son **duplicados exactos** (un
+mismo digest de contenido) y los grupos de imágenes o regiones que son **casi duplicados** (vectores
+almacenados cuya similitud de coseno alcanza al menos un umbral). Es de solo lectura, aparte
+del de calidad: no ejecuta ningún modelo, no lee pesos, no añade ningún problema de calidad y no
+elimina, fusiona ni cambia particiones. Un grupo es evidencia para revisión humana, nunca un
+veredicto. La regla es que
+[un grupo de casi duplicados es un clique
+anclado](architecture/decisions/a-near-duplicate-group-is-an-anchored-clique.md).
 
 ```python
 from visionset.kernel.domain import NearDuplicateQuery
@@ -1606,141 +1700,153 @@ from visionset.kernel.domain import NearDuplicateQuery
 report = quality.assess_near_duplicates(project.id, NearDuplicateQuery(threshold=0.97), model)
 ```
 
-| Llamada | de superficie |
+| Interfaz | Llamada |
 | --- | --- |
 | SDK | `QualityService.assess_near_duplicates(project_id, NearDuplicateQuery, model)` |
-| REST | `POST /projects/{id}/embeddings/near-duplicates` con `kind`, `release_id`, `threshold`, `candidates`, `limit` y la cuatro región-campos de regla |
+| REST | `POST /projects/{id}/embeddings/near-duplicates` con `kind`, `release_id`, `threshold`, `candidates`, `limit` y los cuatro campos de la regla de región |
 | CLI | `visionset embed near-duplicates -p PROJECT [--regions] [--release TAG] [--threshold F] [--candidates N] [--limit N] [--context-margin F] [--min-side N] [--no-square] [--mask-outside] [--json]` |
 | MCP | `find_near_duplicates(project, kind?, tag?, threshold?, candidates?, limit?, ...)` |
 
-El SDK compara los vectores del `EmbeddingModel`  está dado; REST, el CLI y MCP comparar
-aquellos del comisariados SigLIP 2 modelo. Cada superficie comprueba el @knob de la consulta primero
-(`VALIDATION_ERROR`), entonces el proyecto y la release, entonces qué puede ser comparado.
+El SDK compara los vectores del `EmbeddingModel` que recibe; REST, la CLI y MCP comparan los del
+modelo SigLIP 2 curado. Cada interfaz valida primero los controles de la consulta
+(`VALIDATION_ERROR`), luego el proyecto y la release, y después qué se puede comparar.
 
-### Qué está comparado
+### Qué se compara
 
-| Significado | de @knob |
+| Control | Significado |
 | --- | --- |
-| `kind` | `asset` (default) compara imágenes enteras; `region` compara las regiones de las2 D label del tronco bajo la regla de región dada. Nunca a través de alcance |
-| de clases | el proyecto  dataset tronco, o las imágenes de una release (`release_id`, `--release`, `tag`). Una comparación de región sobre una release es `EMBEDDING_INVALID`, en cuanto a [semejanza search](#candidates-filters-and-scores) |
-| `threshold` | 0.5 a 1, default 0.95: el más bajo cosine de un par cercano, inclusive |
-| `candidates` | 1 a 50, default 10: cuántos vectores más cercanos cada vector recupera del índice exacto |
-| `limit` | 1 a 200, default 50: los grupos más exactos, puentes y grupos cercanos listaron, cada cual |
+| `kind` | `asset` (predeterminado) compara imágenes completas; `region` compara las regiones de las etiquetas 2D del trunk según la regla de región indicada. Nunca entre tipos |
+| ámbito | el trunk del dataset del proyecto, o las imágenes de una release (`release_id`, `--release`, `tag`). Comparar regiones sobre una release es `EMBEDDING_INVALID`, como en la [búsqueda por similitud](#candidates-filters-and-scores) |
+| `threshold` | de 0.5 a 1, 0.95 predeterminado: el coseno más bajo de un par cercano, inclusive |
+| `candidates` | de 1 a 50, 10 predeterminado: cuántos vectores más cercanos recupera cada vector del índice exacto |
+| `limit` | de 1 a 200, 50 predeterminado: el máximo de grupos exactos, grupos cercanos y puentes listados, cada uno |
 
-Los vectores actuales únicos están comparados, como [embedding evidence](#embedding-evidence) les juzga;
-embed primero con `visionset embed run`. Un holding de alcance más de 1,000 vectores es
-`EMBEDDING_INVALID`: comparar una release, o las imágenes más que las regiones. La cuenta está
-tomada del almacenó descriptors, así que un oversized el alcance está rechazado antes de cualquier vector está leído,
-y sólo los vectores propios del alcance son indexed.
+Solo se comparan vectores **vigentes**, según los juzga la
+[evidencia de embeddings](#embedding-evidence); genera primero los embeddings con
+`visionset embed run`. Un ámbito con más de 1,000 vectores es `EMBEDDING_INVALID`: compara una
+release, o las imágenes en lugar de las regiones. El conteo se toma de los descriptores almacenados,
+así que un ámbito demasiado grande se rechaza antes de leer ningún vector, y solo se indexan los
+vectores del propio ámbito.
 
-Los duplicados exactos son los miembros  compartiendo un contenido hash, el agrupando `DUPLICATE_CONTENT`
-usos. Acción de bytes idénticos un vector, así que nunca son un par cercano; el informe cercano les nombra
-una vez, por el miembro más bajo id. Los grupos exactos están listados para imágenes sólo.
+Los **duplicados exactos** son los miembros que comparten un hash de contenido, la agrupación que usa
+`DUPLICATE_CONTENT`. Los bytes idénticos comparten un vector, así que nunca son un par cercano; el
+reporte de cercanos los nombra una vez, por el ID de miembro más bajo. Los grupos exactos se listan
+solo para imágenes.
 
-Duplicados cercanos. Cada vector recupera su `candidates` más cercano, y cada par al menos el
-umbral es un borde de candidato . Los grupos están construidos par más fuerte  primero: un par de dos temas en
-ningún grupo todavía siembra un grupo, el cual entonces toma el @subject cuyo marcador más débil a cada miembro es
-más alto, mientras aquello aclara el umbral. Cada par dentro de un grupo es al menos el
-umbral, y cada cual tal marcador está computado, también para pares retrieval no regresó. Un tema es
-en uno agrupa como máximo. Un par al menos el umbral que no es interior un grupo es un puente ,
-y un grupo unos tactos de puente es `chained`: algo cercano un miembro no es cercano todo de ellos.
-La semejanza nunca es tratada como transitive, así que una cacerola lenta de quién primera y última los marcos difieren es
-los grupos unieron por puentes, no uno agrupa.
+**Casi duplicados.** Cada vector recupera sus `candidates` más cercanos, y cada par que alcanza al
+menos el umbral es una arista candidata. Los grupos se construyen con el par más fuerte primero: un
+par de dos sujetos que aún no están en ningún grupo inicia un grupo, que luego toma al sujeto cuya
+puntuación más débil con cada miembro sea la más alta, mientras esta alcance el umbral. **Cada par
+dentro de un grupo alcanza al menos el umbral**, y cada una de esas puntuaciones se calcula, también
+en pares que la recuperación no devolvió. Un sujeto está como máximo en un grupo. Un par que alcanza
+al menos el umbral y no está dentro de un mismo grupo es un **puente**, y un grupo tocado por un
+puente está `chained`: algo cercano a un miembro no es cercano a todos. La similitud nunca se trata
+como transitiva, así que un paneo lento cuyo primer y último fotograma difieren son grupos unidos
+por puentes, no un grupo.
 
-### Qué un informe lleva
+### Qué contiene un reporte
 
-`version` (Actualmente 1), `identity` y `index_version` del índice los candidatos provinieron,
+`version` (actualmente 1), `identity` e `index_version` del índice del que salieron los candidatos,
 `metric` (`cosine`), `score`, `model`, `extraction` (null para imágenes), `subject_kind`, `scope`,
-`evidence_revision`, `threshold`, `candidates`, entonces:
+`evidence_revision`, `threshold`, `candidates`, y después:
 
-| Significado | de campo |
+| Campo | Significado |
 | --- | --- |
-| `vectors` | los vectores actuales compararon |
-| `unembedded` | las imágenes del alcance, o 2D label, aguantando ningún vector actual; no comparado |
-| `saturated` | vectores que recuperó `candidates` vecinos, todo al menos el umbral, mientras más los vectores quedaron unretrieved: cria `candidates` y comparar otra vez para ser seguro ningún par estuvo perdido. Un vector que recuperó cada otro vector del alcance nunca es saturado |
+| `vectors` | vectores vigentes comparados |
+| `unembedded` | las imágenes del ámbito, o etiquetas 2D, sin vector vigente; no se comparan |
+| `saturated` | vectores que recuperaron `candidates` vecinos, todos al menos en el umbral, mientras quedaban más vectores sin recuperar: sube `candidates` y compara de nuevo para asegurarte de no haber perdido ningún par. Un vector que recuperó todos los demás vectores del ámbito nunca está saturado |
 | `exact`, `exact_total` | grupos de `content_hash` y `asset_ids` |
-| `groups`, `groups_total` | cada cual con `members` (`key`, `asset_id`, `annotation_id`, `occurrence_id`), cada `pairs` entrada (`left`, `right`, `score`), `min_score`, `max_score` y `chained`; semilla más fuerte primer |
-| `bridges`, `bridges_total` | pares al menos el umbral a través de grupos, el marcador que desciende |
-| `truncated` | alguna lista estuvo cortada en `limit`; los totales son exactos |
+| `groups`, `groups_total` | cada uno con `members` (`key`, `asset_id`, `annotation_id`, `occurrence_id`), cada entrada de `pairs` (`left`, `right`, `score`), `min_score`, `max_score` y `chained`; la semilla más fuerte primero |
+| `bridges`, `bridges_total` | pares al menos en el umbral entre grupos, por puntuación descendente |
+| `truncated` | alguna lista se cortó en `limit`; los totales son exactos |
 
-Igual almacenado estatal y una consulta igual da un informe igual: caída de lazos por ventaja, anotación y
-ocurrencia id, entonces tono, nunca por los vectores de orden estuvieron almacenados en.
+Un mismo estado almacenado y una misma consulta dan un mismo reporte: los empates se resuelven por ID
+de activo, de anotación y de aparición, luego por clave, nunca por el orden en que se almacenaron los
+vectores.
 
-### Evaluando duplicados cercanos
+### Evaluación de casi duplicados
 
-`scripts/eval_near_duplicates.py` Precisión de par de las medidas y retirar en labeled pares de
-imágenes sintéticas. Cada cual escena sembrada (un gradiente y cinco a ocho formas planas) da un `base`;
-tres imágenes labeled como sus duplicados cercanos: el luego `frame` de una cacerola lenta (las formas movieron uno a
-tres píxeles, luz 3 % más brillante), un `crop` (el central 85 % scaled atrás arriba) y un `reencode`
-(JPEG calidad 70: otros bytes, el mismo cuadro); un `sibling` duro negativo (el mismo fondo,
-paleta y clases de forma pusieron fuera de nuevo); y un `exact` copia de los bytes de la base. Positives Es los
-seis pares dentro la base de una escena, marco, cosecha y reencode; duro negatives es aquellos cuatro contra
-la escena  sibling; cada otro par es un fácil negativo. Un par pronosticado es cualquier par  los nombres
-de informe, en un grupo o como puente. Para medir vuestro dato propio, pares de label la misma manera (marcos
-adyacentes, cosechas, re-codifica, y objetos distintos que el cariz parecido) y puntuar el informe en contra
-les; un umbral está escogido por modelo y por amable de duplicado, nunca tomado de ahí.
+`scripts/eval_near_duplicates.py` mide la precisión y el recall de pares sobre pares etiquetados de
+imágenes sintéticas. Cada escena con semilla (un degradado y de cinco a ocho figuras planas) da una
+`base`; tres imágenes etiquetadas como sus casi duplicados: el siguiente `frame` de un paneo lento
+(figuras desplazadas de uno a tres píxeles, luz 3 % más brillante), un `crop` (el 85 % central
+reescalado al tamaño original) y un `reencode` (calidad JPEG 70: otros bytes, la misma imagen); un
+negativo difícil `sibling` (el mismo fondo, paleta y tipos de figura dispuestos de nuevo); y una
+copia `exact` de los bytes de la base. Los positivos son los seis pares entre la base, el fotograma,
+el recorte y la recodificación de una escena; los negativos difíciles son esos cuatro contra la
+hermana de la escena; cualquier otro par es un negativo fácil. Un par predicho es cualquier par que
+nombre el reporte, en un grupo o como puente. Para medir tus datos, etiqueta pares
+igual (fotogramas adyacentes, recortes, recodificaciones y objetos distintos que se parezcan) y
+puntúa el reporte contra ellos; el umbral se elige por modelo y por tipo de duplicado, nunca se toma
+de aquí.
 
-Medido encima 2026-12-16, 16 escenas (80 imágenes), `candidates` 10, encima una máquina de Linux con 20
-lógico CPUs, Python 3.13, CPU sólo. El guión almacena cada copia exacta como su ventaja de base, tan
-ingest tiendas bytes idénticos una vez, así que ninguna copia exacta logró la comparación de vector. Con SigLIP 2 (`google/siglip2-base-patch16-224`):
+Medido el 2026-12-16, 16 escenas (80 imágenes), `candidates` 10, en una máquina Linux con 20 CPU
+lógicas, Python 3.13, solo CPU. El script almacena cada copia exacta como su activo base, igual que
+la ingesta almacena una sola vez los bytes idénticos, así que ninguna copia exacta llegó a la
+comparación de vectores. Con SigLIP 2 (`google/siglip2-base-patch16-224`):
 
-| Precisión | de umbral | Retira | Dura FP | Fácil FP | cosecha~de | base~de marco de base | base~reencode |
+| Umbral | Precisión | Recall | FP difícil | FP fácil | base~frame | base~crop | base~reencode |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 0.85 | 0.037 | 0.948 | 60/64 | 2298/3000 | 1.0 | 1.0 | 0.938 |
 | 0.95 | 0.283 | 0.625 | 39/64 | 113/3000 | 1.0 | 1.0 | 0.313 |
 | 0.97 | 0.652 | 0.448 | 16/64 | 7/3000 | 1.0 | 0.813 | 0.0 |
 | 0.99 | 1.0 | 0.156 | 0/64 | 0/3000 | 0.938 | 0.0 | 0.0 |
 
-En 0.90 y 0.92 el informe aguantado más de 200 puentes y estuvo cortado, así que aquellas filas no fueron puntuadas;
-en 0.80 cada par aclaró el umbral. Con `candidates` 50 el retirar en 0.95 y 0.97 era igual
-, y ningún vector era saturado: el perdido re-codifica puntuado bajo el umbral, no fueron perdidos
- por retrieval. El modelo-píxel libre baseline (un centrado 16 por 16 greyscale thumbnail,
-`--embedder pixels`, el cual vive en el guión y no en el kernel):
+Con 0.90 y 0.92 el reporte contenía más de 200 puentes y se cortó, así que esas filas no se
+puntuaron; con 0.80 todos los pares alcanzaron el umbral. Con `candidates` 50, el recall en 0.95 y
+0.97 fue el mismo y ningún vector quedó saturado: las recodificaciones perdidas puntuaron por debajo
+del umbral, no las perdió la recuperación. La línea base de píxeles sin modelo (una miniatura
+centrada de 16 por 16 en escala de grises, `--embedder pixels`, que vive en el script y no en el
+kernel):
 
-| Precisión | de umbral | Retira | Dura FP | Fácil FP | cosecha~de | base~de marco de base | base~reencode |
+| Umbral | Precisión | Recall | FP difícil | FP fácil | base~frame | base~crop | base~reencode |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 0.85 | 0.667 | 0.75 | 7/64 | 29/3000 | 1.0 | 0.5 | 1.0 |
 | 0.90 | 0.939 | 0.635 | 4/64 | 0/3000 | 1.0 | 0.25 | 1.0 |
 | 0.95 | 1.0 | 0.563 | 0/64 | 0/3000 | 1.0 | 0.125 | 1.0 |
 | 0.99 | 1.0 | 0.271 | 0/64 | 0/3000 | 0.313 | 0.0 | 1.0 |
 
-Qué estos números dicen, y  no: en formas sintéticas planas SigLIP 2 marcadores casi cada par
-alto, así que  separa una escena de su cariz-parecido sibling mal, y  puntúa un JPEG re-codificar
-del color plano más bajo que una cosecha. El píxel baseline coge re-codifica y marcos y pierde
-cosechas. Ambos son artefactos  de este fixture tanto como de los métodos;  asoman que el umbral
-y el método tienen que ser escogidos en labeled pares de vuestro dato propio. Ningún umbral aquí está
-calibrado de verdad imágenes, ningún dato real estuvo medido, y comparación de región no fue evaluada.
-El informe él tomó debajo 0.25 s para 80 vectores de 768 valores.
+Qué dicen y qué no estos números: con figuras sintéticas planas, SigLIP 2 puntúa alto casi todos los
+pares, así que distingue mal una escena de su hermana parecida, y puntúa una recodificación JPEG de
+color plano más bajo que un recorte. La línea base de píxeles detecta recodificaciones y fotogramas
+y pierde los recortes. Ambos son artefactos de este conjunto tanto como de los métodos; muestran que
+el umbral y el método deben elegirse con pares etiquetados de tus propios datos. **Ningún umbral de
+aquí está calibrado para imágenes reales**, no se midieron datos reales y no se evaluó la
+comparación de regiones. El reporte tardó menos de 0.25 s con 80 vectores de 768 valores.
 
-### Cercano-límites duplicados
+### Límites de los casi duplicados
 
-- Por almacenó vectores sólo. Nada es embedded por el informe; un tema sin un vector
-  actual está contado en `unembedded` y no comparado.
-- 1,000 vectores, y lentos cercanos el tapón. Cada consultas de vector el alcance entero, así que cada par está
-  puntuado de ambos fines y la obra crece con la plaza del alcance. Encima una máquina (Intel
-  Núcleo i7-12700K, Python 3.13, solo-roscado, otra obra que corre) un informe encima 1,000 vectores
-  de imagen de 768 valores tomaron aproximadamente 22 s; un alcance más grande está rechazado.
-- Grupos codiciosos. Un grupo es un anclado clique, no cada máximo clique: un puesto una persona
-  llamaría uno agrupa puede volver como dos grupos unieron por un puente.
-- No perceptual hash.  Necesitaría un descodificador de imagen en el kernel; ver la decisión.
-- Ninguna comparación de región sobre una release, y no grupos exactos para regiones.
-- Nada obra encima lo. Ningún deletion, fusiona, cambio de ruptura o cambio de label sigue de un informe.
+- **Solo por vectores almacenados.** El reporte no genera embeddings; un sujeto sin vector vigente se
+  cuenta en `unembedded` y no se compara.
+- **1,000 vectores, y lento cerca del tope.** Cada vector consulta todo el ámbito, así que cada par
+  se puntúa desde ambos extremos y el trabajo crece con el cuadrado del ámbito. En una máquina
+  (Intel Core i7-12700K, Python 3.13, un solo hilo, con otro trabajo en curso), un reporte sobre
+  1,000 vectores de imagen de 768 valores tardó unos 22 s; un ámbito mayor se rechaza.
+- **Grupos voraces.** Un grupo es un clique anclado, no cada clique maximal: un conjunto que una
+  persona llamaría un grupo puede volver como dos grupos unidos por un puente.
+- **Sin hash perceptual.** Necesitaría un decodificador de imágenes en el kernel; consulta la
+  decisión.
+- **Sin comparación de regiones sobre una release**, ni grupos exactos de regiones.
+- **Nada actúa sobre él.** Un reporte no provoca ninguna eliminación, fusión, cambio de partición ni
+  cambio de etiqueta.
 
-## Embedding Proyección
+## Proyección de embeddings
 
-El informe de proyección dibuja un dataset es almacenó vectores en un plano, para una persona para mirar en: un
-esparcir de los vectores en dos dimensiones, con una muestraacotada, sembrada cuándo allí es muchos, y
-bastante metadata para  reproducirlo y para decir cuándo  ha ido stale.  Está leído-único: nada en el
-dataset está cambiado, y `read_only` y `note` decir tan en cada informe.
+El reporte de proyección dibuja los vectores almacenados de un dataset sobre un plano, para que una
+persona los vea: un diagrama de dispersión de los vectores en dos dimensiones, con una muestra
+acotada y con semilla cuando son muchos, y metadatos suficientes para reproducirlo y saber cuándo
+quedó desactualizado. Es de solo lectura: no se cambia nada en el dataset, y `read_only` y `note` lo
+dicen en cada reporte.
 
-Una proyección es un cuadro  y nunca una semejanza. Distancia en el plano no es distancia entre
-vectores: los puntos cierran juntos puede ser lejos aparte en los vectores, y el revés.  No fila,
-filtro, selecciona o deduplicate por él. La semejanza es el cosine del almacenó vectores, el cual el
-[outlier](#embedding-outliers), [representativeness](#embedding-uniqueness-and-representativeness)
-y [subset](#embedding-subsets) informes y la respuesta de índice del vector. Una selección hecha en los
-mapas de trama atrás a través de cada punto  `asset_id`, `annotation_id` y `occurrence_id`: para vectores
-de región a la anotación y su ocurrencia, pero para vectoresdeimagen entera (`kind=asset`) la
-anotación y la ocurrencia son null, así que unos mapas de selección a ventajas.
+**Una proyección es una imagen y nunca una similitud.** La distancia en el plano no es la distancia
+entre vectores: puntos cercanos entre sí pueden estar lejos en los vectores, y al revés. No ordenes,
+filtres, selecciones ni deduplices según ella. La similitud es el coseno de los vectores
+almacenados, que responden los reportes de [valores atípicos](#embedding-outliers),
+[representatividad](#embedding-uniqueness-and-representativeness) y
+[subconjuntos](#embedding-subsets) y el índice vectorial. Una selección hecha en el gráfico se
+traduce de vuelta mediante el `asset_id`, `annotation_id` y `occurrence_id` de cada punto: en los
+vectores de región, a la anotación y su aparición; en cambio, en los vectores de imagen completa
+(`kind=asset`) la anotación y la aparición son null, así que se traduce en activos.
 
 ```python
 quality.project_embeddings(dataset.id, model, ProjectionParameters(limit=300, seed=7))
@@ -1749,122 +1855,130 @@ quality.project_embeddings(
 )
 ```
 
-| Llamada | de superficie |
+| Interfaz | Llamada |
 | --- | --- |
 | SDK | `QualityService.project_embeddings(dataset_id, model, parameters=None, *, kind=ASSET, extraction=DEFAULT_REGION_EXTRACTION)` |
-| REST | `GET /datasets/{dataset_id}/projection?kind=&method=&limit=&k=&seed=&min_per_class=` más la regla de extracción de la región |
+| REST | `GET /datasets/{dataset_id}/projection?kind=&method=&limit=&k=&seed=&min_per_class=` más la regla de extracción de región |
 | CLI | `visionset dataset projection -p PROJECT [--kind asset\|region] [--method pca] [--limit N] [--k N] [--seed N] [--min-per-class N] [--json]` |
 | MCP | `get_embedding_projection(project, kind?, method?, limit?, k?, seed?, min_per_class?, ...)` |
-| Navegador | el Embedding mapa del Dataset la sección es [Analytics view](analytics.md#the-embedding-map) |
+| Navegador | el *Embedding map* de la [vista Analytics](analytics.md#the-embedding-map) de la sección Dataset |
 
-El SDK, REST, el CLI y MCP regreso el mismo informe para el mismo estatal y parámetros; las CLI
-salidas 0 siempre que la proyección estuvo producida. Un desconocido `method`, un valor fuera de gama, o
-`min_per_class` con `kind=asset` está rechazado con `INVALID_PROJECTION_PARAMETERS` (422 encima REST, un
-desconocido dataset 404 `DATASET_NOT_FOUND`). Las reglas de modelo son aquellas  de
-[embedding outliers](#embedding-outliers): el SDK lee los vectores del `EmbeddingModel`  está
-dado, cuya revisión tiene que ser clavada, y REST, el CLI y MCP aquellos del comisariados SigLIP 2 modelo.
-No corre ningún modelo: los vectores ya tienen que ser almacenados.
+El SDK, REST, la CLI y MCP dan el mismo reporte con igual estado y parámetros; la CLI
+termina con 0 si se produjo la proyección. Un `method` desconocido, un valor fuera de rango
+o `min_per_class` con `kind=asset` se rechaza con `INVALID_PROJECTION_PARAMETERS` (422 por REST, y un
+dataset desconocido es 404 `DATASET_NOT_FOUND`). Las reglas de modelo son las de los
+[valores atípicos de embeddings](#embedding-outliers): el SDK lee los vectores del `EmbeddingModel`
+que recibe, cuya revisión debe estar fijada, y REST, la CLI y MCP los del modelo SigLIP 2 curado.
+No ejecuta ningún modelo: los vectores ya deben estar almacenados.
 
 ### Método
 
-| Vectores | de método | Ofrecidos |
+| Método | Vectores | Se ofrece |
 | --- | --- | --- |
-| `pca` | SigLIP 2 (`google/siglip2-base-patch16-224`), enteros-imagen y región | sí |
-| `umap` | ninguno | ningún: pendiente una decisión de dependencia |
+| `pca` | SigLIP 2 (`google/siglip2-base-patch16-224`), imagen completa y región | sí |
+| `umap` | ninguno | no: pendiente de una decisión sobre dependencias |
 
-PCA Sobre el almacenado SigLIP 2 vectores es la combinación única  admitió: el modelo curated es el
-único uno embeddings está almacenado para, y no otro método ha sido evaluado. El informe graba el
-método en `parameters.method`, y cualquiera otro valor está rechazado.
+PCA sobre los vectores SigLIP 2 almacenados es la única combinación admitida: el modelo curado es el
+único para el que se almacenan embeddings, y no se evaluó otro método. El reporte
+registra el método en `parameters.method`, y cualquier otro valor se rechaza.
 
-`method` Es `pca`, el método único embarcó: análisis de componente principal de la unidad-normalizó
-vectores, a los dos componentes principales, en Python pura sin biblioteca numérica. El pairwise
-cosine las distancias dan la matriz de Gramo de los vectores de unidad, el cual es doble-centró; su dos principal
-eigenvectors está encontrado por iteración de poder (como máximo 300 pasos, parando cuándo un iterar movimientos menos de
- 1e-9) de un inicio dibujado de `seed`, cada cual más tarde uno con el más temprano unos proyectaron fuera. Las coordenadas de un
-punto son sus entradas de aquellos eigenvectors scaled por las raíces cuadradas de su
-eigenvalues, redondeados a 6 sitios.
+`method` es `pca`, el único método incluido: análisis de componentes principales de los vectores
+normalizados a la unidad, reducidos a los dos primeros componentes, en Python puro sin biblioteca
+numérica. Las distancias coseno por pares dan la matriz de Gram de los vectores unitarios, que se
+centra doblemente; sus dos vectores propios principales se hallan por iteración de potencias (como
+máximo 300 pasos, hasta que un iterado se mueva menos de 1e-9) desde un punto inicial sorteado con
+`seed`, proyectando fuera de cada uno los anteriores. Las coordenadas de un punto son sus entradas
+en esos vectores propios escaladas por las raíces cuadradas de sus valores propios, redondeadas a 6
+decimales.
 
-Reproducibilidad. Los mismos vectores, parámetros, `seed` y `runtime` dar las mismas coordenadas,
-cualquier cosa ordena los vectores entraron: los temas están ordenados por nombre y el único randomness es el
-SplitMix64 la corriente describió debajo
-[representativeness](#embedding-uniqueness-and-representativeness). Un eigenvector es sólo definido
-hasta su signo, así que  está fijado: la entrada de magnitud más grande (la puesto más baja en un lazo) es
-positivo. Cuándo nada es sampled `seed` sólo elige el inicio de la iteración, y un resultado con
-`converged` cierto no depende encima lo: otras semillas no movieron ningún punto por 1e-4 en la evaluación. Cuándo
-dos varianzas principales vecinas son iguales o casi así que (un polígono regular de vectores, tres
-vectores ortogonales), un eje es sólo definido hasta una rotación dentro de aquel plano, y el inicio
-lo decide; `converged` es entonces falso (ve abajo). `runtime`
-Récords el VisionSet versión, la versión de Python y un `algorithm` serie que cambios siempre que la
-aritmética podría mover una coordenada; un informe es comparable sólo con uno aquello acuerda encima todo tres.
+**Reproducibilidad.** Los mismos vectores, parámetros, `seed` y `runtime` dan las mismas
+coordenadas, en cualquier orden de los vectores: los sujetos se ordenan por nombre y la única
+aleatoriedad es el flujo SplitMix64 descrito en
+[representatividad](#embedding-uniqueness-and-representativeness). Un vector propio solo está
+definido salvo su signo, así que este se fija: la entrada de mayor magnitud (la de posición más baja
+en caso de empate) es positiva. Cuando no se muestrea nada, `seed` solo elige el inicio de la
+iteración, y un resultado con `converged` en true no depende de él: otras semillas no movieron
+ningún punto en 1e-4 en la evaluación. Cuando dos varianzas principales vecinas son iguales o casi
+(un polígono regular de vectores, tres vectores ortogonales), un eje solo está definido salvo una
+rotación dentro de ese plano, y el punto inicial la decide; entonces `converged` es false (ver más
+abajo). `runtime` registra la versión de VisionSet, la versión de Python y una cadena `algorithm`
+que cambia siempre que la aritmética pueda mover una coordenada; solo se comparan reportes
+que coincidan en las tres.
 
-UMAP No es embarcado. El asunto pidió para evaluar un sembró UMAP como un opcional nonlinear
-método. No es ofrecido:  necesita una dependencia (`umap-learn` trae numba y scikit-aprender) y
-este proyecto añade ninguno sin una decisión, y un nonlinear el método necesitaría su evidencia de
-reproducibilidad propia (UMAP  los resultados dependen encima biblioteca y versiones de BLAS, y las carreras paralelas son sólo sembradas
-reproducibles cuándo corridos solos-roscados). `method` Es un enum así que un segundo valor puede ser añadido sin
-cambiar el contrato; `runtime`  entonces también récord que la versión de la biblioteca. Hasta entonces una trama asoma las dos direcciones lineales de varianza más suma, no
-un colector.
+**UMAP no se incluye.** El issue pedía evaluar un UMAP con semilla como método no lineal opcional.
+No se ofrece: necesita una dependencia (`umap-learn` arrastra numba y scikit-learn) y este proyecto
+no añade ninguna sin una decisión, y un método no lineal necesitaría su propia evidencia de
+reproducibilidad (los resultados de UMAP dependen de las versiones de las bibliotecas y de BLAS, y
+las ejecuciones paralelas solo son reproducibles con semilla si se ejecutan en un solo hilo).
+`method` es un enum para poder añadir un segundo valor sin cambiar el contrato; `runtime` registraría
+entonces también la versión de esa biblioteca. Hasta entonces, un gráfico muestra las dos direcciones
+lineales de mayor varianza, no una variedad.
 
-### Qué vectores están proyectados
+### Qué vectores se proyectan
 
-`current`, `stale`, `unusable` y `missing` malo qué  hacen para
-[embedding subsets](#which-vectors-are-chosen-among): vectores actuales únicos de uno amable está
-proyectado, un stale uno está contado y nunca proyectado, y `missing` cuentas los miembros que aguanta no
-vector actual bajo el modelo.
+`current`, `stale`, `unusable` y `missing` significan lo mismo que en los
+[subconjuntos de embeddings](#which-vectors-are-chosen-among): solo se proyectan vectores vigentes de
+un mismo tipo, uno desactualizado se cuenta y nunca se proyecta, y `missing` cuenta los miembros que
+no tienen un vector vigente con el modelo.
 
-Muestreo acotado. Cada par de vectores está comparado, así que unos proyectos de llamada como máximo `limit` vectores
-(como máximo 500). Cuando más es actual, una muestra sembrada está dibujada de sus descriptors primero, y
-sólo los vectores de la muestra están leídos. Para vectores de región cada clase primero coge `min_per_class` de sus
-miembros (todo de ellos cuándo  tiene menos), dibujado por semillas, así que una clase rara sobrevive; el resto del
-`limit` es entonces llenado uniformemente de cada vector no todavía dibujado.
+**Muestreo acotado.** Se compara cada par de vectores, así que una llamada proyecta como máximo
+`limit` vectores (como máximo 500). Si hay más vigentes, primero se extrae una muestra con
+semilla de sus descriptores, y solo se leen los vectores de la muestra. Para los vectores de región,
+cada clase recibe primero `min_per_class` de sus miembros (todos si tiene menos), sorteados con la
+semilla, para que una clase rara sobreviva; el resto de `limit` se llena luego de forma uniforme con
+cualquier vector aún no sorteado.
 
-Más clases que `limit`. Cuándo `min_per_class` queda en su default y las clases' los mínimos
-pueden no todo aptos en `limit` (más clases que vectores la llamada puede proyectar), el mínimo es
-guaranteed a un subconjunto sembrado de las clases, dibujados en un orden sembrado y tomado mientras  cupieron, y
-las otras clases son sampled gusta todo más. `guaranteed_classes` Dice cuántas clases cogían
-su mínimo , fuera del `classes` listó. Un `min_per_class` dado explícitamente aquello  no cabido
-está rechazado con `INVALID_PROJECTION_PARAMETERS` y los números, y el mensaje sugiere un más grande
-`limit` sólo mientras uno es posible. Vectoresdeimagen entera No tienen ninguna
-clase, así que `min_per_class` con `kind=asset` está rechazado, y  lee tan null. `current` Cuentas cada
-vector actual, `sampled` cuántos estuvo dibujado, `unusable` aquellos de ellos que no puede ser comparado (un
-vector de cero, o uno de otra dimensión que la mayoría), y `compared` los puntos proyectaron. El sorteo
-viene antes del comparability control, tan `compared` puede ser bajo `limit` y una clase puede tener menos
-puntos que su mínimo, incluso ninguno: en `classes`, `members` cuentas los vectores actuales de la clase y
-`projected` los que son puntos .
+**Más clases que `limit`.** Cuando `min_per_class` queda en su valor predeterminado y los mínimos de
+las clases no caben todos en `limit` (más clases que vectores que la llamada puede proyectar), el
+mínimo se garantiza a un subconjunto de clases con semilla, sorteadas en un orden con semilla y
+tomadas mientras quepan, y las demás clases se muestrean como todo lo demás. `guaranteed_classes`
+dice cuántas clases recibieron su mínimo, de las `classes` listadas. Un `min_per_class` indicado
+explícitamente que no quepa se rechaza con `INVALID_PROJECTION_PARAMETERS` y los números, y el
+mensaje sugiere un `limit` mayor solo mientras sea posible. Los vectores de imagen completa no
+tienen clase, así que `min_per_class` con `kind=asset` se rechaza, y se lee como null. `current`
+cuenta los vectores vigentes, `sampled` cuántos se sortearon, `unusable` los de estos que no se
+pueden comparar (un vector cero, o uno de una dimensión distinta a la de la mayoría) y `compared`
+los puntos proyectados. El sorteo ocurre antes de comprobar la comparabilidad, así que `compared`
+puede quedar por debajo de `limit` y una clase puede tener menos puntos que su mínimo, incluso
+ninguno: en `classes`, `members` cuenta los vectores vigentes de la clase y `projected` los que son
+puntos.
 
-Un stale la proyección está identificada. `digest` Es un SHA-256 del ordenado somete comparado, cada
-nombrado por su ventaja, anotación y embedding tono, y para vectores de región su clase; unos controles claves el
-modelo y el contenido (o, para una región, la geometría y la regla de extracción), así que un re-embedded,
-vector editado o reemplazado lo cambia, y tan hace relabelling una región. Un cliente que aguanta una proyección más temprana pide otra vez y compara `digest`, `parameters` y
-`runtime`: todo tres igual significa las mismas coordenadas, y un diferentes `digest` significa la trama ya no
- asoma el dataset. Un vector fuera de la muestra que los cambios no cambia `digest`, y
-una muestra que es el entero dataset es tan stale como el dataset es.
+**Una proyección desactualizada se identifica.** `digest` es un SHA-256 de los sujetos comparados,
+ordenados, cada uno nombrado por su activo, anotación y clave de embedding y, en los vectores de
+región, su clase; una clave contiene el modelo y el contenido (o, para una región, la geometría y la
+regla de extracción), así que un vector regenerado, editado o reemplazado lo cambia, igual que
+reetiquetar una región. Un cliente con una proyección anterior la pide de nuevo y compara `digest`,
+`parameters` y `runtime`: si los tres son iguales, las coordenadas son las mismas, y un `digest`
+distinto significa que el gráfico ya no muestra el dataset. Cambiar un vector fuera de la muestra no
+cambia `digest`, y una muestra que es el dataset completo está tan desactualizada como el dataset.
 
 ### Calidad de una proyección
 
-`quality` Está computado exactamente en la muestra y lleva:
+`quality` se calcula de forma exacta sobre la muestra y contiene:
 
-- `trustworthiness` En `k` (default 5), de Venna y Kaski: 1 minus la fila-weighted acción de
-  puntos que introdujo un punto  `k` vecinos más cercanos en el plano sin ser entre su `k`
-  más cercano en los vectores. 1 es un plano que mantuvo cada barrio; el marcador de un diseño aleatorio
-  es aproximadamente 0.5. Los lazos en cualquier espacio van al nombre @subject más bajo.  Necesita `2k + 1` puntos: un
-  `limit` bajo aquel está rechazado con `INVALID_PROJECTION_PARAMETERS`, y menos vectores comparables
-  que aquello hacen el estado `not_enough_vectors`.
-- `explained_variance_ratio`, la acción de los vectores' varianza cada cual de los dos componentes lleva.
-  Su suma es cuánto del dato el cuadro puede aguantar en absoluto.
-- `converged`, falso cuándo iteración de poder parada en su tapón (ruido isótropo), o cuándo la
-  varianza del primer y segundo, o del segundo y tercio, los componentes difieren por menos de uno
-  separa en un millón, así que el plano o un eje no es únicos. Las coordenadas son entonces deterministas
-  para la semilla pero depender encima lo, y la varianza explicada es abajo o las hachas arbitrarias.
+- `trustworthiness` en `k` (5 de forma predeterminada), de Venna y Kaski: 1 menos la proporción,
+  ponderada por posición, de puntos que entraron en los `k` vecinos más cercanos de un punto en el
+  plano sin estar entre sus `k` más cercanos en los vectores. 1 es un plano que conservó todos los
+  vecindarios; la puntuación de una disposición aleatoria es de unos 0.5. Los empates en
+  ambos espacios favorecen al nombre de sujeto menor. Necesita `2k + 1` puntos: un `limit` menor
+  se rechaza con `INVALID_PROJECTION_PARAMETERS`, y menos vectores comparables que eso dejan el
+  estado en `not_enough_vectors`.
+- `explained_variance_ratio`, la proporción de la varianza de los vectores que contiene cada uno de
+  los dos componentes. Su suma es cuánto de los datos puede contener la imagen como máximo.
+- `converged`, false cuando la iteración de potencias se detuvo en su tope (ruido isotrópico), o
+  cuando las varianzas del primer y segundo componente, o del segundo y tercero, difieren en menos de
+  una parte en un millón, así que el plano o un eje no es único. Las coordenadas son entonces
+  deterministas para la semilla pero dependen de ella, y la varianza explicada es baja o los ejes son
+  arbitrarios.
 
-### Cuándo nada está proyectado
+### Cuando no se proyecta nada
 
-`status` Es `projected` o `not_enough_vectors`, con un `reason`: menos vectores comparables que
-`2k + 1`, o vectores que todos señalan la misma manera una vez normalizada, así que ninguna dirección lleva
-varianza.  hay no
-`too_many_vectors`: más vectores que `limit` es sampled en cambio.
+`status` es `projected` o `not_enough_vectors`, con un `reason`: menos vectores comparables que
+`2k + 1`, o vectores que una vez normalizados apuntan todos en la misma dirección, así que ninguna
+dirección tiene varianza. No existe `too_many_vectors`: si hay más vectores que `limit`, se
+muestrean.
 
-| Parámetro | Default | Gama |
+| Parámetro | Predeterminado | Rango |
 | --- | --- | --- |
 | `method` | `pca` | `pca` |
 | `limit` | 500 | 3 a 500; al menos `2k + 1` |
@@ -1872,52 +1986,56 @@ varianza.  hay no
 | `seed` | 0 | 0 a 2147483647 |
 | `min_per_class` | 1 para `region`, ninguno para `asset` | 0 a 500 |
 
-Un valor fuera de gama, o `limit` bajo `2k + 1`, está rechazado con `INVALID_PROJECTION_PARAMETERS` (422;
-salida 1 en el CLI) antes de cualquier vector está leído.
+Un valor fuera de rango, o un `limit` menor que `2k + 1`, se rechaza con
+`INVALID_PROJECTION_PARAMETERS` (422; código de salida 1 en la CLI) antes de leer ningún vector.
 
-### Qué el informe lleva
+### Qué contiene el reporte
 
-`version` (Actualmente 1), `evidence_version`, `subject_id`, `model`, `kind`, `extraction`,
-`parameters` (con el mínimo de clase resuelto), `read_only` (siempre cierto), `note`, `status`,
+`version` (actualmente 1), `evidence_version`, `subject_id`, `model`, `kind`, `extraction`,
+`parameters` (con el mínimo de clase resuelto), `read_only` (siempre true), `note`, `status`,
 `reason`, `current`, `sampled`, `stale`, `unusable`, `compared`, `missing`, `digest`, `runtime`,
-`points`, `classes`, `guaranteed_classes` y `quality`. Cada punto ha `asset_id`, `annotation_id`, `occurrence_id`,
-`key`, `label_class` (null para vectoresdeimagen entera), `x` y `y`, en ordendenombre @subject. `classes`
-Listas cada clase entre los vectores de región actuales con su `members` y cuántos son `projected`.
-El informe No lleva ningún tiempo. Añadiendo un campo no cambia `version`; sacando, rebautizando o
-re-significando un campo, un marcador o un estado hace.
+`points`, `classes`, `guaranteed_classes` y `quality`. Cada punto tiene `asset_id`, `annotation_id`,
+`occurrence_id`, `key`, `label_class` (null para vectores de imagen completa), `x` e `y`, en orden de
+nombre de sujeto. `classes` lista cada clase de los vectores de región vigentes con sus
+`members` y cuántos están `projected`. El reporte no lleva hora. Añadir un campo no cambia
+`version`; eliminar, renombrar o cambiar el significado de un campo, una puntuación o un estado sí.
 
 ### Límites
 
-- El navegador dibuja el defaults sólo. Su [embedding map](analytics.md#the-embedding-map) deja una
-  persona escoge label o imágenes enteras y no otro parámetro, y tiene ninguno para una release.
-- PCA Es lineal.  Asoma las direcciones de varianza más suma; grupos que difiere a lo largo de
-  otras direcciones overlap, y en reales embeddings los dos componentes a menudo llevan una acción pequeña de
-  la varianza (ve `explained_variance_ratio`). Ningún nonlinear el método está embarcado; ve encima.
-- Un plano no es una semejanza y los barrios son sólo mantenido así como `trustworthiness` dice.
-  Leído que marcador antes de leer un grupo a una trama.
-- El sorteo precede el comparability control. Un vector dibujado que resulta unusable no es
-  reemplazado, tan `compared` puede caer bajo `limit`, y una clase aguantó a su mínimo puede acabar con
-  menos puntos que que, o ninguno (`projected` en `classes`).
-- Una muestra es una muestra . Por encima de `limit` vectores, una trama asoma un subconjunto sembrado que mantiene cada
-  clase de región  mínimo y es otherwise uniforme; una clase grande está adelgazada, tan cuentas en la
-  trama no es el dataset  cuentas.
-- Cada default es uncalibrated y estuvo evaluado en dato sintético sólo (ve
-  [Evaluación protocol](#evaluation-protocol)), no en real embeddings.
-- Como máximo 500 vectores por llamada. El pairwise las distancias dominan: 500 vectores de 768 dimensiones
-  toman aproximadamente 4 segundos en un portátil incluso en el caso peor donde iteración de poder logra su tapón,
-  además leyéndoles, y aproximadamente 20 MiB allende los vectores ellos.
-- El signo y la rotación del plano es convenciones, fijado de modo que los informes comparan; no lee
-   un eje como significar.
+- **El navegador solo dibuja los valores predeterminados.** Su [mapa de
+  embeddings](analytics.md#the-embedding-map) permite elegir imágenes completas o etiquetas y ningún
+  otro parámetro, y no hay mapa para una release.
+- **PCA es lineal.** Muestra las direcciones de mayor varianza; los clústeres que difieren en otras
+  direcciones se superponen, y con embeddings reales los dos componentes suelen contener una parte
+  pequeña de la varianza (consulta `explained_variance_ratio`). No se incluye ningún método no
+  lineal; ver más arriba.
+- **Un plano no es una similitud** y los vecindarios solo se conservan en la medida que indica
+  `trustworthiness`. Lee esa puntuación antes de ver un clúster en un gráfico.
+- **El sorteo precede a la comprobación de comparabilidad.** Un vector sorteado que resulte
+  inutilizable no se reemplaza, así que `compared` puede quedar por debajo de `limit`, y una clase
+  con mínimo garantizado puede terminar con menos puntos que ese mínimo, o ninguno (`projected` en
+  `classes`).
+- **Una muestra es una muestra.** Por encima de `limit` vectores, un gráfico muestra un subconjunto
+  con semilla que conserva el mínimo de cada clase de región y por lo demás es uniforme; una clase
+  grande queda reducida, así que los conteos del gráfico no son los del dataset.
+- **Ningún valor predeterminado está calibrado** y solo se evaluaron con datos sintéticos (consulta
+  el [protocolo de evaluación](#evaluation-protocol)), no con embeddings reales.
+- **Como máximo 500 vectores por llamada.** Dominan las distancias por pares: 500 vectores de 768
+  dimensiones tardan unos 4 segundos en una laptop incluso en el peor caso, en que la iteración de
+  potencias llega a su tope, sin contar su lectura, y unos 20 MiB además de los vectores.
+- **El signo y la rotación del plano son convenciones**, fijadas para que los reportes sean
+  comparables; no interpretes un eje como un significado.
 
-## Escape de ruptura
+## Fuga entre particiones
 
-La ruptura-listas de informe del escape, para uno libera publicado con una receta de ruptura, los pares de
-ventajas en dos pliegues diferentes que puede ser una muestra. La receta mantiene los bytes idénticos en uno
-pliegan, y una receta agrupada mantiene una label de grupo o un bloque de secuencia junto, pero nada mantiene
-marcos vecinos de una secuencia, una escena, o dos cercano-imágenes idénticas aparte. El informe está
-leído-único, un informe separado junto al informe de calidad y el [ruptura report](releases.md#what-the-cut-came-to):
-no corre ningún modelo, lee ningún peso y reasigna, elimina o mueve nada. Un hallazgo es evidencia
-para una persona para revisar.
+El reporte de fuga entre particiones lista, para una release publicada con una receta de partición,
+los **pares de activos en dos particiones distintas que pueden ser una sola muestra**. La receta
+mantiene los bytes idénticos en una misma partición, y una receta agrupada mantiene junto una
+etiqueta de grupo o un bloque de secuencia, pero nada mantiene juntos los fotogramas vecinos de una
+secuencia, una misma escena o dos imágenes casi idénticas. El reporte es de solo lectura, aparte del
+de calidad y del [reporte de partición](releases.md#what-the-cut-came-to): no ejecuta ningún modelo,
+no lee pesos y no reasigna, elimina ni mueve nada. Un hallazgo es evidencia para que la revise una
+persona.
 
 ```python
 from visionset.kernel.domain import AnalyticsScopeKind, AnalyticsScopeRef, SplitLeakageQuery
@@ -1926,365 +2044,389 @@ scope = AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=release.id)
 report = quality.assess_split_leakage(project.id, SplitLeakageQuery(scope=scope), model)
 ```
 
-| Llamada | de superficie |
+| Interfaz | Llamada |
 | --- | --- |
 | SDK | `QualityService.assess_split_leakage(project_id, SplitLeakageQuery, model=None)` |
-| REST | ninguno: un [pretendido limit](surfaces.md#intended-limits) |
+| REST | ninguna: un [límite previsto](surfaces.md#intended-limits) |
 | CLI | `visionset release split-leakage TAG -p PROJECT [--threshold F] [--candidates N] [--limit N] [--evidence KIND ...] [--json]` |
 | MCP | `find_split_leakage(project, tag, threshold?, candidates?, limit?, evidence?)` |
 
-El SDK compara los vectores del `EmbeddingModel`  está dado, o ninguno cuando `model` está
-omitido; el CLI y MCP comparar aquellos del comisariados SigLIP 2 modelo. Cada superficie comprueba los
-@knob primero (`VALIDATION_ERROR`), entonces el proyecto y la release. Un dataset el alcance no tiene ningún pliegue
-y es `NO_SPLIT_RECIPE`, como es una release publicada sin una receta.
+El SDK compara los vectores del `EmbeddingModel` que recibe, o ninguno cuando se omite `model`; la
+CLI y MCP comparan los del modelo SigLIP 2 curado. Cada interfaz valida primero los controles
+(`VALIDATION_ERROR`), luego el proyecto y la release. Un ámbito de dataset no tiene particiones y es
+`NO_SPLIT_RECIPE`, igual que una release publicada sin receta.
 
-### Evidencia, y qué pares están listados
+### La evidencia y qué pares se listan
 
-Un hallazgo es un par  de ventajas en dos pliegues diferentes, con cada clase de evidencia  aguanta,
-más fuerte primero:
+Un hallazgo es un par de activos en dos particiones distintas, con cada tipo de evidencia que
+presenta, la más fuerte primero:
 
-| Evidencia | Las dos ventajas |
+| Evidencia | Los dos activos |
 | --- | --- |
-| `exact_identity` | control el mismo contenido digiere. La receta mantiene los bytes idénticos en uno pliegan, así que esto es un control de consistencia :  dispara sólo en un forjado o corrupto manifiesta |
-| `shared_sequence` | ocurrir en una secuencia (una imagen o punto-fuente de secuencia de la nube, o el clip una importación de vídeo les cortó de), o llevar uno agrupa label. [Dónde las puesto de clip son read](#where-the-clip-positions-are-read) dice cuándo |
-| `near_duplicate` | control vectores de imagen actual del modelo cuyo cosine es al menos `threshold` |
+| `exact_identity` | tienen el mismo digest de contenido. La receta mantiene los bytes idénticos en una partición, así que es una comprobación de consistencia: solo se activa con un manifiesto falsificado o corrupto |
+| `shared_sequence` | aparecen en una misma secuencia (una fuente de secuencia de imágenes o nubes de puntos, o el clip del que los cortó una importación de video), o llevan una misma etiqueta de grupo. [Dónde se leen las posiciones de clip](#where-the-clip-positions-are-read) dice cuándo |
+| `near_duplicate` | tienen vectores de imagen vigentes del modelo cuyo coseno es al menos `threshold` |
 
-Listando cada par de una secuencia larga partida a través de los pliegues enterrarían el informe, así que los pares
-listaron es: cada par de bytes idénticos a través de pliegues; cada par de vecino aguantó puesto
-de una secuencia cuyas ventajas sientan en pliegues diferentes (la misma definición de vecino como el informe
-de ruptura  `sequence_boundaries`, aunque un par dos acción de secuencias está listada una vez aquí); para cada label de grupo aguantada en dos pliegues, un par por par de pliegues, la
-ventaja más baja id de cada; y cada par a través de pliegues el índice de vector exacto recupera al menos el
-umbral. Dos ventajas de una pliegan nunca es un hallazgo, cualquier cosa  comparten.
+Listar todos los pares de una secuencia larga repartida entre particiones sepultaría el reporte, así
+que se listan: cada par de bytes idénticos entre particiones; cada par de **posiciones ocupadas
+contiguas** de una secuencia cuyos activos estén en particiones distintas (la misma definición de
+vecino que `sequence_boundaries` del reporte de partición, aunque aquí un par que dos secuencias
+comparten se lista una vez); para cada etiqueta de grupo presente en dos particiones, un par por
+cada par de particiones, formado por el activo de menor ID de cada una; y cada par entre particiones
+que el índice vectorial exacto recupere al menos en el umbral. **Dos activos de una misma partición
+nunca son un hallazgo**, compartan lo que compartan.
 
-Reutilización de duplicados cercanos el [cercano-duplicate](#near-duplicates) retrieval: cada vector de imagen actual
-recupera su `candidates` más cercano entre los vectores de los otros pliegues, tan mismos-vecinos
-de pliegue nunca uso arriba del atado, y cada marcador es el índice   aritmética propia. Acción de
-bytes idénticos un vector, nombrado por la ventaja más baja id aguantándoles, en el pliegue de aquella ventaja. Un par listado
-de quién dos imágenes tanto aguantar un vector lleva su cosine como `similarity`, si o no  aclara
-el umbral, así que un marco adyacente que es también un duplicado cercano dice ambos.
+Los casi duplicados reutilizan la recuperación de [casi duplicados](#near-duplicates): cada vector
+de imagen vigente recupera sus `candidates` más cercanos **entre los vectores de las otras
+particiones**, así que los vecinos de la misma partición nunca consumen el límite, y cada puntuación
+es la aritmética del propio índice. Los bytes idénticos comparten un vector, nombrado por el menor
+ID de activo que los contiene, en la partición de ese activo. Un par listado cuyas dos imágenes
+tengan un vector lleva su coseno como `similarity`, alcance o no el umbral, así que un fotograma
+adyacente que también es casi duplicado dice ambas cosas.
 
-| Significado | de @knob |
+| Control | Significado |
 | --- | --- |
-| alcance | una release con una receta de ruptura (`TAG` en el CLI, `tag` en MCP) |
-| `threshold` | 0.5 a 1, default 0.95: el más bajo cosine de un par cercano, inclusive |
-| `candidates` | 1 a 50, default 10: cuántos vectores más cercanos de los otros pliegues cada vector recupera |
-| `limit` | 1 a 200, default 50: el más los hallazgos listaron |
-| `evidence` | las clases un hallazgo listado tiene que aguantar al menos uno de (`--evidence`, repeatable, en el CLI); default todo tres |
+| ámbito | una release con receta de partición (`TAG` en la CLI, `tag` en MCP) |
+| `threshold` | de 0.5 a 1, 0.95 predeterminado: el coseno más bajo de un par cercano, inclusive |
+| `candidates` | de 1 a 50, 10 predeterminado: cuántos vectores más cercanos de las otras particiones recupera cada vector |
+| `limit` | de 1 a 200, 50 predeterminado: el máximo de hallazgos listados |
+| `evidence` | los tipos de los que un hallazgo listado debe tener al menos uno (`--evidence`, repetible, en la CLI); los tres de forma predeterminada |
 
-### Dónde las puesto de clip están leídas
+### Dónde se leen las posiciones de clip
 
-| Imagen | de release y punto-secuencias de nube, clip de | Vídeo de label de grupo puesto |
+| Release | Secuencias de imágenes y nubes de puntos, etiquetas de grupo | Posiciones en clips de video |
 | --- | --- | --- |
-| receta de secuencia (manifiesta versión 15 y más tardío) | el manifestar | el manifestar |
-| cualquiera otra receta, cualesquiera manifiestan versión | el manifestar | el workspace  ocurrencias de marco, cuándo el informe está computado |
+| receta de secuencia (versión de manifiesto 15 y posteriores) | el manifiesto | el manifiesto |
+| cualquier otra receta, cualquier versión de manifiesto | el manifiesto | las apariciones de fotogramas del workspace, al calcular el reporte |
 
-Un workspace la lectura no es separar de la release:  puede cambiar si un clip que comparte aquellos marcos está
-importado más tarde.
+La lectura del workspace no es parte de la release: puede cambiar si después se importa un clip
+que comparte esos fotogramas.
 
-### Qué una ruptura-informe de escape lleva
+### Qué contiene un reporte de fuga
 
-`version` (Actualmente 2), `scope`, `assets` (las ventajas de la release en un pliegue), `threshold`,
-`candidates`, `evidence` (el filtro aplicado), entonces:
+`version` (actualmente 2), `scope`, `assets` (los activos de la release en una partición),
+`threshold`, `candidates`, `evidence` (el filtro aplicado), y después:
 
-| Significado | de campo |
+| Campo | Significado |
 | --- | --- |
-| `near_duplicate_status` | `computed`; `model_absent` (ningún modelo dado); `no_vectors` (ninguna imagen de la release aguanta un vector actual del modelo); o `too_many_vectors` (más de 1,000, así que ninguno estuvo leído). Cualquier cosa pero `computed` significa ningún par estuvo juzgado por sus vectores, y no `near_duplicate` el hallazgo dice nada sobre duplicados cercanos |
-| `shared_sequence_status` | dónde las puesto de clip provinieron: `manifest` (congelado por una receta de secuencia); `workspace` (leído ahora); o `not_determinable` (las puesto de al menos una ventaja no podría ser encontrada, así que un bajo o cero `shared_sequence_total` no gobierna fuera compartió clips) |
-| `unplaced` | ventajas en un pliegue que el workspace ya no controles, o aquello estuvo dibujado de una fuente de vídeo y tener ninguna puesto grabada; 0 bajo `manifest` |
-| `model`, `identity` | el modelo comparó, y la identidad del índice los candidatos provinieron; null cuándo ninguno estuvo construido |
-| `vectors`, `unembedded`, `saturated` | los vectores actuales comparados (0 a no ser que `near_duplicate_status` es `computed`), holding de imágenes ninguno, y vectores de quién último candidato recuperado todavía aclaró el umbral, en cuanto a [cercano duplicates](#what-a-report-carries) |
-| `findings` | cada cual con `split_pair` (`train`, `val`, `test` orden), `left` y `right` (`asset_id`, `fold`, `content_hash`; dejado en el pliegue más temprano), `evidence`, `similarity` (null cuándo cualquier imagen no aguanta ningún vector), `sequence` (`source_id` y el más cercano `left_position` y `right_position` la dos acción) y `group_label` |
-| `findings_total` | los hallazgos `evidence` admite, antes de `limit` |
-| `exact_identity_total`, `shared_sequence_total`, `near_duplicate_total` | cada hallazgo que aguanta que clase de evidencia, cualquier `evidence` admite |
-| `truncated` | los hallazgos estuvieron cortados en `limit`; los totales son exactos |
+| `near_duplicate_status` | `computed`; `model_absent` (no se dio modelo); `no_vectors` (ninguna imagen de la release tiene un vector vigente del modelo); o `too_many_vectors` (más de 1,000, así que no se leyó ninguno). Cualquier valor distinto de `computed` significa que ningún par se juzgó por sus vectores, y la falta de hallazgos `near_duplicate` no dice nada sobre los casi duplicados |
+| `shared_sequence_status` | de dónde salieron las posiciones de clip: `manifest` (congeladas por una receta de secuencia); `workspace` (leídas ahora); o `not_determinable` (no se hallaron las posiciones de al menos un activo, así que un `shared_sequence_total` bajo o cero no descarta clips compartidos) |
+| `unplaced` | activos en una partición que el workspace ya no contiene, o que se extrajeron de una fuente de video y no tienen posición registrada; 0 con `manifest` |
+| `model`, `identity` | el modelo comparado y la identidad del índice del que salieron los candidatos; null cuando no se construyó ninguno |
+| `vectors`, `unembedded`, `saturated` | vectores vigentes comparados (0 salvo que `near_duplicate_status` sea `computed`), imágenes sin vector, y vectores cuyo último candidato recuperado aún alcanzaba el umbral, como en los [casi duplicados](#what-a-report-carries) |
+| `findings` | cada uno con `split_pair` (orden `train`, `val`, `test`), `left` y `right` (`asset_id`, `fold`, `content_hash`; a la izquierda la partición anterior), `evidence`, `similarity` (null cuando alguna imagen no tiene vector), `sequence` (`source_id` y las `left_position` y `right_position` más cercanas que comparten) y `group_label` |
+| `findings_total` | los hallazgos que `evidence` admite, antes de `limit` |
+| `exact_identity_total`, `shared_sequence_total`, `near_duplicate_total` | cada hallazgo con ese tipo de evidencia, admita lo que admita `evidence` |
+| `truncated` | los hallazgos se cortaron en `limit`; los totales son exactos |
 
-Orden. La evidencia más fuerte primero (`exact_identity`, entonces `shared_sequence`, entonces
-`near_duplicate`), entonces `similarity` descendiendo con un unscored par último, entonces el par de pliegue,
-entonces el izquierdo y la ventaja derecha id. Una release igual, igual almacenó los vectores y una consulta igual
-dan un informe igual. no hay ninguna página, así que una secuencia larga partida a través de los pliegues pueden pulsar cada
-`near_duplicate`-pasado de hallazgo único el más grande `limit`: cuándo `near_duplicate_total` es por encima de los
-duplicados cercanos listaron, pide otra vez con `evidence` conjunto a `near_duplicate` sólo. Una release de 400
-marcos que alternan entre dos pliegues da 399 hallazgos de secuencia, y un solitarios cercanos-el par duplicado
-junto a él aparece sólo tan.
+**Orden.** La evidencia más fuerte primero (`exact_identity`, luego `shared_sequence`, luego
+`near_duplicate`), después `similarity` descendente con los pares sin puntuación al final, después el
+par de particiones y por último los ID de activo izquierdo y derecho. Una misma release, unos mismos
+vectores almacenados y una misma consulta dan un mismo reporte. No hay páginas, y una secuencia
+larga repartida entre particiones puede empujar cada hallazgo solo `near_duplicate` más allá del
+mayor `limit`: cuando `near_duplicate_total` supere los casi duplicados listados, consulta de nuevo
+con `evidence` en `near_duplicate` únicamente. Una release de 400 fotogramas que alternan entre dos
+particiones da 399 hallazgos de secuencia, y un par casi duplicado aislado junto a ella solo aparece
+así.
 
-### Evaluando escape de ruptura
+### Evaluación de la fuga entre particiones
 
-`scripts/eval_split_leakage.py` Precisión de par de las medidas y retirar en labeled cariz y filtraciones
-sintéticos-alikes. Cada cual escena sembrada (dibujado tan en el [cercano-duplicado evaluation](#evaluating-near-duplicates))
-da un clip de cuatro marcos de una cacerola lenta, importado como una secuencia de imagen, y tres standalone
-imágenes: un `crop` y un `reencode` de marco 0, los cuales son filtraciones  sin secuencia, y un `sibling`,
-un cariz legítimo-parecido aquello es otra escena . El dataset está publicado con un ungrouped
-0.6/0.2/0.2 receta, así que los marcos de cada clip esparcin a través de pliegues. Los pares únicos en dos pliegues diferentes
-están juzgados: una filtración es dos imágenes  de una escena, tampoco de ellos su sibling; unos pares negativos duros
-la imagen de una escena con su sibling; cada otro par es un fácil negativo. Un par pronosticado es cualquier
-hallazgo . Porque una secuencia lista sus puesto vecinas, no cada par de él, el guión
-también informa la ventaja retira: la acción de filtrar las imágenes nombraron por al menos uno hallazgo cierto.
+`scripts/eval_split_leakage.py` mide la precisión y el recall de pares sobre fugas y parecidos
+sintéticos etiquetados. Cada escena con semilla (dibujada como en la
+[evaluación de casi duplicados](#evaluating-near-duplicates)) da un clip de cuatro fotogramas de un
+paneo lento, importado como una secuencia de imágenes, y tres imágenes sueltas: un `crop` y un
+`reencode` del fotograma 0, fugas sin secuencia, y un `sibling`, un parecido legítimo que es
+otra escena. El dataset se publica con receta **sin agrupar** 0.6/0.2/0.2, así que los fotogramas
+de cada clip se dispersan entre particiones. Solo se juzgan pares en dos particiones distintas: una
+fuga son dos imágenes de una escena, sin que ninguna sea su hermana; un negativo difícil empareja una
+imagen de una escena con su hermana; cualquier otro par es un negativo fácil. Un par predicho es
+cualquier hallazgo. Como una secuencia lista sus posiciones contiguas, no cada par de ella, el script
+también reporta el **recall de activos**: la proporción de imágenes con fuga nombradas por al menos
+un hallazgo verdadero.
 
-Medido encima 2026-12-17, 16 escenas (112 imágenes: tren 67, val 23, prueba 22), `candidates` 10, encima
-una máquina de Linux (Intel Núcleo i7-12700K, 20 lógico CPUs), Python 3.13, CPU sólo. Sin un modelo
-(`--embedder none`), en cada umbral:
+Medido el 2026-12-17, 16 escenas (112 imágenes: train 67, val 23, test 22), `candidates` 10, en una
+máquina Linux (Intel Core i7-12700K, 20 CPU lógicas), Python 3.13, solo CPU. Sin modelo
+(`--embedder none`), en todos los umbrales:
 
-| La precisión | Retira | la ventaja retira | Dura FP | Fácil FP | marco~de | cosecha~de marco de marco | marco~reencode |
+| Precisión | Recall | Recall de activos | FP difícil | FP fácil | frame~frame | crop~frame | frame~reencode |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1.0 | 0.215 | 0.489 | 0/51 | 0/3340 | 0.519 | 0.0 | 0.0 |
 
-Con el modelo-píxel libre baseline (`--embedder pixels`, el cual vive en el cercano-guión duplicado
-y no en el kernel):
+Con la línea base de píxeles sin modelo (`--embedder pixels`, que vive en el script de casi
+duplicados y no en el kernel):
 
-| Precisión | de umbral | Retira | la ventaja retira | Dura FP | Fácil FP | marco~de | cosecha~de marco de marco | marco~reencode |
+| Umbral | Precisión | Recall | Recall de activos | FP difícil | FP fácil | frame~frame | crop~frame | frame~reencode |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 0.85 | 0.94 | 0.723 | 0.911 | 2/51 | 4/3340 | 0.907 | 0.429 | 0.839 |
 | 0.90 | 1.0 | 0.677 | 0.889 | 0/51 | 0/3340 | 0.870 | 0.343 | 0.839 |
 | 0.95 | 1.0 | 0.485 | 0.744 | 0/51 | 0/3340 | 0.667 | 0.114 | 0.710 |
 | 0.99 | 1.0 | 0.285 | 0.600 | 0/51 | 0/3340 | 0.519 | 0.0 | 0.290 |
 
-Con SigLIP 2 (`google/siglip2-base-patch16-224`), los informes en 0.85, 0.90 y 0.95 aguantó 803,
-796 y 335 hallazgos y estuvo cortado en 200, así que no fueron puntuados:
+Con SigLIP 2 (`google/siglip2-base-patch16-224`), los reportes en 0.85, 0.90 y 0.95 contenían 803,
+796 y 335 hallazgos y se cortaron en 200, así que no se puntuaron:
 
-| Precisión | de umbral | Retira | la ventaja retira | Dura FP | Fácil FP | marco~de | cosecha~de marco de marco | marco~reencode |
+| Umbral | Precisión | Recall | Recall de activos | FP difícil | FP fácil | frame~frame | crop~frame | frame~reencode |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 0.97 | 0.824 | 0.646 | 0.822 | 14/51 | 4/3340 | 1.0 | 0.857 | 0.0 |
 | 0.99 | 1.0 | 0.338 | 0.622 | 0/51 | 0/3340 | 0.815 | 0.0 | 0.0 |
 
-Método seleccionado. Secuencia y evidencia de grupo es exactos y compara grabó puesto y
-label ([dónde  son read](#where-the-clip-positions-are-read)), así que lleva no falso positivo
-en este fixture; su par retira es acotado por listar vecinos sólo.
-Reutilización de duplicados cercanos el cercano-duplicado retrieval con exacto rescoring y el compartido 0.95
-default umbral, restringido a otros pliegues, más que un método nuevo. Qué los números dicen, y
- no: sin modelo, los clips únicos están cogidos, y cosechas y re-codifica está perdido; una comparación
-de vector les añade en un coste en cariz-alikes aquello depende en el método y el umbral, y
-SigLIP 2 marcadores formas sintéticas planas tan igualmente que su gama útil en este fixture los inicios cercanos
-0.97. Ningún umbral aquí está calibrado de verdad imágenes, y no el dato real estuvo medido: escoger
-el umbral en labeled pares de vuestro dato propio. Cada informe tomó debajo 0.2 s para 112 vectores.
+**Método elegido.** La evidencia de secuencia y grupo es exacta y compara posiciones y etiquetas
+registradas ([dónde se leen](#where-the-clip-positions-are-read)), así que no da ningún falso
+positivo en este conjunto; su recall de pares está acotado porque solo lista vecinos. Los casi
+duplicados reutilizan la recuperación de casi duplicados con repuntuación exacta y el umbral
+predeterminado compartido de 0.95, restringida a las otras particiones, en lugar de un método nuevo.
+Qué dicen y qué no estos números: sin modelo, solo se detectan clips, y se pierden recortes y
+recodificaciones; una comparación de vectores los añade a un costo en parecidos que depende del
+método y del umbral, y SigLIP 2 puntúa las figuras sintéticas planas tan parecidas que su rango útil
+en este conjunto empieza cerca de 0.97. **Ningún umbral de aquí está calibrado para imágenes
+reales**, y no se midieron datos reales: elige el umbral con pares etiquetados de tus datos.
+Cada reporte tardó menos de 0.2 s con 112 vectores.
 
-### Ruptura-límites de escape
+### Límites de la fuga entre particiones
 
-- Una release con una receta de ruptura sólo. Los pliegues existen en ninguna parte más; un dataset está rechazado.
-- Imágenes sólo, por almacenó vectores sólo. Las regiones no son comparadas; nada es embedded, y una
-  imagen sin vector actual está contada en `unembedded`. Encima 1,000 vectores ninguno está leído, y
-  `near_duplicate_status` dice tan mientras el manifestar es la evidencia es todavía informó.
-- Vecinos, no cada par. Una secuencia partida a través de los pliegues está informado en sus fronteras;
-  marcos más allá aparte en dos pliegues están implicados, no listados. Una label de grupo está informada una vez por
-  par de pliegues.
-- La release como congelado, excepto clips de vídeo. Imagen y punto-secuencias de nube y label
-  de grupo son el manifestar es. Puesto de clip del vídeo son el workspace es a no ser que una receta de secuencia
-  les congeló ([dónde  son read](#where-the-clip-positions-are-read)). Una label de grupo es el
-  importer  declaration, y enmarca ingested como stills llevar ninguna secuencia.
-- Nada obra encima lo. Ninguno cambios de pliegue y nada está eliminado; publicar otra release con
-  otra receta (`--group-by sequence` o `group_label`) para cambiar el corte.
+- **Solo una release con receta de partición.** No hay particiones en otro lugar; un dataset se
+  rechaza.
+- **Solo imágenes, solo por vectores almacenados.** No se comparan regiones; no se generan
+  embeddings, y una imagen sin vector vigente se cuenta en `unembedded`. Con más de 1,000 vectores no
+  se lee ninguno, y `near_duplicate_status` lo dice, mientras la evidencia del manifiesto se sigue
+  reportando.
+- **Vecinos, no cada par.** Una secuencia repartida entre particiones se reporta en sus fronteras;
+  los fotogramas más alejados en dos particiones quedan implícitos, no listados. Una etiqueta de
+  grupo se reporta una vez por par de particiones.
+- **La release tal como se congeló, salvo los clips de video.** Las secuencias de imágenes y nubes de
+  puntos y las etiquetas de grupo son las del manifiesto. Las posiciones en clips de video son las
+  del workspace, salvo que las haya congelado una receta de secuencia
+  ([dónde se leen](#where-the-clip-positions-are-read)). Una etiqueta de grupo es la declaración de
+  quien importa, y los fotogramas importados como imágenes fijas no llevan secuencia.
+- **Nada actúa sobre él.** Ninguna partición cambia y nada se elimina; publica otra release con otra
+  receta (`--group-by sequence` o `group_label`) para cambiar el corte.
 
 ## Protocolo de evaluación
 
-Los diagnósticos estuvieron evaluados en dato sintético determinista con label sabidas, en su
-documentados defaults. El kernel  las pruebas reconstruyen el dato, recompute cada número abajo y fallar
-cuándo uno ya no empareja esta página (`tests/kernel/test_quality_signal_evaluation.py`,
+Los diagnósticos se evaluaron con datos sintéticos deterministas con etiquetas conocidas, con sus
+valores predeterminados documentados. Las pruebas del kernel reconstruyen los datos, recalculan cada
+número de abajo y fallan cuando alguno deja de coincidir con esta página
+(`tests/kernel/test_quality_signal_evaluation.py`,
 `tests/kernel/test_representativeness_evaluation.py` y `tests/kernel/test_subset_evaluation.py`).
 
-### Embedding outliers
+### Valores atípicos de embeddings
 
-Dato. Vectores de 32 dimensiones alrededor de direcciones de unidad aleatoria, para cada de las semillas 1, 2 y 3: cuatro escenas
-comunes de 60 miembros alrededor de direcciones aleatorias, con por-coordinar propagaciones Gaussianas de 0.01,
-0.03, 0.08 y 0.15 (estancos a difusos); tres raro pero escenas legítimas de 8 miembros con extender
-0.02; 6 global outliers, cada cual una dirección aleatoria; y 6 local outliers, cada cual un paso de
-0.35 en una dirección aleatoria del centro de uno de las dos escenas más estancas. Sólo el global y
-local outliers es positives. Método. Cada método en su defaults (`k=5`, `max_lof=1.5` o
-`max_knn_distance=0.5`); la precisión es outliers flagged encima todo flagged, retira outliers
-flagged encima todo outliers, summed sobre las tres semillas.
+**Datos.** Vectores de 32 dimensiones alrededor de direcciones unitarias aleatorias, para cada una de
+las semillas 1, 2 y 3: cuatro escenas comunes de 60 miembros alrededor de direcciones aleatorias, con
+dispersiones gaussianas por coordenada de 0.01, 0.03, 0.08 y 0.15 (de compacta a difusa); tres
+escenas raras pero legítimas de 8 miembros con dispersión 0.02; 6 valores atípicos **globales**, cada
+uno una dirección aleatoria; y 6 atípicos **locales**, cada uno un paso de 0.35 en una dirección
+aleatoria desde el centro de una de las dos escenas más compactas. Solo los atípicos globales y
+locales son positivos. **Método.** Cada método con sus valores predeterminados (`k=5`, `max_lof=1.5`
+o `max_knn_distance=0.5`); la precisión son los atípicos marcados sobre todo lo marcado, el recall
+los atípicos marcados sobre todos los atípicos, sumados en las tres semillas.
 
-| Parámetros | de método | Lugareño encontrado | Global Precisión | de banderas | Falsa encontrada | Retira |
+| Método | Parámetros | Globales hallados | Locales hallados | Marcas falsas | Precisión | Recall |
 | --- | --- | --- | --- | --- | --- | --- |
 | `lof` | k=5, max_lof=1.5 | 18 de 18 | 18 de 18 | 1 | 0.97 | 1.00 |
-| `knn` | k=5, max_knn_distancia=0.5 | 18 de 18 | 0 de 18 | 0 | 1.00 | 0.50 |
+| `knn` | k=5, max_knn_distance=0.5 | 18 de 18 | 0 de 18 | 0 | 1.00 | 0.50 |
 
-Ningún miembrodeescena rara era flagged por cualquier método. `knn` Encuentra cada global outlier y pierde
-cada lugareño un: un paso que dista mucho de una escena estanca es todavía cercana en plazos absolutos, y cualquier
-umbral abajo bastante para  cogerlo miembros de banderas de la escena difusa. Aquello es por qué `lof` es el
-default. El `lof` la bandera falsa es una miembro  de una escena común.
+Ninguno de los métodos marcó miembros de escenas raras. `knn` halla todos los atípicos globales y
+pierde todos los locales: un paso que queda lejos de una escena compacta sigue estando cerca en
+términos absolutos, y cualquier umbral lo bastante bajo para detectarlo marca miembros de la escena
+difusa. Por eso `lof` es el predeterminado. La única marca falsa de `lof` es un miembro de una escena
+común.
 
-Las escenas raras más pequeñas que `k`. El mismo dato con escenas raras de 3 miembros en vez de 8:
+**Escenas raras más pequeñas que `k`.** Los mismos datos con escenas raras de 3 miembros en lugar
+de 8:
 
-| Método | miembrosdeescena Rara flagged |
+| Método | Miembros de escenas raras marcados |
 | --- | --- |
 | `lof` | 18 de 27 |
 | `knn` | 0 de 27 |
 
-Una escena legítima con menos que `k` los miembros parece un grupo de outliers a `lof`, el cual
-es por qué un outlier es una señal para una persona para mirar en y nunca una razón para sacar cualquier cosa.
+Para `lof`, una escena legítima con menos de `k` miembros parece un clúster de atípicos, por lo que
+un atípico es una señal para que una persona la vea y nunca una razón para eliminar nada.
 
 ### Unicidad y representatividad
 
-El asunto detrás del informe pidió para comparar sembrado k-medios con una densidad-basado alternativo si
-aquello está justificado. Dato. Para cada de las semillas 1, 2 y 3, vectores de 32 dimensiones alrededor cuatro
-unidad aleatoria direcciones: escenas de 60, 60, 40 y 8 miembros con por-coordinar propagaciones Gaussianas de
-0.02, 0.05, 0.08 y 0.02, el último ser la minoría. Métodos. Sembrado k-medios medoids es el
-informe embarcado con `clusters` como dado y el default semilla. Cumbres de densidad es una alternativa
-intencionadamente sencilla : la densidad de un vector es el número de vectores dentro de `coverage_radius`, su
-separación la distancia al vector más denso más cercano, y las cumbres son los vectores  de separación
-de tiempo de densidad más grande, sin poner a punto. Cada método elige tan muchos representantes como `clusters`.
-Una escena está pegada cuándo una representante es uno de sus miembros, y la cobertura es la acción  de todos los  vectores
-dentro de `coverage_radius` (0.3) de un representante.
+El issue del reporte pedía comparar k-means con semilla con una alternativa basada en densidad si se
+justificaba. **Datos.** Para cada una de las semillas 1, 2 y 3, vectores de 32 dimensiones alrededor
+de cuatro direcciones unitarias aleatorias: escenas de 60, 60, 40 y 8 miembros con dispersiones
+gaussianas por coordenada de 0.02, 0.05, 0.08 y 0.02, siendo la última la minoritaria. **Métodos.**
+Los *medoides de k-means con semilla* son el reporte incluido con `clusters` como se indica y la
+semilla predeterminada. Los *picos de densidad* son una alternativa deliberadamente simple: la
+densidad de un vector es el número de vectores dentro de `coverage_radius`, su separación la
+distancia al vector más denso más cercano, y los picos son los vectores con mayor producto de
+densidad y separación, sin ajuste. Cada uno elige tantos representantes como `clusters`. Una escena
+se acierta cuando un representante es uno de sus miembros, y la cobertura es la proporción de todos
+los vectores a menos de `coverage_radius` (0.3) de un representante.
 
-| Escenas | de | Representantes del método golpe | de escena de Minoría pegado | Cobertura |
+| Método | Representantes | Escenas acertadas | Escena minoritaria acertada | Cobertura |
 | --- | --- | --- | --- | --- |
-| sembrado k-medios medoids | 4 | 12 de 12 | 3 de 3 | 1.00 |
-| densidad cumbres | 4 | 9 de 12 | 0 de 3 | 0.95 |
-| sembró k-medios medoids | 3 | 9 de 12 | 0 de 3 | 0.95 |
-| densidad cumbres | 3 | 9 de 12 | 0 de 3 | 0.95 |
+| medoides de k-means con semilla | 4 | 12 de 12 | 3 de 3 | 1.00 |
+| picos de densidad | 4 | 9 de 12 | 0 de 3 | 0.95 |
+| medoides de k-means con semilla | 3 | 9 de 12 | 0 de 3 | 0.95 |
+| picos de densidad | 3 | 9 de 12 | 0 de 3 | 0.95 |
 
-Con el número derecho de representantes, k-medios medoids logrados cada escena que incluye la
-minoría, y el untuned cumbres de densidad puestas varias cumbres en las escenas densas y ninguno en la
-minoría. Con uno menos, ambos perdieron la minoría. Aquello es por qué los grupos de informe con k-medios:
- extiende representantes sobre el dato en vez de piling les encima las partes más densas. El precio es
-lo que  los límites encima nombre: la cuenta tiene que ser grupos escogidos , esféricos  está asumido, y la
-partición depende en la semilla. La comparación es sintética y el alternativo untuned, así que
- justifica la elección para este fixture y nada más.
+Con el número correcto de representantes, los medoides de k-means llegaron a todas las escenas,
+incluida la minoritaria, y los picos de densidad sin ajustar pusieron varios picos en las escenas
+densas y ninguno en la minoritaria. Con uno menos, ambos perdieron la minoritaria. Por eso el
+reporte agrupa con k-means: reparte los representantes por los datos en lugar de amontonarlos en las
+partes más densas. El precio es el que nombran los límites anteriores: hay que elegir el número, se
+asumen clústeres esféricos y la partición en clústeres depende de la semilla. La comparación es
+sintética y la alternativa no se ajustó, así que solo justifica la elección para este conjunto.
 
 ### Subconjuntos diversos
 
-El asunto detrás del preestreno pidió para comparar sembrado codicioso k-centro con facilidad-cobertura
-de ubicación en contra sembrada muestreo aleatorio y estratificado. Dato. Para cada de las semillas 1, 2 y 3,
-vectores de 32 dimensiones alrededor cuatro unidad aleatoria direcciones, cada cual una clase: `road`, 60 miembros con
-por-coordinar propagación Gaussiana 0.02; `car`, 60 con 0.05; `tree`, 40 con 0.08; y `sign`, 8 con
-0.02, el raro un. Métodos. El informe embarcado en el presupuesto dado encima vectores de región con el
-default mínimo de clase de 1 y la semilla de la escena como la semilla de subconjunto, para `kcenter` y `facility`,
-y su propio `random` y `stratified` baselines de la misma medida, así que cada baseline es el malo de
-tres muestras diferentes. Radio de cobertura, redundancia y distancia malas son el
-medio  sobre las tres semillas; las clases es el total  sobre las semillas de las clases que aguantan un elegir, del
- cuatro por semillas.
+El issue de la vista previa pedía comparar el k-center voraz con semilla y la cobertura por
+ubicación de instalaciones con el muestreo aleatorio y estratificado con semilla. **Datos.** Para
+cada una de las semillas 1, 2 y 3, vectores de 32 dimensiones alrededor de cuatro direcciones
+unitarias aleatorias, cada una una clase: `road`, 60 miembros con dispersión gaussiana por coordenada
+de 0.02; `car`, 60 con 0.05; `tree`, 40 con 0.08; y `sign`, 8 con 0.02, la rara. **Métodos.** El
+reporte incluido con el presupuesto dado sobre vectores de región, con el mínimo de clase
+predeterminado de 1 y la semilla de la escena como semilla del subconjunto, para `kcenter` y
+`facility`, y sus propias líneas base `random` y `stratified` del mismo tamaño, así que cada línea
+base es la media de tres muestras distintas. Radio de cobertura, distancia media y
+redundancia son medias de las tres semillas; las clases son el total, sobre las semillas, de las
+clases con alguna elección, de las cuatro por semilla.
 
-| Radio | de | Cobertura de Método de presupuesto | Redundancia de | Clases | de distancia Mala |
+| Presupuesto | Método | Radio de cobertura | Distancia media | Clases | Redundancia |
 | --- | --- | --- | --- | --- | --- |
 | 4 | kcenter | 0.26 | 0.075 | 12 de 12 | 0.00 |
-| 4 | facilidad | 0.20 | 0.059 | 12 de 12 | 0.00 |
-| 4 | aleatorio | 0.94 | 0.247 | 8 de 12 | 0.00 |
-| 4 | estratificó | 0.87 | 0.103 | 9 de 12 | 0.50 |
+| 4 | facility | 0.20 | 0.059 | 12 de 12 | 0.00 |
+| 4 | random | 0.94 | 0.247 | 8 de 12 | 0.00 |
+| 4 | stratified | 0.87 | 0.103 | 9 de 12 | 0.50 |
 | 8 | kcenter | 0.19 | 0.062 | 12 de 12 | 0.00 |
-| 8 | facilidad | 0.18 | 0.046 | 12 de 12 | 0.33 |
-| 8 | aleatorio | 0.64 | 0.082 | 10 de 12 | 0.50 |
-| 8 | estratificó | 0.85 | 0.095 | 9 de 12 | 0.75 |
+| 8 | facility | 0.18 | 0.046 | 12 de 12 | 0.33 |
+| 8 | random | 0.64 | 0.082 | 10 de 12 | 0.50 |
+| 8 | stratified | 0.85 | 0.095 | 9 de 12 | 0.75 |
 | 16 | kcenter | 0.15 | 0.051 | 12 de 12 | 0.00 |
-| 16 | facilidad | 0.14 | 0.038 | 12 de 12 | 0.50 |
-| 16 | aleatorio | 0.42 | 0.062 | 11 de 12 | 0.71 |
-| 16 | estratificó | 0.19 | 0.048 | 12 de 12 | 0.69 |
+| 16 | facility | 0.14 | 0.038 | 12 de 12 | 0.50 |
+| 16 | random | 0.42 | 0.062 | 11 de 12 | 0.71 |
+| 16 | stratified | 0.19 | 0.048 | 12 de 12 | 0.69 |
 
-Ambos métodos logran cada clase en cada presupuesto, el cual el default clase garantías mínimas, mientras
-clases de hojas de muestreo aleatorias sin un elegir hasta el presupuesto es 16 (un radio de cobertura cercano 0.9
-es una escena dejó unrepresented) y el muestreo estratificado hace hasta el presupuesto es bastante grande para
-dar cada clase una acción. El muestreo aleatorio cierra en en la cobertura mediana de la selección como el
-presupuesto crece pero no en su radio, el cual es el caso peor  sobre las escenas. Ubicación de facilidad tiene el radio de cobertura más bajo y distancia mala por todas partes; k-el centro tiene
-ninguno de la redundancia aquí, porque más lejano-primeras propagaciones su elige, mientras pilas
-de ubicación de la facilidad varios elige a las escenasdensas, estancas. Aquello es por qué `kcenter` es el default:
-el preestreno es para revisar un conjunto diverso, así que un conjunto sin cercano-duplicados que nunca deja una
-escena fuera gana sobre la media ligeramente más estanca. Ubicación de facilidad es allí para cuándo las
-distancias al vector típico importan más.
+Ambos métodos llegan a todas las clases con cualquier presupuesto, lo que garantiza el mínimo de
+clase predeterminado, mientras que el muestreo aleatorio deja clases sin elecciones hasta que el
+presupuesto es 16 (un radio de cobertura cercano a 0.9 es una escena sin representar) y el muestreo
+estratificado lo hace hasta que el presupuesto alcanza para dar una parte a cada clase. El muestreo
+aleatorio se acerca a la cobertura media de la selección al crecer el presupuesto, pero no a su
+radio, que es el peor caso entre las escenas. La ubicación de instalaciones tiene siempre el menor
+radio de cobertura y distancia media; k-center no tiene nada de redundancia aquí, porque el
+recorrido del más lejano primero reparte sus elecciones, y la ubicación de instalaciones amontona
+varias en las escenas densas y compactas. Por eso `kcenter` es el predeterminado: la vista previa es
+para revisar un conjunto diverso, así que un conjunto sin casi duplicados que nunca deja fuera una
+escena gana frente a una media algo más ajustada. La ubicación de instalaciones sirve cuando
+importan más las distancias al vector típico.
 
-Outlier Sensibilidad. Las mismas escenas con 4 vectores más lejanos, cada cual una dirección aleatoria, por semillas,
-vectoresdeimagen entera, un presupuesto de 5, y el número del 12 inyectó outliers entre el elige:
+**Sensibilidad a los atípicos.** Las mismas escenas con 4 vectores más por semilla, cada uno una
+dirección aleatoria, vectores de imagen completa, un presupuesto de 5, y el número de los 12 atípicos
+inyectados entre las elecciones:
 
-| Método | Outliers elegido |
+| Método | Atípicos elegidos |
 | --- | --- |
 | kcenter | 5 de 12 |
-| facilidad | 2 de 12 |
-| aleatorio | 0 de 12 |
+| facility | 2 de 12 |
+| random | 0 de 12 |
 
-K-El centro pone sobre un tercer de su elige en vectores que es diferente todo, porque más lejano-primer
-les logra primero; ubicación de facilidad mayoritariamente pasa el presupuesto en las escenas. Aquello es el límite
-nombró encima, y por qué el preestreno es para una persona para leer.
+K-center pone cerca de un tercio de sus elecciones en vectores que no se parecen a nada, porque el
+recorrido del más lejano primero llega antes a ellos; la ubicación de instalaciones gasta el
+presupuesto sobre todo en las escenas. Es el límite nombrado antes, y la razón de que la vista
+previa sea para que la lea una persona.
 
-Runtime Y memoria. 500 vectores de 768 dimensiones, 8 clases, un presupuesto de 250, midió una vez en
-un portátil: aproximadamente 3 segundos para cualquier método, casi todo de él el pairwise distancias, y un presupuesto
-de 50 o de 500 cambió él por menos de un segundo; aproximadamente 17 MiB de asignaciones allende los vectores
-(el proceso peaked cercano 130 MiB, la entrada generada incluida). La prueba afirma sólo un techo
-suelto, así que una máquina lenta no lo falla.
+**Tiempo y memoria.** 500 vectores de 768 dimensiones, 8 clases, un presupuesto de 250,
+medido una vez en una laptop: unos 3 segundos con cualquiera de los métodos, casi todo en las
+distancias por pares, y un presupuesto de 50 o de 500 lo cambió en menos de un segundo; unos 17 MiB
+de asignaciones además de los vectores (el pico del proceso fue de cerca de 130 MiB, incluida la
+entrada generada). La prueba solo verifica un techo holgado, así que una máquina lenta no la hace
+fallar.
 
-El dato es sintético y los números son para estas escenas:  asoman que el preestreno computa
-lo que esta página describe y que el defaults separar los casos construyeron aquí, no una exactitud en
-imágenes reales.
+Los datos son sintéticos y los números son de estas escenas: muestran que la vista previa calcula lo
+que describe esta página y que los predeterminados separan estos casos, no una
+exactitud con imágenes reales.
 
-### Embedding Proyecciones
+### Proyecciones de embeddings
 
-El asunto detrás de la proyección pidió PCA como determinista baseline, preservación de barrio
-y runtime y memoria, con muestreo que mantiene clases raras. Dato. Para cada de las semillas 1, 2
-y 3, vectores de 32 dimensiones alrededor cuatro unidad aleatoria direcciones, cada cual una clase: `road`, 60
-miembros con por-coordinar propagación Gaussiana 0.02; `car`, 60 con 0.05; `tree`, 40 con 0.08; y
-`sign`, 8 con 0.02, el raro un. Método. El informe embarcado encima vectores de región con `k` 5 y
-la semilla de la escena, en el dado `limit`; en 168 nada es sampled. El diseño aleatorio es una plaza
-uniforme sembrada  puntuado con el mismo trustworthiness en la misma muestra. Todo es el malo sobre
-las tres semillas. Acuerdo de clase es la acción  de puntos cuya clase más cercana centroid en el plano es
-su clase propia .
+El issue de la proyección pedía PCA como línea base determinista, conservación de
+vecindarios, y tiempo y memoria, con un muestreo que conserve las clases raras. **Datos.** Para cada
+una de las semillas 1, 2 y 3, vectores de 32 dimensiones alrededor de cuatro direcciones unitarias
+aleatorias, cada una una clase: `road`, 60 miembros con dispersión gaussiana por coordenada de 0.02;
+`car`, 60 con 0.05; `tree`, 40 con 0.08; y `sign`, 8 con 0.02, la rara. **Método.** El reporte
+incluido sobre vectores de región con `k` 5 y la semilla de la escena, con el `limit` dado; en 168 no
+se muestrea nada. La disposición aleatoria es un cuadrado uniforme con semilla puntuado con la misma
+trustworthiness sobre la misma muestra. Todo es la media de las tres semillas. La concordancia de
+clase es la proporción de puntos cuyo centroide de clase más cercano en el plano es el de su clase.
 
-| El límite | Proyectó | Trustworthiness | diseño Aleatorio | acuerdo de | Clase de varianza Explicado |
+| Límite | Proyectados | Trustworthiness | Disposición aleatoria | Varianza explicada | Concordancia de clase |
 | --- | --- | --- | --- | --- | --- |
 | 40 | 40 | 0.933 | 0.510 | 0.843 | 1.000 |
 | 100 | 100 | 0.904 | 0.513 | 0.814 | 1.000 |
 | 168 | 168 | 0.887 | 0.509 | 0.825 | 1.000 |
 
-PCA Mantiene los barrios lejos mejores que un diseño aleatorio, el cual puntúa aproximadamente 0.5, y las cuatro
-escenas sabidas se quedan separadas en el plano. Trustworthiness Caídas un poco tan más los puntos están
-proyectados, y los dos componentes aguantan aproximadamente cuatro fifths de la varianza de estas cuatro escenas.
+PCA conserva los vecindarios mucho mejor que una disposición aleatoria, que puntúa unos 0.5, y las
+cuatro escenas conocidas quedan separadas en el plano. La trustworthiness baja un poco al proyectar
+más puntos, y los dos componentes contienen unos cuatro quintos de la varianza de estas cuatro
+escenas.
 
-Reproducibilidad. La misma entrada, los parámetros y la semilla dan coordenadas idénticas. Con nada
-sampled, la semilla sólo elige el inicio de iteración de poder, y las semillas 1, 2 y 3 encima una escena
-no movió ningún punto por 1e-4. La prueba afirma ambos.
+**Reproducibilidad.** La misma entrada, parámetros y semilla dan coordenadas idénticas. Sin
+muestreo, la semilla solo elige el inicio de la iteración de potencias, y las semillas 1, 2 y 3 en
+una escena no movieron ningún punto en 1e-4. La prueba verifica ambas cosas.
 
-Retencióndeclase rara. Las mismas escenas con `sign` corte a 3 miembros, un `limit` de 30 de los 163
-vectores, y siembra 1 a 12:
+**Conservación de clases raras.** Las mismas escenas con `sign` recortada a 3 miembros, un `limit` de
+30 de los 163 vectores, y semillas de la 1 a la 12:
 
-| El mínimo por clase | Siembra mantener la clase rara | los miembros Raros mantenidos |
+| Mínimo por clase | Semillas que conservan la clase rara | Miembros raros conservados |
 | --- | --- | --- |
 | 1 | 12 de 12 | 1.25 de 3 |
 | 0 | 6 de 12 | 0.58 de 3 |
 
-Sin un mínimo de clase la muestra es uniforme y pierde la clase rara por la mitad las semillas; el default
-el mínimo mantiene él en todo de ellos. El mínimo es un piso , no una acción, así que una clase rara se queda delgada.
+Sin un mínimo de clase, la muestra es uniforme y pierde la clase rara en la mitad de las semillas;
+el mínimo predeterminado la conserva en todas. El mínimo es una cota inferior, no una proporción,
+así que una clase rara sigue siendo escasa.
 
-Runtime Y memoria. 500 vectores de 768 dimensiones de ruido isótropo, el caso peor porque iteración
-de poder entonces corre a su tapón de 300 pasos para ambos componentes (`converged` es falso y el
-trustworthiness es aproximadamente 0.57), midió una vez en un portátil: aproximadamente 4 segundos, casi todo de él el
-pairwise distancias y la iteración, y aproximadamente 20 MiB de asignaciones allende los vectores para 500
-vectores de 32 dimensiones. Las pruebas afirman techos sueltos únicos (30 segundos y 200 MiB), así que una máquina
-lenta no les falla.
+**Tiempo y memoria.** 500 vectores de 768 dimensiones de ruido isotrópico, el peor caso
+porque entonces la iteración de potencias llega a su tope de 300 pasos en ambos componentes
+(`converged` es false y la trustworthiness es de cerca de 0.57), medido una vez en una laptop: unos 4
+segundos, casi todo en las distancias por pares y la iteración, y unos 20 MiB de asignaciones además
+de los vectores para 500 vectores de 32 dimensiones. Las pruebas solo verifican techos holgados (30
+segundos y 200 MiB), así que una máquina lenta no las hace fallar.
 
-UMAP. No evaluado: no es embarcado, para las razones debajo
-[Method](#method). La comparación el asunto pidió esperas en una decisión de dependencia.
+**UMAP.** No evaluado: no se incluye, por lo dicho en [Método](#method). La comparación
+pedida en el issue espera una decisión sobre dependencias.
 
-El dato es sintético y los números son para estas escenas:  asoman que la proyección computa
-lo que esta página describe, no una exactitud en imágenes reales.
+Los datos son sintéticos y los números son de estas escenas: muestran que la proyección calcula lo
+que describe esta página, no una exactitud con imágenes reales.
 
 ### Señales de imagen
 
-Dato. El textured patrón de prueba en 256 por 192 píxeles: 20 imágenes limpias (semillas 0 a 19); 4
-cada (semillas 0 a 3) empañados (radio Gaussiano 4), oscurecido (cada valor dividido por 8), brightened
-(225 más un noveno de cada valor), flattened (120 más un treinta-segundo de cada valor) y dos
-tercios blacked fuera (clipped); y 4 imágenes minúsculas de 32 por 24. Método. Default Umbrales; para
-cada degradación, retira es la acción de sus imágenes que crian su código esperado y precisión la
-acción de todas las  imágenes que crian que código que lleva la degradación. La última fila cuenta cualquier código.
+**Datos.** El patrón de prueba con textura a 256 por 192 píxeles: 20 imágenes limpias (semillas 0 a
+19); 4 de cada tipo (semillas 0 a 3) desenfocadas (radio gaussiano 4), oscurecidas (cada valor
+dividido entre 8), aclaradas (225 más un noveno de cada valor), aplanadas (120 más un treintaidosavo
+de cada valor) y con dos tercios en negro (recortadas); y 4 imágenes diminutas de 32 por 24.
+**Método.** Umbrales predeterminados; para cada degradación, el recall es la proporción de sus
+imágenes que generan su código esperado y la precisión la proporción de todas las imágenes que
+generan ese código que tienen la degradación. La última fila cuenta cualquier código.
 
-| Degradación | código Esperado | la | precisión Criada | Retira |
+| Degradación | Código esperado | Generado | Precisión | Recall |
 | --- | --- | --- | --- | --- |
-| borroso | `IMAGE_BLURRY` | 4 de 4 | 0.36 | 1.00 |
-| oscuro | `IMAGE_UNDEREXPOSED` | 4 de 4 | 1.00 | 1.00 |
-| brillante | `IMAGE_OVEREXPOSED` | 4 de 4 | 1.00 | 1.00 |
-| plano | `IMAGE_LOW_CONTRAST` | 4 de 4 | 0.33 | 1.00 |
-| clipped | `IMAGE_CLIPPED` | 4 de 4 | 1.00 | 1.00 |
-| minúsculo | `IMAGE_TOO_SMALL` | 4 de 4 | 1.00 | 1.00 |
+| desenfocada | `IMAGE_BLURRY` | 4 de 4 | 0.36 | 1.00 |
+| oscura | `IMAGE_UNDEREXPOSED` | 4 de 4 | 1.00 | 1.00 |
+| clara | `IMAGE_OVEREXPOSED` | 4 de 4 | 1.00 | 1.00 |
+| plana | `IMAGE_LOW_CONTRAST` | 4 de 4 | 0.33 | 1.00 |
+| recortada | `IMAGE_CLIPPED` | 4 de 4 | 1.00 | 1.00 |
+| diminuta | `IMAGE_TOO_SMALL` | 4 de 4 | 1.00 | 1.00 |
 | cualquier degradación | cualquier código | 24 de 24 | 1.00 | 1.00 |
 
-Ninguna imagen limpia crió un código. Las precisiones bajas son códigos  crió junto: oscurecido, brightened
-y flattened las imágenes también pierden contraste, y flattened unos, algunos brightened unos y uno minúsculo uno
-también leído como blurry, porque una imagen plana tiene ningún borde para medir. Un marco oscuro real de un paseo
-de noche está medido exactamente como el patrón oscurecido es: la señal no puede decir un defecto de exposición
-de una escena que es oscuro.
+Ninguna imagen limpia generó un código. Las precisiones bajas son códigos generados juntos:
+las imágenes oscurecidas, aclaradas y aplanadas también pierden contraste, y las aplanadas, algunas
+aclaradas y una diminuta también se leen como desenfocadas, porque una imagen plana no tiene bordes
+que medir. Un fotograma oscuro real de una conducción nocturna se mide exactamente como el patrón
+oscurecido: la señal no distingue un defecto de exposición de una escena oscura.
 
-### Qué la evaluación no asoma
+### Lo que la evaluación no muestra
 
-El dato es sintético, así que los números dicen que el código computa lo que esta página describe y que el
-defaults separar los casos construyeron aquí; no son una exactitud medida en imágenes reales o reales
-embeddings, cuyos barrios difieren por modelo. Para medir los diagnósticos por tu cuenta dato,
-sigue [Evaluando it](#evaluating-it) encima con outliers o degradaciones te inyectas,
-y mantener las label.
+Los datos son sintéticos, así que los números dicen que el código calcula lo que describe esta página
+y que los predeterminados separan estos casos; no son una exactitud medida con
+imágenes o embeddings reales, cuyos vecindarios difieren según el modelo. Para medir los diagnósticos
+con tus datos, sigue [Cómo evaluarlo](#evaluating-it) más arriba con atípicos o
+degradaciones que inyectes tú, y conserva las etiquetas.
 
-## Cómo  cabe con editorial y exportador
+## Cómo encaja con la publicación y la exportación
 
 ```mermaid
 flowchart LR
@@ -2309,48 +2451,55 @@ flowchart LR
     Release -.->|scope release, target| Report
 ```
 
-Ley de flechas sólidas; salpicado unos son lee. El informe sienta junto a los guardias, no delante de ellos.
+Las flechas sólidas actúan; las punteadas son lecturas. El reporte está junto a los controles, no
+delante de ellos.
 
-## Qué el informe no puede detectar
+## Qué no puede detectar el reporte
 
-Un informe limpio significa no problema estructural y ninguno de los problemas de cobertura sabidos estuvo encontrado. No significa
- las label son derechas o el dataset está cabido para utilizar.
+Un reporte limpio significa que no se halló ningún problema estructural ni ninguno de los problemas
+de cobertura conocidos. No significa que las etiquetas sean correctas ni que el dataset sea apto
+para su uso.
 
-- Si una label es correcta. Una caja en el objeto incorrecto, o la clase incorrecta, es schema-válido.
-- Cercano-duplicados y escape nadie declaró. Los bytes idénticos únicos están comparados, y el informe
-  de ruptura sólo mantiene declarado agrupa junto. El [cercano-duplicado report](#near-duplicates), el
-  [ruptura-escape report](#split-leakage) y el analytics
-  [`diversity` y `split_leakage`](analytics.md#a-result) metrics comparar almacenado embedding
-  los vectores cuándo pedidos a.
-- Ruido de label e incongruencia entre annotators.
-- Intimidad, autorizando o seguridad del contenido.
-- Si el dataset portadas el mundo real. Cuentas de clase asoman qué es labeled, no qué falta
-  .
-- Bytes en un borrador. Alcance de borrador comprueba que un blob es presente; alcance de release única re-hashes.
+- **Si una etiqueta es correcta.** Una caja sobre el objeto equivocado, o la clase equivocada, es
+  válida según el esquema.
+- **Casi duplicados y fugas que nadie declaró.** Solo se comparan bytes idénticos, y el reporte de
+  partición solo mantiene juntos los grupos declarados. El
+  [reporte de casi duplicados](#near-duplicates), el
+  [reporte de fuga entre particiones](#split-leakage) y las métricas
+  [`diversity` y `split_leakage`](analytics.md#a-result) de analytics comparan los vectores de
+  embeddings almacenados cuando se les pide.
+- **Ruido e inconsistencia en las etiquetas** entre anotadores.
+- **Privacidad, licencias o seguridad del contenido.**
+- **Si el dataset cubre el mundo real.** Los conteos por clase muestran lo etiquetado, no lo que
+  falta.
+- **Los bytes en un borrador.** El ámbito borrador comprueba que el blob esté presente; solo el
+  ámbito de release recalcula el hash.
 
 ## Límites
 
-- Alcance de borrador es más-esfuerzo bajo concurrente escribe.  Lee en una transacción pero no toma
-  el escribir cerradura, así que un escribir aterrizando mid-el informe lo puede dejar mezclando dos estados. Publica re-controles
-  sus guardias propios bajo el escribir cerradura, así que el informe puede ser stale pero un publicar nunca es erróneamente
-  dejado por él.
-- El navegador asoma el `draft` y `release` informes pero no un `target` informe, y lista ninguna
-  evidencia ids; una ventaja no tiene ninguna alocución de su propio en la aplicación para enlazar a. La evidencia es disponible
-  a través del SDK, REST, el CLI y MCP.
-- Alcance de borrador lee las anotaciones de cada miembro una ventaja a la vez, tan `DatasetService.stats` hace.
-   Es metadata sólo, pero no liberar en un tronco muy grande.
-- La evidencia es capped en 20 ids por asunto. `evidence_total` Y `count` es exacto.
-- El schema control de vulneración utiliza el proyecto  activo schema; una release no es re-validado contra
-  su schema, los cuales publican ya hizo.
-- Una release de quién manifestar blob está ido está informado como `MANIFEST_ALTERED` sólo.
+- El ámbito borrador es de mejor esfuerzo ante escrituras concurrentes. Lee en una transacción pero
+  no toma el bloqueo de escritura, así que una escritura durante el reporte puede dejarlo mezclando
+  dos estados. La publicación vuelve a comprobar sus propios controles bajo el bloqueo de escritura,
+  así que el reporte puede estar desactualizado, pero nunca hace que se permita por error una
+  publicación.
+- El navegador muestra los reportes `draft` y `release` pero no uno `target`, y no lista ID de
+  evidencia; un activo no tiene una dirección propia en la app a la que enlazar. La evidencia se
+  obtiene con el SDK, REST, la CLI y MCP.
+- El ámbito borrador lee las anotaciones de cada miembro activo por activo, como hace
+  `DatasetService.stats`. Solo lee metadatos, pero no es gratis en un trunk muy grande.
+- La evidencia está limitada a 20 ID por problema. `evidence_total` y `count` son exactos.
+- La comprobación de violaciones del esquema usa el esquema activo del proyecto; una release no se
+  vuelve a validar contra su esquema, cosa que la publicación ya hizo.
+- Una release sin su blob de manifiesto se reporta solo como `MANIFEST_ALTERED`.
 
-## Comparando predicciones con confirmó anotaciones
+## Comparar predicciones con anotaciones confirmadas
 
-`PredictionComparisonService.compare` Marcadores las predicciones de un modelo contra las label una persona
-juzgada en un trabajo.  Es kernel-único:  hay sin descanso, CLI, MCP o superficie de navegador todavía.  Lee uno
-snapshot y escribe nada - ninguna anotación, progreso o `touched_at` movimientos - y no corre ningún modelo, así que
-ningún runtime la admisión está consultada. Las predicciones son valora la visita ya controles, como las
-propuestas un modelo regresado para una imagen o una secuencia.
+`PredictionComparisonService.compare` puntúa las predicciones de un modelo frente a las etiquetas que
+una persona juzgó en una tarea. Es solo del kernel: todavía no hay interfaz REST, CLI, MCP ni de
+navegador. Lee un snapshot y no escribe nada (no cambia ninguna anotación, progreso ni `touched_at`)
+ni ejecuta modelos, así que no se consulta la admisión de runtime. Las predicciones son
+valores que quien llama ya tiene, como las propuestas que un modelo devolvió para una imagen o una
+secuencia.
 
 ```python
 from visionset.kernel.domain.prediction_comparison import (
@@ -2367,50 +2516,54 @@ comparisons.compare(job.id, predictions, criteria)  # one unit per asset of the 
 comparisons.compare(job.id, predictions, criteria, source_id=source.id)  # one per occurrence
 ```
 
-Qué es verdad de tierra. El almacenó label de una unidad cuya ventaja el trabajo graba una persona que juzga:
-`annotated`, `review_pending` o `accepted`, el [keyframe rule](annotations.md#keyframes-a-judged-annotation-at-an-occurrence).
-Provenance No Lo decide: la label de un modelo una persona confirmó es verdad de tierra, y un
-`pre_labeled` las label de la ventaja nunca son. Una unidad en `unannotated`, `pre_labeled` o `skipped`, o cuya
-ventaja el trabajo no lleva, está listado en `skipped` con su progreso; su almacenado etiqueta cuenta en
-`skipped_annotations` y sus predicciones en `unscored_predictions`, y tampoco introduce un marcador.
-Una predicción nunca es verdad de tierra. Como con cada lectura de progreso, una ventaja un lote estuvo cortado encima
-ya labeled abre `annotated` sin cualquiera habiendo mirado otra vez.
+**Qué es la verdad de referencia.** Las etiquetas almacenadas de una unidad cuyo activo la tarea
+registra como juzgado por una persona: `annotated`, `review_pending` o `accepted`, la [regla de
+fotogramas clave](annotations.md#keyframes-a-judged-annotation-at-an-occurrence). La procedencia no
+lo decide: la etiqueta de un modelo que una persona confirmó es verdad de referencia, y las
+etiquetas de un activo `pre_labeled` nunca lo son. Una unidad en `unannotated`, `pre_labeled` o
+`skipped`, o cuyo activo la tarea no lleva, se lista en `skipped` con su progreso; sus etiquetas
+almacenadas cuentan en `skipped_annotations` y sus predicciones en `unscored_predictions`, y ninguna
+entra en una puntuación. Una predicción nunca es verdad de referencia. Como en toda lectura de
+progreso, un activo que ya estaba etiquetado cuando se armó el lote se abre como `annotated` sin que
+nadie lo haya vuelto a mirar.
 
-Qué una unidad es. Sin `source_id`, una ventaja el trabajo lleva, y una predicción  `unit_id` es la
-ventaja id. Con él, una ocurrencia de marco de aquella fuente, y `unit_id` es la ocurrencia id: una ventaja
-asomada en dos ocurrencias es dos unidades , y sus label son verdad de tierra  en cada.
+**Qué es una unidad.** Sin `source_id`, un activo que la tarea lleva, y el `unit_id` de una
+predicción es el ID del activo. Con él, una aparición de fotograma de esa fuente, y `unit_id` es el
+ID de la aparición: un activo mostrado en dos apariciones son dos unidades, y sus etiquetas son
+verdad de referencia en cada una.
 
-El protocolo. Cada entrada es explícita: `metric` (`box_iou`, `mask_iou` o `polygon_iou`; el
-dos píxel metrics píxeles de cuenta, un polígono encendido en centros de píxel), `iou_threshold` en
-(0, 1], y un opcionales `min_confidence` en [0, 1]. Dentro de cada unidad:
+**El protocolo.** Cada entrada es explícita: `metric` (`box_iou`, `mask_iou` o `polygon_iou`; las dos
+métricas de píxeles cuentan píxeles, un polígono encendido en los centros de píxel), `iou_threshold`
+en (0, 1], y un `min_confidence` opcional en [0, 1]. Dentro de cada unidad:
 
-1. Una predicción que puntúa bajo `min_confidence`, o llevando ningún marcador cuándo uno está puesto, está listado en
-   `below_confidence` y dejó fuera. Un marcador igual al mínimo está mantenido.
-2. Geometría el métrico no mide - cualquier cosa pero una caja bajo `box_iou`, una máscara bajo
-   `mask_iou` o un polígono bajo `polygon_iou`; una caja cuya área no es positiva o es demasiado grande para
-   dos áreas para ser summed en punto flotante; una máscara sin foreground píxel; un polígono sin área
-   o demasiado grande a rasterize - está listado en
-   `unsupported_annotations` o `unsupported_predictions`, nunca emparejado, nunca aproximado, y
-   nunca un perder o un falso positivo.
-3. Las label y las predicciones de la misma clase son paired greedily por descender IoU, entonces anotación
-   id, entonces predicción id. Unas cuentas de par cuándo su IoU es al menos el umbral; cada label y cada
-   pares de predicción como máximo una vez. Estos son `matches`.
-4. Qué queda es paired la misma manera a través de clases. Estos son `class_disagreements`: la
-   geometría acuerda, la clase  no. Nunca cuentan tan partidos.
-5. Una predicción todavía unpaired es un falso positivo; una label todavía unpaired es un perder.
+1. Una predicción puntuada por debajo de `min_confidence`, o sin puntuación cuando este se indica,
+   se lista en `below_confidence` y se deja fuera. Una puntuación igual al mínimo se conserva.
+2. La geometría que la métrica no mide (cualquier cosa que no sea una caja con `box_iou`, una máscara
+   con `mask_iou` o un polígono con `polygon_iou`; una caja cuya área no sea positiva o sea demasiado
+   grande para sumar dos áreas en coma flotante; una máscara sin píxeles de primer plano; un polígono
+   sin área o demasiado grande para rasterizarlo) se lista en `unsupported_annotations` o
+   `unsupported_predictions`, nunca se empareja, nunca se aproxima y nunca es una omisión ni un falso
+   positivo.
+3. Las etiquetas y predicciones de la misma clase se emparejan de forma voraz por IoU descendente,
+   luego ID de anotación, luego ID de predicción. Un par cuenta cuando su IoU es al menos el umbral;
+   cada etiqueta y cada predicción se emparejan como máximo una vez. Son las `matches`.
+4. Lo que queda se empareja igual entre clases. Son las `class_disagreements`: la geometría coincide,
+   la clase no. Nunca cuentan como coincidencias.
+5. Una predicción aún sin pareja es un falso positivo; una etiqueta aún sin pareja es una omisión.
 
-Marcadores. Global y por clase, `ground_truth` es partidos, desacuerdos y pierde;
-`predictions` es partidos, desacuerdos y falsos positives. Unas cuentas de desacuerdo una vez en la clase de su
-label y una vez en su predicción es. `precision` Es partidos sobre predicciones, `recall`
-partidos encima verdad de tierra, y `f1` su armónico malo; cada cual es `null` cuándo su denominador es cero.
+**Puntuaciones.** En total y por clase, `ground_truth` son coincidencias, discrepancias y omisiones;
+`predictions` son coincidencias, discrepancias y falsos positivos. Una discrepancia cuenta una vez en
+la clase de su etiqueta y una vez en la de su predicción. `precision` son coincidencias sobre
+predicciones, `recall` coincidencias sobre verdad de referencia, y `f1` su media armónica; cada una
+es `null` cuando su denominador es cero.
 
-Negativas. `JobNotFound`; `BatchNotFound` O `WorkspaceCorrupt` cuándo los lote o
-grupo de tarea del trabajo está ido; `SourceNotFound` para una fuente fuera del proyecto del trabajo;
-`FrameOccurrenceNotFound` para una predicción que nombra una ocurrencia la fuente no tiene, y
-`AssetNotInJob` para uno nombrando una ventaja el trabajo no lleva. Criterios fuera de gama, un desaparecido
-métrico o umbral, y dos predicciones con uno id está rechazado cuándo  están construidos.
+**Rechazos.** `JobNotFound`; `BatchNotFound` o `WorkspaceCorrupt` cuando el lote o el grupo de
+tareas de la tarea ya no existe; `SourceNotFound` para una fuente ajena al proyecto de la tarea;
+`FrameOccurrenceNotFound` para una predicción que nombra una aparición que la fuente no tiene, y
+`AssetNotInJob` para una que nombra un activo que la tarea no lleva. Los criterios fuera de rango, la
+falta de métrica o umbral y dos predicciones con un mismo ID se rechazan al construirlos.
 
-Determinismo. Las unidades entran ventaja id orden, u orden de puesto de la ocurrencia; cada lista está ordenada por
-id. Igual workspace el estado y las entradas dan un informe igual, cualquier cosa ordena las predicciones entraron.
-El informe lleva `version` (actualmente 1) y ningún tiempo. Un trabajo acabado o un lote cerrado pueden ser
-comparados, porque  es un leído.
+**Determinismo.** Las unidades salen en orden de ID de activo, o de posición de aparición; cada lista
+se ordena por ID. Un mismo estado del workspace y unas mismas entradas dan un mismo reporte, sea cual
+sea el orden de las predicciones. El reporte lleva `version` (actualmente 1) y ninguna hora. Se puede
+comparar una tarea terminada o un lote cerrado, porque es una lectura.

@@ -1,1915 +1,1978 @@
-# Aplicación web
+# El cliente de navegador
 
-`@visionset/ui-core` proporciona las pantallas, el acceso a la API y los controles compartidos.
-`@visionset/app` organiza las rutas, el diseño de las pantallas y la configuración del navegador.
-Esta guía cubre el trabajo en un workspace, desde iniciar sesión hasta descargar una release.
+La aplicación de navegador usa `@visionset/ui-core` para las pantallas, el acceso a la API y los
+controles compartidos. `@visionset/app` aporta el enrutamiento, el diseño y la configuración
+propia del navegador. Esta página explica cómo se aplican al workspace, desde iniciar sesión hasta
+descargar una release.
 
-Consulta el [mapa de navegación](ui/navigation.md) y el [contrato de diseño visual](../../DESIGN.md).
+Consulta [Navegación](ui/navigation.md) para el mapa del sitio y [DESIGN.md](../../DESIGN.md) para
+el contrato visual.
 
-## Probar el flujo completo
-
-La prueba de extremo a extremo compila la aplicación y la ejecuta contra un servidor de VisionSet.
-Ejecuta `pnpm --filter @visionset/app cycle` para probar el inicio de sesión, la configuración del
-proyecto y el esquema, la ingesta, la anotación, la incorporación de activos al dataset y la
-publicación, verificación y exportación de la release.
+## Qué entregó M5
+La prueba de extremo a extremo del navegador construye el bundle y lo ejecuta contra un servidor de
+VisionSet. Ejecuta `pnpm --filter @visionset/app cycle` para ejercitar el inicio de sesión, la
+configuración de proyecto y esquema, la ingesta, la anotación, la promoción, la publicación, la
+verificación y la exportación.
 
 ## Rutas
 
-`@visionset/app` es el contenedor de la aplicación. Sus rutas se definen en `src/routes.tsx`.
+`@visionset/app` es solo el armazón, y `src/routes.tsx` es todo él.
 
-| Ruta | Destino | Requiere token |
+| ruta | qué es | tras el control de token |
 | --- | --- | --- |
-| `/` | Redirige a `/projects`. | Sí |
-| `/projects`, `/projects/:id/overview\|images\|schema\|dataset` | Proyectos y las secciones Vista general, Activos, Clases y Dataset. | Sí |
-| `/projects/:id/batches`, `/projects/:id/batches/:batchId`, `/projects/:id/ingest` | Redirige a Vista general y abre el panel del lote o el diálogo Añadir imágenes según corresponda. | Sí |
-| `/models` | Conexiones de modelos del workspace. `/inference` redirige aquí. | Sí |
-| `/settings/appearance\|browser\|integrations\|server\|about` | Configuración del workspace. `/settings` redirige a la primera sección. Una sección desconocida devuelve 404. | Sí |
-| `/settings/projects/:id` | Redirige a Vista general. Usa Editar detalles en el menú del proyecto para modificar su nombre o descripción. | Sí |
-| `/jobs/:jobId` (`?asset=<id>`) | Editor de anotaciones a pantalla completa, sin la barra lateral principal. | Sí |
-| `/demo` | Demostración del editor de anotaciones. Usa `?scene=bench` para el benchmark de #49. | No |
-| `/styleguide` | Vista del sistema de diseño. | No |
+| `/` | redirige a `/projects`; no hay página de inicio | sí |
+| `/projects`, `/projects/:id/overview\|images\|schema\|dataset` | Projects, Overview, Assets, Classes y Dataset | sí |
+| `/projects/:id/batches`, `/projects/:id/batches/:batchId`, `/projects/:id/ingest` | Redirige a Overview y abre el panel del lote o el diálogo Add images cuando corresponde | sí |
+| `/models` | conexiones de modelos, en el ámbito del workspace; `/inference` redirige aquí | sí |
+| `/settings/appearance\|browser\|integrations\|server\|about`; `/settings` redirige a la primera sección | la página Settings del workspace, una sola página donde cada sección es un lugar; una sección desconocida es un 404 | sí |
+| `/settings/projects/:id` | redirige al Overview del proyecto: su nombre y descripción se editan desde su propio menú (*Edit details…*) | sí |
+| `/jobs/:jobId` (`?asset=<id>`) | la página de anotación, fuera del armazón: todo el viewport, sin barra lateral (rail) principal | sí |
+| `/demo` | la demostración del editor de anotaciones (`?scene=bench` para el benchmark de #49) | **no** |
+| `/styleguide` | el sistema de diseño renderizado | **no** |
 
-La última dos necesidad ningún servidor y no credential - el cuadro del escaparate es un `data:`
-URI y el styleguide es puro CSS - tan poniéndoles detrás la puerta pediría un
-token para mirar en una página que no puede utilizar uno. Son también qué deja el navegador
-suite carrera sin backend.
+Las dos últimas no necesitan servidor ni credencial (la imagen de la demostración es una URI `data:`
+y la guía de estilo es CSS puro), así que ponerlas tras el control pediría un token para ver una
+página que no puede usarlo. También permiten que la batería de pruebas del navegador se ejecute sin
+backend.
 
-Dos alocuciones en aquella región son redirige mantenido como promesas. `/projects/:id` Tierras en
-el proyecto  default sección, Visión general; y `/projects/:id?tab=X` - la forma las
-secciones tuvieron antes de que  eran segmentos de ruta  - tierras en `/projects/:id/X` con cada otro
-parámetro de consulta mantuvo, `versions` yendo a Schema porque el interior de vidas de la historia él y
-un valor desconocido que va a Visión general, porque un URL alguien bookmarked es una promesa. Un
-segmento desconocido es un 404 : nada nunca enlazado a un.
-[`docs/content/ui/navigation.md`](ui/navigation.md) Es el canónico sitemap.
+Dos direcciones de esa zona son redirecciones que se mantienen como promesas. `/projects/:id` llega
+a la sección predeterminada del proyecto, Overview; y `/projects/:id?tab=X`, la forma que tenían las
+secciones antes de ser segmentos de ruta, llega a `/projects/:id/X` con todos los demás parámetros
+de consulta intactos: `versions` va a Schema porque el historial vive dentro de él y un valor
+desconocido va a Overview, porque una URL que alguien guardó es una promesa. Un *segmento*
+desconocido es un 404: nada enlazó nunca a uno.
+[`docs/content/ui/navigation.md`](ui/navigation.md) es el mapa del sitio canónico.
 
-El segmento de sección y el annotator  `?asset=` (#353) es ambos mantuvieron ciertos más que
-únicos leídos, y  es la misma regla  dos veces: cada cual está reescrito como los movimientos de página, con
-`replace` más que `push`. Un URL que ya no describe qué es encima la pantalla no es un
-sitio  puedes enviar alguien, y `replace` es lo que parones Atrás de andar atrás a través de
-secciones - o, en el annotator, un cuadro a la vez a través de una sesión de anotación.
-`ui-core` Importa no router, tan en ambos casos los informes de pantalla y `routes.tsx`
-olas: `resolveProjectTab` (qué un stale `?tab=` acaecía) y `assetParamFor` es aquellos
-dos decisiones, puros y verificables sin un navegador; `projectRedirectTarget` en
-`routes.tsx` turnos el primer a una alocución y `src/routes.test.tsx` controles cada fila.
+El segmento de sección y el `?asset=` (#353) del editor de anotaciones se mantienen verdaderos, no
+solo se leen, y es la misma regla dos veces: cada uno se **reescribe** a medida que la página cambia,
+con `replace` en lugar de `push`. Una URL que ya no describe lo que está en pantalla no es un lugar
+al que puedas enviar a alguien, y `replace` es lo que impide que Atrás vuelva a recorrer las
+secciones o, en el editor de anotaciones, una imagen a la vez a lo largo de una sesión de anotación.
+`ui-core` no importa ningún router, así que en ambos casos la pantalla reporta y `routes.tsx`
+escribe la dirección: `resolveProjectTab` (en qué se convirtió un `?tab=` obsoleto) y
+`assetParamFor` son esas dos decisiones, puras y comprobables sin navegador;
+`projectRedirectTarget`, en `routes.tsx`, convierte la primera en una dirección y
+`src/routes.test.tsx` verifica cada fila.
 
-El router  basename es `import.meta.env.BASE_URL`, el cual es lo que  vite sustitutos
-para su `base` opción - así que el router y el bundle no puede discrepar sobre el `/app`
-prefijo la rueda sirve debajo. Un reload en una ruta de cliente es una petición real  para una
-ruta ninguno espaldas de archivo; [`api.md`](api.md#where-the-ui-lives) describe el servidor-lado
-fallback aquello lo contesta.
+El basename del router es `import.meta.env.BASE_URL`, que es lo que vite sustituye por su opción
+`base`, así que el router y el bundle no pueden discrepar sobre el prefijo `/app` bajo el que sirve
+el wheel. Una **recarga** en una ruta del cliente es una solicitud real de una ruta que ningún
+archivo respalda; [`api.md`](api.md#where-the-ui-lives) describe el mecanismo de respaldo del
+servidor que la responde.
 
-La concha es el banco de trabajo : un raíl plegable (el logotipo, Proyectos, Modelos, el derrumbamiento
-toggle, las secciones del proyecto abierto mientras uno es abierto, Encuadres — 56px colapsados por default, 240px expandidos), los tabuladoresdeproyecto abierto a través de la copa, la barra de estado a lo largo del inferior — las reglas
-son en [`ui/navigation.md`](ui/navigation.md#the-workbench-frame). Cualquier cosa más rico creciendo en el raíl es lo que  la auditoríadeaplicación delgada existe para coger - una
-capacidad en `app/` es uno la empresa futura UI puede no reutilización. `Models` Unido por
-la decisión grabó encima #421 (2026-08-08), como la inferencia hasta la página estuvo rebautizada para
-el sustantivo  lista: qué gana una entrada es un workspace-destino de nivel aquello ha en ninguna parte
-más para vivir, nunca frecuencia de uso. Los encuadres unieron encima #1287 bajo la misma regla, enmendado
-para decir tan: no es un objeto, pero nada encima  pertenece a un proyecto.
+El armazón es el banco de trabajo: una barra lateral (rail) plegable (el logotipo, Projects, Models,
+el control para plegar, las secciones del proyecto abierto mientras haya uno, Settings; 56px plegada
+por defecto, 240px desplegada), las pestañas de proyectos abiertos arriba y la barra de estado
+abajo; las reglas están en [`ui/navigation.md`](ui/navigation.md#the-workbench-frame). Cualquier
+cosa más rica que crezca en la barra lateral es justo lo que la auditoría de aplicación delgada
+busca detectar: una capacidad en `app/` es una que la futura interfaz empresarial no puede
+reutilizar. `Models` se sumó por la decisión registrada en #421 (2026-08-08), como *Inference* hasta
+que la página se renombró según el sustantivo que lista: lo que merece una entrada es un destino del
+ámbito del workspace que no tiene otro lugar donde vivir, nunca la frecuencia de uso. Settings se
+sumó en #1287 bajo la misma regla, enmendada para decirlo: no es un objeto, pero nada en él
+pertenece a un proyecto.
 
-### Panes, y cuál una ruta coge
+### Paneles y cuál recibe cada ruta
 
-`AppShell` renders El raíl y un bare `<Outlet/>`; el pane junto a  es un nested
-ruta de diseño, así que escogiendo un es una decisión de encaminamiento y la composición de
-estancias de la concha-único. `ListPane`, `PaddedPane` y `ProjectPane` sentar dentro de la concha y su
-banco de trabajo enmarcan — los tabuladoresdeproyecto abierto encima, la barra de estado abajo. `FullBleedPane` Es un
-sibling de `AppShell` bajo el mismo token puerta, no un niño: el annotator estands
-fuera de la concha, así que no tiene ningún raíl tampoco.  Queda por su control posterior propio.
+`AppShell` renderiza la barra lateral y un `<Outlet/>` sin más; el panel a su lado es una **ruta de
+diseño anidada**, así que elegir uno es una decisión de enrutamiento y el armazón queda solo
+como composición. `ListPane`, `PaddedPane` y `ProjectPane` están dentro del armazón y del marco del
+banco de trabajo: las pestañas de proyectos abiertos arriba, la barra de estado abajo.
+`FullBleedPane` es un **hermano** de `AppShell` bajo el mismo control de token, no un hijo: el
+editor de anotaciones queda fuera del armazón, así que tampoco tiene barra lateral. Se sale de él
+con su propio control para volver.
 
-| pane | Tratamiento | de rutas |
+| panel | rutas | tratamiento |
 | --- | --- | --- |
-| `ListPane` | `/projects`, `/models` | tabuladores y barra de estado; el ancho entero junto al raíl, unpadded y uncapped: la página es un lleno-bleed mesa (`ui-core`  `ListPage`) que conjuntos su propios inset |
-| `PaddedPane` | todo más | tabuladores y barra de estado; `ui-core`  `PaddedContent`: `px-4 py-6 md:px-6`, contenido capped en `max-w-page` (`--container-page: 96rem`) |
-| `ProjectPane` | `/projects/:id/<section>`, y las dos alocuciones viejas que redirige a uno: `/projects/:id/ingest`, `/projects/:id/batches/:id` | tabuladores y barra de estado; el ancho entero junto al raíl, no acolchar de su propio: `ProjectFrame` pone fuera de la sección del proyecto toolbar a través del pane y el mismo acolchado, capped columna de contenido debajo lo |
-| `FullBleedPane` (fuera de `AppShell`) | `/jobs/:jobId` | el entero viewport, `h-screen`, `overflow-hidden` — ningún raíl principal, ningún tabulador, ninguna barra de estado |
+| `ListPane` | `/projects`, `/models` | pestañas y barra de estado; todo el ancho junto a la barra lateral, sin relleno ni límite: la página es una tabla a sangre (el `ListPage` de `ui-core`) que fija su propio margen interior |
+| `PaddedPane` | todo lo demás | pestañas y barra de estado; el `PaddedContent` de `ui-core`: `px-4 py-6 md:px-6`, contenido limitado a `max-w-page` (`--container-page: 96rem`) |
+| `ProjectPane` | `/projects/:id/<section>`, y las dos direcciones antiguas que redirigen a una: `/projects/:id/ingest`, `/projects/:id/batches/:id` | pestañas y barra de estado; todo el ancho junto a la barra lateral, sin relleno propio: `ProjectFrame` dispone la barra de herramientas de sección del proyecto a lo ancho del panel y, debajo, la misma columna de contenido con relleno y límite |
+| `FullBleedPane` (fuera de `AppShell`) | `/jobs/:jobId` | todo el viewport, `h-screen`, `overflow-hidden`: sin barra lateral principal, pestañas ni barra de estado |
 
-Un acolchado, capped la columna es bien para una forma e incorrecto para el pantalla
-alguien sienta delante de para una hora. Boxeando el annotator coste más de carices
-(#183): `fitToViewport` deriva el zum de `getBoundingClientRect` en el pane, así que
-un shrunken pane abierto cada ventaja más pequeña que  necesitó a y aplicó las
-constantes de tolerancia - todo en píxeles de pantalla, divididos por zum - en un zum nadie
-escogió. `h-screen` Plus `py-6` también hizo el documento 948px alto en un 900px ventana,
-así que la placa propia de la tela estuvo cortada fuera y la página entera scrolled.
+Una columna con relleno y límite es adecuada para un formulario y errónea para la única pantalla
+frente a la que alguien pasa una hora. Encajonar el editor de anotaciones costó más que la
+apariencia (#183): `fitToViewport` deriva el zoom del `getBoundingClientRect` del panel, así que un
+panel reducido abría cada activo más pequeño de lo necesario y aplicaba las constantes de
+tolerancia (todas en píxeles de *pantalla*, divididos por el zoom) con un zoom que nadie eligió.
+Además, `h-screen` *más* `py-6` hacía el documento de 948px de alto en una ventana de 900px, así que
+la insignia propia del canvas quedaba cortada y toda la página se desplazaba.
 
-`FullBleedPane` Es `h-screen` más que `min-h-screen` o `flex-1`: clavando la cota
-es lo que  marcas "la tela pane es la cosa única con `overflow`" estructural más que
-incidental. El raíl  ⌘B el acorde pertenece a la concha, así que él  nada en el
-annotator.
+`FullBleedPane` usa `h-screen` en lugar de `min-h-screen` o `flex-1`: fijar la altura es lo que hace
+que «el panel del canvas es lo único con `overflow`» sea estructural y no incidental. El atajo ⌘B de
+la barra lateral pertenece al armazón, así que no hace nada en el editor de anotaciones.
 
-La concha  panes es nested debajo uno `AppShell` más que debajo dos sibling conchas,
-tan  hay una copia sola para mantener correcto. Los tabuladoresdeproyecto abierto' vidas estatales en aquella
-concha (`OpenProjectsProvider`) más que en la tira, porque la tira está dibujada
-dentro de cada pane y el panes es siblings: cruce de un proyecto a la lista
-remonta el vuelo la tira, y el estado aguantó allí olvidó dónde cada tabulador era. Aquello el annotator
-tiene ningún raíl y ningún banco de trabajo chrome, y que sus regresos de control posteriores a una concha que
-tiene ambos, está afirmado en `e2e/annotate.spec.ts`.
+Los paneles del armazón se anidan bajo **un** solo `AppShell` en vez de bajo dos armazones hermanos,
+así que hay una sola copia que mantener correcta. El estado de las pestañas de proyectos abiertos
+vive en ese armazón (`OpenProjectsProvider`) y no en la tira, porque la tira se dibuja dentro de
+cada panel y los paneles son hermanos: pasar de un proyecto a la lista vuelve a montar la tira, y el
+estado guardado allí olvidaba dónde estaba cada pestaña. Que el editor de anotaciones no tiene barra
+lateral ni adornos del banco de trabajo, y que su control para volver regresa a un armazón que tiene
+ambos, se comprueba en `e2e/annotate.spec.ts`.
 
-Los rollos de documento más que un interiores pane, así que un de lado el desbordamiento se queda un hecho
-sobre el documento — lo que el responsive-medida de controles del piso. La cota de la barra de estado
-está publicada como `--page-inset-bottom`, el cual las secciones que aptos la ventana resta
-de su cota, y las Clases cometen la barra añade a su offset propio, así que cada parones por encima de
-la barra más que correr debajo lo.
+Se desplaza el documento y no un panel interior, así que un desbordamiento lateral sigue siendo un
+hecho sobre el documento: eso miden las comprobaciones del ancho mínimo adaptable. La altura de la
+barra de estado se publica como `--page-inset-bottom`, que las secciones que se ajustan a la ventana
+restan de su altura y que la barra de confirmación de Classes suma a su propio desplazamiento, para
+que cada una termine sobre la barra en vez de pasar por debajo.
 
 ## Pantallas
 
-Una pantalla es una componente  en `@visionset/ui-core` y una ruta en `@visionset/app`.
- Toma navegación como callback, nunca un router: una pantalla que llamó
-`useNavigate`  sólo obra dentro de un `react-router` árbol, el cual es una dependencia
-la empresa futura UI tiene ninguna razón para compartir.
-
-Tonos de consulta son jerárquicos - `["projects"]` → `["projects", id]` →
-`["projects", id, "schema"]` - porque TanStack la consulta empareja un prefijo. Así que
-invalidando `["projects", id]` después de un rebautizar refreshes el proyecto, su schema y
-su lista de versión, y la mutación nunca tiene que enumerar qué  afectó.
-
-### Casa, y el pantalla el servidor compone
-
-No montado por el standalone aplicación. La ruta de Casa estuvo sacada: `/` redirige a la lista de proyecto, y el raíl lleva ninguna entrada de Casa. `HomeScreen` Y `GET /home` todavía existir (un reutilizable `ui-core` pantalla y su API leído), y lo que sigue les describe para un anfitrión aquello lo monta.
-
-`/` Era el workspace salpicadero.  Era un redirigir a la lista de proyecto hasta que
- había valor de números asomando, y qué lo hace una página más que una segunda lista es
-que  contesta una cuestión diferente: una lista dice qué existe, esto dice qué está
-esperando y dónde para llevar encima - cuál abarca cada proyecto, así que ningún proyecto-scoped
-la pantalla lo puede contestar.
-
-Una consulta, `useHome`, encima uno endpoint. `GET /home` Regresos la página entera en
-una respuesta: totales, el lote a resume, qué necesita atención, lista a escasa de
-los proyectos recientes y una actividad derivada alimentan. Compuesto en el servidor porque la
-alternativa es una petición  por proyecto por cuestión con el navegador que hace el
-uniendo, el cual es más lento y renders en piezas como  aterrizan.
-
-El resumen es un leído-proyección única.  Declara no `allowed_actions` y ninguna
-mutación lo toma tan entrada; cada fila profunda-enlaces a un recurso cuya forma de cable propia
-dice que qué puede ser hecho a él. Una segunda copia de aquellos declarations aquí sería la
-mano-mirrored mesa el contrato de capacidades prohíbe, una capa arriba.
-
-El resume el objetivo declara su clase propia, y la pantalla renders él más que
-laborable lo fuera. `annotate` Significa `next_asset_id` es un marco nadie ha juzgado -
-unlabeled o llevando sólo un modelo  unreviewed suposición, cualquier manera un marco el
-annotator puede escribir a - `review` significa  es uno  a la espera de un reviewer, y `open`
-significa el lote está resuelto por todas partes y no hay ningún marco en absoluto. La label de
-la carta sigue - Continuar anotando, anotaciones de Reseña, lote Abierto - y tan
-hace su destino: el primeros dos abren el editor, el la panel de tercer el lote en la
-Visión general. Los dos
-casos de editor son la misma ruta  porque un `review_pending` el marco abre leído-único
-con las acciones de reseña encima lo, el cual es la puesto
-[el annotator sección below](#review-is-a-flow-not-an-api-only-edge) ya
-toma.
-
-El orden entre el tres está resuelto en el servidor.  Es un juicio  sobre qué
-alguien tendría que hacer luego más que un hecho el resto de la respuesta reafirma, así que un
-cliente que lo deriva otra vez  sería mantener una segunda copia de una regla que puede ir a la deriva -
-la forma de desertar el contrato de capacidades existe para impedir. Los lotes son ranked
-por cuándo alguien último obrado les, con unos nadie ha obrado desde aquel acaecía
-recordable ranked último y ordenado entre ellos por progreso. Aquel segundo grupo
-es cada lote  en un workspace creado antes del label existió, desde entonces  estuvo añadido
-sin un backfill.
-
-La lista de atención nombra quién está siendo esperado encima. Un holding de lote enmarca aguardar
-la reseña está esperando en un reviewer; un holding de lote enmarca un modelo labeled y nadie ha
-leído está esperando en un annotator, y su fila dice tan más que leer como el primer -
-48 modelo-labeled los marcos que esperan en un annotator. Ambas filas abren la panel del lote
-en la Visión general, donde sus trabajos son y cada cual abre en el editor
-([below](#reviewing-a-pre-labeled-batch)); un lote que aguanta ambas clases coge ambas filas .
-
-Una cosa sobre la página es todavía una consecuencia del formato de almacenamiento más que una
-elección, y  está declarado en el endpoint así como aquí: la actividad alimenta es
-`ingest` la entrada es el más nuevo `Asset.ingested_at` en un proyecto más que un acabado
-de carrera, porque un ingest el trabajo no graba ningún tiempo en absoluto.
-
-Un workspace sin los proyectos lee ceros, nulls y listas vacías. Aquello es el
-primer-estado corrido, y `totals.projects` es cómo la pantalla reconoce él - no una bandera,
-el cual sería una segunda ortografía  de un hecho la respuesta ya lleva.
-
-### El workspace listas: lleno-bleed mesas
-
-La lista de proyecto y la acción de página de los Modelos una composición (`patterns/ListPage.tsx`), puso fuera
-en un pane sin acolchar y ningún tapón de ancho (`ListPane`), así que la mesa es la página :
-
-1. Una banda de encabezamiento, 48px: el icono y el nombre de la página, nada más.
-2. Un toolbar banda bajo un hairline: cómo la lista está siendo mirada en - búsqueda, filtros, el
-   orden  es en, iconos tan tranquilos en su derecho (`DESIGN.md`, herramientas de Banda) - y, en su pasado de fin un
-   hairline, la página es una  acción llenada, Nuevo con un plus (proyecto
-   Nuevo nombrado, modelo Nuevo).  Es allí incluso antes de que  hay cualquier cosa para filtrar, desde entonces  es
-   cómo el primero uno está hecho.
-3. La verja, borde a borde, sin carta alrededor lo: hairlines entre columnas así como filas,
-   cada columna nombrada en su encabezamiento con un icono y una palabra, 36px celdas de encabezamiento en un faint llenar
-   y 44px filas.
-
-Una lista es paged, 25 filas a una página (`DESIGN.md`, Paging una mesa): bajo la verja un footer
-dice qué filas son encima pantalla - 26-50 de 312 proyectos, 1-2 de 2 modelos · filtrados de 4 mientras
-una búsqueda o el filtro les angosta - y lleva filas por página y los pasos. Los rollos de área de la verja;
-el footer estancias debajo lo. Una búsqueda, un filtro o unos inicios de orden nuevos encima en la primera página.
-
-Nada está dicho dos veces. Cuántas filas allí son, y de cuántos, es el footer es. Qué las filas añaden
-hasta - sus imágenes, cuántos están a punto, cuánta espera en una reseña, sobre cada fila las hojas
-de búsqueda y no sólo la página encima pantalla - está dicho en la barra de estado queda media (`PageStatus`). Ninguna
-cuenta junto al encabezando, ninguna línea de totales en el pie. El botón del encabezamiento es la una manera de la página para
-crear: ningún segundo "Nuevo ..." Fila bajo el último un, y el mensaje de una lista vacía nombra que botón
-más que repetirlo.
-
-El texto del encabezamiento, el toolbar  primer control y la primera columna todos empiezan en el pane
-inset, la barra de estado es, así que la página tiene uno borde izquierdo.
-
-### La lista de proyecto, un ledger
-
-`/projects` Es que mesa, uno 44px fila por proyecto: el proyecto (portada thumbnail, su nombre
-con un enlace  hairline debajo lo y una flecha que parece cuándo la fila está señalada en, y uno
-línea truncada de descripción junto a él), Ventajas, Anotados, Clases, Estado,
-Emisión (la etiqueta de la release más tardía, su cuenta de ventaja y cita en el tooltip; una pizca sin uno
-- la columna de Estado ya dice No liberado) y Actividad.
-
-Anotado dice la obra dejó, no la obra hecha - 248 para anotar junto a un 14px red para la
-mirada, Todo anotado con un control una vez nada es, y una pizca para un proyecto sin imágenes (su
-Estado ya dice así que). A la izquierda significa dejado para una persona: el más grande de las imágenes sin anotación
-y los marcos en lotes activos un annotator todavía tiene que hacer, así que un proyecto de modelo pre-label
-nadie ha leído nunca lee Todo anotado junto a un Estado de Anotar. La red es las
-imágenes ' acción, aguantado abierto mientras cualquier cosa queda y visible una vez cualquier cosa está hecha; la cuenta es en
-cifras tabulares y la red una medida fija, así que nada en los movimientos de fila cuándo unos cambios de número. La
-columna de Estado dice no "dejada" de su propio: la columna junto a él hace.
-
-Las columnas entran dos anchos. Una columna que aguanta cifra a escasa - Imágenes, Clases, Emisión,
-Actividad - es 112px; uno aguantando unas cuantas palabras - Anotados, Estado - es 176px; la columna del proyecto
-toma el resto. Las columnas iguales leídas como ritmo, y uno unos cuantos píxeles de su vecino lee como
-equivocación. Imágenes, Anotados, Clases, Actividad y la
-clase de nombre, de sus encabezamientos o del toolbar  icono de Clase, cuyo tooltip dice el orden
-la lista es en y cuyos cambios de carta él - un tono, entonces ascendiendo o descendiendo; Actividad, más nuevo
-primero, es el default, el icono lleva un punto mientras el orden es otro , y un proyecto el
-workspace nunca datado va último en ambas direcciones. El toolbar  búsqueda - un icono que desdobla
-a un campo en una prensa o ⌘K / Ctrl K - filtros por nombre o descripción como  escribes; cuándo  empareja nada la verja da manera a un
-vacío estatal aquello dice tan y ofrece búsqueda Clara, en la algo donde Ningún proyecto aún así estands -
-la acción de estados vacíos de una vista un sitio, 4rem bajo su toolbar. La barra de estado cuenta los proyectos (1 de 2 proyectos mientras una
-búsqueda les angosta), sus imágenes y cuánto de ellos queda para anotar - igual contar las
-filas dicen, summed - y cuántos son en reseña
-- el escenifica esperar en una persona. La fila
-entera abre el proyecto; el nombre es la fila   un control real para un teclado; Rebautiza y Eliminar
-sentar detrás de la fila  `⋯`, tan tampoco puede ser un accidental abierto. Un derecho-clic anywhere en la fila
-abre la misma carta (Abierto, Rebautiza…, Elimina…; [`DESIGN.md`](../../DESIGN.md#context-menus)).
-
-Cada número es en la petición misma como la lista: cada elemento de `GET /projects` lleva un
-`digest` el kernel computa para el entero workspace en uno pasa
-(`ProjectService.digests`). La columna de Estado dice el digerir es `stage` en palabras con
-el producto-familias de estado ancho — `In review` (aviso, con los marcos que esperan),
-`Annotating` (info; qué queda es la columna Anotada es), `Ready to add` y `Up to date` (éxito),
-`Not released`, `Not started` y `No assets` (neutro). La fase es el kernel
-descripción de donde un proyecto es, nunca una capacidad: nada en la página es gated encima lo,
-y la pantalla deriva ninguno de él de estados de lote.
-
-### Proyecto nuevo, y por qué el navegador nunca hace un vacío un
-
-Proyecto nuevo (el encabezamiento de la lista, y Casa  primer-invitación corrida) abre un diálogo que pide
-cinco requirió los pasos listaron abajo su lado, cada cual un 24px marcador en el muted superficie — un control una vez
-hecho, un dashed red en el paso actual, el número en un paso adelante — unido por un hairline,
-con el nombre del paso y qué  pide (su respuesta, una vez hecho) junto a él: Detalles (el nombre, único ignorando caso, y una
-descripción opcional), Clases (al menos uno; el color, Dibujado como y los atributos son la
-página de Clases   campos propios, el paso abre encima uno fila vacía así que cada columna es encima pantalla del
- inicio, y lo que cada columna significa es en su encabezamiento  info carta), Ventajas (Añade imágenes' cargar paso: imágenes, una carpeta, escáners con
-su marco, o un clip este navegador puede cortar), Lote (el nombre del lote nuevo, y para un clip
-los marcos para mantener — Añaden imágenes' paso de encuadres), y Reseña. Continúa estancias fuera hasta el
-paso tiene qué  necesita, con la razón junto a él, así que nadie logra una Visión general con nada
-encima lo. Un paso logrado es uno  pulsar fuera de su marcador.
-
-Nada está escrito hasta que Crea proyecto. Entonces el escribe corrido en el lifecycle  orden:
-`POST /projects`, las clases como schema versión 1 (`provenance: curated`), el cargar (o la importación del
-clip, cortado en este navegador), y el ingest aquello llena un lote de borrador — qué esperas
-para una persona para revisar y aprobarlo; nada aquí lo aprueba. Un escribir aquello falla está dicho en
-su fila con Probar otra vez de aquel escribir, nunca un segundo proyecto; una vez el proyecto lo existe puede
-ser abierto como  está. El escribe está dibujado como una carta de actividad: el escribir en marcha, Paso n
-de m y el tiempo tan lejos, entonces una Actividad plegable lista — un control llenado y su tiempo por
-escribir hecho, un spinner encima el corriendo, un dashed círculo encima aquellos para venir, cada cual con una línea de
-qué  aguanta. Cuándo las tierras de lote, el diálogo dice tan y Abierto es el pulsa dejado. El API, CLI y MCP todavía crear un proyecto vacío; sólo el navegador pide todo cinco.
-
-### La vista de proyecto, y el pantalla cuya sección es en el URL
-
-Un proyecto tiene cuatro secciones - Visión general, Ventajas, Clases, Dataset - y  son
-navegación , no cinco cosas stacked en una columna (#171): en `lg` y por encima de un
-toolbar a través del pane, abajo `lg` una tira de tabulador por encima del contenido, un
-componente (`ProjectNav`) dibujando whichever diseño `ProjectShell`  `matchMedia`
-la respuesta lo entrega. La barra es la sección   encabezamiento: los tabuladores con sus cuentas, una línea sobre
-la sección abierta, y las acciones que la sección es aproximadamente — Publicar en Dataset (las clases dibuja su
-Nuevos en su banda propia; la Visión general es Añadir imágenes y Anotar acabar su banda de lotes, y la
-sección de Ventajas es Añadir las imágenes acaba su banda) — entonces el desbordamiento, dónde Añadir las imágenes sienta en Clases
-y Dataset. La identidad del proyecto es el
-tabuladordeproyecto abierto por encima de la barra, así que ninguna línea de ceja sienta sobre el contenido, y el contenido
-abre directamente en la sección. La visión general es el default, porque un schema
-el editor es configuración  y renders igual para un proyecto vacío y un lleno un;
-las reglas son en [navegación.md](ui/navigation.md), Dentro de un proyecto.
-
-Los viajes de sección como el URL  último segmento de ruta, así que  sobrevive un reload y puede
-ser enlazado a. Aquello no pone un router dentro de `ui-core`: `ProjectScreen` toma `tab`
-como serie cruda y entrega un normalizado uno atrás a través de `onTabChange`, y toma
-`hrefFor` así que sus elementos son enlaces reales , exactamente como cada otra pantalla toma navegación.
-Normalizando es el trabajo de la pantalla, así que un valor desconocido abre en el default más que
-encima nada. Con `onTabChange` ausente la pantalla aguanta la sección él y la
-navegación obras quietas, el cual es qué deja una prueba de componente - o un anfitrión sin router -
-render la pantalla sin cambios.
-
-Las label no son los segmentos. Las clases es `/projects/:id/schema`: los segmentos se quedan los sustantivos del
-producto, porque un bookmarked URL es una promesa, y sólo las palabras una persona lee estuvo
-cambiado. Imágenes, `/projects/:id/images`, es el segmento nuevo. Los lotes No tienen ninguna sección.
- Están listados en la Visión general, y `/projects/:id/batches`, el cual era una sección , redirige a
-`/projects/:id/overview`, reemplazando la entrada de historia. La alocución propia de un lote,
-`/projects/:id/batches/:batchId`, era una página de su propio (la galería de lote) y ahora redirige,
-reemplazando la entrada de historia, a `/projects/:id/overview?batch=:batchId`: un lote abre en la panel de la
-Visión general, y el lote abierto es que parámetro de consulta, escrito con `replace` y sacado
-cuándo la panel cierra, así que un reload o un pasted el enlace abre el mismo un. `PARENT.batch` En
-`routes.tsx` lo deletrea, el cual es por qué Añadir imágenes' Abrir el lote, el annotator' flecha posterior y
-Corregir este lote, el pre-los enlaces de diálogo de label y el apellido de una corrección todos aterrizan allí.
-Añade las imágenes es un diálogo , no una página, y si  es abierto es el URL es también: `?add=images` en
-whichever sección  estuvo abierto encima, escrito y sacado con `replace` como `?batch=`, así que un reload
-o un pasted el enlace lo abre y Atrás deja la página más que reabrirlo. `/projects/:id/ingest`,
-su página vieja, redirige a `/projects/:id/overview?add=images`, reemplazando la entrada de historia
-(ve [El Añadir imágenes dialog](browser-workflows.md#the-add-images-dialog-and-the-order-the-domain-forces)).
-
-Cada sección posee su consulta. Sólo la sección abierta está montada, así que una consulta que vive en
-la sección que renders  sigue la sección: la lista de versión está leída cuándo Schema
-está abierto más que en cada visita a un proyecto, y la mesa de lote de la Visión general para encuestar
-mientras otra sección está asomando. Qué carreras en la copa es lo que la barra de proyecto siempre dibuja - el proyecto, su activo schema,
-su stats, su dataset  cuentas y sus lotes - compartidos por claves con las secciones que también
-quererles.
-
-Una sección No tiene ningún encabezamiento de su propio: su tabulador lo nombra, y la línea de la barra dice lo que las
-cuentas pueden no - la descripción del proyecto encima Visión general (o qué lejos etiquetando ha venido, sin
-un), Versión 3 en vigor en Clases, release más Tardía v1 · Sep 29 en Dataset, nada en
-Imágenes, cuya banda describe sus fuentes. Cada sección mantiene un `sr-only` `h1` con la palabra del
- tabulador.
-
-Las imágenes es cada imagen  los controles de proyecto, agrupados por donde  provino, y cambia ninguno.
-La sección está puesta fuera como pane más que una página: en `lg` y encima  toma el proyecto pane
-borde a borde (`ProjectShell`  `bleed`) y exactamente la cota entre el anfitrión está clavada chrome
-(`--page-inset-top`, `--page-inset-bottom`) y la barra de proyecto, tan sólo sus rollos de verja; abajo
-`lg` el mismo pane sienta en la columna acolchada como panel enmarcada. La barra de proyecto lo nombra; su
-`h1` es para quienquiera navigates por headings, y nada por encima de la verja dice la misma cosa dos veces.
-Sacando una imagen o cambiando sus label pertenece al lote que lo aguanta. Un proyecto con ninguno
-es una invitación para Añadir imágenes, el cual reemplaza el pane más que repetir el control de
-la banda, y abre el mismo diálogo.
-
-Fuentes, una página a la vez. Cada fuente con imágenes es una sección, fuente más nueva primero, leído
-de `GET /projects/{id}/assets?source_id=…` sesenta a la vez (`useAssetPages`); el resto de una
-fuente está pedido como el fin de qué tiene llegado viene dentro lograr, con placeholder los azulejos
-que aguantan su sitio. Un proyecto sin fuente registrada lee el unfiltered listado como uno corrido.
-Cada cuenta es un `total` del cable, nunca una cuenta de azulejos — la barra de estado dice que el
-proyecto es (61 imágenes · 3 fuentes, o 13 de 61 imágenes mientras angostados) — y una imagen los
-controles de listado pero ninguno reclamaciones de fuente (dato único de antes de que las fuentes estuvieron grabadas) está contado en una
-línea bajo la verja más que escondido.
-
-Las imágenes de un lote. `/projects/:id/images?batch=:batchId` Angosta la sección a las imágenes que
-controles de lote, el cual los enlaces de panel del lote de la Visión general a de la cuenta en su hacienda de Imágenes.  Están leídos de
-`GET /batches/{id}/assets` (cien a la vez, en el orden propio del lote, la página próxima como el fin
-viene dentro lograr) — el listado del proyecto tiene ningún filtro de lote, así que nada lo angosta a mano. La línea de fuente de la
-banda y el filtro da manera a un chip, Lote: paseo-01 ×, cuyos × impulsos el estrechamiento (escrito
-con `replace`) y regresa el proyecto entero con la medida de azulejo mantuvo. Las imágenes del lote son uno
-corrido más que una sección por fuente: el listado de lote lleva no por-cuenta de fuente, y un encabezando
-alegando la totalidad de una fuente sobre un parcial leído sería incorrecto. Ningún filtro de fuente o headings, entonces; la fuente de la
-imagen es todavía nombrado en su detalle. La barra de estado dice 4 de 61 imágenes una vez el lote está
-leído ha contestado, y nada antes de que; el unsourced
-la nota es el proyecto entero  es y no es asomado; densidad, la selección, los tonos y el foco obran tan
-en general proyecto. Un lote sin imágenes dice tan, y uno aquello no puede ser leído asoma la
-negativa, con el chip todavía allí para sacar. Sólo un lote el control de lotes propios del proyecto está leído:
-un id no aguantan - eliminados, u otro proyecto es - es lote Desconocido, dice no es oficialmente
-, y fetches nada.
-
-La banda. Uno rema sobre la verja dice qué  aguanta - Todas las  fuentes y cuántas imágenes de
-cuántas fuentes, o el nombre de la fuente escogida y descripcióndeuna líneas - y en su derecho lleva
-sus herramientas como iconos tranquilos (`DESIGN.md`, herramientas de Banda). Con varias fuentes el primero es Filtro por
-fuente: la fuente es su una hacienda , así que  abre directamente en las fuentes, cada cual con su primera
-imagen como portada, su nombre, línea a escasa de qué  es y su cuenta, agrupado bajo Vídeos,
-Secuencias y Carpetas cuándo un proyecto tiene más de uno amable, y searchable una vez  hay
-más de seis. Una secuencia es un `image_sequence` fuente una importación escribió, como uno OpenLane
-segmento:  lleva su icono propio y lee Secuencia · 40 imágenes · …, y sus azulejos son captioned
-Imagen N como una carpeta es, porque una ventaja no lleva su puesto en una secuencia. Con una fuente
-la banda es que el nombre y la descripción de la fuente y  hay nada para filtrar. Opciones de vista
-aguanta la medida de azulejo (tres densidades) y lleva un punto mientras no es el default. Después de un
-hairline, Añadir imágenes, un `ghost` botón de icono nombrado por su tooltip — el mismo control tranquilo que
-fines la banda de lotes de la Visión general.
-
-Fuente headings. Con más de una fuente en la página cada sección es al mando de su icono y
-nombre, entonces lo que la fuente es, dijo una vez — Vídeo · 48 marcos · 854 × 480 · JPEG · uno cada segundo
- · añadido Sep 29. El icono y el nombre son uno controla aquello angosta la página a la fuente,
-el mismo tan escogiendo él en la carta. Unos alfileres de encabezar mientras su rollo de imágenes: clavado, él impulsos —
-un hairline y una sombra blanda — y comercia su descripción para donde  eres en la fuente
-(Asomando 21–48 de 4,812), la dos cruz-apagándose en una celda; la fuente próxima está encabezando empujones él
-fuera. La puesto no es una región viva, porque  cambia en cada rollo.
-
-Azulejos. Un azulejo es el thumbnail y nada encima lo hasta que el puntero llega: entonces, o mientras
- está seleccionado, un caption en un oscuro scrim nombres él (Marco 12 para un marco de vídeo, Imagen 3 — su
-sitio en su fuente — otherwise) con su tiempo en el vídeo, o su medida cuándo las imágenes de una carpeta
-difieren en medida. Una carpeta de formas mixtas asoma su thumbnails totalidad más que cropped. Los azulejos de cada
-fuente son un `listbox` cuyas opciones son las imágenes ; la imagen seleccionada es el único uno
-en el orden de Tabulador, así que la verja es una parón de Tabulador  y movimientos de Tabulador encima a la fuente próxima está encabezando. La
-selección es una 2 px red de tinta con un vacío de color de página; foco de teclado añade un 3px banda en el color
-de red exterior lo. Un derecho-el clic en un azulejo lo selecciona y abre su carta: Foco encima imagen (no
-mientras ya enfocado), Espectáculo sólo su fuente (dónde la página asoma muchos), y contenido de Copia
-hash, el cual dice tan en una tostada porque la carta que pedido ha cerrado. Nada encima  escribe:
-la sección está leída-único, pero para el traslado de un mapa de profundidad abajo.
-
-La imagen seleccionada sienta junto a la verja: la imagen cabida en el color de fase, sus hechos debajo
-lo — Fuente, Marco (índice y tiempo, para un marco), Medida, Formato, Añadido y a escaso, copyable
-Contenido hash — y un encabezamiento con su puesto (n de total), anterior y luego, y el foco
-toggle en su fin derecho. Foco (Introduce, el bien, una segunda prensa en el azulejo seleccionado, o el
-toggle) ensancha la imagen al pane y pliega la verja a un raíldedos columnas junto a él, donde
-cada imagen pero el seleccionado uno da un paso atrás; el mismo toggle, Introduce o `Esc` lo pliega atrás. Las
-dos columnas nunca sitios de intercambio, así que el toggle aquello expandió es bajo el puntero para colapsar.
-
-Una imagen con un mapa de profundidad lleva una lista de mapa de la Profundidad bajo sus hechos
-(`screens/images/DepthFacts.tsx`, un `DescriptionList`): la acción de píxeles válidos con su cuenta
-(83.3% · 5 de 6), la gama en metros sobre píxeles válidos (Ningún píxel lleva una medida cuándo
-ninguno es válido), el origen (Medido, Importado, no declaró medido o Estimado por un
-modelo), la fuente (No grabado cuándo unnamed) y la medida, encabezó metros, a lo largo del
-cámara  z eje. Las cifras son el servidor   descriptor (`GET
-/projects/{id}/assets/{asset_id}/depth`), pidió sólo cuándo la ventaja  *`has_depth` es cierto; una
-imagen sin un mapa asoma nada y pide nada, y un rechazó leído es una frase en su
-sitio. Saca mapa de profundidad bajo la lista pide primero, en una carta del
-botón — Saca el mapa de profundidad?, que la imagen y su estancia de label y que una release que aguanta el
-mapa mantiene su copia propia, entonces Anular (enfocado) y el destructivo Saca mapa de profundidad.  Está
-ofrecido siempre que  hay un mapa, porque la capa viva no es gated por lote, trabajo o estado
-de progreso ([el decision](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md));
-el éxito es una tostada  y las hojas de lista sin pedir el descriptor otra vez, los listados
-de ventaja refetch así que su `has_depth` sigue, y una negativa es una tostada  llevando su prosa.
-
-Un punto-escáner de nube toma el sitio del cuadro como su cached superior-abajo thumbnail (`ScanPreview`),
-y fetches ningún punto hasta Abierto en 3D les pide; la vista viva entonces se apaga en encima lo, en
-sitio, y Atrás a regresos de cuadro. Las estancias abiertas abren a través de foco y cierra con la imagen
-próxima. Sus hechos leen Puntos y el formato del escáner donde una imagen lee Medida y Formato. Cada
-control sienta en la vista, y cada cual es el readout de qué  controla: el ángulo — 3D, Copa, o
-Ambos lado por lado (stacked en el detalle estrecho) — en su copa; en su pie una píldora de leyenda, la
-rampa de color con los valores en sus fines (el 2.º–98.º percentiles la tela lo extiende encima,
-en metros para cota), el cual escoge Cota, Intensidad o RGB; y una píldora de puntos, 27,400 pts,
-el cual lista las densidades el escáner puede ser leído en — 1/16, 1/8, 1/4, 1/2 y todo de él, en dos
-cifras significativas dentro de la ruta  1,000–2,000,000 — cada cual con su acción del escáner y
-qué  cuesta para cargar. Una densidad nueva mantiene los puntos actuales y cámara hasta su propio llega.
-El bien aguanta estos controles, así que un escáner es bien no se es el botón de foco. Un dataset
-las3 D label del miembro están dibujadas en la vista y seguir el cambio de label del miembro. Sin WebGL2
-la vista es el thumbnail.
-
-Tonos. Las leyes de verja en un claves sólo mientras uno de sus controles de imágenes enfoca — un encabezando, un botón o
-la carta mantiene su propio — y, con nada enfocó, las flechas paseo quieto y traer foco en.
-Selección de movimiento de las flechas y enfocar junto a través de fuentes (arriba y abajo mantener la columna); excursionismo
-de la última imagen aquello ha llegado para una fuente pide su página próxima y tierras allí. La
-sección lee y cambia nada; una imagen no sabe su lote, así que no ofrece ninguna manera a uno.
-
-La visión general es el proyecto   consola, compuesto de componentes de proyecto
-(`patterns/project/`), y  cambia nada pero para los lotes' controles, describió abajo.  Está dibujado
-la manera  los Proyectos y listas de Modelos son: ancho lleno bajo la barra de proyecto, ninguna carta, una capa
-de celdas con un hairline entre ellos, y cada texto que empieza en el pane  un inset. De
-`xl` la página es exactamente la ventana entre la barra de proyecto y la barra de estado - el documento
-nunca rollos; la mesa de lote y el rollo de imágenes dentro de sus celdas propias - con un piso bajo
-qué los rollos de página más que aplastantes la mesa.
-
-Un proyecto con nada en él tiene ninguna consola todavía: su Visión general es la manera  en, como tres pasos
-(`screens/firstRun/FirstRunSteps.tsx`), en el orden la obra toma. Abajo un raíl, Definir
-las clases viene primero y es el paso  eres encima, o, una vez el proyecto tiene clases, está hecho, les
-nombra y ofertas para editarles; Añade las imágenes viene segundo, abiertos del inicio y diciendo ambas obra
-de órdenes, y acaece el paso  eres encima una vez las clases son en; label el primer lote viene último,
-dice  abre una vez un lote de imágenes está aprobado y ofrece nada. La manera de cada paso encima es un enlace bajo su
-frase - Añadir imágenes al Añadir la alocución de diálogo de imágenes (`?add=images`), Definir clases y
-Editar clases a la sección de Clases - tan  abre en un tabulador nuevo como cualquier enlace, y un clic sencillo
-es routed en sitio; la vista no llena ningún botón. Los pasos están sólo en una columna, con sala
-entre ellos (40px, en contra 4 y 12px dentro de un paso), y los estands de bloque en los estados vacíos'
-algo, su primera línea en la línea cada vista vacía dibuja su dibujo encima. Una vez las imágenes son en y las clases no son, la consola renders con una invitación encima
-lo, Definir vuestras clases.
-
-Cuatro celdas a través del superiores - Ventajas, Hechos, En dataset, Clases - cada cual con su icono y
-nombre, su cifra, y una línea de contexto, con metro a escaso al frente de él dónde la cifra es una
-acción  de algo; la celda de Clases, último, abre un donut de sus clases encima cercan (abajo). Tres es una puerta a la sección que les posee: la celda entera es el
-objetivo  (Ventajas a Imágenes, Clases a Clases, En dataset a Dataset), con una flecha encima cerca.
-Hecho es una cifra sencilla, porque los lotes que respuesta  es la mesa  bien abajo.
-Hecho cuenta las imágenes una persona ha decidido, leído de progreso de lote: a través de cada lote
-aquello ha sido cortado a trabajos (un borrador tiene ninguno), las imágenes que es tampoco unannotated ni
-meramente pre-labeled por un modelo (un skipped imagen y uno aguardando cuenta de reseña como hecho). Su línea de contexto dice
-cuántos queda y en cuántos lotes abiertos, así que el dos siempre añade arriba; tampoco utiliza la
-estadística de proyecto' `annotated_pct`, el cual cuenta el modelo recluta nadie ha revisado. El En
-dataset la línea de contexto de la celda dice cuántas imágenes han llegado desde la release más tardía (120 desde
-v2), o todo en v2. Qué necesita alguien es una placa  en la fila de label de una celda, nunca una fila de su
-propio, así que las celdas se quedan compactas y nivel: N para revisar en Imágenes cuándo los lotes declaran `approve`,
-N para empezar encima Hecho cuándo  declaran `start`, N para promover encima En dataset cuando acabó
-los lotes declaran `promote` (o Unreleased cuándo las imágenes de controles del tronco ninguna release tiene). La placa
-abre sus pasos en un popover - encima cercar después de retraso a escaso, encima clic, y encima Introducir - un por
-lote, cada cual un puntero etiquetado de qué el lote declara (Reseña y aprobar, Reseña e
-inicio, Reseña y añadir a dataset) a la panel de aquel lote, el plus Publica una release al
-Dataset  releases donde  aplica.
-
-Bajo las celdas, en las mismas cuatro columnas así que cada verticales hairline continúa uno encima, la
-mesa de Lotes toma tres y un raíl toma el cuarto. Los lotes No tienen ninguna sección de su propio,
-así que esta mesa es donde  están listados y abrió. Su banda lleva el nombre y cuenta, entonces
-sus herramientas como iconos tranquilos (`DESIGN.md`, herramientas de Banda) - una búsqueda por nombre, el cual `/` abre de
-anywhere en la página; el filtro de Espectáculo, el cual abre directamente encima Todo / Abierto / En dataset; y
-el Coche-icono de label cuándo  aplica ([below](#auto-labeling-from-the-overview)); entre la banda y la mesa sienta el coche-línea de label mientras
-las imágenes son esperando a label. La mesa tiene las páginas de lista' icono-y-encabezamientos de columna de la palabra, los cuales
-se quedan arriba mientras él rollos. Cada fila es el lote   nombre
-con su medida y schema alfiler - la medida contada en qué los controles de lote, leídos de
-`BatchOut.modalities` con el lote él (12 imágenes, 12 escáners, o 12 ventajas para un lote
-que aguanta ambos) - su estado, uno metro sencillo de cuánto está hecho (o Reclutando
-n/m mientras un modelo pre-label él, o No empezado para un borrador), y las iniciales de quienquiera aguanta
-sus trabajos (un dashed círculo para un unassigned un). Bajo la última fila la columna hairlines corrido encima
-al pie de la celda, lista tan a escasa mesa de hojas más que página de espacio. La mesa está conducida del
- teclado: J/K o el movimiento de tonos de la flecha entre filas, Introduce abre uno, y `/` enfoca el
-filtro. Abriendo una fila abre la panel de detalle del lote - excepto la fila de un borrador, el cual abre su
-aprobación directamente, y la panel una vez  está aprobado (la panel de un borrador es todavía logrado de la carta de la
-fila, Trabajos y detalles, o su `?batch=` alocución) - como capa sobre la página, la excepción propia de la
-panel de lote a [`DESIGN.md`](../../DESIGN.md#detail-panels):  proviene el
-derecho sobre la página  scrim, como diálogo , una prensa anywhere exterior  lo pone fuera, y su
-borde izquierdo resizes él (el ancho es la persona  es, recordado). La panel es el lote   casa única:
-un lote no tiene ninguna página, y el viejo `/projects/:id/batches/:batchId` la alocución redirige aquí. Una
-barra a través de los controles superiores, en su inicio, el cercano (`≫`), anterior y luego (J/K anda los lotes
-sin cerrar él) y n de N; en su fin, cada acción en el lote. Debajo lo el lote lee
-Como página: su nombre como título grande, y sus haciendas un por fila, un icono y una label junto al valor (leído, no
-editado, así que no encienden encima cercar, excepto Estatal  Imágenes y paso próximos, los cuales son también controles), y Vacíos donde una hacienda no tiene ningún valor todavía. El estado es uno  de ellos - un chip estatal cuyo glyph dice la fase
-(el dashed red, la red, el pastel de marcaje, la flecha al dataset, el control) y cuya
-carta dice qué  significa, no una placa junto al nombre. Señalando en la fila Estatal o enfocando  trae en, junto al chip,
-el paso próximo del lote: el control de delantero propio de la barra por su nombre propio (Aprueba, el inicio que anota, Anota,
-lote Completo, Añade a dataset), el cual  pulsa, y nada mientras la barra withholds lo; Abierto el dataset ↗ una vez
-el lote es en él (`patterns/project/useForwardStep.ts`). Hecho es la mesa de lote  propio readout (`LabeledReadout`): 18 de 48 · 38%, la
-manera cada superficie dice progreso hecho - la mesa está Hecha columna  y el trabajo rema demasiado - con su red, y,
-señalado en, la misma carta que rupturas las imágenes por estado de anotación. Imágenes (Escáners o Ventajas, por la regla de la fila) dice 48 imágenes y es la manera a ellos: Abierto en
-las imágenes ↗ llega junto a él encima cerca o foco y abre la sección de Ventajas angostó al lote, `?batch=`. Qué
-llega encima cercar esperas 4px a la izquierda, entra en 200ms y hojas en 120ms, y es sencillamente allí sin un puntero
-(`patterns/project/SheetFacts.tsx`).
-Asignado dice quién aguanta los trabajos, y cuántos nadie hace. El resto - Reseña (aceptado, esperando, skipped), el schema
-versión, Clase (una corrección o no) y cuántos de sus imágenes son En dataset - es siempre el mismo
- cuatro, y espera detrás 4 más haciendas (Escondrijo 4 haciendas una vez abiertas), el cual abre en
-sitio, no puede ser tabbed a mientras plegado, y las estancias abren tan J/K anda los lotes. Un hairline,
-entonces sus trabajos, uno 44px fila cada cual sin marco y ninguna regla entre ellos: el número del
- trabajo, su estado como glyph (una red no empezada, un empaste de pastel por el barrio, el control una vez
-hecho), quién lo aguanta, qué lejos lo ha venido (`done/images`, leído por trabajo; señalado en,  abre la ruptura del
-trabajo por estado de anotación), cualesquier borradores para revisar, y donde las ventajas de fila - Abiertos al editor en aquel trabajo,
-o Vista una vez  está hecho, leído-único. La fila entera es la manera  en, y ↑/↓ andar las filas; un anfitrión
-Sin editor para enviar un trabajo a dice su estado en palabras en cambio. La panel abre con foco en
-el paso de delantero del lote, y la evasión lo cierra.  hay no footer.
-
-El fin de la barra superior lleva cada acción en el lote, cada cual un botón de icono del fantasma nombrado por su
-tooltip (`patterns/IconAction.tsx`) - exceptuar Anotar, el cual dice su nombre porque  es
-donde la mayoría de visitas a un lote de marcaje están yendo, y Correctos (abajo). Coche-la label viene primero, cuándo el lote declara
-`pre_label`; entonces el lifecycle controles, cada ofrecidos del lote  `allowed_actions` - nunca
-de su estatal leído aquí - y cada cual con su propio gating, negativas y resultado. Un withheld estancias
-de control, inutilizados, y su tooltip dice por qué. La panel tiene no footer: qué un control dice es una
-tostada (`SheetLine`, la casa `Toaster` en el inferior derecho). El resultado de una prensa y una
-negativa están criadas una vez por lote - keyed por su id y nombrado para él, desde la panel puede haber
-movido encima por el tiempo  está leído - con sus palabras y la manera encima (Abierto el dataset ↗), y sus palabras
-siguen el informe del control si  resuelve después de la prensa; unas estancias de negativa arriba dos veces tan mucho tiempo. Un
-estado duradero (Todo 48 imágenes en el dataset) dice nada en la panel, porque Estado, su Abierto
-el dataset ↗ y el En dataset la hacienda ya lodice. Tan palabras nunca apretón bajo un 32px
-plaza, la barra superior se queda uno 48px fila whichever el lote es abierto, y la página nunca movimientos para un
-mensaje (un dedo de label no es retroalimentación). Fuera de una panel unas estancias de línea en sitio, como fila. En el primer o último lote, la flecha que va manos discapacitadas su
-foco al otro, así que un teclado que anda los lotes mantiene su sitio. La interfaz dice añade a dataset para el
-kernel  `promote`.
-
-Primero, lo que fines o ramas el lote: Elimina lote, tranquilo como el resto y en el
-color destructivo sólo bajo el puntero o el foco, e inutilizado con su razón wherever el
-lote no declara `delete`, su confirmación que entrega el foco atrás a él cuándo rechazado
-con Evasión o Anular; y en un lote completado Correcto, un botón de fantasma que dice su nombre (su tooltip: Crea lote
-de corrección), cuya corrección nueva entonces abre en la panel. Un hairline les separa de lo que sigue,
-y está dibujado sólo dónde  separa algo. Entonces
-uno envía paso por estatal, como
-el lote les declara: Aprueba ( abre el aprobar diálogo, porque la aprobación clava el
-schema, corta los trabajos y tiene ninguna ruta atrás - y, cambio encima, empieza el lote también), el inicio que anota, Anota (sólo cuándo
-el lote ha exactamente un trabajo, directamente a él), Completo y, en un lote completado con
-imágenes todavía fuera del dataset, Añade a dataset. Todos son tranquilos - ningún control en la barra está
-llenado - y el paso de delantero es el  la panel abre encima: Anotar mientras  hay obra dejó,
-Completa una vez nada es excepcional. El lote declara `complete` sólo una vez cada marco está
-resuelto, así que mientras los marcos son todavía para hacer Completo es withheld y su tooltip les cuenta.
-
-Completo pide primero, y la respuesta aguanta la elección. Una prensa abre una confirmación pequeña -
-Completo este lote?, que cualquier trabajo abierto cierra con él y que un lote completado no puede ser
-reabierto - con uno cambia, Añadir el labeled imágenes al dataset, encima por default y manteniendo
-la última respuesta de la persona; su botón dice Completo cualquier cosa el cambio dice. Encima,  completa
-y añade en uno va; fuera,  completa y dice Nada es en el dataset todavía, y Añadir a
-dataset parece junto a él. Un lote completado completamente en el dataset tiene ningún paso de delantero: su
-Estado dice En dataset, con Abierto el dataset ↗ junto a él, en vez de ofrecer una prensa que
-sólo podría informar que nada movido - un curator tomando un de sus imágenes fuera pone Añade a
-dataset atrás, y que la prensa es cómo él está restaurado. Qué la panel  no  es marcos de sorteo:
- hay ninguna verja de marco, ningún bulk moviendo de marcos entre estados, ningún marco de sacar de un borrador
-y no thumbnail densidad aquí o anywhere en la aplicación - por-obra de marco pasa en el annotator.
-
-Nada en una fila parece encima cercar. Una carta - la columna única de controles - lleva todo
-la fila puede hacer: Trabajos y detalles, el paso de delantero, y Coche-label. La mesa es paged del
- footer cada mesa llena lleva (`DESIGN.md`, Paging una mesa): 1–8 de 8 lotes, filas por
-página de 10, y los cuatro pasos, siempre allí porque es también la mesa  cuenta. El paso de delantero es un puntero  etiquetado del lote  `allowed_actions` -
-Reseña y aprobar, Reseña e inicio, Reseña y añadir a dataset, Anotar - y abre la panel del
- lote (o, para Anotar en un lote de un trabajo, aquel trabajo), porque Aprueba, Inicio y Promover
-estancia en la panel con su gating y negativas.
-
-La excepción de la página a cambiar nada es lotes , los cuales tienen ninguna sección para obrar en.
-Coche-label - un modelo que recluta label en imágenes nadie ha labeled todavía - está ofrecido para el
-proyecto globalmente sobre la mesa, como la línea o el icono de la banda descrito
-[below](#auto-labeling-from-the-overview), y único donde algún lote declara `pre_label`. Un lote
-que lo declara también ofrece Coche-label en su carta de fila y su panel, el cual abre el mismo
-diálogo sobre aquel un lote, titulado para él. Añade imágenes y Anotar acabar la banda de lotes,
-después de las herramientas de la banda y un hairline (`patterns/project/BatchesActions.tsx`), en su 28px:
-Añade las imágenes es un `ghost` botón de icono nombrado por su tooltip, siempre encima oferta y nunca la cosa urgente; Anota
-es la página es una  control llenado, dibujado sólo mientras un lote es abierto para anotación. Un proyecto sin
- imágenes tiene ninguna banda, así que su invitación es Añadir las imágenes es el llenados uno.
-
-La carta de Clases es el último del cuatro, una cifra como el otros, y su distribución es
-su cercar carta: la cuenta de clase, y en la línea debajo lo la acción de la clase más grande y las
-anotaciones  añaden hasta (98% automovilísticos · 436 anotaciones, o Ninguna anotación todavía). Ningún mapa sienta
-en la celda. Señalando en sus cifras — después de a escasos intent retraso — o logrando su puerta del
-teclado abre un cercar carta con la distribución entera (`patterns/project/ClassDonut.tsx`): un
-donut de las cinco clases más grandes en sus colores propios y cada clase pasada les plegado a uno
-gris arc (+35 más), así que  se queda legible de tres clases a cuarenta; una leyenda que nombra cada
-parte con su acción; la cuenta de clase en el agujero, o la acción y nombre de la parte señalada en;
-y debajo lo cómo concentrado la obra es — 4 clases  de 10 marca 80% de anotaciones — o las cifras de la
-parte apuntada. El arcs sorteo de donde cada inicios, 260 ms en la facilidad fuerte-fuera; abierto
-del teclado la carta llega inmediatamente, y moción reducida debajo sólo se apaga. Un clic en las
-cifras todavía pasa por la puerta. Las acciones son de
-anotaciones sólo: una ventaja puede asomar varias clases, tan por-acciones de ventaja overlap y  no
-suma a una totalidad. Cuándo unas caídas de clase bajo el imbalance umbral, la carta lleva un aviso
-glyph cuya carta es el proyecto   imbalance nota ([`DESIGN.md`](../../DESIGN.md#warnings)); la puerta de la
-carta abre la sección de Clases, donde las vidas de leyenda llenas. El raíl debajo  aguanta la
-panel de Imágenes sólo. Él preestrenos las primeras imágenes del
-proyecto en una verja que llena lo que las clases dejan y los rollos pasados lo, el
-desvanecimiento de borde del corte; el marco y la medida de cada imagen son encima cercar, y cada cual, como la banda es Explora,
-abre la sección de Ventajas.  Hay ninguna panel de releases: el En dataset los puntos de placa de la celda en el
-Dataset  releases. Los
-componentes son dato -modelos de vista única en, callbacks fuera - y `screens/overviewView.ts` es donde
-el cable acaece aquellos modelos de vista .
- Hay ninguna carta de actividad: no por-el proyecto alimenta existe en el cable.
-
-### El dataset, sus releases, y cogiendo el dato fuera
-
-Una release es el único verdaderamente artefacto inmutable, y la pantalla refleja aquello: una
-release ofrece ningún editar y ningún eliminar, porque  hay no `ReleaseService.delete`
- - único un proyecto  propio cascade saca uno, y el manifestar blob sobrevive incluso
-aquello.
-
-La sección es una línea  de versiones, en dos columnas. La columna izquierda aguanta los hechos de la versión
-abierta en su región superior y, docked en su pie, Emisiones: la copia laborable — el
-tronco como  está — y debajo lo cada release, más nuevo primero. La muro de cuadros toma el
-resto, y la imagen seleccionada abre junto a él.  hay ningún tercer pane: los hechos de una versión sientan por encima de
-la lista que lo elige, así que la muro mantiene el ancho. Las releases son docked de modo que inaugurales uno
-nunca mueve la lista: los hechos difieren en cota de una versión al próximo, así que el rollo
-de hechos en su región propia y las releases mantienen una región de su propio — capped, interior de desplazamiento
-él, su sitio puesto por su cota propia — y la entrada sólo pulsaron estancias bajo el puntero
-(`screens/dataset/VersionNav.tsx`). Plegando el muelle entrega su cota a los hechos. La sección es llena-bleed y cabido a la ventana en `lg` y arriba, cada interior
-de desplazamiento de la columna él; abajo que ellos stack.
-
-Una versión lee como cuatro números sobre la página y un raíl de panel debajo les — la capa de la
-Visión general, así que el Dataset lee como cada otra pantalla de proyecto: celdas en hairlines, ninguna
-carta, un inset (`screens/dataset/VersionKpis.tsx`, `VersionFacts.tsx`; el patrón es
-[`DESIGN.md`](../../DESIGN.md#fact-sections-and-the-action-a-thing-is-opened-for)). Los números de la copia
-laborable son lo que la release próxima congelaría: sus Ventajas contra la release más nueva
-(Mismo como v0.4, +12 desde v0.4), cuánto es Labeled con un metro, sus Clases con las
-anotaciones y cuántos por ventaja, y las Emisiones tan lejos. Su raíl es sus clases  — la panel propia de la
-Visión general, leído del tronco: una barra de la acción de cada clase y una leyenda en qué una
-clase declarada nadie etiquetó está dibujado también, porque aquello es el vacío  una formación de persona en estas
-necesidades de ver. Bajo las clases una panel de Calidad plegada y entonces un plegado Cambia panel; los cambios aguanta el registro de afiliación del tronco, leído-único,
-más nuevo primero, en las releases' raíl: cada cambio es un punto pequeño  con dos líneas — el lote
- promovió, o cuántas ventajas salieron (3 ventajas sacadas) — y, más tranquilos, cuántos ventajas (+39
-ventajas) o cuál, la superficie que lo escribió y cuando. Cada release publicada en entre es su
-etiqueta como píldora en el mismo raíl (v1.5 · Publicado · 2d hace), así que el registro lee qué cambios fueron
-a qué release, y la píldora lo abre. Traslados uno tras otro por la misma superficie en el mismo
- pliegue de día a una entrada, una cita está dicha una vez por corrido de filas que acción él (el tiempo exacto
-encima cerca), y nada está pintado: una ventaja tomada fuera es una decisión, no un error. La banda dice cuántas entradas allí son. El registro es el kernel  propio y nunca editó;
-el actor es la superficie  que lo escribió (`rest`, `cli`, `mcp`), no una persona, y una operación
-esta build no sabe está asomado tan escrito. Sólo el más nuevo diez espectáculo de filas hasta que Espectáculo todo. Los números de una release son qué  congeló: Ventajas contra la release antes,
-Anotaciones, su Ruptura (las acciones y la semilla) y su Schema con el VisionSet aquello
-lo construyó. Su Prueba de controles del raíl — el control de integridad de esta sesión, No verificado, Verificando,
-Intacto, los problemas encontrados, con Verificar junto a él, y el manifestar hash con dos botones
-de icono, copia y descarga — entonces Calidad, y Exportación, abierto por default desde entonces  es lo que  una release está abierta
-Para, aguantando el modelo, la receta y el botón con el estado del trabajo como su respuesta abierta o
-plegó. Cada pliegues de panel, y plegados, su banda dice su respuesta; una panel que abre abajo en la
- columna a escasa es scrolled a ver una vez lo ha crecido.
-
-Ambos raíles llevan una panel de Calidad plegada: el [calidad report](quality.md), leído-único
-(`screens/dataset/Quality.tsx`). Plegado, su banda dice la respuesta del informe como chip — 2
-bloqueando, 3 avisos, Ningún problema encontró. Abierto,  lista los hallazgos bajo Bloqueadores,
-Avisos y Info: el mensaje de cada hallazgo, su remedio, cuántos cosas  es aproximadamente, y si
-unos residuos de guardia encima  —  Rechazó hasta que  está tratado, Rechazado a no ser que alguien consiente, o
-Informó sólo. Un hallazgo aproximadamente obra de lote o las label enlaza a la Visión general, donde los lotes están
-listados; uno sobre el schema o sus clases enlaza a Clases — un borrador  único, desde una
-release está congelada y nada allí puede ser fijado. Una ventaja No tiene ninguna alocución de su propio en
-la aplicación, así que ninguno enlaces de hallazgo a un. El informe de la copia laborable está leído con el resto de la
-copia laborable, porque  es metadata sólo; una release  re-lee cada blob, como verifica hace, así que
- espera para Control y dice No comprobado hasta entonces. Alcance de release sólo: el formato de qué un modelo
-perdería es los consentimiento y aviso propios de la panel de Exportación. La panel No concede ningún consentimiento y cambia
-nada; editorial y exportador mantener sus guardias propios y diálogos. El informe de una copia laborable que no
-podría ser leído está dicho con Probar otra vez; una release es, en rojo junto a Control, el cual pide otra vez.
-
-Qué vale saber y aguanta nada atrás es un aviso glyph junto a qué  es aproximadamente
-([`DESIGN.md`](../../DESIGN.md#warnings)): ventajas sin label y una clase nadie etiquetado en
-sus números, un schema un publica movería a en Emisiones, un formato que no puede llevar cada
-forma junto a Modelo, recetas que no podría ser leído junto a Receta, ventajas que ha dejado el
-dataset desde una release junto al título de su muro. Qué bloques — una negativa, un consentimiento, una descarga
-fallada — se queda una frase bajo su fila.
-
-Editorial pide consentimiento cuándo la obra abierta no ha sido revisada. Publica en la barra
-de proyecto abre un diálogo para la etiqueta y una ruptura opcional. Si un lote abierto aguanta obra salvada nadie ha
-acabado en ventajas el dataset controles, la negativa (`RELEASE_HAS_UNREVIEWED_WORK`) está contestado en
-el mismo diálogo:  dice cuántas ventajas en cuántos lotes abiertos, lista los lotes los nombres
-de negativa, y ofrece uno tick, Publica en todo caso, congelando que obra como  está. El botón lee
-Publica en todo caso y se queda inutilizado hasta el tick está hecho; sólo entonces es la petición envió otra vez
-con `allow_unreviewed: true`. El consentimiento está pasado por aquella petición y nunca recordado, y no
-otra negativa ofrece uno. `RELEASE_HAS_DELETED_LABELS`, un miembro cuyas label un lote abierto
-eliminó, ofrece no tick:  lee como una frase de negativa normal en el diálogo.
-
-Los estados son chips  (`patterns/StateChip.tsx`, [`DESIGN.md`](../../DESIGN.md#states)): un
-tinted tierra, un glyph aquello llena como la cosa se acerca hecha — lucide  dashed red, un pastel en
-barrios, un control, una marca — y la palabra; qué  significa allende la palabra es una carta  encima cercar o foco.
-
-La historia es un raíl  de versiones, más nuevos en la copa: la etiqueta de cada versión sienta en el raíl como
-píldora (v1.2; la copia laborable es es un dashed Ahora), el raíl que corre detrás lo, y la píldora de la versión
-abierta llena con la tinta. Junto a él, uno tacha cada cual: un chip estatal
-único donde uno es pertinente — la copia laborable es (Cambiado desde v0.4, Mismo como v0.4, Nunca
-publicado) y una release que falló su control (control Fallado) — el cambio que asuntos la mayoría de
-con cuántos más (Schema v3 → v4 +2 más), la ruptura de la release como barra pequeña de sus tres
-acciones (un dashed pista para ninguno), y su día; mientras  es abierto, la línea dice la medida de la versión
-en cambio. Un schema o movimiento partido outranks una cuenta, porque
- cambia lo que unos trenes de modelo encima; una release que cambió nada no dice Ningún cambio. El segmento
-a la copia laborable es dashed: nada por encima de la release más nueva está congelado.
-
-La versión abierta es una superficie blanda  detrás de sus palabras sólo — nunca sobre el raíl, el cual mantiene su
-columna propia así que las carreras de conector unbroken — y desdobla en sitio bajo su línea: las cuentas  obtuvo o perdido, el schema
- movió, su control cuándo uno corrió esta sesión (Intacto, o Algunos archiva ya no partido), y su
-ruptura en tres incluso columnas (Tren 60% · 35) con
-qué  era cuándo lo movido (Era 80/10/10) y su semilla. El informe de ruptura de la release abierta da acciones y cuentas; una acción pedida está añadida dónde él difiere (70% pedido), y estands sólo, marcados pedidos, sin uno. Cada cual
-lleva un info glyph cuya carta dice él en una línea (cambio Neto desde v1.2: Añadido minus
-sacó.). Los detalles sientan fuera del botón de la línea, así que su glyphs es parones de su propios,
-y una entrada plegada es es inerte. La historia nunca empieza una verificación:  lee el mismo
-encima-la demanda comprueba los hechos de la release corridos.
-
-El color es el mapeo de estado  y nada más. El raíl, los nodos y cada cambio son neutros
-— una cuenta que remontó no es un éxito y uno aquello bajó no es un error — y los pliegues de
-una ruptura son uno neutro en tres fuerzas, porque un pliegue es una clase , no un estado. Las diferencias
-son netas — una release lleva cuentas, no una afiliación un cliente puede comparar — tan +28 ventajas
-es cuánto más grandes la versión es que el antes, nunca una lista del cual ventajas o los
-lotes  provinieron. La copia laborable nota no schema o ruptura, porque  ha clavado tampoco
-todavía; su ruptura está escogida cuándo él está publicado.
-
-La muro de una release es sus imágenes que sigue en el dataset — el listado es el
-tronco  es, angostado por `release_id` — y la jefa dice que cuántos han dejado desde entonces cuándo las
-cuentas difieren. En la copia laborable un punto marca una imagen la release más nueva no tiene.
-
-Publica es en la barra de proyecto; la exportación es en la columna. La acción de delantero de la copia laborable es
-Publicar (con su icono, nombrado Publica release para assistive tecnología), la barra es una  control llenado. Una release es es su sección de Exportación, con el
-resto de sus hechos, así que la barra dibuja nada para una release. La forma de la exportación (`ExportForm`, un
-render prop) envuelve los hechos de la release sólo: una Exportación plegada mantiene su ente — y su trabajo —
-montaron, y abriendo otra versión nunca re-montes la columna o la muro. `DatasetScreen` Todavía toma
-`tab`/`onTabChange` como cada otra pantalla, así que ningún anfitrión tiene que cambio; cada nombre abre la
-copia laborable, y `analytics` gira su muro al Analytics vista.
-
-Analytics Mide la versión abierta junto a las ocurrencias detrás de cada número
-(`screens/dataset/analytics/`). El cambio es [navegación.md](ui/navigation.md#inside-a-project) Es;
-la vista está descrita en [Dataset analytics](analytics.md#the-browser-view).
-
-Una receta está escogida, escrito y editado dónde  está utilizado: en la exportación de una release. Una receta
-es un recurso de proyecto nombrado  — ningún estado, ningún `allowed_actions`, cada escribir incondicional
-(`docs/content/preprocessing.md`) — y  existe para una exportación, así que no es dejado de lado junto a
-las versiones. La receta de la sección de Exportación es un seleccionar: Ninguna receta primero, entonces las recetas del
- proyecto por nombrar — qué uno , el modelo sus pistas provinieron y la exportación que último corrió
- es su carta  junto a la opción destacada. El "+" junto a la label del campo escribe un nuevo un.
-Una vez una receta está escogida, qué    es una línea  bajo el seleccionar, con Editar receta y
-Eliminar detrás del "⋯" en su fin (`screens/dataset/RecipeChoice.tsx`).
-Escritura y editando abre la receta en un modal sobre la página
-(`screens/dataset/recipe/RecipeDialog.tsx`); una receta salvó  hay el las carreras de exportación,
-y un eliminados uno cae atrás a Ninguna receta. Evasión, el botón cercano o una prensa exterior lo
-cierra, y el encierro pide el modal si su borrador aguanta unsaved
-obra (`RecipeEditorHandle`, pedido en aquel momento, nunca mirrored a la página) y, cuándo él
-, pide Discard cambios a yolo-640? Primero — Mantiene editar deja todo tan  era.
-
-El editor de receta utiliza una página. El encabezamiento lee receta Nueva o Editar receta, con
-Nombre y Modelo abajo lo. Los encuadres editables y el preestreno sientan lado por lado. Bajo un ancho
-modal de 40 rem, los movimientos de preestreno bajo los encuadres y ambos rollo junto. En el diseño
-más ancho los encuadres pane rollos independientemente, manteniendo la barra inferior visible. El modal nunca
-es más ancho que la ventana menos 2 rem; nada en él acaba pasado su borde derecho, ninguna opción de un
-toggle el grupo es más estrecho que su label, y el augmentation los cambios acaban encima un borde. jsdom
-No puede medir que, tan `frontend/app/e2e/dataset.spec.ts` hace, en Cromo en 1440 y 390 px.
-
-Las ofertas de barra inferiores Anulan y cualesquiera Crean receta o Salvar cambios. El salvar la acción
-acaece disponible cuándo los cambios de borrador y cumple validación. Introduce en un campo entrega el
-borrador. Evasión, el botón cercano, Anula, y una prensa fuera del uso modal el mismo flujo
-cercano y pedir antes de discarding unsaved edita.
-
-El primer problema abajo la página aguanta el salvar.  Está dicho una vez, junto a los botones — dos
-líneas como máximo, en los botones' cota, así que un problema nunca mueve la barra — en el color
-destructivo (el ancho es un número entero  de 32 a 8192.); El campo  es aproximadamente es `aria-invalid`
-y puntos en él (`aria-describedby`). El nombre viene primero, entonces la medida, entonces el
-augmentation  bounds. Qué el último salvar estuvo rechazado para está dicho en el mismo sitio, hasta los
-cambios de borrador. Para una receta una exportación corrió, la tira tiene un Utilizado por tachar — El v0.5 YOLO11
-exportación y 2 más temprano — leído de su `used_by`, con el objetivo es cataloga label o, para una
-exportación que nombró un formato, el formato. La forma de exportación lee las recetas otra vez cuándo una exportación
-a través de una tiene éxito, así que la línea es corriente  por el tiempo la receta está reabierta. El partido es
-por nombre, así que la línea sigue el caveats
-[preprocessing.md](preprocessing.md#which-exports-ran-a-recipe) Estados.
-
-Cada control que no aplica estancias donde  es, dimmed e inutilizado en el control
-él — la medida bajo Original, las variantes con nada cambiaron encima — así que ningún navegador toma
-un keystroke a él.
-
-El nombre es un mono campo que dice Sugerido dentro lo mientras el nombre está sugerido de las
-elecciones (`yolo11-640-aug2`), hasta que alguien escribe. El modelo es la sección de Exportación  está agrupado picker
-(`patterns/ExportTargetSelect.tsx`) en su `compact` forma — una línea, el nombre del modelo sólo —
-opcional, con Cualquier modelo como la primera opción de la lista, el cual lo aclara. En aquella forma las opciones de
-la lista son los nombres sólo demasiado: qué un modelo toma, y el formato  escribe, es una carta junto a
-la opción el puntero o los puntos destacados de teclado. La primera carta espera 400 ms y el próximo
-unos siguen el punto destacado inmediatamente y sin moción, la manera tooltips , así que escaneando la lista
-no es un flicker de cartas; un lector de pantalla oye las tareas con la opción, y uno Huye
-cierra la lista, carta y todo. Qué el modelo escogido toma y cómo  entrena — clasifica ·
-detectar · segmento, entonces Letterboxes a 640 en su propio. Cuándo `trainer_resizes` está puesto, más
-Trenes con letterbox en 640., o el formato  escribe — es detrás de un info glyph junto a la
-label de Modelo; el título de la carta es las tareas, no el nombre, porque el seleccionar ya asoma
-el nombre. Unos inicios de receta nuevos del modelo el proyecto último exportado una receta con, cuándo
- hay uno. Escogiendo un modelo preselects la medida de sus pistas — `recommended_strategy` como el aptos
-y `recommended_size` en el ancho y cota. Las pistas están leídas del cable; nada en el
-navegador computa una medida. Cambiando el modelo reescribe la sugerencia sólo para campos nadie ha
-escrito en, así que una medida escogida a propósito sobrevive un cambio de modelo (`recipeDraft.ts`,
-`touched`).
-
-Los controles. Resize (Cada imagen, cada pliegue) es el apto como cinco cartas que dibujar qué
-ellos  (`FitArt`, `art.tsx`) — una fotografía ancha que cumple el marco de la medida abajo, encogido
-con el resto empolló tan acolchando para Letterbox, doblado para llenar él para Tramo, pasado crecido el marco
-para Llenar, dibujado bien pasado él en cada lado en su medida propia para Cosecha, unframed para Original.
- Son un toggle radios — de grupo, tonos de flecha entre ellos — cinco a una fila, o tres dónde la
-columna es estrecha. Qué la acceso escogida  es detrás del info glyph junto a Apto y es la descripción del
-grupo para un lector de pantalla; el dos cropping cabe' las líneas dicen que las label cortadas
-mayoritariamente fuera está caído. Debajo lo, el ancho y cota como campos numéricos en píxeles y las
-medidas comunes (320 a 1280) como segundo toggle grupo. El tampón no es pedido: un letterbox o una cosecha
-mantiene el gris la receta tiene (114 para un nuevo un). Aumenta (entrenando imágenes sólo) es uno rema
-por operación el servidor es catalogar listas (`GET /augmentation-operations`, leídos una vez una sesión),
-en su orden — hoy Dedo, Brillo (brillo y contraste) y Rotate (turnos de barrio) —
-cada cual su lucide icono, su nombre, un info glyph y su cambio en el fin de la fila, así que qué es encima
-lee abajo un borde. El cliente mantiene palabras únicas por op (`recipe/words.ts`); qué el op hace a
-las label y su familia son el catalogar es, y un op el cliente no tiene ninguna palabra para quieto coge una
-fila, bajo su propio id, con un icono por su familiar y un info carta sin un dibujo. Qué un paso
- está dicho una vez, en su info carta (`ArtTip`):  lo dibuja — resultado → original, brillo como
-uno más oscuro y uno resultado más ligero tan lejos aparte como sus títulos — de cantidad él con la respuesta
-(los espejos dejaron a derechos), dice el resto en una línea y, debajo lo, el familiar y la versión
-registrada; un lector de pantalla oye las mismas palabras como la descripción del cambio. Los parámetros de un paso
-están dibujados de qué su versión registrada declara y abrir dentro de su fila mientras el cambio es
-encima (por cota, 220 ms, facilidad fuerte-fuera, y cerrado atrás): un slider para un número acotado en ambos
-lados, su abiertos más bajos atados uno da un paso en, con su valor en un chip en el fin de la fila (la cantidad del
- brillo lee ±5 a ±50 %); un campo numérico para un número que no es; un cambio para una bandera. Un
-parámetro la operación nunca lee (`inert`, como el dedo es y Rotate  la cantidad es) no es dibujado.
-Un paso mantiene la versión y params  estuvo almacenado con, así que una receta abierta y salvado sin un
-editar envía atrás qué  era. Con una release y un modelo, una operación el resolver residuos
-allí estancias en la página, dimmed, con el resolver  razón debajo él — uno frase sencilla por
-código de razón, nombrando la geometría y las clases  es aproximadamente (tres, entonces +N más), y el
-resolver  frase propia para un código el cliente no tiene ninguna palabra para — y su cambio inutilizado
-mientras fuera (uno ya encima todavía puede ser cambiado fuera); una afección el resolver adosa es un
-aviso glyph junto al nombre. El estado nunca es pinta sólo: la razón es texto  en la fila,
-y la descripción del cambio lo lleva (o la afección), así que un lector de pantalla oye por qué con
-el cambio. Un cambio discapacitado deja el orden de tabulador, así que los pases de teclado encima lo. Los veredictos son el servidor  es
-(`POST /releases/{id}/recipe-assessment`, uno pide con cada operación encima para las filas que es fuera,
-y el borrador  propio para las filas que es encima), pidió otra vez cuándo los cambios de modelo; el cliente
-juzga ninguno. El modelo es la receta   propio, más el la exportación ha escogido. Último, las variantes por entrenar
-imagen, una elección de uno a ocho, con un info glyph cuya carta dibuja las tres rupturas, la
-formación un  stack creciendo por una carta por variante, y dice las variantes están escritas para la
-formación parte sólo. Cambiando el primer augmentation en conjuntos una variante y cambiando el
-último fuera lo aclara, los cuales son el spec  propios dos cruz-reglas de campo; cada otro atado del
-ente de petición está dicho junto al salvar y lo aguanta. Aquellos son el ente   forma, no un kernel regla
-el cliente es mirroring: el servidor todavía contesta 422 a un ente la forma no construyó.
-
-Un preset y un saldo. Por encima de la acceso, Inicio de un preset es un seleccionar sobre el servidor
-preset catalogar (`GET /recipe-presets`, leído una vez una sesión; ausente hasta que  carga, y un falló
-leído cuesta nada más): cada opción es el preset  título, qué  hace y las tareas  adapta.
-Nada aplica hasta que uno está escogido; escogiendo un reemplaza el borrador  augmentations y variantes
-con el preset es y mantiene el nombre, el modelo, el resize y el saldo, y la línea bajo
-el seleccionar entonces dice el borrador empezado de él y es la persona es para editar y salvar. Bajo el
-augmentations, Saldo (entrenando imágenes sólo) es un toggle grupo, Fuera por default - equilibrando nunca
-es automático - entonces Uniforme y objetivos de Clase. Objetivos de clase lista las clases de la
-release  schema versión (más el proyecto  más nuevo), cada cual con un objetivo numérico donde un campo
-de espacio no nombra ningún objetivo, y cualquier póliza toma un Max opcional variantes. Una regla el ente
-de petición rompería - equilibrando sin un augmentation, ningún objetivo de clase, un número abajo 1 - está dicho
-junto al salvar y lo aguanta (`recipeDraft.ts`), y una receta almacenada con un saldo lee atrás
-a los mismos campos.
-
-Qué  hacen. El derecho pane es un preestreno y, cuándo el diálogo estuvo abierto de la exportación de
-una release, las cuentas para aquella release. El preestreno es el servidor   propio render
-(`POST /projects/{id}/preprocessing-preview`) de primera imagen de formación de la release a través del
-borrador, pidió una vez el borrador ha sido todavía para 300 ms, con Original y Variante 1…n para
-escoger entre mientras las variantes son encima, y Imagen 1…4 cuándo la release tiene más de uno entrenando
-imagen. Cada imagen y la variante es uno de las semillas propias de la exportación: Como exportó variante de espectáculos `k` de
-aquella imagen exactamente como la exportación lo dibuja, con su sampled valores por paso, las label un paso corta
-fuera, cortado abajo o escondido, y un muted tono (`recipe … · image … · variant k`) que partidos el plan
-los récords de informe de la exportación. La fuerza llena asoma cada paso en su fuerza declarada y dice
- es una ilustración  ninguna exportación escribe. Un cuadro encogió al tapónde512 píxeles dice la medida  está
-asomado en y la medida la exportación escribe, y un borrador la exportación del modelo escogido rechazaría dice
-tan junto al cuadro.  Es opcional: sin release, una release sin una
-ruptura, un borrador que no puede ser enviado todavía, o un render el servidor rechazó, el pane dibuja el apto
-en cambio — la opción bajo el puntero o foco antes de que  está escogido — en una fase cuyo caption
-es lo que la acceso dibujada , dice una negativa tranquilamente en muted prosa, y el salvar nunca es aguantado por
-él. El cuadro es una ventaja  del proyecto a través de la receta sólo; las cuentas son la exportación ,
-después de su formato angosta qué  lleva. Las cuentas — Para v1.0 · YOLO11 — es la evaluación de receta del
- servidor del borrador resuelto para aquel modelo (`POST /releases/{id}/recipe-assessment`):
-entrenando imágenes, las variantes añadieron, validación y probar dicho para ser sin cambios, las imágenes
-escritas, y las label un cropping resize gotas o clips cuándo  hace. Una release sin una ruptura
-da una cuenta, dicho como tal; un borrador una exportación rechazaría dice que negativa en prosa en vez de
- cuentas. Sin modelo, aquí o en la exportación, el pane pide uno más que adivinar lo que un
-formato escribe. Para un borrador de equilibrar las cuentas están seguidas por qué los planes de saldo - N variantes
-para M imágenes de tren y una mesa de las label de formación de cada clase antes de que y después de que, con su
-objetivo - si o no la exportación rechazaría; una clase con un objetivo y ninguna label de formación dice
-Ninguna label de tren para copiar, y uno el plan deja corto dice abajo objetivo. Una clase puede ascender
-sin un objetivo, porque una variante copia cada label en su imagen. Abierto sin una release, el pane espectáculos sólo el dibujo. La receta se queda el
-proyecto es cualquier manera .
-
-El ahorro es un crear para una receta nueva y un entero-reemplazar `PUT` en el nombre almacenado para uno aquello
-existe; `PREPROCESSING_RECIPE_NAME_TAKEN` y cada otra negativa render a través del
-vocabulario junto al salvar. El éxito es una vista  de su propio — yolo-640 está a punto, o Cambios a yolo-640 está salvado,
-con qué la receta hace — con Hecho y Mantener editando. Elimina pide primero — la receta
-sólo va, y una exportación ya corrida mantiene su copia propia; una negativa como
-`PREPROCESSING_RECIPE_NOT_FOUND` es prosa en el diálogo. La exportación envía el nombre escogido como
-`recipe=`, y nada para Ninguna receta; unas recetas leyeron que fallados está dicho, y las carreras
-de exportación sin uno. El dos 409s una exportación puede contestar —
-`AUGMENTATION_REQUIRES_SPLIT`, `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY` — es negativas, nunca
-consentimientos: prosa con el remedio, y ningún checkbox.
-
-El tronco es una verja  de cuadros, mirados en uno a la vez. Cada ventaja promovida es un
-azulejo  — el cuadro, con cuántas label  lleva y su número de marco sobre su pie, ambos
-leído del listado él — cuarenta y ocho a una página, en orden de ascenso. La verja es un listbox,
-como la capa de Imágenes es: una prensa selecciona un azulejo, las flechas mueven la selección por azulejo y por
-fila (girando la página en su borde), Introduce pone la imagen en foco y pasos de Evasión atrás. En un
-botón en el detalle, Introduce pulsa que botón. La
-imagen seleccionada abre junto a la muro en el detalle propio de la sección de Ventajas
-(`screens/images/ImageDetail.tsx`) — igual bien, encabezamiento, flechas y modo de foco, así que un
-cuadro lee igual wherever  está abierto — con qué sólo un miembro tiene entrar a través de
-sus dos inicio (`screens/dataset/Member.tsx`): sus label dibujadas sobre el cuadro en el
-annotator  colores y formas propios, exactamente en el marco del cuadro, con Escondrijo y Espectáculo;
-y bajo los hechos propios del cuadro, qué es encima él contó por clase, su provenance — quién hizo
-las label y qué modelos — y las releases que lo aguanta. Las label están leídas a través del
-dataset (`GET /datasets/{id}/assets/{asset_id}/annotations`) y no a través de un trabajo, porque un
-miembro de tronco no lleva ningún trabajo id y una label outlives la obra que lo produjo.  Es un espectador :
-el escribe  ofrece es el traslado — en la copia laborable sólo, desde una release aguanta qué
- congeló — a través de una confirmación, porque corrigiendo una label es un lote de corrección   trabajo.
-
-La verificación es encima demanda. `verify` re-Lee y re-hashes cada blob el
-manifestar nombres - `BlobStore.exists` es `is_file()` en una ruta nombrada por el hash y
-prueba nada - tan no es algo para correr porque una lista rendered. Un roto
-manifiesta está informado en su propio: las parones de servicio con `checked: 0`, así que cada otro
-número sería sobre un documento que no es el su hash nombres.
-
-Una release el activo schema ya no describe está rechazado con sus clases. Editorial
-revalida cada anotación de tronco contra el activo schema, y el 409
-`RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA` lleva el por-cuentas de clase en `detail.blockers` — el mismo
- `ClassCount` forma el schema el diálogo huérfano del editor lee. El publicar diálogo renders
-les debajo la frase, una línea por clase, y dice qué para hacer: correcto aquellos etiqueta en un
-lote nuevo, sacar los marcos, o publicar una versión que describe las clases otra vez.
-
-Las fracciones de la ruptura están comparadas el kernel  manera. `0.7 + 0.15 + 0.15` No es
-`1.0` en punto flotante binario, y el kernel usos `math.isclose(abs_tol=1e-9)`; un
-control más estricto en el navegador rechazaría una receta el API acepta.
-
-`allow_lossy` Es la tercera palabra de puerta, y esto es donde  vive. `confirm=`
-Los guardias que destruyen dato, `allow_destructive=` los guardias que angostan un contrato, y esto
-un guardias emitting una copia incompleta de algo aquello se queda intacto. El
-kernel nunca coge el tres junto y tampoco hace el UI: tres diálogos,
-tres cuestiones.
-
-Una exportación está dirigida a un modelo de objetivo, nunca a un formato. El primer control de la sección
-es Modelo: el catalogar `GET /export-targets` respuestas, agrupados bajo Ultralytics YOLO,
-Comunitarios YOLO y Otros formatos, las opciones nombra sólo en la medida de control de la aplicación, y
-lo que cada modelo toma — las tareas  acepta o, para un formato sin vocabulario de tarea, las
-geometrías  lleva — una carta junto al destacó. La elección está enviada como `target=`; el formato  resuelve a es el servidor es para
-salir. Un familiar la build tiene no encabezar
-para tierras bajo Otros formatos más que fuera de la lista.
-
-`GET /releases/{id}/export-compatibility` Contestaría la cuestión disipada antes de que cualquier cosa
-está intentada; el diálogo no lo llama. El consentimiento aquí es intento-shaped: el intento → leído
-`LOSSY_EXPORT_NOT_CONSENTED` de los 409 → piden → retry con la bandera. El 409 lleva el
-informe de compatibilidad como `detail.compatibility`, juzgado para el objetivo escogido, y la
-pancarta de consentimiento lo lee dos veces encima: uno sentencia nombrar el objetivo, qué  acepta y
-cuánto de esta release  caería o degradar — YOLOv10 acepta cajas sólo — 1,204
-polígonos serían caídos. — Seguido por las ventajas dejaron fuera de enteros, el cual ninguno cuentas de
-fila de la clase: uno sentencia por modalidad el formato no puede escribir (`dropped_modalities`) y uno
-para el untagged (`untagged_assets`) — 12 ventajas no llevan ninguna etiqueta y quedaría fuera.
-La cuestión toma foco y rollos a vista. Las clases perdieron seguir el
-botón, pasado plegado tres filas o con augmentations. `FormatOut.lossy`, leído a través del formato del objetivo, hace
-la cuestión previsible por adelantado, porque lossiness está declarado por el formato — un
-bbox-el formato único pierde un polígono si o no hoy  dataset controles un.
-
-### Descargas, y el cuarto caso de uno encontrando
-
-`<a href download>` Envía no `Authorization` encabezamiento, exactamente tan `<img src>`  no.
-Así que un archivo de exportación y un manifestar es fetched a través del cliente escrito y salvado
-con `saveBlob`: un objeto URL, una ancla, `a.click()`, y un revocar en el próximo
-tick. `a.click()` Más que un synthesised caso - un `MouseEvent` construyó en el guión no
-es activación de usuario, y un navegador puede rechazar la descarga francamente.
+Una pantalla es un componente en `@visionset/ui-core` y una ruta en `@visionset/app`. Recibe la
+**navegación como un callback**, nunca un router: una pantalla que llamara a `useNavigate` solo
+funcionaría dentro de un árbol de `react-router`, una dependencia que la futura interfaz empresarial
+no tiene por qué compartir.
+
+Las claves de consulta son jerárquicas (`["projects"]` → `["projects", id]` →
+`["projects", id, "schema"]`) porque TanStack Query compara un **prefijo**. Así, invalidar
+`["projects", id]` tras un cambio de nombre actualiza el proyecto, su esquema y su lista de
+versiones, y la mutación nunca tiene que enumerar lo que afectó.
+
+### Home, la única pantalla que compone el servidor
+
+**La aplicación independiente no la monta.** Se eliminó la ruta Home: `/` redirige a la lista de proyectos, y la barra lateral no tiene entrada Home. `HomeScreen` y `GET /home` aún existen (una pantalla reutilizable de `ui-core` y su lectura de API), y lo que sigue los describe para un anfitrión que la monte.
+
+`/` era el panel del workspace. Redirigió a la lista de proyectos hasta que hubo cifras que valía la
+pena mostrar, y lo que la hace una página y no una segunda lista es que responde otra pregunta: una
+lista dice qué existe, esta dice qué está esperando y por dónde seguir, lo cual abarca todos los
+proyectos, así que ninguna pantalla acotada a un proyecto puede responderlo.
+
+**Una consulta, `useHome`, sobre un endpoint.** `GET /home` devuelve toda la página en una respuesta:
+totales, el lote para retomar, lo que requiere atención, una lista corta de proyectos recientes y un
+registro de actividad derivado. Se compone en el servidor porque la alternativa es una solicitud por
+proyecto y por pregunta, con el navegador uniendo los resultados, lo cual es más lento y se dibuja
+por partes a medida que llegan.
+
+El resumen es una **proyección de solo lectura**. No declara `allowed_actions` y ninguna mutación lo
+toma como entrada; cada fila enlaza directamente a un recurso cuya propia forma en la respuesta HTTP
+dice qué se puede hacer con él. Una segunda copia de esas declaraciones aquí sería la tabla
+replicada a mano que el contrato de capacidades prohíbe, una capa más arriba.
+
+**El destino para retomar declara su propio tipo, y la pantalla lo muestra en vez de deducirlo.**
+`annotate` significa que `next_asset_id` es un fotograma que nadie ha juzgado (sin etiquetas o solo
+con una conjetura sin revisar de un modelo; en ambos casos, un fotograma en el que el editor de
+anotaciones puede escribir), `review` significa que es uno que espera a un revisor, y `open`
+significa que el lote está resuelto por completo y no hay ningún fotograma. La etiqueta de la
+tarjeta lo sigue (*Continue annotating*, *Review annotations*, *Open batch*) y también su destino:
+las dos primeras abren el editor, la tercera el panel del lote en el Overview. Los dos casos del
+editor son la misma ruta porque un fotograma `review_pending` se abre en solo lectura con las
+acciones de revisión, que es la postura que ya toma
+[la sección del editor de anotaciones más abajo](#review-is-a-flow-not-an-api-only-edge).
+
+El orden entre los tres se resuelve en el servidor. Es un juicio sobre qué debería hacer alguien a
+continuación y no un hecho que el resto de la respuesta repita, así que un cliente que lo derivara
+de nuevo mantendría una segunda copia de una regla que puede desviarse: la forma de defecto que el
+contrato de capacidades existe para evitar. Los lotes se ordenan por la última vez que alguien
+trabajó en ellos; los que nadie ha trabajado desde que eso se empezó a registrar van al final y se
+ordenan entre sí por progreso. Ese segundo grupo incluye todos los lotes de un workspace creado
+antes de que existiera la marca de tiempo, ya que se agregó sin rellenar los datos previos.
+
+**La lista de atención nombra a quién se está esperando.** Un lote con fotogramas pendientes de
+revisión espera a un revisor; un lote con fotogramas que un modelo etiquetó y nadie ha leído espera
+a un anotador, y su fila lo dice en vez de leerse como la primera:
+*48 model-labeled frames waiting on an annotator*. Ambas filas abren el panel del lote en el
+Overview, donde están sus tareas y cada una se abre en el editor
+([más abajo](#reviewing-a-pre-labeled-batch)); un lote con ambos tipos recibe las dos filas.
+
+Algo de la página sigue siendo consecuencia del formato de almacenamiento y no una elección, y se
+declara en el endpoint además de aquí: la entrada `ingest` del registro de actividad es el
+`Asset.ingested_at` más reciente de un proyecto y no el fin de una ejecución, porque una tarea de
+ingesta no registra ninguna hora.
+
+Un workspace sin proyectos devuelve ceros, nulos y listas vacías. Ese es el estado de primera
+ejecución, y `totals.projects` es cómo la pantalla lo reconoce: no una bandera, que sería una
+segunda forma de decir un hecho que la respuesta ya contiene.
+
+### Las listas del workspace: tablas a sangre
+
+La lista de proyectos y la página Models comparten una composición (`patterns/ListPage.tsx`),
+dispuesta en un panel sin relleno ni límite de ancho (`ListPane`), así que la tabla es la página:
+
+1. **Una banda de encabezado**, de 48px: el icono y el nombre de la página, nada más.
+2. **Una banda de herramientas** bajo una línea fina: cómo se está mirando la lista (búsqueda,
+   filtros, el orden en que está, como iconos discretos a la derecha; `DESIGN.md`, *Band tools*) y,
+   al final, tras una línea fina, la única acción rellena de la página, **New** con un signo más
+   (llamada *New project*, *New model*). Está ahí incluso antes de que haya algo que filtrar, ya que
+   es como se crea el primero.
+3. **La cuadrícula**, de borde a borde, sin tarjeta alrededor: líneas finas entre columnas además de
+   filas, cada columna nombrada en su encabezado con un icono y una palabra, celdas de encabezado de
+   36px sobre un relleno tenue y filas de 44px.
+
+Una lista se **pagina**, 25 filas por página (`DESIGN.md`, *Paging a table*): bajo la cuadrícula, un
+pie dice qué filas están en pantalla (*26-50 of 312 projects*,
+*1-2 of 2 models · filtered from 4* mientras una búsqueda o un filtro las reduce) y lleva las filas
+por página y los pasos. El área de la cuadrícula se desplaza; el pie queda debajo. Una búsqueda, un
+filtro o un nuevo orden vuelven a empezar en la primera página.
+
+Nada se dice dos veces. Cuántas filas hay, y de cuántas, le toca al pie. Lo que suman las filas (sus
+imágenes, cuántas están listas, cuántas esperan revisión, sobre todas las filas que deja la búsqueda
+y no solo las de la página en pantalla) se dice en la mitad izquierda de la barra de estado
+(`PageStatus`). Sin conteo junto al título, sin línea de totales al pie. El botón del encabezado es
+la única forma de crear de la página: no hay una segunda fila "New ..." bajo la última, y el mensaje
+de una lista vacía nombra ese botón en vez de repetirlo.
+
+El texto del encabezado, el primer control de la barra de herramientas y la primera columna empiezan
+todos en el margen interior del panel, el de la barra de estado, así que la página tiene un solo
+borde izquierdo.
+
+### La lista de proyectos, un libro mayor
+
+`/projects` es esa tabla, una fila de 44px por proyecto: el proyecto (miniatura de portada, su
+nombre con la línea fina de un enlace debajo y una flecha que aparece al apuntar la fila, y una
+línea truncada de descripción al lado), **Assets**, **Annotated**, **Classes**, **Status**,
+**Release** (el tag de la última release, con su conteo de activos y fecha en el tooltip; un guion
+si no hay ninguna, pues la columna Status ya dice *Not released*) y **Activity**.
+
+**Annotated dice el trabajo que queda, no el ya realizado**: *248 to annotate* junto a un anillo de 14px
+para el vistazo, *All annotated* con una marca cuando no queda nada, y un guion para un proyecto sin
+imágenes (su Status ya lo dice). Lo que queda es lo que le queda a una persona: la cifra mayor entre
+las imágenes sin anotación y los fotogramas de lotes activos que un anotador aún debe hacer, así que
+un proyecto con preetiquetas de modelo que nadie ha leído nunca dice *All annotated* junto a un
+Status de *Annotating*. El anillo es la proporción de las imágenes, se mantiene abierto mientras
+quede algo y es visible en cuanto haya algo hecho; el conteo usa cifras tabulares y el anillo un
+tamaño fijo, así que nada de la fila se mueve cuando cambia un número. La columna Status no dice
+"left" por su cuenta: la columna de al lado lo hace.
+
+**Las columnas vienen en dos anchos.** Una columna con una cifra corta (Images, Classes, Release,
+Activity) mide 112px; una con unas pocas palabras (Annotated, Status) mide 176px; la columna del
+proyecto toma el resto. Columnas iguales se leen como un ritmo, y una a unos píxeles de su vecina se
+lee como un error. Images, Annotated, Classes, Activity y el nombre se ordenan, desde sus
+encabezados o desde el icono **Sort** de la barra de herramientas, cuyo tooltip dice el orden en que
+está la lista y cuyo menú lo cambia (una clave y luego ascendente o descendente); Activity, lo más
+reciente primero, es el valor predeterminado, el icono lleva un punto mientras el orden sea otro, y
+un proyecto que el workspace nunca fechó va al final en ambas direcciones. La búsqueda de la barra
+de herramientas (un icono que se despliega en un campo al presionarlo o con ⌘K / Ctrl K) filtra por
+nombre o descripción mientras escribes; cuando no coincide nada, la cuadrícula da paso a un estado
+vacío que lo dice y ofrece **Clear search**, en el lugar donde está *No projects yet*: los estados
+vacíos de una vista comparten un lugar, 4rem bajo su barra de herramientas. El pie de la tabla
+cuenta los proyectos (*1 of 2 projects* mientras una búsqueda los reduce). La barra de estado cuenta sus imágenes y cuánto de
+ellas queda por anotar (el mismo conteo que dicen las filas, sumado) y cuántos proyectos están en
+revisión, la única etapa que espera a una persona. Toda la fila abre el proyecto; el nombre es el
+único control real de la fila para un teclado; Rename y Delete quedan tras el `⋯` de la fila, así
+que ninguno se activa por accidente al abrir. Un clic derecho en cualquier parte de la fila abre el
+mismo menú (*Open*, *Rename…*, *Delete…*; [`DESIGN.md`](../../DESIGN.md#context-menus)).
+
+Cada cifra viene en la **misma solicitud** que la lista: cada elemento de `GET /projects` lleva un
+`digest` que el kernel calcula para todo el workspace en una pasada (`ProjectService.digests`). La
+columna **Status** dice el `stage` del digest en palabras, con las familias de estado de todo el
+producto: `In review` (advertencia, con los fotogramas en espera), `Annotating` (información; lo que
+queda es de la columna Annotated), `Ready to add` y `Up to date` (éxito), `Not released`,
+`Not started` y `No assets` (neutro). La etapa es la descripción del kernel de dónde está un
+proyecto, nunca una capacidad: nada en la página depende de ella, y la pantalla no deriva nada de
+ella a partir de los estados de los lotes.
+
+### New project, y por qué el navegador nunca crea uno vacío
+
+*New project* (el encabezado de la lista y la invitación de primera ejecución de Home) abre un
+diálogo que pide cinco pasos obligatorios listados en un costado, cada uno un marcador de 24px sobre
+la superficie atenuada (una marca al completarse, un anillo discontinuo en el paso actual, el número
+en un paso por venir), unidos por una línea fina, con el nombre del paso y lo que pide (su respuesta,
+al completarse) al lado: **Details** (el nombre, único sin distinguir mayúsculas, y una descripción
+opcional), **Classes** (al menos una; el color, *Drawn as* y los atributos son los campos propios de
+la página Classes, el paso se abre con una fila vacía para que todas las columnas estén en pantalla
+desde el inicio, y lo que significa cada columna está en la tarjeta de información de su
+encabezado), **Assets** (el paso de carga de Add images: imágenes, una carpeta, escaneos con su
+sistema de coordenadas o un clip que este navegador pueda cortar), **Batch** (el nombre del nuevo
+lote y, para un clip, los fotogramas a conservar: el paso de ajustes de Add images) y **Review**.
+Continue permanece desactivado hasta que el paso tenga lo que necesita, con la razón al lado, así
+que nadie llega a un Overview sin nada. Un paso ya alcanzado está a una pulsación, en su marcador.
+
+No se escribe nada hasta **Create project**. Luego las escrituras se ejecutan en el orden del ciclo
+de vida: `POST /projects`, las clases como versión 1 del esquema (`provenance: curated`), la carga (o
+la importación del clip, cortado en este navegador) y la ingesta que llena un lote **en borrador**,
+que espera a que una persona lo revise y apruebe; nada aquí lo aprueba. Una escritura que falla se
+dice en su fila con Try again desde esa escritura, nunca un segundo proyecto; una vez que el
+proyecto existe se puede abrir tal como está. Las escrituras se dibujan como una tarjeta de
+actividad: la escritura en curso, *Step n of m* y el tiempo transcurrido, y luego una lista
+*Activity* plegable (una marca rellena y su tiempo por cada escritura hecha, un indicador giratorio
+en la que se ejecuta, un círculo discontinuo en las que faltan, cada una con una línea de lo que
+contiene). Cuando llega el lote, el diálogo lo dice y *Open* es la única pulsación que queda. La
+API, la CLI y MCP siguen creando un proyecto vacío; solo el navegador pide los cinco.
+
+### La vista del proyecto, y la única pantalla cuya sección va en la URL
+
+Un proyecto tiene cuatro secciones (Overview, Assets, Classes, Dataset) y son **navegación**, no
+cinco cosas apiladas en una columna (#171): desde `lg`, una barra de herramientas a lo ancho del
+panel; por debajo de `lg`, una tira de pestañas sobre el contenido, un solo componente
+(`ProjectNav`) que dibuja el diseño que le entregue la respuesta de `matchMedia` de
+`ProjectShell`. La barra es el encabezado de la sección: las pestañas con sus conteos, una línea
+sobre la sección abierta y las acciones de esa sección (Publish en Dataset; Classes dibuja su
+**New** en su propia banda; Add images y Annotate del Overview cierran su banda de lotes, y Add
+images de la sección Assets cierra su banda) y luego el menú de desbordamiento, donde está Add
+images en Classes y Dataset. La identidad del proyecto es la pestaña de proyecto abierto sobre la
+barra, así que no hay un antetítulo sobre el contenido, y el contenido abre directo en la sección.
+Overview es la predeterminada, porque un editor de esquemas es configuración y se ve igual en un
+proyecto vacío y en uno lleno; las reglas están en [navigation.md](ui/navigation.md),
+*Inside a project*.
+
+La sección viaja como el **último segmento de ruta** de la URL, así que sobrevive a una recarga y se
+puede enlazar. Eso no mete un router en `ui-core`: `ProjectScreen` recibe `tab` como cadena sin
+procesar y devuelve una normalizada por `onTabChange`, y recibe `hrefFor` para que sus elementos
+sean enlaces reales, igual que las demás pantallas reciben la navegación. Normalizar es tarea de la
+pantalla, así que un valor desconocido abre la predeterminada en vez de nada. Sin `onTabChange`, la
+pantalla guarda la sección ella misma y la navegación sigue funcionando, lo que permite que una
+prueba de componentes (o un anfitrión sin router) muestre la pantalla sin cambios.
+
+**Las etiquetas visibles no son los segmentos.** Classes es `/projects/:id/schema`: los segmentos
+siguen siendo los sustantivos del producto, porque una URL guardada es una promesa, y solo cambiaron
+las palabras que lee una persona. Images, `/projects/:id/images`, es el único segmento nuevo.
+**Los lotes no tienen sección.** Se listan en el Overview, y `/projects/:id/batches`, que era una
+sección, redirige a `/projects/:id/overview` y reemplaza la entrada del historial. La dirección
+propia de un lote, `/projects/:id/batches/:batchId`, era una página propia (la galería del lote) y
+ahora redirige, reemplazando la entrada del historial, a `/projects/:id/overview?batch=:batchId`: un
+lote se abre en el panel del Overview, y el lote abierto es ese parámetro de consulta, escrito con
+`replace` y eliminado al cerrar el panel, así que una recarga o un enlace pegado abre el mismo.
+`PARENT.batch` en `routes.tsx` lo escribe, y por eso *Open the batch* de Add images, la flecha para
+volver del editor de anotaciones y *Correct this batch*, los enlaces del diálogo de preetiquetado y
+el linaje de una corrección llegan todos ahí.
+**Add images es un diálogo, no una página**, y si está abierto también lo dice la URL:
+`?add=images` en la sección sobre la que se abrió, escrito y eliminado con `replace` como `?batch=`,
+así que una recarga o un enlace pegado lo abre y Atrás sale de la página en vez de reabrirlo.
+`/projects/:id/ingest`, su antigua página, redirige a `/projects/:id/overview?add=images` y
+reemplaza la entrada del historial
+(consulta [El diálogo Add images](browser-workflows.md#the-add-images-dialog-and-the-order-the-domain-forces)).
+
+**Cada sección es dueña de su consulta.** Solo se monta la sección abierta, así que una consulta que
+vive en la sección que la muestra sigue a la sección: la lista de versiones se lee cuando se abre
+Schema y no en cada visita a un proyecto, y la tabla de lotes del Overview deja de sondear mientras
+se muestra otra sección. Lo que se ejecuta arriba es lo que la barra del proyecto siempre dibuja (el
+proyecto, su esquema activo, sus estadísticas, los conteos de su dataset y sus lotes), compartido
+por clave con las secciones que también lo quieren.
+
+Una sección no tiene encabezado propio: su pestaña la nombra, y la línea de la barra dice lo que los
+conteos no pueden: la descripción del proyecto en Overview (o, si no hay, hasta dónde llegó el
+etiquetado), *Version 3 in force* en Classes, *Latest release v1 · Sep 29* en Dataset, nada en
+Images, cuya banda describe sus fuentes. Cada sección conserva un `h1` `sr-only` con la palabra de
+la pestaña.
+
+**Images es cada imagen que contiene el proyecto, agrupada según su origen, y no cambia ninguna.**
+La sección se dispone como un panel y no como una página: desde `lg` ocupa el panel del proyecto de
+borde a borde (el `bleed` de `ProjectShell`) y exactamente la altura entre los elementos fijos del
+anfitrión (`--page-inset-top`, `--page-inset-bottom`) y la barra del proyecto, así que solo se
+desplaza su cuadrícula; por debajo de `lg`, el mismo panel está en la columna con relleno como panel
+enmarcado. La barra del proyecto la nombra; su `h1` es para quien navega por títulos, y nada sobre la
+cuadrícula dice lo mismo dos veces. Quitar una imagen o cambiar sus etiquetas le corresponde al lote
+que la contiene. Un proyecto sin ninguna es una invitación a *Add images*, que reemplaza el panel en
+vez de repetir el control de la banda y abre el mismo diálogo.
+
+*Fuentes, una página a la vez.* Cada fuente con imágenes es una sección, la más reciente primero,
+leída de `GET /projects/{id}/assets?source_id=…` de sesenta en sesenta (`useAssetPages`); el resto
+de una fuente se pide cuando el final de lo que llegó queda al alcance, con mosaicos de relleno
+ocupando su lugar. Un proyecto sin fuente registrada lee el listado sin filtrar como una sola tanda.
+Cada conteo es un `total` de la respuesta HTTP, nunca una suma de mosaicos (la barra de estado dice
+el del proyecto: *61 images · 3 sources*, o *13 of 61 images* mientras está acotado), y una imagen
+que el listado contiene pero ninguna fuente reclama (solo datos anteriores al registro de fuentes)
+se cuenta en una línea bajo la cuadrícula en vez de ocultarse.
+
+*Las imágenes de un lote.* `/projects/:id/images?batch=:batchId` acota la sección a las imágenes que
+contiene ese lote, a las que enlaza el panel de lote del Overview desde el conteo de su propiedad
+Images. Se leen de `GET /batches/{id}/assets` (de cien en cien, en el orden propio del lote, la
+siguiente página cuando el final queda al alcance); el listado del proyecto no tiene filtro por
+lote, así que nada lo acota a mano. La línea de fuente y el filtro de la banda dan paso a un chip,
+*Batch: drive-01 ×*, cuyo × quita el acotamiento (escrito con `replace`) y devuelve todo el proyecto
+conservando el tamaño de mosaico. Las imágenes del lote son una sola tanda y no una sección por
+fuente: el listado del lote no lleva conteo por fuente, y un título que se atribuyera el total de
+una fuente sobre una lectura parcial estaría mal. Entonces no hay filtro ni títulos de fuente; la
+fuente de la imagen sigue nombrada en su detalle. La barra de estado dice *4 of 61 images* una vez
+que la lectura del lote respondió, y nada antes; la nota de imágenes sin fuente es de todo el
+proyecto y no se muestra; densidad, selección, teclas y Focus funcionan como en el proyecto
+completo. Un lote sin imágenes lo dice, y uno que no se puede leer muestra el rechazo, con el chip
+aún ahí para quitarlo. Solo se lee un lote que esté entre los lotes del propio proyecto: un ID que no
+contienen (eliminado o de otro proyecto) es *Unknown batch*, dice que no está registrado y no
+solicita nada.
+
+*La banda.* Una fila sobre la cuadrícula dice qué contiene (*All sources* y cuántas imágenes de
+cuántas fuentes, o el nombre y la descripción de una línea de la fuente elegida) y a la derecha
+lleva sus herramientas como iconos discretos (`DESIGN.md`, *Band tools*). Con varias fuentes, la
+primera es **Filter by source**: la fuente es su única propiedad, así que abre directo en las
+fuentes, cada una con su primera imagen como portada, su nombre, una línea breve de qué es y su
+conteo, agrupadas bajo *Videos*, *Sequences* y *Folders* cuando un proyecto tiene más de un tipo, y
+con búsqueda cuando hay más de seis. Una *sequence* es una fuente `image_sequence` que escribió una
+importación, como un segmento de OpenLane: tiene su propio icono y dice
+*Sequence · 40 images · …*, y sus mosaicos llevan la leyenda *Image N* como los de una carpeta,
+porque un activo no lleva su posición en una secuencia. Con una sola fuente, la banda es el nombre y
+la descripción de esa fuente y no hay nada que filtrar. **View options** contiene el tamaño de
+mosaico (tres densidades) y lleva un punto mientras no sea el predeterminado. Tras una línea fina,
+**Add images**, un botón de icono `ghost` nombrado por su tooltip: el mismo control discreto que
+cierra la banda de lotes del Overview.
+
+*Títulos de fuente.* Con más de una fuente en la página, cada sección se titula con su icono y
+nombre, y luego lo que es la fuente, dicho una vez:
+*Video · 48 frames · 854 × 480 · JPEG · one every second · added Sep 29*. El icono y el nombre son un
+solo control que acota la página a la fuente, igual que elegirla en el menú. Un título se fija
+mientras sus imágenes se desplazan: fijado, se eleva (una línea fina y una sombra suave) y cambia su
+descripción por tu posición en la fuente (*Showing 21–48 of 4,812*), con ambos fundiéndose en una
+celda; el título de la fuente siguiente lo empuja fuera. La posición no es una región viva, porque
+cambia en cada desplazamiento.
+
+*Mosaicos.* Un mosaico es la miniatura sin nada encima hasta que llega el puntero: entonces, o
+mientras está seleccionado, una leyenda sobre un velo oscuro lo nombra (*Frame 12* para un fotograma
+de video, *Image 3*, su lugar en su fuente, en otro caso) con su instante en el video, o su tamaño
+cuando las imágenes de una carpeta difieren. Una carpeta de formas mezcladas muestra sus miniaturas
+enteras en vez de recortadas. Los mosaicos de cada fuente son un `listbox` cuyas opciones son las
+imágenes; la imagen seleccionada es la única en el orden de Tab, así que la cuadrícula es una parada
+de Tab y Tab pasa al título de la fuente siguiente. La selección es un anillo de tinta de 2px con un
+espacio del color de la página; el foco de teclado agrega fuera una banda de 3px del color del
+anillo. Un clic derecho en un mosaico lo selecciona y abre su menú: *Focus on image* (no si ya está
+enfocada), *Show only* su fuente (cuando la página muestra varias) y *Copy content hash*, que lo
+confirma con un toast porque el menú que lo pidió ya se cerró. Nada en él escribe: la sección es de
+solo lectura, salvo la eliminación de un mapa de profundidad descrita más abajo.
+
+*La imagen seleccionada* está junto a la cuadrícula: la imagen ajustada sobre el color del
+escenario, sus datos debajo (Source, Frame (índice y tiempo, para un fotograma), Size, Format, Added
+y un Content hash corto y copiable) y un encabezado con su posición (*n of total*), anterior y
+siguiente, y el control de foco en su extremo derecho. *Focus* (Enter, el recuadro, una segunda
+pulsación en el mosaico seleccionado o el control) ensancha la imagen hasta el panel y pliega la
+cuadrícula en un rail de dos columnas al lado, donde todas las imágenes menos la seleccionada pasan
+a segundo plano; el mismo control, Enter o `Esc` la pliega de vuelta. Las dos columnas nunca
+intercambian lugares, así que el control que expandió queda bajo el puntero para contraer.
+
+*Una imagen con mapa de profundidad* lleva una lista **Depth map** bajo sus datos
+(`screens/images/DepthFacts.tsx`, un `DescriptionList`): la proporción de píxeles válidos con su
+conteo (*83.3% · 5 of 6*), el rango en metros sobre los píxeles válidos
+(*No pixel carries a measurement* cuando ninguno es válido), el origen (*Measured*,
+*Imported, not declared measured* o *Estimated by a model*), la fuente (*Not recorded* si no tiene
+nombre) y el tamaño, con el título *metres, along the camera's z axis*. Las cifras son el
+descriptor del servidor (`GET /projects/{id}/assets/{asset_id}/depth`), que solo se pide cuando el
+`has_depth` del activo es true; una imagen sin mapa no muestra nada ni pide nada, y una lectura
+rechazada es una frase en su lugar. **Remove depth map**, bajo la lista, pregunta primero, en una
+tarjeta desde el botón (*Remove the depth map?*, que la imagen y sus etiquetas se quedan y que una
+release que contiene el mapa conserva su propia copia, y luego Cancel (con el foco) y el destructivo
+*Remove depth map*). Se ofrece siempre que haya un mapa, porque la capa viva no depende del estado
+del lote, la tarea ni el progreso
+([la decisión](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md)); el
+éxito es un toast y la lista se va sin volver a pedir el descriptor, los listados de activos se
+vuelven a consultar para que su `has_depth` se actualice, y un rechazo es un toast con su texto.
+
+*Un escaneo de nube de puntos* ocupa el lugar de la imagen como su miniatura cenital en caché
+(`ScanPreview`), y no solicita puntos hasta que **Open in 3D** los pide; la vista en vivo entonces
+aparece sobre ella con un fundido, en el mismo lugar, y **Back to picture** regresa. Open sigue
+abierto al usar el foco y se cierra con la imagen siguiente. Sus datos dicen Points y el formato del
+escaneo donde una imagen dice Size y Format. Cada control está sobre la vista, y cada uno es la
+lectura de lo que controla: el ángulo (3D, Top o Both lado a lado, apilados en el detalle angosto)
+arriba; abajo, una píldora de leyenda, la rampa de color con los valores en sus extremos (los
+percentiles 2–98 sobre los que el canvas la estira, en metros para la altura), que elige Height,
+Intensity o RGB; y una píldora de puntos, *27,400 pts*, que lista las densidades a las que se puede
+leer el escaneo (1/16, 1/8, 1/4, 1/2 y todo, con dos cifras significativas dentro del rango
+1,000–2,000,000 de la ruta), cada una con su proporción del escaneo y lo que cuesta cargarla. Una
+densidad nueva conserva los puntos y la cámara actuales hasta que lleguen los suyos. El recuadro
+contiene estos controles, así que el recuadro de un escaneo no es a su vez el botón de foco. Las
+etiquetas 3D de un miembro del dataset se dibujan en la vista y siguen el interruptor de etiquetas
+del miembro. Sin WebGL2, la vista es la miniatura.
+
+*Teclas.* La cuadrícula actúa ante una tecla solo mientras una de sus imágenes tiene el foco (un
+título, un botón o el menú conservan el suyo) y, con nada enfocado, las flechas aún avanzan y traen
+el foco. Las flechas mueven juntos la selección y el foco entre fuentes (arriba y abajo conservan la
+columna); pasar de la última imagen que llegó de una fuente pide su página siguiente y llega allí.
+La sección lee y no cambia nada; una imagen no conoce su lote, así que no ofrece cómo entrar en uno.
+
+**Overview es la consola del proyecto, compuesta de componentes de proyecto**
+(`patterns/project/`), y no cambia nada salvo los controles de los lotes, descritos más abajo. Se
+dibuja como las listas Projects y Models: ancho completo bajo la barra del proyecto, sin tarjetas,
+una hoja de celdas con una línea fina entre ellas, y cada texto empezando en el único margen del
+panel. Desde `xl`, la página es exactamente la ventana entre la barra del proyecto y la de estado (el
+documento nunca se desplaza; la tabla de lotes y las imágenes se desplazan dentro de sus celdas), con
+un mínimo por debajo del cual la página se desplaza en vez de aplastar la tabla.
+
+**Un proyecto sin nada aún no tiene consola: su Overview es la entrada, en tres pasos**
+(`screens/firstRun/FirstRunSteps.tsx`), en el orden que sigue el trabajo. A lo largo de un rail,
+*Define classes* va primero y es el paso en el que estás o, una vez que el proyecto tiene clases,
+está hecho, las nombra y ofrece editarlas; *Add images* va segundo, abierto desde el inicio y
+diciendo que ambos órdenes funcionan, y se convierte en el paso actual cuando las clases están;
+*Label the first batch* va último, dice que se abre cuando se apruebe un lote de imágenes y no
+ofrece nada. El camino de cada paso es un **enlace** bajo su frase (*Add images* a la dirección del
+diálogo Add images (`?add=images`), *Define classes* y *Edit classes* a la sección Classes), así que
+se abre en una pestaña nueva como cualquier enlace, y un clic simple se enruta en el lugar; la vista
+no rellena ningún botón. Los pasos están solos en una columna, con espacio entre ellos (40px, frente
+a 4 y 12px dentro de un paso), y el bloque está en el lugar de los estados vacíos, con su primera
+línea en la línea sobre la que cada vista vacía dibuja su ilustración. Una vez que hay imágenes pero
+no clases, la consola se muestra con una invitación encima, *Define your classes*.
+
+**Cuatro celdas** arriba (Assets, Done, In dataset, Classes), cada una con su icono y nombre, su
+cifra y una línea de contexto, con un medidor corto delante cuando la cifra es una proporción de
+algo; la celda Classes, la última, abre un gráfico de dona de sus clases al pasar el cursor (más
+abajo). Tres son una puerta a la sección que las posee: toda la celda es el objetivo (Assets a
+Images, Classes a Classes, In dataset a Dataset), con una flecha al pasar el cursor. *Done* es una
+cifra simple, porque los lotes que la responden son la tabla justo debajo. **Done cuenta las imágenes
+que una persona decidió**, leídas del progreso de los lotes: en todos los lotes divididos en tareas
+(un borrador no tiene), las imágenes que no están sin anotar ni meramente preetiquetadas por un
+modelo (una imagen omitida y una en espera de revisión cuentan como hechas). Su línea de contexto
+dice cuántas quedan y en cuántos lotes abiertos, así que ambas siempre cuadran; ninguna usa el
+`annotated_pct` de las estadísticas del proyecto, que cuenta borradores de modelo que nadie revisó.
+La línea de contexto de la celda In dataset dice cuántas imágenes llegaron desde la última release
+(*120 since v2*), o *all in v2*. **Lo que necesita a alguien es una insignia en la fila de etiqueta de
+una celda**, nunca una fila propia, así que las celdas quedan compactas y niveladas: *N to review* en
+Images cuando hay lotes que declaran `approve`, *N to start* en Done cuando declaran `start`,
+*N to promote* en In dataset cuando lotes terminados declaran `promote` (o *Unreleased* cuando el
+trunk contiene imágenes que ninguna release tiene). La insignia abre sus pasos en un popover (al
+pasar el cursor tras un breve retraso, al hacer clic y con Enter), uno por lote, cada uno un puntero
+rotulado según lo que declara el lote (*Review and approve*, *Review and start*,
+*Review and add to dataset*) hacia el panel de ese lote, más *Publish a release* hacia las releases
+de Dataset cuando corresponda.
+
+Bajo las celdas, en las mismas cuatro columnas para que cada línea vertical continúe la de arriba, la
+**tabla de lotes** toma tres y un rail toma la cuarta. Los lotes no tienen sección propia,
+así que en esta tabla se listan y se abren. Su banda lleva el nombre y el conteo, y luego sus
+herramientas como iconos discretos (`DESIGN.md`, *Band tools*): una búsqueda por nombre, que `/` abre
+desde cualquier parte de la página; el filtro **Show**, que abre directo en
+*All / Open / In dataset*; y el icono *Auto-label* cuando corresponde
+([más abajo](#auto-labeling-from-the-overview)); entre la banda y la tabla está la línea de
+etiquetado automático mientras hay imágenes esperando etiquetas. La tabla tiene los encabezados de
+columna de icono y palabra de las páginas de listas, que se quedan arriba mientras se desplaza. Cada
+fila es el nombre del lote con su tamaño y versión fijada del esquema (el tamaño se cuenta en lo que
+contiene el lote, leído de `BatchOut.modalities` con el propio lote: *12 images*, *12 scans* o
+*12 assets* para un lote con ambos), su estado, un medidor simple de cuánto está hecho (o
+*Drafting n/m* mientras un modelo lo preetiqueta, o *Not started* para un borrador) y las iniciales
+de quien tiene sus tareas (un círculo discontinuo para una sin asignar). Bajo la última fila, las
+líneas de columna siguen hasta el pie de la celda, así que una lista corta deja tabla y no página en
+blanco. La tabla se maneja desde el teclado: J/K o las flechas se mueven entre filas, Enter abre una
+y `/` enfoca el filtro. **Abrir una fila abre el panel de detalle del lote** (salvo la fila de un
+borrador, que abre directamente su aprobación, y el panel cuando está aprobado; el panel de un
+borrador aún se alcanza desde el menú de la fila, *Jobs and details*, o su dirección `?batch=`) como
+una **panel deslizante sobre la página**, la excepción propia del panel de lote a
+[`DESIGN.md`](../../DESIGN.md#detail-panels): entra por la derecha sobre el velo de la página, como
+un diálogo, una pulsación en cualquier parte fuera de él lo cierra, y su borde izquierdo lo
+redimensiona (el ancho es de la persona y se recuerda). El panel es el único hogar del lote: un lote
+no tiene página, y la antigua dirección `/projects/:id/batches/:batchId` redirige aquí. **Una barra
+en la parte superior** contiene, al inicio, el cierre (`≫`), anterior y siguiente (J/K recorren los
+lotes sin cerrarlo) y *n of N*; al final, cada acción sobre el lote. Debajo, el lote se lee como una
+página: su nombre como título grande y sus **propiedades**, una por fila, con un icono y una etiqueta
+junto al valor (se leen, no se editan, así que no se iluminan al pasar el cursor, salvo el siguiente
+paso de State e Images, que también son controles), y *Empty* donde una propiedad aún no tiene valor.
+El estado es una de ellas: un chip de estado cuyo glifo dice la fase (el anillo discontinuo, el
+anillo, el gráfico de sectores del etiquetado, la flecha al dataset, la marca) y cuya tarjeta dice
+qué significa, no una insignia junto al nombre. Apuntar la fila State o enfocarla trae, junto al
+chip, el siguiente paso del lote: el propio control de avance de la barra con su nombre (*Approve*,
+*Start annotating*, *Annotate*, *Complete batch*, *Add to dataset*), al que acciona, y nada mientras
+la barra lo retiene; *Open the dataset ↗* una vez que el lote está en él
+(`patterns/project/useForwardStep.ts`). Done es la lectura propia de la tabla de lotes
+(`LabeledReadout`): *18 of 48 · 38%*, la forma en que toda interfaz dice el progreso hecho (también
+la columna Done de la tabla y las filas de tareas), con su anillo y, al apuntarlo, la misma tarjeta
+que divide las imágenes por estado de anotación. Images (Scans o Assets, según la regla de la fila)
+dice *48 images* y es el camino hacia ellas: *Open in Images ↗* llega a su lado al pasar el cursor o
+enfocar y abre la sección Assets acotada al lote, `?batch=`. Lo que llega al pasar el cursor espera
+4px a la izquierda, entra en 200ms y sale en 120ms, y, si no hay puntero, simplemente está ahí
+(`patterns/project/SheetFacts.tsx`). Assigned dice quién tiene las tareas y cuántas no tiene nadie.
+El resto (Review (aceptadas, en espera, omitidas), la versión del esquema, Kind (una corrección o no)
+y cuántas de sus imágenes están In dataset) son siempre las mismas cuatro, y esperan tras
+*4 more properties* (*Hide 4 properties* una vez abierto), que se abren en el lugar, no se pueden
+alcanzar con Tab mientras están plegadas y siguen abiertas cuando J/K recorren los lotes. Una línea
+fina, luego sus **tareas**, una fila de 44px cada una, sin marco ni líneas entre ellas: el número de
+la tarea, su estado como glifo (un anillo sin empezar, un sector que se llena por cuartos, la marca
+al terminar), quién la tiene, hasta dónde ha llegado (`done/images`, leído por tarea; al apuntarlo,
+abre la división de la tarea por estado de anotación), cualquier borrador *to review* y a dónde lleva
+la fila: *Open* al editor en esa tarea, o *View* cuando está terminada, en solo lectura. Toda la fila
+es la entrada, y ↑/↓ recorren las filas; un anfitrión sin editor al que enviar una tarea dice en
+cambio su estado en palabras. El panel abre con el foco en el paso de avance del lote, y Escape lo
+cierra. No hay pie.
+
+**El extremo de la barra superior lleva cada acción sobre el lote, cada una un botón de icono ghost
+nombrado por su tooltip** (`patterns/IconAction.tsx`), salvo *Annotate*, que dice su nombre porque es
+a donde va la mayoría de las visitas a un lote en etiquetado, y *Correct* (más abajo). *Auto-label*
+va primero, cuando el lote declara `pre_label`; luego los controles del ciclo de vida, cada uno
+ofrecido según los `allowed_actions` del lote (nunca según su estado leído aquí) y cada uno con sus
+propias condiciones, rechazos y resultado. Un control retenido se queda, desactivado, y su tooltip
+dice por qué. **El panel no tiene pie: lo que dice un control es un toast** (`SheetLine`, el
+`Toaster` de la casa abajo a la derecha). El resultado de una pulsación y un rechazo se emiten una
+vez por lote (con clave por su ID y con su nombre, ya que el panel puede haber avanzado cuando se
+leen), con sus palabras y el camino a seguir (*Open the dataset ↗*), y sus palabras siguen el
+reporte del control si se resuelve después de la pulsación; un rechazo permanece el doble de tiempo.
+Un estado duradero (*All 48 images in the dataset*) no dice nada en el panel, porque State, su
+*Open the dataset ↗* y la propiedad In dataset ya lo dicen. Así las palabras nunca se aprietan bajo
+un cuadrado de 32px, la barra superior sigue siendo una fila de 48px sea cual sea el lote abierto, y
+la página nunca se mueve por un mensaje (un cambio de rótulo no es retroalimentación). Fuera de un
+panel, una línea se queda en su lugar, como fila. En el primer o último lote, la flecha que se
+desactiva pasa su foco a la otra, así que un teclado que recorre los lotes conserva su lugar. La
+interfaz dice *add to dataset* para el `promote` del kernel.
+
+**Primero, lo que termina o bifurca el lote:** *Delete batch*, discreto como el resto y con el color
+destructivo solo bajo el puntero o el foco, desactivado con su razón dondequiera que el lote no
+declare `delete`, cuya confirmación le devuelve el foco al descartarse con Escape o *Cancel*; y en un
+lote completado, *Correct*, un botón ghost que dice su nombre (su tooltip: *Create correction
+batch*), cuya nueva corrección se abre luego en el panel. Una línea fina las separa de lo que sigue,
+y se dibuja solo donde separa algo. **Luego, un paso de avance por estado**, según lo declare el
+lote: *Approve* (abre el diálogo de aprobación, porque aprobar fija el esquema, corta las tareas y no
+tiene vuelta atrás; y, con el interruptor activado, también inicia el lote), *Start annotating*,
+*Annotate* (solo cuando el lote tiene exactamente una tarea, directo a ella), *Complete* y, en un
+lote completado con imágenes aún fuera del dataset, *Add to dataset*. Todos son discretos (ningún
+control de la barra va relleno) y el paso de avance es aquel en el que abre el panel: *Annotate*
+mientras quede trabajo, *Complete* cuando no queda nada pendiente. El lote declara `complete` solo
+cuando cada fotograma está resuelto, así que mientras queden fotogramas por hacer, *Complete* se
+retiene y su tooltip los cuenta.
+
+**Complete pregunta primero, y la respuesta contiene la elección.** Una pulsación abre una pequeña
+confirmación (*Complete this batch?*, que cualquier tarea abierta se cierra con él y que un lote
+completado no se puede reabrir) con un interruptor, *Add the labeled images to the dataset*,
+activado por defecto y que conserva la última respuesta de la persona; su botón dice *Complete* sea
+cual sea el interruptor. Activado, completa y agrega de una vez; desactivado, completa y dice
+*Nothing is in the dataset yet*, y *Add to dataset* aparece a su lado. Un lote completado que está
+por completo en el dataset no tiene paso de avance: su State dice *In dataset*, con
+*Open the dataset ↗* al lado, en vez de ofrecer una pulsación que solo podría reportar que nada se
+movió; un curador que saca una de sus imágenes devuelve *Add to dataset*, y esa pulsación es cómo se
+restaura. Lo que el panel no hace es dibujar fotogramas: no hay cuadrícula de fotogramas, ni mover en
+masa fotogramas entre estados, ni quitar fotogramas de un borrador, ni densidad de miniaturas aquí
+ni en ningún lugar de la aplicación: el trabajo por fotograma ocurre en el editor de anotaciones.
+
+Nada en una fila aparece al pasar el cursor. Un menú (la única columna de controles) lleva todo lo
+que la fila puede hacer: *Jobs and details*, el paso de avance y *Auto-label*. La tabla se pagina
+desde el pie que lleva toda tabla completa (`DESIGN.md`, *Paging a table*): *1–8 of 8 batches*, filas
+por página desde 10 y los cuatro pasos, siempre ahí porque también es el conteo de la tabla. El paso
+de avance es un puntero rotulado según los `allowed_actions` del lote (*Review and approve*,
+*Review and start*, *Review and add to dataset*, *Annotate*) y abre el panel del lote (o, para
+*Annotate* en un lote de una tarea, esa tarea), porque Approve, Start y Promote se quedan en el
+panel con sus condiciones y rechazos.
+
+La excepción de la página a no cambiar nada son los lotes, que no tienen sección donde actuar.
+**Auto-label** (un modelo que redacta etiquetas en imágenes que nadie ha etiquetado aún) se ofrece
+para el proyecto en conjunto sobre la tabla, como la línea o el icono de la banda descritos
+[más abajo](#auto-labeling-from-the-overview), y solo donde algún lote declara `pre_label`. Un lote
+que lo declara también ofrece **Auto-label** en el menú de su fila y en su panel, lo que abre el
+mismo diálogo sobre ese único lote, titulado para él. **Add images** y **Annotate** cierran la banda
+de lotes, después de las herramientas de la banda y una línea fina
+(`patterns/project/BatchesActions.tsx`), con sus 28px: Add images es un botón de icono `ghost`
+nombrado por su tooltip, siempre disponible y nunca lo urgente; Annotate es el único control relleno
+de la página, dibujado solo mientras un lote está abierto para anotación. Un proyecto sin imágenes no
+tiene banda, así que el *Add images* de su invitación es el relleno.
+
+**La tarjeta Classes es la última de las cuatro, una cifra como las demás, y su distribución es su
+tarjeta al pasar el cursor**: el conteo de clases y, en la línea de abajo, la proporción de la clase
+más grande y las anotaciones que suman (*98% car · 436 annotations*, o *No annotations yet*). Ningún
+gráfico está en la celda. Apuntar sus cifras (tras un breve retraso de intención) o llegar a su
+puerta desde el teclado abre una tarjeta flotante con toda la distribución
+(`patterns/project/ClassDonut.tsx`): una dona de las cinco clases más grandes con sus propios
+colores y todas las demás plegadas en un arco gris (*+35 more*), así que sigue legible de tres
+clases a cuarenta; una leyenda que nombra cada parte con su proporción; el conteo de clases en el
+hueco, o la proporción y el nombre de la parte apuntada; y debajo cuán concentrado está el trabajo
+(*4 classes of 10 make 80% of annotations*) o las cifras de la parte apuntada. Los arcos se dibujan
+desde donde empieza cada uno, 260 ms con un ease-out fuerte; abierta desde el teclado, la tarjeta
+llega de inmediato, y con movimiento reducido solo se funde. Un clic en las cifras sigue pasando por
+la puerta. Las proporciones son solo de anotaciones: un activo puede mostrar varias clases, así que
+las proporciones por activo se superponen y no sumarían un todo. Cuando una clase cae bajo el umbral
+de desequilibrio, la tarjeta lleva un glifo de advertencia cuya tarjeta es la nota de desequilibrio
+del proyecto ([`DESIGN.md`](../../DESIGN.md#warnings)); la puerta de la tarjeta abre la sección
+Classes, donde vive la leyenda completa. El rail de debajo contiene solo el panel
+**Images**. Muestra una vista previa de las primeras imágenes del proyecto en una cuadrícula que
+llena lo que dejan las clases y se desplaza más allá, con el borde cortado desvaneciéndose; el
+fotograma y tamaño de cada imagen aparecen al pasar el cursor, y cada una, como el *Browse* de la
+banda, abre la sección Assets. No hay panel de releases: la insignia de la celda In dataset apunta a
+las releases de Dataset. Los componentes solo tratan datos (modelos de vista que entran, callbacks
+que salen), y `screens/overviewView.ts` es donde la respuesta HTTP se convierte en esos modelos de
+vista. No hay tarjeta de actividad: la API pública no tiene un registro por proyecto.
+
+### El dataset, sus releases y cómo sacar los datos
+
+Una release es el único artefacto verdaderamente inmutable, y la pantalla lo refleja: una release no
+ofrece editar ni eliminar, porque no existe `ReleaseService.delete`: solo la cascada propia de un
+proyecto quita una, y el blob del manifiesto sobrevive incluso a eso.
+
+**La sección es una línea de versiones, en dos columnas.** La columna izquierda muestra en su región
+superior los datos de la versión abierta y, acoplada al pie, *Releases*: la *working copy* (el trunk
+tal como está) y debajo cada release, la más reciente primero. El muro de imágenes toma el resto, y
+la imagen seleccionada se abre a su lado. No hay tercer panel: los datos de una versión van sobre la
+lista que la elige, así que el muro conserva el ancho. **Las releases van acopladas para que abrir
+una nunca mueva la lista:** los datos difieren en altura de una versión a otra, así que se desplazan
+en su propia región y las releases conservan la suya (con límite, con desplazamiento interno, su
+lugar fijado por su propia altura), y la entrada recién presionada se queda bajo el puntero
+(`screens/dataset/VersionNav.tsx`). Plegar el acople entrega su altura a los datos. La sección va a
+sangre y ajustada a la ventana desde `lg`, con desplazamiento dentro de cada columna; por debajo, se
+apilan.
+
+**Una versión se lee como cuatro cifras sobre la página y un rail de paneles debajo**: la
+hoja del Overview, así que Dataset se lee como las demás pantallas del proyecto: celdas sobre líneas
+finas, sin tarjetas, un solo margen interior (`screens/dataset/VersionKpis.tsx`, `VersionFacts.tsx`;
+el patrón es
+[`DESIGN.md`](../../DESIGN.md#fact-sections-and-the-action-a-thing-is-opened-for)). Las cifras de la
+working copy son lo que congelaría la próxima release: sus *Assets* frente a la release más reciente
+(*Same as v0.4*, *+12 since v0.4*), cuánto está *Labeled* con un medidor, sus *Classes* con las
+anotaciones y cuántas por activo, y las *Releases* hasta ahora. Su rail son sus clases (el
+panel propio del Overview, leído del trunk): una barra con la proporción de cada clase y una leyenda
+en la que también se dibuja una clase declarada que nadie etiquetó, porque ese es el hueco que
+alguien que entrena con esto necesita ver. Bajo las clases, un panel *Quality* plegado y luego un
+panel *Changes* plegado; *Changes* contiene el registro de membresía del trunk, en solo lectura, lo
+más reciente primero, en la línea de las releases: cada cambio es un punto pequeño con dos líneas (el
+lote que promovió, o cuántos activos salieron, *3 assets removed*) y, más discretos, cuántos activos
+(*+39 assets*) o cuáles, la interfaz que lo escribió y cuándo. Cada release publicada entre medias es
+su tag como una píldora en la misma línea (*v1.5 · Published · 2d ago*), así que el registro dice qué
+cambios entraron en cada release, y la píldora la abre. Las eliminaciones seguidas de la misma
+interfaz el mismo día se pliegan en una entrada, una fecha se dice una vez por cada serie de filas que
+la comparte (la hora exacta al pasar el cursor) y nada tiene color: sacar un activo es una decisión,
+no un error. La banda dice cuántas entradas hay. El registro es el propio del kernel y nunca se edita;
+el actor es la interfaz que lo escribió (`rest`, `cli`, `mcp`), no una persona, y una operación que
+este build no conoce se muestra tal como se escribió. Solo se ven las diez filas más recientes hasta
+*Show all*. Las cifras de una release son lo que congeló: *Assets* frente a la release anterior,
+*Annotations*, su *Split* (las proporciones y la semilla) y su *Schema* con el VisionSet que la
+construyó. Su rail contiene *Proof* (la comprobación de integridad de esta sesión, *Not
+verified*, *Verifying*, *Intact*, *Problems found*, con **Verify** al lado, y el hash del manifiesto
+con dos botones de icono, copiar y descargar), luego *Quality* y *Export*, abierto por defecto porque
+es para lo que se abre una release, con el modelo, la receta y el botón con el estado de la tarea como
+respuesta, abierto o plegado. Todo panel se pliega y, plegado, su banda dice su respuesta; un panel
+que se abre abajo en una columna corta se desplaza a la vista una vez que creció.
+
+**Ambos rails llevan un panel *Quality* plegado: el [reporte de calidad](quality.md), en
+solo lectura** (`screens/dataset/Quality.tsx`). Plegado, su banda dice la respuesta del reporte como
+un chip (*2 blocking*, *3 warnings*, *No problems found*). Abierto, lista los hallazgos bajo
+*Blocking*, *Warnings* e *Info*: el mensaje de cada hallazgo, su remedio, a cuántas cosas se refiere
+y si un control rechaza por él: *Refused until it is dealt with*, *Refused unless someone consents* o
+*Reported only*. Un hallazgo sobre trabajo de lotes o etiquetas enlaza al Overview, donde se listan
+los lotes; uno sobre el esquema o sus clases enlaza a Classes (solo en un borrador, ya que una
+release está congelada y nada en ella se puede corregir). Un activo no tiene dirección propia en la
+aplicación, así que ningún hallazgo enlaza a uno. El reporte de la working copy se lee con el resto
+de la working copy, porque es solo metadatos; el de una release vuelve a leer cada blob, como hace
+verify, así que espera a **Check** y dice *Not checked* hasta entonces. Solo alcance de release: lo
+que perdería el formato de un modelo es la advertencia y el consentimiento propios del panel Export.
+El panel no otorga consentimiento ni cambia nada; publicar y exportar conservan sus propios controles
+y diálogos. El reporte de una working copy que no se pudo leer se dice con *Try again*; el de una
+release, en rojo junto a **Check**, que vuelve a preguntar.
+
+**Lo que vale la pena saber y no retiene nada es un glifo de advertencia junto a aquello de lo que
+trata** ([`DESIGN.md`](../../DESIGN.md#warnings)): activos sin etiquetas y una clase que nadie
+etiquetó, en sus cifras; un esquema al que pasaría una publicación, en *Releases*; un formato que
+no puede contener todas las formas, junto a *Model*; recetas que no se pudieron leer, junto a
+*Recipe*; activos que salieron del dataset desde una release, junto al título de su muro. Lo que
+bloquea (un rechazo, un consentimiento, una descarga fallida) sigue siendo una frase bajo su fila.
+
+**Publicar pide consentimiento cuando no se ha revisado trabajo abierto.** *Publish* en la barra del
+proyecto abre un diálogo para el tag y una partición opcional. Si un lote abierto contiene trabajo
+guardado que nadie terminó sobre activos que contiene el dataset, el rechazo
+(`RELEASE_HAS_UNREVIEWED_WORK`) se responde en el mismo diálogo: dice cuántos activos en cuántos
+lotes abiertos, lista los lotes que nombra el rechazo y ofrece una casilla, *Publish anyway,
+freezing that work as it stands*. El botón dice *Publish anyway* y sigue desactivado hasta marcar la
+casilla; solo entonces se envía de nuevo la solicitud con `allow_unreviewed: true`. Esa solicitud
+consume el consentimiento, que nunca se recuerda, y ningún otro rechazo ofrece uno.
+`RELEASE_HAS_DELETED_LABELS`, un miembro cuyas etiquetas eliminó un lote abierto, no ofrece casilla:
+se lee como una frase de rechazo común en el diálogo.
+
+**Los estados son chips** (`patterns/StateChip.tsx`, [`DESIGN.md`](../../DESIGN.md#states)): un fondo
+teñido, un glifo que se llena a medida que la cosa se acerca a estar hecha (el anillo discontinuo de
+lucide, un gráfico por cuartos, una marca de verificación, una señal) y la palabra; lo que significa
+más allá de la palabra es una tarjeta al pasar el cursor o enfocar.
+
+El historial es una línea de versiones, la más reciente arriba: el tag de cada versión está sobre la
+línea como una píldora (*v1.2*; la de la working copy es un *Now* discontinuo), con la línea pasando
+por detrás, y la píldora de la versión abierta se rellena con la tinta. A su lado, una línea cada
+una: un chip de estado solo donde corresponde (el de la working copy, *Changed since v0.4*,
+*Same as v0.4*, *Never published*, y el de una release que no pasó su verificación, *Failed check*), el
+cambio que más importa con cuántos más (*Schema v3 → v4 +2 more*), la partición de la release como
+una pequeña barra con sus tres proporciones (una pista discontinua si no hay) y su día; mientras está
+abierta, la línea dice en cambio el tamaño de la versión. Un movimiento de esquema o de partición
+tiene prioridad sobre un conteo, porque cambia con qué entrena un modelo; una release que no cambió
+nada dice *No changes*. El segmento que entra a la working copy es discontinuo: nada por encima de la
+release más reciente está congelado.
+
+La versión abierta es una superficie suave solo detrás de sus palabras (nunca sobre la línea, que
+conserva su propia columna para que el conector corra sin cortes) y se despliega en el lugar bajo su
+línea: los conteos que ganó o perdió, el esquema que movió, su verificación cuando se ejecutó una en
+esta sesión (*Intact*, o *Some files no longer match*) y su partición en tres columnas parejas
+(*Train 60% · 35*) con lo que era cuando se movió (*Was 80/10/10*) y su semilla. El reporte de
+partición de la release abierta da proporciones y conteos; la proporción solicitada se agrega donde
+difiere (*70% asked*) y va sola, marcada como *asked*, cuando no hay otra. Cada una lleva un glifo de
+información cuya tarjeta la explica en una línea (*Net change since v1.2*: *Added minus removed.*).
+Los detalles quedan fuera del botón de la línea, así que sus glifos son paradas propias, y los de una
+entrada plegada están inertes. El historial nunca inicia una verificación: lee la misma
+verificación a pedido que ejecutan los datos de la release.
+
+El color es el mapeo de estado y nada más. La línea, los nodos y cada cambio son neutros (un conteo
+que subió no es un éxito y uno que bajó no es un error), y las particiones de un reparto son un neutro
+en tres intensidades, porque una partición es un tipo, no un estado. Las diferencias son **netas**
+(una release lleva conteos, no una membresía que un cliente pueda comparar), así que *+28 assets* es
+cuánto más grande es la versión que la anterior, nunca una lista de qué activos ni de los lotes de
+los que vinieron. La working copy no anota esquema ni partición, porque todavía no fijó ninguno; su
+partición se elige al publicarla.
+
+El muro de una release son sus imágenes **que aún están en el dataset** (el listado es el del trunk,
+acotado por `release_id`), y el encabezado dice cuántas salieron desde entonces cuando los conteos
+difieren. En la working copy, un punto marca una imagen que la release más reciente no tiene.
+
+**Publish está en la barra del proyecto; Export, en la columna.** La acción de avance de la working
+copy es **Publish** (con su icono, llamada *Publish release* para la tecnología de asistencia), el
+único control relleno de la barra. La de una release es su sección *Export*, con el resto de sus
+datos, así que la barra no dibuja nada para una release. El formulario de exportación (`ExportForm`,
+un render prop) envuelve solo los datos de la release: un Export plegado mantiene montados su cuerpo
+y su tarea, y abrir otra versión nunca vuelve a montar la columna ni el muro. `DatasetScreen` aún
+recibe `tab`/`onTabChange` como las demás pantallas, así que ningún anfitrión tiene que cambiar; todo
+nombre abre la working copy, y `analytics` cambia su muro a la vista Analytics.
+
+**Analytics mide la versión abierta junto a las apariciones detrás de cada cifra**
+(`screens/dataset/analytics/`). El cambio de vista es de
+[navigation.md](ui/navigation.md#inside-a-project); la vista se describe en
+[Analítica del dataset](analytics.md#the-browser-view).
+
+**Una receta se elige, se escribe y se edita donde se usa: en la exportación de una release.** Una
+receta es un recurso con nombre del proyecto (sin estado, sin `allowed_actions`, toda escritura
+incondicional, `docs/content/preprocessing.md`) y existe para una exportación, así que no se guarda
+junto a las versiones. El *Recipe* de la sección Export es un selector: primero *No recipe* y luego
+las recetas del proyecto por nombre; lo que hace cada una, el modelo del que vinieron sus
+sugerencias y la última exportación que la ejecutó son su tarjeta junto a la opción resaltada. El
+"+" junto a la etiqueta del campo escribe una nueva. Una vez elegida una receta, lo que hace es una
+línea bajo el selector, con *Edit recipe* y *Delete* tras el "⋯" del final
+(`screens/dataset/RecipeChoice.tsx`). Escribir y editar abren la receta en un modal sobre la página
+(`screens/dataset/recipe/RecipeDialog.tsx`); una receta guardada ahí es la que ejecuta la
+exportación, y una eliminada vuelve a *No recipe*. Escape, el botón de cerrar o una pulsación fuera
+lo cierran, y al cerrar se le pregunta al modal si su borrador tiene trabajo sin guardar
+(`RecipeEditorHandle`, consultado en ese momento, nunca reflejado en la página) y, si lo tiene,
+pregunta primero *Discard changes to yolo-640?* (*Keep editing* deja todo como estaba).
+
+**El editor de recetas usa una sola página.** El encabezado dice *New recipe* o *Edit recipe*, con
+*Name* y *Model* debajo. Los ajustes editables y la vista previa están lado a lado. Por debajo de un
+ancho de modal de 40 rem, la vista previa pasa bajo los ajustes y ambos se desplazan juntos. En el
+diseño más ancho, el panel de ajustes se desplaza por separado y mantiene visible la barra
+inferior. El modal nunca es más ancho que la ventana menos 2 rem; nada en él termina más allá de su
+borde derecho, ninguna opción de un grupo de alternancia es más angosta que su etiqueta y los
+interruptores de aumento terminan en un mismo borde. jsdom no puede medir eso, así que lo hace
+`frontend/app/e2e/dataset.spec.ts`, en Chromium a 1440 y 390 px.
+
+La barra inferior ofrece *Cancel* y *Create recipe* o *Save changes*. La acción de guardar se habilita
+cuando el borrador cambia y pasa la validación. Enter en un campo envía el borrador. Escape, el botón
+de cerrar, *Cancel* y una pulsación fuera del modal usan el mismo flujo de cierre y preguntan antes
+de descartar cambios sin guardar.
+
+**El primer problema de la página, de arriba abajo, retiene el guardado.** Se dice una vez, junto a
+los botones (dos líneas como máximo, a la altura de los botones, así que un problema nunca mueve la
+barra) en el color destructivo (*Width is a whole number from 32 to 8192.*); el campo del que trata
+tiene `aria-invalid` y apunta a él (`aria-describedby`). Primero va el nombre, luego el tamaño y luego
+los límites del aumento. Aquello por lo que se rechazó el último guardado se dice en el mismo lugar,
+hasta que cambie el borrador. Para una receta que ejecutó una exportación, la franja tiene una línea
+*Used by* (*The v0.5 YOLO11 export and 2 earlier*) leída de su `used_by`, con la etiqueta de catálogo
+del destino o, para una exportación que nombró un formato, el formato. El formulario de exportación
+vuelve a leer las recetas cuando una exportación con una de ellas tiene éxito, así que la línea está
+al día cuando se vuelve a abrir la receta. La coincidencia es por nombre, así que la línea sigue las
+salvedades que declara [preprocessing.md](preprocessing.md#which-exports-ran-a-recipe).
+
+**Cada control que no aplica se queda donde está**, atenuado y desactivado en el control mismo (el
+tamaño con *Original*, las variantes sin nada activado), así que ningún navegador admite una
+pulsación de tecla en él.
+
+*Name* es un campo monoespaciado que dice *Suggested* dentro mientras el nombre se sugiere a partir de
+las elecciones (`yolo11-640-aug2`), hasta que alguien escribe. *Model* es el selector agrupado de la
+sección Export (`patterns/ExportTargetSelect.tsx`) en su forma `compact` (una línea, solo el nombre
+del modelo), opcional, con *Any model* como primera opción de la lista, que lo borra. En esa forma,
+las opciones de la lista también son solo los nombres: lo que recibe un modelo, y el formato que
+escribe, es una tarjeta junto a la opción que resalta el puntero o el teclado. La primera tarjeta
+espera 400 ms y las siguientes siguen el resaltado de inmediato y sin movimiento, como los tooltips,
+así que recorrer la lista no es un parpadeo de tarjetas; un lector de pantalla oye las tareas con la
+opción, y un Escape cierra la lista, tarjeta incluida. Lo que recibe el modelo elegido y cómo entrena
+(*classify · detect · segment*, luego *Letterboxes to 640 on its own.* cuando `trainer_resizes` está
+activado, o si no *Trains with letterbox at 640.*, o el formato que escribe) está tras un glifo de
+información junto a la etiqueta *Model*; el título de la tarjeta son las tareas, no el nombre, porque
+el selector ya muestra el nombre. Una receta nueva empieza con el modelo con el que el proyecto
+exportó por última vez una receta, cuando existe. Elegir un modelo preselecciona el tamaño a partir
+de sus sugerencias: `recommended_strategy` como ajuste y `recommended_size` en el ancho y el alto.
+Las sugerencias se leen de la respuesta HTTP; nada en el navegador calcula un tamaño. **Cambiar el
+modelo reescribe la sugerencia solo en los campos en los que nadie ha escrito**, así que un tamaño
+elegido a propósito sobrevive a un cambio de modelo (`recipeDraft.ts`, `touched`).
+
+**Los controles.** *Resize* (cada imagen, cada partición) es el ajuste como cinco tarjetas que
+dibujan lo que hacen (`FitArt`, `art.tsx`): una fotografía ancha que se encuentra con el marco del
+tamaño de abajo, reducida con el resto rayado como relleno para Letterbox, deformada para llenarlo
+para Stretch, ampliada más allá del marco para Fill, dibujada bastante más allá por todos los lados a
+su propio tamaño para Crop, sin marco para Original. Son un grupo de alternancia (radios, con flechas
+entre ellos), cinco por fila, o tres donde la columna es angosta. Lo que hace el ajuste elegido está
+tras el glifo de información junto a *Fit* y es la descripción del grupo para un lector de pantalla;
+las líneas de los dos ajustes que recortan dicen que las etiquetas cortadas en su mayor parte se
+descartan. Debajo, el ancho y el alto como campos numéricos en píxeles y los tamaños comunes (320 a
+1280) como segundo grupo de alternancia. El relleno no se pregunta: un letterbox o un recorte
+conserva el gris que tiene la receta (114 en una nueva). *Augment* (solo imágenes de entrenamiento) es
+**una fila por cada operación que lista el catálogo del servidor** (`GET /augmentation-operations`,
+leído una vez por sesión), en su orden (hoy *Flip*, *Brightness* (brillo y contraste) y *Rotate*
+(cuartos de vuelta)), cada una con su icono de lucide, su nombre, un glifo de información y **su
+interruptor al final de la fila**, para que lo activado se lea por un mismo borde. El cliente solo
+guarda palabras por operación (`recipe/words.ts`); lo que la operación hace a las etiquetas y su
+familia son del catálogo, y una operación para la que el cliente no tiene palabras igual recibe una
+fila, bajo su propio ID, con un icono según su familia y una tarjeta de información sin dibujo. Lo
+que hace un paso se dice una vez, en su tarjeta de información (`ArtTip`): lo dibuja (original →
+resultado; el brillo como un resultado más oscuro y otro más claro, tan separados como su magnitud),
+lo titula con la respuesta (*Mirrors left to right*), dice el resto en una línea y, debajo, la familia
+y la versión registrada; un lector de pantalla oye las mismas palabras como descripción del
+interruptor. Los parámetros de un paso se dibujan según lo que declara su versión registrada y se
+abren dentro de su fila mientras el interruptor está activado (por altura, 220 ms, ease-out fuerte, y
+se cierran de vuelta): un control deslizante para un número acotado por ambos lados, con su límite
+inferior abierto un paso hacia dentro y su valor en un chip al final de la fila (la magnitud de
+Brightness va de ±5 a ±50 %); un campo numérico para un número que no lo está; un interruptor para
+un valor booleano. Un parámetro que la operación nunca lee (`inert`, como la magnitud de Flip y de
+Rotate) no se dibuja. Un paso conserva la versión y los parámetros con los que se guardó, así que
+una receta abierta y guardada sin editar devuelve lo que era. **Con una release y un modelo, una
+operación que el resolvedor rechaza ahí se queda en la página, atenuada, con la razón del resolvedor
+debajo** (una frase simple por código de razón, que nombra la geometría y las clases de las que
+trata (tres, luego *+N more*), y la frase propia del resolvedor para un código para el que el
+cliente no tiene palabras) y con su interruptor desactivado mientras está apagado (uno ya activado
+aún se puede apagar); una condición que agrega el resolvedor es un glifo de advertencia junto al
+nombre. El estado nunca es solo color: la razón es texto en la fila, y la descripción del
+interruptor la contiene (o la condición), así que un lector de pantalla oye el porqué con el
+interruptor. Un interruptor desactivado sale del orden de tabulación, así que el teclado lo pasa por
+alto. Los veredictos son del servidor (`POST /releases/{id}/recipe-assessment`, una consulta con
+todas las operaciones activadas para las filas apagadas, y la del propio borrador para las filas
+encendidas), y se vuelven a pedir cuando cambia el modelo; el cliente no emite ninguno. El modelo es
+el propio de la receta o, si no, el que eligió la exportación. Por último, las variantes por imagen
+de entrenamiento, una elección de una a ocho, con un glifo de información cuya tarjeta dibuja las
+tres particiones, donde la pila de la de entrenamiento crece una tarjeta por variante, y dice que
+las variantes se escriben solo para la partición de entrenamiento. Activar el primer aumento fija
+una variante y apagar el último la borra, que son las dos reglas cruzadas propias de la
+especificación; todos los demás límites del cuerpo de la solicitud se dicen junto al guardado y lo
+retienen. Esos límites son la forma del cuerpo, no una regla del kernel que el cliente replique: el
+servidor igual responde 422 a un cuerpo que el formulario no construyó.
+
+**Un preajuste y un balance.** Sobre el ajuste, *Start from a preset* es un selector sobre el catálogo
+de preajustes del servidor (`GET /recipe-presets`, leído una vez por sesión; ausente hasta que carga,
+y una lectura fallida no cuesta nada más): cada opción es el título del preajuste, lo que hace y las
+tareas para las que sirve. Nada se aplica hasta elegir uno; elegirlo reemplaza los aumentos y las
+variantes del borrador con los del preajuste y conserva el nombre, el modelo, el redimensionado y el
+balance, y la línea bajo el selector dice entonces que el borrador partió de él y es de la persona
+para editarlo y guardarlo. Bajo los aumentos, *Balance* (solo imágenes de entrenamiento) es un grupo
+de alternancia, *Off* por defecto (el balanceo nunca es automático), luego *Uniform* y
+*Class targets*. *Class targets* lista las clases de la versión del esquema de la release (si no, la
+más reciente del proyecto), cada una con un objetivo numérico donde un campo vacío no nombra ningún
+objetivo, y cualquiera de las dos políticas admite un *Max variants* opcional. Una regla que el cuerpo
+de la solicitud rompería (balanceo sin aumento, ningún objetivo de clase, un número menor que 1) se
+dice junto al guardado y lo retiene (`recipeDraft.ts`), y una receta guardada con un balance se lee de
+vuelta en los mismos campos.
+
+**Qué producen.** El panel derecho es una vista previa y, cuando el diálogo se abrió desde la
+exportación de una release, los conteos de esa release. La vista previa es el renderizado propio del
+servidor (`POST /projects/{id}/preprocessing-preview`) de la primera imagen de entrenamiento de la
+release a través del borrador, pedido una vez que el borrador lleva 300 ms quieto, con *Original* y
+*Variant 1…n* para elegir mientras las variantes están activadas, e *Image 1…4* cuando la release
+tiene más de una imagen de entrenamiento. Cada imagen y variante es una de las semillas propias de la
+exportación: *As exported* muestra la variante `k` de esa imagen exactamente como la dibuja la
+exportación, con sus valores muestreados por paso, las etiquetas que un paso cortó, redujo u ocultó, y
+una clave atenuada (`recipe … · image … · variant k`) que coincide con el plan que registra el reporte
+de exportación. *Full strength* muestra cada paso con su intensidad declarada y dice que es una
+ilustración que ninguna exportación escribe. Una imagen reducida al límite de 512 píxeles dice el
+tamaño al que se muestra y el tamaño que escribe la exportación, y un borrador que la exportación del
+modelo elegido rechazaría lo dice junto a la imagen. Es opcional: sin release, con una release sin
+partición, con un borrador que aún no se puede enviar o con un renderizado que el servidor rechazó, el
+panel dibuja en cambio el ajuste (la opción bajo el puntero o el foco antes de elegirla) sobre un
+escenario cuya leyenda es lo que hace el ajuste dibujado, dice el rechazo discretamente en prosa
+atenuada, y el guardado nunca queda retenido por ello. La imagen es un activo del proyecto a través
+de la receta sola; los conteos son la exportación, después de que su formato acota lo que contiene.
+Los conteos (*For v1.0 · YOLO11*) son la evaluación de receta del servidor sobre el borrador ya
+estable para ese modelo (`POST /releases/{id}/recipe-assessment`): imágenes de entrenamiento, las
+variantes agregadas, validación y prueba declaradas sin cambios, las imágenes escritas y las
+etiquetas que un redimensionado con recorte descarta o recorta cuando lo hace. Una release sin
+partición da un solo conteo, declarado como tal; un borrador que una exportación rechazaría dice ese
+rechazo en prosa en vez de conteos. Sin modelo, aquí o en la exportación, el panel pide uno en lugar
+de adivinar lo que escribe un formato. Para un borrador con balance, a los conteos les sigue lo que
+planea el balance (*N variants for M train images* y una tabla con las etiquetas de entrenamiento de
+cada clase antes y después, con su objetivo), la rechace o no la exportación; una clase con objetivo y
+sin etiqueta de entrenamiento dice *no train label to copy*, y una que el plan deja corta dice
+*below target*. Una clase puede subir sin un objetivo, porque una variante copia todas las etiquetas
+de su imagen. Abierto sin release, el panel solo muestra el dibujo. La receta sigue siendo del
+proyecto en cualquier caso.
+
+Guardar es crear para una receta nueva y un `PUT` de reemplazo completo en el nombre guardado para una
+que existe; `PREPROCESSING_RECIPE_NAME_TAKEN` y cualquier otro rechazo se muestran con el vocabulario
+junto al guardado. El éxito es una vista propia (*yolo-640 is ready*, o *Changes to yolo-640 are
+saved*, con lo que hace la receta) con *Done* y *Keep editing*. Eliminar pregunta primero: solo se va
+la receta, y una exportación ya ejecutada conserva su propia copia; un rechazo como
+`PREPROCESSING_RECIPE_NOT_FOUND` es prosa en el diálogo. La exportación envía el nombre elegido como
+`recipe=`, y nada para *No recipe*; una lectura de recetas que falló se dice, y la exportación se
+ejecuta sin ninguna. Los dos 409 que puede responder una exportación
+(`AUGMENTATION_REQUIRES_SPLIT`, `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`) son rechazos, nunca
+consentimientos: prosa con el remedio y sin casilla.
+
+**El trunk es una cuadrícula de imágenes, que se miran una a la vez.** Cada activo promovido es un
+mosaico (la imagen, con cuántas etiquetas lleva y su número de fotograma sobre el pie, ambos leídos
+del propio listado), cuarenta y ocho por página, en orden de promoción. La cuadrícula es un listbox,
+como el panel deslizante Images: una pulsación selecciona un mosaico, las flechas mueven la selección por mosaico
+y por fila (pasando de página en su borde), Enter pone la imagen en foco y Escape retrocede. Sobre un
+botón del detalle, Enter presiona ese botón. La imagen seleccionada se abre junto al muro **en el
+detalle propio de la sección Assets** (`screens/images/ImageDetail.tsx`), con el mismo recuadro,
+encabezado, flechas y modo de foco, así que una imagen se lee igual dondequiera que se abra, y lo que
+solo tiene un miembro entra por sus dos aberturas (`screens/dataset/Member.tsx`): sus etiquetas
+dibujadas sobre la imagen con las formas y colores propios del editor de anotaciones, exactamente en
+el marco de la imagen, con *Hide* y *Show*; y bajo los datos propios de la imagen, lo que hay en ella
+contado por clase, su procedencia (quién hizo las etiquetas y con qué modelos) y las releases que la
+contienen. Las etiquetas se leen a través del dataset
+(`GET /datasets/{id}/assets/{asset_id}/annotations`) y no a través de una tarea, porque un miembro del
+trunk no lleva ID de tarea y una etiqueta sobrevive al trabajo que la produjo. Es un visor: la única
+escritura que ofrece es la eliminación (solo en la working copy, ya que una release contiene lo que
+congeló), mediante una confirmación, porque corregir una etiqueta es tarea de un lote de corrección.
+
+**La verificación es a pedido.** `verify` vuelve a leer y a calcular el hash de cada blob que nombra
+el manifiesto (`BlobStore.exists` es `is_file()` sobre una ruta *nombrada por* el hash y no prueba
+nada), así que no es algo que se ejecute porque se renderizó una lista. Un manifiesto roto se reporta
+por separado: el servicio se detiene con `checked: 0`, así que cualquier otra cifra sería sobre un
+documento que no es el que nombra su hash.
+
+**Una release que el esquema activo ya no describe se rechaza con sus clases.** Publicar revalida
+cada anotación del trunk contra el esquema activo, y el 409
+`RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA` lleva los conteos por clase en `detail.blockers`, la misma
+forma `ClassCount` que lee el diálogo de huérfanas del editor de esquemas. El diálogo de publicación
+los muestra bajo la frase, una línea por clase, y dice qué hacer: corregir esas etiquetas en un lote
+nuevo, quitar los fotogramas o publicar una versión que vuelva a describir las clases.
+
+**Las fracciones de la partición se comparan a la manera del kernel.** `0.7 + 0.15 + 0.15` no es
+`1.0` en coma flotante binaria, y el kernel usa `math.isclose(abs_tol=1e-9)`; una verificación más
+estricta en el navegador rechazaría una receta que la API acepta.
+
+**`allow_lossy` es la tercera palabra de control**, y aquí es donde vive. `confirm=` protege contra
+destruir datos, `allow_destructive=` protege contra estrechar un contrato, y esta protege contra
+emitir una **copia incompleta de algo que sigue intacto**. El kernel nunca captura las tres juntas, y
+la UI tampoco: tres diálogos, tres preguntas.
+
+**Una exportación se dirige a un modelo de destino, nunca a un formato.** El primer control de la
+sección es *Model*: el catálogo que responde `GET /export-targets`, agrupado bajo *Ultralytics YOLO*,
+*Community YOLO* y *Other formats*, con las opciones solo como nombres en el tamaño de control de la
+aplicación, y lo que recibe cada modelo (las tareas que acepta o, para un formato sin vocabulario de
+tareas, las geometrías que contiene) en una tarjeta junto a la resaltada. La elección se envía como
+`target=`; resolver el formato le corresponde al servidor. Una familia para la que el build no tiene
+encabezado cae bajo *Other formats* en vez de salir de la lista.
+
+`GET /releases/{id}/export-compatibility` respondería la pregunta sobre la pérdida antes de intentar
+nada; el diálogo no lo llama. El consentimiento aquí tiene forma de intento: intentar → leer
+`LOSSY_EXPORT_NOT_CONSENTED` del 409 → preguntar → reintentar con la opción. El 409 lleva el reporte
+de compatibilidad como `detail.compatibility`, evaluado para el destino elegido, y el aviso de
+consentimiento lo lee dos veces: una frase que nombra el destino, lo que acepta y cuánto de esta
+release descartaría o degradaría (*YOLOv10 accepts boxes only — 1,204 polygons would be dropped.*),
+seguida de los activos que quedan fuera por completo, que ninguna fila de clase cuenta: una frase por
+cada modalidad que el formato no puede escribir (`dropped_modalities`) y una para los sin tag
+(`untagged_assets`): *12 assets carry no tag and would be left out.* La pregunta toma el foco y se
+desplaza a la vista. Las clases perdidas siguen al botón, plegadas pasadas tres filas o con aumentos.
+`FormatOut.lossy`, leído a través del formato del destino, hace la pregunta predecible de antemano,
+porque el carácter con pérdida lo declara el **formato**: un formato solo de cajas delimitadoras
+pierde un polígono, contenga o no uno el dataset de hoy.
+
+### Descargas, y el cuarto caso de un mismo hallazgo
+
+`<a href download>` no envía ningún encabezado `Authorization`, exactamente igual que
+`<img src>`. Por eso un archivo de exportación y un manifiesto se obtienen con el cliente tipado y
+se guardan con `saveBlob`: una URL de objeto, un ancla, `a.click()` y una revocación en el
+siguiente tick. `a.click()` en lugar de un evento sintetizado: un `MouseEvent` construido por script
+no es activación del usuario, y un navegador puede rechazar la descarga sin más.
 
 ### La página de anotación
 
-Dónde M4  el motor cumple M3  API. Tres hallazgos shaped lo.
+Donde el motor de M4 se encuentra con la API de M3. Tres hallazgos le dieron forma.
 
-`next_pending_assets` Es una obra queue, no un explorador. La manera obvia de
-construir `‹ filename n/m ›` es `GET /jobs/{id}/next?n=<count>`;  es mal, porque
-aquellas manos de ruta fuera de ventajas pendientes, así que la lista encoge como las obras de usuario,
-`n/m` cuenta abajo debajo les, y una ventaja ya anotada no puede ser navigated
-atrás a. La lista estable es el lote   la ventaja que lista filtrado a este trabajo -
-`BatchAssetOut` lleva `job_id` y `progress`, exactamente el par unas necesidades
-de explorador.
+**`next_pending_assets` es una cola de trabajo, no un medio de navegación.** La forma obvia de
+construir `‹ filename n/m ›` es `GET /jobs/{id}/next?n=<count>`; es incorrecta, porque esa ruta
+entrega activos **pendientes**, así que la lista se encoge a medida que el usuario trabaja, `n/m`
+retrocede bajo sus ojos y no se puede volver a un activo ya anotado. La lista estable es el listado
+de activos del lote filtrado a esta tarea: `BatchAssetOut` lleva `job_id` y `progress`, justo el par
+que necesita la navegación.
 
-El schema es el lote está clavado versión , nunca el proyecto  activo un.
-La aprobación clava la versión activa, y  mueve sólo a través de un explícito `repin`. Un
-annotator juzgó contra un más nuevo schema ofrecería clases el API entonces residuos, y
-la negativa sería correcta mientras la pantalla miró rota. El lote de trabajo → de paseos de página
-→ que versión.
+**El esquema es la versión fijada del lote, nunca la activa del proyecto.** La aprobación fija la
+versión activa, y esta solo se mueve mediante un `repin` explícito. Un editor validado contra un
+esquema más nuevo ofrecería clases que la API luego rechaza, y el rechazo sería correcto aunque la
+pantalla pareciera rota. La página recorre tarea → lote → *esa versión*.
 
-El ahorro es un diff en contra lo que los controles de servidor, y la respuesta está mantenida. El
-annotator cliente de mentas-lado ids y el kernel mentas su propios (#40 declinó un
-`rebaseAnnotationId` por esta razón). Un salvar computa creado / actualizó / eliminado
-contra el récord de la página del servidor y envía hasta tres todo-o-nada llama -
-elimina primero, así que un fallo deja el documento más pequeño un retry puede ser construido de.
-El kernel contesta cada cual con las filas  almacenó, en el orden  estuvieron enviados, y que
-la respuesta acaece la página   récord (`settledSave`): el almacenó filas, y qué locales id el
-servidor sabe por qué de su propio. El documento él nunca es reescrito por un salvar -
-el plan próximo lee una forma creó aquí a través de aquel mapa, así que  dirige el servidor
-id mientras la forma, su deshacer la historia y su selección mantienen su propio.
+**Guardar es una diferencia contra lo que el servidor contiene, y la respuesta se conserva.** El
+editor de anotaciones genera ID en el cliente y el kernel genera los suyos (#40 rechazó un
+`rebaseAnnotationId` por este motivo). Un guardado calcula lo creado / actualizado / eliminado
+contra el registro que la página tiene del servidor y envía hasta tres llamadas de todo o nada,
+**primero las eliminaciones**, de modo que un fallo deje el documento más pequeño a partir del cual
+se puede construir un reintento. El kernel responde a cada una con las filas que almacenó, en el
+orden en que se enviaron, y esa respuesta se vuelve el registro de la página (`settledSave`): las
+filas almacenadas, y con cuál de sus propios ID conoce el servidor cada ID local. **Un guardado
+nunca reescribe el documento en sí**: el siguiente plan lee a través de ese mapa una forma creada
+aquí, así que se dirige al ID del servidor mientras la forma, su historial de deshacer y su
+selección conservan los propios.
 
-#### Ahorro
+#### Guardado
 
-La página salva en su propio. Una vez el documento ha sido todavía para 1.2s, cualquier cosa
-difiere del servidor está enviado. Navigating Salva primero e inmediatamente - `‹`, Luego, la
-galería, atrás y los movimientos de la reseña toda espera para él - y `⌘S` salva ahora.  hay ningún
-Salvar botón: la barra es salva estatal dice donde la obra es (`Edited`, `Saving`, `All saved`, o
-`Not saved` después de una negativa), y la negativa él es una frase en la
-columna de aviso de la fase. Un leído-el marco único nunca salva; ningún estado sucio es posible allí.
+**La página guarda sola.** Una vez que el documento lleva 1.2s sin cambios, se envía todo lo que
+difiera del servidor. Navegar guarda primero y de inmediato (`‹`, Next, la galería, volver y los
+movimientos de la revisión lo esperan), y `⌘S` guarda ya. No hay botón Save: el estado de guardado
+de la barra indica en qué está el trabajo (`Edited`, `Saving`, `All saved`, o `Not saved` tras un
+rechazo), y el rechazo en sí es una oración en la columna de avisos del escenario. Un fotograma de
+solo lectura nunca guarda; allí no es posible ningún estado con cambios pendientes.
 
-Esto reemplaza un documentado ningún autosave póliza, de quién tres razona cada cual tiene una respuesta
-ahora más que ser agitado fuera:
+Esto reemplaza una política documentada de *no autosave*, cuyos tres motivos tienen ahora cada uno
+una respuesta en lugar de descartarse:
 
-1. Un salvar utilizado a seguir por un reconstruir. La página refetched después de cada salvar para
-   aprender el kernel  ids y reconstruyó el documento de la respuesta - así que un cronometrado salva lo
-   habría reconstruido debajo el cursor, cayó un arrastrar, tomado atrás cualquier cosa dibujado mientras el
-   salvar era fuera, y emptied el deshacer historia cada pocos segundos. Ahora un `FrameSession`
-   por marco abierto (`frameSession.ts`) construye el documento una vez, del primer leído,
-   y mantiene el kernel  la respuesta propia a cada cual salva como su récord del servidor. Un más tarde
-   leído está tomado en único cuándo  llega mientras  hay nada para tomar atrás - no unsaved
-   obra, ningún salvar fuera, nada en progreso en la tela - cuál es también cómo un stale cached
-   leído está corregido cuándo un marco está reabierto. Un leído aquello llega mientras alguien está
-   obrando queda: qué la página escribe es un diff contra qué  sabe los controles de servidor,
-   así que una fila alguien más añadido nunca es eliminado de ahí.
-2. Cada llamada es todo -o-nada, y una negativa nombra un índice. Así que un autosave nunca
-   dispara mid-gesto - no durante un arrastrar, no mientras los puntos de un polígono están siendo colocados
-   (la tela informa un gesto en vuelo, `onGestureChange`), no mientras unas esperas
-   de sugerencia para ser aceptados - y salva ir uno a la vez, cada previsto contra qué el
-   antes de que  dejó. Un rechazado autosave no es retried en un temporizador:  espera para el
-   documento para cambiar, así que la negativa encima la pantalla es sobre la obra sólo hecha, una vez.
-3. " Olvidé" y " cerré el tabulador" es todavía cubierto como  eran: navigating salva
-   primero, y el `beforeunload` el guardia aguanta el tabulador mientras cualquier cosa es unsaved o un salvar
-   es todavía fuera.
+1. **Antes, a un guardado le seguía una reconstrucción.** La página volvía a consultar después de
+   cada guardado para conocer los ID del kernel y reconstruía el documento desde la respuesta, así
+   que un guardado temporizado lo habría reconstruido bajo el cursor, habría soltado un arrastre,
+   deshecho todo lo dibujado mientras el guardado estaba en curso y vaciado el historial de deshacer
+   cada pocos segundos. Ahora un `FrameSession` por fotograma abierto (`frameSession.ts`) construye
+   el documento **una sola vez**, a partir de la primera lectura, y conserva la propia respuesta del
+   kernel a cada guardado como su registro del servidor. Una lectura posterior solo se toma en
+   cuenta cuando llega mientras no hay nada que perder (sin trabajo sin guardar, sin guardado en
+   curso, sin nada en progreso en el canvas), que es también como se corrige una lectura en caché
+   desactualizada cuando se reabre un fotograma. Una lectura que llega mientras alguien trabaja se
+   deja: lo que la página escribe es una diferencia contra lo que sabe que el servidor contiene, así
+   que una fila que añadió otra persona nunca se elimina desde aquí.
+2. **Cada llamada es de todo o nada, y un rechazo indica un índice.** Por eso un guardado
+   automático nunca se dispara a mitad de un gesto (ni durante un arrastre, ni mientras se colocan
+   los puntos de un polígono, pues el canvas informa de un gesto en curso con `onGestureChange`, ni
+   mientras una sugerencia espera ser aceptada), y los guardados van de uno en uno, cada uno
+   planificado contra lo que dejó el anterior. Un guardado automático rechazado **no se reintenta
+   con un temporizador**: espera a que el documento cambie, así que el rechazo en pantalla trata
+   sobre el trabajo recién hecho, una sola vez.
+3. **"Lo olvidé" y "cerré la pestaña"** siguen cubiertos como antes: navegar guarda primero, y el
+   control de `beforeunload` retiene la pestaña mientras haya algo sin guardar *o un guardado siga
+   en curso*.
 
-#### La reseña es un flujo , no un API-borde único
+#### La revisión es un flujo, no una arista exclusiva de la API
 
-`annotated → review_pending → accepted | annotated` Es tres bordes legales de
-`ASSET_PROGRESS_TRANSITIONS`, y hasta que ahora el navegador ofreció ninguno de ellos.
-El "En estado" de reseña sólo podría ser poblado a través del API o MCP,
-y `accepted` - el estatal que récords que un humano comprobó la obra - era
-unreachable por cualquier secuencia de clics.
+`annotated → review_pending → accepted | annotated` son tres aristas legales de
+`ASSET_PROGRESS_TRANSITIONS`, y hasta ahora el navegador no ofrecía **ninguna**. El estado "In
+review" solo se podía poblar por la API o MCP, y `accepted`, el único estado que registra que una
+persona revisó el trabajo, era inalcanzable con cualquier secuencia de clics.
 
-El annotator  reseña de trabajo lleva todo tres, como movimientos en el azulejo de un marco, cada dibujado del
-marco  propio `allowed_actions` (la barra y el encabezamiento del editor llevan ninguno):
+La revisión de la tarea en el editor lleva las tres, como movimientos en el mosaico de un fotograma,
+cada uno tomado de las propias `allowed_actions` del fotograma (la barra y el encabezado del editor
+no llevan ninguna):
 
-- Entregar para reseña en un `annotated` marco (`submit_for_review`);
-- Regresar a annotator encima uno en reseña (`return_to_annotator`) - nombrado para la
-  ley más que para el borde  monta, la misma llamada `capabilities.py` marcas:
-  "atrás a anotado" describe la mesa, "regreso a annotator" describe qué está
-  siendo hecho;
-- Aceptar encima uno en reseña (`accept`), el cual es el origen único  que el borde tiene.
-  La ofrenda Acepta en un `annotated` marco - cuál la barra del editor utilizó para hacer -
-  ofrecía una negativa, y un silencioso un.
+- **Submit for review** en un fotograma `annotated` (`submit_for_review`);
+- **Return to annotator** en uno en revisión (`return_to_annotator`): nombrado por el acto y no por
+  la arista que recorre, la misma decisión que toma `capabilities.py`: "back to annotated" describe
+  la tabla, "return to annotator" describe lo que se está haciendo;
+- **Accept** en uno en revisión (`accept`), que es el único origen que tiene esa arista. Ofrecer
+  Accept en un fotograma `annotated`, como hacía antes la barra del editor, era ofrecer un rechazo,
+  y uno silencioso.
 
- Hay una pantalla, no dos. Qué controles parecen es el marco  estatal, así que
-el annotator y el reviewer es la misma página que lleva qué  está mirando en.
-Aquello es deliberado: el producto tiene no annotator identidad para asignar obra a, tan
-"reviewer" es algo alguien está haciendo más que alguien   son.
+**Hay una pantalla, no dos.** Qué controles aparecen depende del estado del fotograma, así que el
+anotador y el revisor ven la misma página con el aspecto de aquello que está mirando. Es deliberado:
+el producto no tiene una identidad de anotador a la que asignar trabajo, así que "revisor" es algo
+que alguien está *haciendo*, no algo que alguien *es*.
 
-Un marco fuera para la reseña no es writable - `review_pending` es fuera de
-`WRITABLE_PROGRESS` - así que la página está leída-único y su pancarta nombra el control
-que deshace que, el cual es en el mismo toolbar. `accepted` Tiene ninguna salida en absoluto,
-el cual es por qué corrigiendo la obra aceptada necesita un lote de corrección más que un
-movimiento de progreso, y la pancarta dice que en cambio.
+Un fotograma enviado a revisión **no admite escrituras** (`review_pending` queda fuera de
+`WRITABLE_PROGRESS`), así que la página es de solo lectura y su banner nombra el control que lo
+deshace, que está en la misma barra de herramientas. `accepted` no tiene ninguna salida, por eso
+corregir trabajo aceptado requiere un lote de corrección y no un movimiento de progreso, y el
+banner dice eso en su lugar.
 
-El progreso del trabajo lee resolvió marcos, no el `annotated` cuenta - el total
-menos `outstandingWork`, el cual es `SETTLED_PROGRESS` es complementa. Un readout aquello contó
-sólo `annotated` va atrás cuándo un marco está aceptado, el cual es el  cosa un
-progreso readout nunca tiene que hacer.  Tuvo que
-bug, y nunca mordió porque nada podría producir `accepted`; la carreradeciclo
-de servidor real lo cogió el momento los movimientos de reseña aterrizaron, en 3 de 3 acaeciendo 2 de 3.
-Un modelo  unreviewed la suposición está excluida de la cuenta la misma manera `unannotated`
-es, para la misma razón: nadie ha hecho una decisión sobre el marco todavía - y así que es un
-marco que espera en una reseña, el cual es todavía obrar alguien lo debe.
+**El progreso de la tarea lee fotogramas *resueltos*, no el conteo de `annotated`**: el total menos
+`outstandingWork`, que es el complemento de `SETTLED_PROGRESS`. Un indicador que solo contara
+`annotated` iría *hacia atrás* cuando se acepta un fotograma, que es lo único que un indicador de
+progreso nunca debe hacer. Tenía ese error, y nunca se manifestó porque nada podía producir
+`accepted`; la ejecución del ciclo contra el servidor real lo detectó en cuanto llegaron los
+movimientos de revisión, con 3 de 3 convirtiéndose en 2 de 3. La conjetura sin revisar de un modelo
+se excluye del conteo igual que `unannotated`, por el mismo motivo: nadie ha tomado aún una decisión
+sobre el fotograma. También se excluye un fotograma que espera revisión, que sigue siendo trabajo
+que alguien le debe.
 
-#### Leído-único es un modo, no un accidente
+#### Solo lectura es un modo, no un accidente
 
-El annotator abre como espectador siempre que el marco  está asomando no declara
- `annotate` - cuál el kernel deriva de todo tres dimensiones inmediatamente:
-el lote tiene que ser `in_annotation`, el trabajo tiene que ser en `OPEN_JOB_STATES`, y
-el progreso del marco tiene que ser en `WRITABLE_PROGRESS`. Uno cuestiona, tres causas.
+El editor se abre como **visor** siempre que el fotograma que muestra no declare `annotate`, lo que
+el kernel deriva de las tres dimensiones a la vez: el lote debe estar `in_annotation`, la tarea
+debe estar en `OPEN_JOB_STATES` *y* el progreso del fotograma debe estar en `WRITABLE_PROGRESS`.
+Una pregunta, tres causas.
 
-Y  es una transición , no sólo una manera de abrir (#439). Prensado `Finish job`
-cierra el trabajo bajo una ventana que es ya abierto, así que el workspace dedos al
-espectador en sitio - página misma, ninguna navegación, ningún reload, en cada marco del
-trabajo más que el último un. Nada en la página computa aquello: la mutación
-invalida los marcos' declarations y el cable' la respuesta ha movido, porque
-`asset_actions` lee el trabajo  estatal. Antes de que #439 no movió, y la página
-se quedó un editor vivo encima loobra acabó de ser dicho era encima.
+**Y es una transición, no solo una forma de abrir** (#439). Al pulsar `Finish job` se cierra la
+tarea bajo una ventana que ya está abierta, así que el workspace cambia a visor *en el lugar*:
+misma página, sin navegación, sin recarga, en cada fotograma de la tarea y no solo en el último.
+Nada en la página calcula eso: la mutación invalida las declaraciones de los fotogramas y la
+respuesta de la API ha cambiado, porque `asset_actions` lee el estado de la tarea. Antes de #439 no
+cambiaba, y la página seguía siendo un editor activo sobre un trabajo que acababan de decirle que
+había terminado.
 
-Antes de que esto  tuvo no tal idea. `batchState` Logró la página y estuvo consumido
-sólo por el dos coche-efectos de inicio, así que un `completed` el lote abrió un editor plenamente
-vivo: la tela dibujó, la paleta herramientas armadas, la panel eliminó objetos, y
-el primero Salvar rendered `BATCH_NOT_IN_ANNOTATION` como placa cruda - con la navegación
-bloqueada mientras cochinamente, porque moviendo entre los marcos comete primero. La manera única fuera
-era para deshacer vuestra obra propia.
+Antes de esto no tenía tal noción. `batchState` llegaba a la página y solo lo consumían los dos
+efectos de inicio automático, así que un lote `completed` abría un editor totalmente activo: el
+canvas dibujaba, la paleta activaba herramientas, el panel eliminaba objetos y el primer Save
+mostraba `BATCH_NOT_IN_ANNOTATION` como un distintivo en bruto, con la navegación bloqueada mientras
+hubiera cambios, porque moverse entre fotogramas guarda primero. La única salida era deshacer tu
+propio trabajo.
 
-Qué un espectador parece:
+Cómo se ve un visor:
 
-- Una pancarta en el refrán superior  está viendo sólo, y por qué. Un lote cerrado y un
-  marco resuelto son causas diferentes con remedios diferentes, así que  cogen frases
-  diferentes ; el cerrado-lote uno nombra el lote de corrección, porque correcciónadelanteúnica
-   es la respuesta  a "entonces cómo   fijo esto".
-- `readOnly` En `AnnotatorCanvas` él, el cual es donde la garantía tiene que viva:
-  entrada de puntero va directamente a la máquina de interacción, así que un greyed-fuera de toolbar
-   todavía dejado un arrastrar dibujar una caja. Una prensa primaria  nada en absoluto y un
-  keystroke carreras sólo si  resuelve a una acción anfitriona. Panning, el zum de rueda,
-  `mod+0`, cerca y el cursor todos se quedan vivos - un leídos-modo único no puedes mover
-  alrededor en es un screenshot.
-- La paleta de herramienta escondida francamente (cada control encima  elige una herramienta de dibujo), y
-  la panel de lado es escribe ido: ningún eliminar, ninguna clase reassignment, ninguna etiqueta toggle.
-  Visibilidad toggles estancia, porque escondiendo es una decisión de vista el documento no tiene ningún
-  campo para.
-- Salvar, Skip y Aceptar inutilizado, cada cual de su propio declaration más que del
-  modo.
+- un banner en la parte superior que dice que es solo para ver, y **por qué**. Un lote cerrado y un
+  fotograma resuelto son causas distintas con remedios distintos, así que reciben oraciones
+  distintas; la del lote cerrado nombra el lote de corrección, porque la corrección solo hacia
+  adelante es la respuesta a "entonces, ¿cómo arreglo esto?".
+- `readOnly` en el propio `AnnotatorCanvas`, que es donde debe vivir la garantía: la entrada del
+  puntero va directamente a la máquina de interacción, así que una barra de herramientas en gris
+  igual permitiría que un arrastre dibujara una caja. Una **pulsación primaria no hace nada** y una
+  tecla solo se ejecuta si se resuelve a una acción del *host*. Desplazar la vista, el zoom con la
+  rueda, `mod+0`, el paso del cursor y el cursor siguen activos: un modo de solo lectura en el que
+  no puedes moverte es una captura de pantalla.
+- la paleta de herramientas oculta por completo (cada control en ella elige una herramienta de
+  dibujo), y sin las escrituras del panel lateral: sin eliminar, sin reasignar clases, sin alternar
+  tags. **Los controles de visibilidad se quedan**, porque ocultar es una decisión de la vista para
+  la que el documento no tiene ningún campo.
+- Save, Skip y Accept deshabilitados, cada uno por su propia declaración y no por el modo.
 
-La panel del lote dice la misma cosa una pantalla más temprana: un trabajo que está acabado lee
-Hecho más que ofrecer Abierto al editor.
+El panel del lote dice lo mismo una pantalla antes: una tarea terminada muestra *Done* en lugar de
+ofrecer *Open* hacia el editor.
 
-Viendo nunca empieza un lote. Un azulejo de un `approved` el lote abre el marco o escanear
-leído-único - nada en aquel lote declara `annotate` - y la página no envía ninguna transición encima
-monte. La pancarta lleva Inicio anotando mientras el lote declara `start`:  envía
-`POST /batches/{id}/start`, y una vez el re-el trabajo leído declara `start` la página toma el trabajo
-(`POST /jobs/{id}/start`) y acaece el editor en sitio, sin reload. Un inicio rechazado está
-dicho en la columna de aviso del editor y la página se queda un espectador. Si el lote estuvo empezado
-en otro lugar primero, el `INVALID_TRANSITION` no es dicho: la página re-lee ambos el lote y el
-trabajo, así que el trabajo está tomado tan  habría sido. Dentro de un lote que es
-ya `in_annotation`, abriendo un `pending` el trabajo todavía lo toma, tan antes.
+**Ver nunca inicia un lote.** Un mosaico de un lote `approved` abre el fotograma o escaneo en solo
+lectura (nada en ese lote declara `annotate`), y la página no envía ninguna transición al montarse.
+El banner lleva **Start annotating** mientras el lote declare `start`: envía
+`POST /batches/{id}/start` y, cuando la tarea releída declara `start`, la página toma la tarea
+(`POST /jobs/{id}/start`) y se convierte en el editor en el lugar, sin recarga. Un inicio rechazado
+se dice en la columna de avisos del editor y la página sigue siendo un visor. Si el lote ya se había
+iniciado en otra parte, el `INVALID_TRANSITION` no se muestra: la página vuelve a leer el lote y la
+tarea, así que la tarea se toma igual que se habría tomado. Dentro de un lote que ya está
+`in_annotation`, abrir una tarea `pending` sigue tomándola, como antes.
 
-#### Añadiendo una clase donde el alfiler no puede mover
+#### Añadir una clase donde la versión fijada no puede moverse
 
-El añadir-cadena de clase utilizó para ser salvar → publicar → re-alfiler, corriendo el tercer paso
-incondicionalmente. `REPINNABLE_STATES` Excluye `completed`, tan en un lote resuelto la
-versión publicada y el alfiler entonces rechazó: una versión nueva en el proyecto, un lote
-todavía juzgado contra el viejo un, y un error sobre un paso nadie pidió.
+La cadena de añadir clase antes era guardar → publicar → volver a fijar, ejecutando el tercer paso
+sin condiciones. `REPINNABLE_STATES` excluye `completed`, así que en un lote resuelto la versión se
+publicaba y luego la fijación se rechazaba: una versión nueva en el proyecto, un lote todavía
+juzgado contra la anterior y un error sobre un paso que nadie pidió.
 
-Publicando una versión aditiva ahora mueve el alfiler de cada lote abierto dentro del kernel
-transacción propia, así que un lote completado sencillamente no es uno de ellos -  hay ninguna
-segunda petición dejó para rechazar. Qué restos está diciendo tan antes de la prensa: la
-página lee el lote  `repin` declaration antes de que cualquier cosa está publicada; cuándo  es
-ausente el diálogo dice que el lote mantendrá su versión actual - y que la
-versión es todavía publicada, y que un lote de corrección aprobó de ahora en adelante clavará
- a él - y el botón lee Publicar sin re-clavando. Dos leyes, dos
-palabras, y el usuario lee cuál  están a punto de actuar en vez de aprender
-él de una negativa.
+Publicar una versión aditiva ahora mueve la versión fijada de cada lote abierto dentro de la propia
+transacción del kernel, así que un lote completado simplemente no es uno de ellos: no queda una
+segunda solicitud que rechazar. Lo que queda es **decirlo antes de pulsar**: la página lee la
+declaración `repin` del lote antes de publicar nada; cuando no está, el diálogo dice que el lote
+conservará su versión actual, que la versión se publica de todos modos y que un lote de corrección
+aprobado de ahora en adelante la fijará, y el botón dice **Publish without re-pinning**. Dos actos,
+dos palabras, y el usuario lee cuál está por realizar en lugar de enterarse por un rechazo.
 
-#### Revocando un skip es una acción, nunca un efecto de lado de dibujar
+#### Revertir una omisión es una acción, nunca un efecto secundario de dibujar
 
-`progress_after_annotating` Nunca mueve una ventaja a o de `skipped`, porque
-aquello es una persona   decisión y dibujando una caja no contradice una decisión.
-Aquella regla es bien, y hasta que #187 el navegador sencillamente nunca ofreció el sale
-`ASSET_PROGRESS_TRANSITIONS` deja - así que un usuario podría etiquetar un skipped ventaja, reloj
-el salvar tener éxito, y perder la obra en ascenso, desde `PROMOTABLE_PROGRESS`
-excluye `skipped`.
+`progress_after_annotating` nunca mueve un activo hacia o desde `skipped`, porque esa es una
+decisión de una persona y dibujar una caja no contradice una decisión. La regla es correcta, y hasta
+#187 el navegador simplemente nunca ofrecía la única salida que permite
+`ASSET_PROGRESS_TRANSITIONS`, así que un usuario podía etiquetar un activo omitido, ver que el
+guardado tenía éxito y perder el trabajo en la promoción, ya que `PROMOTABLE_PROGRESS` excluye
+`skipped`.
 
-El kernel ahora rechaza aquello escribe francamente, así que la pérdida silenciosa es unreachable
-más que meramente un-ofreció: `WRITABLE_PROGRESS` puertas todo tres anotación
-escribe y un skipped respuestas de ventaja `AssetNotWritable` (409 `ASSET_NOT_WRITABLE`)
- - ver [trabajos.md](jobs.md). Todo bajo estands quietos y es ahora la ruta
-buena más que el guardia único: Incluye otra vez primero, entonces label. La ventaja de lote
-`allowed_actions` declara `annotate` exactamente cuándo el escribe será aceptado, así que
-la página lee que más que derivarlo.
+**El kernel ahora rechaza esa escritura de plano**, así que la pérdida silenciosa es inalcanzable y
+no meramente algo que no se ofrece: `WRITABLE_PROGRESS` controla las tres escrituras de anotaciones
+y un activo omitido responde `AssetNotWritable` (409 `ASSET_NOT_WRITABLE`); consulta
+[jobs.md](jobs.md). Todo lo que sigue se mantiene y ahora es el camino *correcto* y no la única
+protección: primero Include again, luego etiquetar. Las `allowed_actions` del activo del lote
+declaran `annotate` exactamente cuando la escritura se aceptará, así que la página lee eso en vez
+de derivarlo.
 
-La página cierra que con el movimiento explícito más que un implícito un. El progreso propio de la
-ventaja es la primera línea de su carta de información, y un excluido (skipped) el aviso de la ventaja
-lleva Incluye otra vez, el cual envía `unannotated` y estancias en el que revocan ventaja no
-adelanta, porque  acabas de volver a él. Excluyendo pasa en la reseña del trabajo,
-donde no adelanta tampoco: un marco está excluido mientras sus vecinos son en vista. Automático-encima-salvar estuvo rehusado: él  overwrite una decisión grabada sin
-pedir, y una decisión es alguien  es acción aquí la misma manera `confirm=`,
-`allow_destructive=` y `allow_lossy` es una capa abajo. Un puntual estuvo rehusado demasiado
- - un modal en medio del bucle de anotación interrumpe el gesto la página
-existe para, y  deja un usuario quién sólo quiere incluir el marco otra vez con nada para pulsar.
-Qué la lectura automática era bien aproximadamente es que `Save` nunca tiene que mirar inerte; él
- no, porque un aviso junto a la tela dice por qué el contador se quedó puesto.
+La página cierra esa brecha con el movimiento **explícito** en lugar de uno implícito. El progreso
+del propio activo es la primera línea de su tarjeta de información, y el aviso de un activo
+excluido (omitido) lleva **Include again**, que envía `unannotated` y se queda en el activo:
+revertir no avanza, porque acabas de volver a él. Excluir ocurre en la revisión de la tarea, donde
+tampoco avanza: un fotograma se excluye mientras sus vecinos están a la vista. Se rechazó hacerlo
+automáticamente al guardar: sobrescribiría una decisión registrada sin preguntar, y aquí una
+decisión es la acción de alguien, del mismo modo que lo son `confirm=`, `allow_destructive=` y
+`allow_lossy` una capa más abajo. También se rechazó un aviso modal: un modal en medio del ciclo de
+anotación interrumpe el único gesto para el que existe la página, y deja a un usuario que solo
+quiere incluir de nuevo el fotograma sin nada que pulsar. En lo que la lectura automática acertaba
+es en que `Save` nunca debe parecer inerte; no lo parece, porque un aviso junto al canvas dice por
+qué el contador no se movió.
 
-#### `?` Abre una capa construida de la mesa obligatoria, no de una copia de él
+#### `?` abre un panel deslizante construido desde la tabla de asignaciones, no desde una copia de ella
 
-La página utilizó para pasar `onHostAction={(name) => name === TOGGLE_HELP}`. Regresando `true`
-significa el anfitrión manejó esta acción, así que pulsando `?` - un real atando en
-`core/input/bindings.ts` - estuvo consumido y entonces discarded: el usuario cogía nada , y
-el motor había sido dicho la petición estuvo servida, así que nada más lo podría elegir arriba
-(#189). Un unhandled la acción anfitriona ahora regresa `false`, el cual es lo que  aquel valor es para.
+La página antes pasaba `onHostAction={(name) => name === TOGGLE_HELP}`. Devolver `true` significa
+que *el host manejó esta acción*, así que pulsar `?` (una asignación real en
+`core/input/bindings.ts`) se consumía y luego se descartaba: el usuario no obtenía nada, y al motor
+se le había dicho que la solicitud se atendió, así que nada más podía tomarla (#189). Una acción de
+host sin manejar ahora devuelve `false`, que es para lo que sirve ese valor.
 
-`ShortcutSheet` Toma un `Registry` y renders cualquier cosa es en él.  Es el mismo mapa
-la tela resuelve keystrokes en contra, porque ambas llamada `defaultRegistry(schema,
-overrides)`** - un exportó deletrear del pliegue, añadido así que las dos visitas no pueden
-ir a la deriva. Eliminar un obligatorio y una fila desaparece; añadir una clase al schema y un dígito
-parece. Ambos son mutación -probados, el cual es el control  v1  mano-escrito
-`HelpModal.tsx` nunca tuvo.
+`ShortcutSheet` recibe un `Registry` y muestra lo que haya en él. Es el mismo mapa contra el que el
+canvas resuelve las pulsaciones, porque ambos llaman a **`defaultRegistry(schema, overrides)`**, una
+única forma exportada de la combinación, añadida para que los dos llamadores no puedan divergir.
+Elimina una asignación y desaparece una fila; añade una clase al esquema y aparece un dígito. Ambas
+cosas se prueban con pruebas de mutación, que es la verificación que el `HelpModal.tsx` escrito a
+mano de v1 nunca tuvo.
 
-El inglés no es derivado: una acción  `kind` es un discriminant, así que un
-`Record<ActionKind, …>` gira uno a una frase, y una undécima clase de acción falla para
-compilar más que rendering una fila de espacio. Las acciones anfitrionas se quedan abiertas - el núcleo no enumera ninguna
-capacidad - así que un nombre desconocido renders como él. `mod+c` / `mod+v` Estuvo listado tan
-intencionadamente unbound hasta que #123 les alegó;  son filas normales  ahora, y la
-hueco que aguantó la nota lleva el hecho que acaecía el sorprendente un - dentro de un campo
-de texto los dos acordes son todavía el navegador es.
+El texto en inglés no se deriva: el `kind` de una acción es un discriminante, así que un
+`Record<ActionKind, …>` lo convierte en una oración, y un undécimo tipo de acción no compila en
+lugar de mostrar una fila en blanco. Las acciones de host permanecen abiertas (el core no enumera
+ninguna capacidad), así que un nombre desconocido se muestra tal cual. `mod+c` / `mod+v` figuraban
+como **deliberadamente sin asignar** hasta que #123 las reclamó; ahora son filas normales, y el
+lugar que contenía la nota lleva el dato que pasó a ser el sorprendente: dentro de un campo de
+texto, las dos combinaciones siguen siendo del navegador.
 
-Acepta llama el progreso de existir endpoint con `accepted`, y está habilitado sólo
-dónde `ASSET_PROGRESS_TRANSITIONS` deja el que ofrece movimiento lo encima un untouched
-la ventaja  sería ofrecer una negativa . No es  loosened para cubrir un skipped ventaja:
-la manera de lograr `annotated` de `skipped` es para incluir el marco otra vez y anotar, el cual es
-lo que  la máquina dice. El zum `−`/`%`/`+` y paseo apto
-`AnnotatorCanvas`  nuevo `viewRef` mango, cuyo `fit` es la misma implementación
-`mod+0` logra, el cual es por qué aquellas estancias de acorde interceptó más que envió.
-La versión dropdown y Fusionar que los sorteos de diseño de remisión originales no son en la barra. La
-rama-y-fusionar modelo detrás les estuvo resuelto encima 2026-08-10 como superseded por el
-lote, reseña y modelo de release el producto ya tiene (cf. #127), y hasta que
-2026-08-05 ellos rendered inutilizados para mantener la barra la forma los espectáculos de diseño. Aquello
-es el  el caso discapacitado-con-la razón no puede servir - la razón sería "esta
-característica  no existe", el cual dice nada aproximadamente qué habilitaría el control -
-tan  estuvieron sacados.
+**Accept** llama al endpoint de progreso existente con `accepted` y solo está habilitado donde
+`ASSET_PROGRESS_TRANSITIONS` permite el movimiento: ofrecerlo en un activo sin tocar sería ofrecer
+un rechazo. **No** se relaja para cubrir un activo omitido: la forma de llegar a `annotated` desde
+`skipped` es incluir de nuevo el fotograma y anotar, que es lo que dice la máquina. El zoom
+`−`/`%`/`+` y el ajuste accionan la nueva referencia `viewRef` de `AnnotatorCanvas`, cuyo `fit` es
+la misma implementación a la que llega `mod+0`, por eso esa combinación sigue interceptada en lugar
+de reenviarse. El menú desplegable de versiones y Merge que dibuja el diseño de referencia original
+**no están en la barra**. El modelo de ramas y fusiones detrás de ellos se declaró el 2026-08-10
+reemplazado por el modelo de lote, revisión y release que el producto ya tiene (cf. #127), y hasta
+el 2026-08-05 se mostraban deshabilitados para mantener la barra con la forma que muestra el diseño.
+Es el único caso en que deshabilitar con motivo no sirve (el motivo sería "esta función no existe",
+que no dice nada sobre qué habilitaría el control), así que se eliminaron.
 
-#### La tira de herramienta, y las geometrías sin herramienta detrás les
+#### La barra de herramientas y las geometrías sin herramienta detrás
 
-La tira lista `select` plus un botón por distinto drawable geometría el
-schema declara, construido de `drawableGeometry`. Un `classification_tag` coge ningún
-botón y nunca :  hay nada para dibujar, porque la label es sobre la
-imagen entera, y el tabulador de label es donde  es toggled.
+La barra enumera `select` más un botón por cada geometría **dibujable** distinta que declara el
+esquema, construida a partir de `drawableGeometry`. Un `classification_tag` no tiene botón y nunca
+lo tendrá: no hay nada que dibujar, porque la etiqueta se refiere a toda la imagen, y la pestaña
+Labels es donde se activa o desactiva.
 
-Seis herramientas: caja, rotated caja (#1160), polígono, polyline, el pincel de máscara y el keypoints herramienta. `polyline` Pasó uno libera
-como esta sección está obrada ejemplo  de declarado-pero-no-drawable - #223 embarcó el
-fin de geometría para acabar y parado corto de la herramienta - y  es un botón vivo  ahora.
+**Seis herramientas**: caja, caja rotada (#1160), polígono, polilínea, el pincel de máscara y la
+herramienta de puntos clave. `polyline` pasó una versión como el ejemplo desarrollado de esta
+sección de algo declarado pero no dibujable (#223 entregó la geometría de extremo a extremo y no
+llegó a la herramienta), y ahora es un botón activo.
 
-La regla que el ejemplo demostró está mantenido como mecanismo, y `PENDING_TOOLS` lo aguanta
-(vacío ahora, desde `mask` y `keypoints` tanto tener una herramienta): una geometría listó allí que un schema
-declara coge un botón discapacitado que lleva la razón, colocado después de cada herramienta utilizable, nunca un vacío. Un control
-desaparecido diría "este schema tiene ningún camino", el cual es falso, y es exactamente la
-ambigüedad `ui-capabilities` prohíbe: ausente y no-cariztodavíadisponible idéntico y
-sólo uno de ellos es cierto. Una clase que declara `polyline_3d` o `cuboid_3d` coge ningún botón en
-una imagen - aquellos dos está dibujado en un escáner, en su propio
-[editor](ui/annotator.md#editing-cuboids-and-polylines-on-a-scan), y dibujado leído-único
-en una imagen (ve [below](#3d-labels-are-drawn-not-edited)).
+La regla que demostraba ese ejemplo se conserva como mecanismo, y `PENDING_TOOLS` la contiene (ahora
+está vacío, pues `mask` y `keypoints` tienen herramienta): **una geometría listada allí que un
+esquema declare obtiene un botón deshabilitado con el motivo**, colocado después de todas las
+herramientas utilizables, nunca un hueco. Un control ausente diría "este esquema no tiene carriles",
+lo cual es falso, y es justo la ambigüedad que `ui-capabilities` prohíbe: ausente y aún no
+disponible se ven idénticos y solo uno es cierto. Una clase que declara `polyline_3d` o `cuboid_3d`
+**no** tiene botón en una imagen: esas dos se dibujan en un escaneo, en su propio
+[editor](ui/annotator.md#editing-cuboids-and-polylines-on-a-scan), y se dibujan en solo lectura
+sobre una imagen (consulta [abajo](#3d-labels-are-drawn-not-edited)).
 
-Cuándo un botón está inutilizado él  utiliza `aria-disabled`, nunca el nativo `disabled`
-atributo. Un discapacitado `<button>` recibe ninguno casos de puntero, así que el tooltip
-nunca abiertos - y un discapacitados-con-control de razón cuya razón no puede ser leída es un
-bare control discapacitado. La prensa está rechazada en el handler en cambio, porque
-activando una clase cuya herramienta no existe dejaría `toolFor` contestando
-`select` con aquella clase aguantó: una tela cuyo gesto primario es inerte, el cual es el
-bug  #198 fijo.
+Cuando un botón está deshabilitado usa **`aria-disabled`, nunca el atributo nativo `disabled`**.
+Un `<button>` deshabilitado no recibe eventos del puntero, así que el tooltip nunca se abriría, y
+un control deshabilitado con motivo cuyo motivo no se puede leer es un simple control
+deshabilitado. La pulsación se rechaza en el manejador, porque activar una clase cuya herramienta no
+existe dejaría a `toolFor` respondiendo `select` con esa clase activa: un canvas cuyo gesto primario
+es inerte, que es el error que corrigió #198.
 
-Dos cosas siguen aquello vale declarar tan no son fijados "": un camino no es
-seleccionable de la tela (`geometryContains` rechaza una ruta abierta - pegando un
-es distancia-a-segmento con un zum-tolerancia independiente, y  es valor único
-solucionando junto a la herramienta que edita el resultado), y no es  draggable. La
-lista de objeto es cómo un camino está seleccionado, el cual es un real affordance más que un vacío.
+De esto se siguen dos cosas que conviene declarar para que no se "arreglen": un carril **no se
+puede seleccionar desde el canvas** (`geometryContains` rechaza una trayectoria abierta: acertarle
+es cuestión de distancia al segmento con una tolerancia independiente del zoom, y solo vale la pena
+resolverlo junto a la herramienta que edita el resultado), y **no se puede arrastrar**. La lista de
+objetos es como se selecciona un carril, lo que es una posibilidad real y no un hueco.
 
-#### Sugiriendo una forma de un clic
+#### Sugerir una forma a partir de un clic
 
-El botón de @sparkle - hotkey `S` - armas el sugerir herramienta: clic la cosa
- quieres y un modelo de segmentación propone su forma, el cual te entonces puede ajustar
-antes de aceptar.  Contesta de uno de dos sitios - una conexión de modelo en el
-servidor, o un modelo que corre en este navegador - y la barra de la herramienta, la fila por encima del
-cuadro, lleva que elección junto con todo más la herramienta dice.
-A través de una conexión  es `POST /inference/suggest`
+El botón de destellos (atajo `S`) activa la **herramienta de sugerencia**: haz clic en lo que
+quieres y un modelo de segmentación propone su forma, que puedes ajustar antes de aceptarla.
+Responde desde uno de dos lugares, una conexión de modelo en el servidor o un modelo que se ejecuta
+en este navegador, y la barra de la herramienta, la fila sobre la imagen, lleva esa elección junto
+con todo lo demás que dice la herramienta. A través de una conexión es `POST /inference/suggest`
 (`docs/content/inference.md`).
 
- Corre a través de una conexión que puede contestar un clic, el cual es un conjunto más estrecho
-que "los que están a punto": sólo aquellos declarando `point_suggest`. Un workspace
-cuyas respuestas de modelo descargadas únicas el texto apunta coge una barra que dice tan, y ninguna
-petición está enviada - el servidor rechazaría cada un truthfully, el cual es una respuesta
-correcta  a una cuestión el editor no tendría que haber pedido. La barra dice que caso
-aparte de habiendo nada configurado y de habiendo nada descargó, porque
-cada cual es una cosa diferente para ir  y hacer.
+**Se ejecuta a través de una conexión que puede responder a un clic**, que es un conjunto más
+reducido que "las que están listas": solo las que declaran `point_suggest`. Un workspace cuyo único
+modelo descargado responde a prompts de texto obtiene una barra que lo dice, y no se envía ninguna
+solicitud: el servidor rechazaría cada una con razón, lo que es una respuesta correcta a una
+pregunta que el editor no debió hacer. La barra distingue ese caso de no tener nada configurado y de
+no tener nada descargado, porque cada uno es algo distinto que ir a hacer.
 
-Dónde más de un modelo puede contestar, la barra lleva la lista de modelo: un
-searchable la lista agrupada por qué cada modelo está pedido - Clic para perfilar para las
-conexiones un clic puede pasar por, Detecta todo para los detectores - con la carta del
-modelo destacado junto a él (qué  es, qué  dibuja, donde  corre, el cual
-pesos, donde  provienen), siguiendo ↑/↓. Un elegir es aquello pide es sólo: escogiendo
-un detector cambia qué Detectar todo pide, nunca lo que un clic pasa por. Modelos
-únicos que está a punto, respuesta uno del dos pide y dibujar una forma los controles de
-clase aguantados están listados; el resto está contado - N no listado - con un ⓘ refrán por qué y
-Dirigir modelos junto a él. Ambas elecciones están recordadas por proyecto - una
-preferencia sobre este navegador, así que  sobrevive dejar el editor y no acaece
- un workspace poniendo que todo el mundo anotando acciones; uno aquello está ido o ya no
- cabe caídas atrás al primero que hace. Con un modelo allí es ningún control
-en absoluto, sólo el nombre de qué está contestando. La lista - gustar donde  corre y la
-forma - está dibujado sólo mientras nada es pendiente: cambiando qué respuestas de modelo mientras
-una propuesta es encima pantalla dejaría una forma nada en la barra explica. Mientras una
-petición es fuera, las estancias de nombre del modelo en la barra como texto sencillo.
+Cuando más de un modelo puede responder, la barra lleva la **lista de modelos**: una lista con
+búsqueda agrupada por lo que se le pide a cada modelo (*Click to outline* para las conexiones por
+las que puede pasar un clic, *Detect all* para los detectores), con la tarjeta del modelo resaltado
+al lado (qué es, qué dibuja, dónde se ejecuta, qué pesos, de dónde vienen), que sigue a ↑/↓. Una
+selección vale solo para esa solicitud: elegir un detector cambia lo que pide *Detect all*, nunca
+por dónde pasa un clic. Solo se listan los modelos que están listos, responden a una de las dos
+solicitudes y dibujan una forma que la clase activa admite; el resto se cuentan (*N not listed*),
+con un ⓘ que dice por qué y *Manage models* al lado. Ambas elecciones se recuerdan **por
+proyecto**, una preferencia sobre este navegador, así que sobrevive a salir del editor y no se
+vuelve una configuración del workspace que comparten todos los que anotan; una que ya no existe o ya
+no encaja recurre a la primera que sí. Con un solo modelo no hay ningún control, solo el nombre de
+quien responde. La lista, como el lugar donde se ejecuta y la forma, se dibuja solo mientras no hay
+nada pendiente: cambiar qué modelo responde mientras hay una propuesta en pantalla dejaría una forma
+que nada en la barra explica. Mientras hay una solicitud en curso, el nombre del modelo permanece en
+la barra como texto plano.
 
-Backend, o Navegador. El primer control de la barra, un icono que abre lista a escasa, es donde un
-clic va. Backend Es la conexión describió encima. El navegador corre un modelo de segmentación más pequeño
-en este navegador, el cual contesta sin el cuadro o el clic que deja la máquina
-y sin un ser de conexión configuró en absoluto - útil donde el workspace tiene ningún
-modelo que puede contestar un clic, o donde el servidor es lento de lograr.
+**Backend o Browser.** El primer control de la barra, un icono que abre una lista corta, es a dónde
+va un clic. **Backend** es la conexión descrita arriba. **Browser** ejecuta un modelo de
+segmentación más pequeño en este navegador, que responde sin que la imagen ni el clic salgan de la
+máquina y sin que haya ninguna conexión configurada, útil cuando el workspace no tiene un modelo que
+pueda responder a un clic o cuando se tarda en llegar al servidor.
 
- Tiene que ser descargado primero, y la barra dice tan: `Download` con su medida, aproximadamente
-41 MB, en una prensa explícita, nunca en su propio. Antes de que aquello pulsa la barra nombra la medida de descarga del
-modelo en el botón, y su licencia y río arriba fuente detrás del ⓘ
-y en la carta pequeña en el nombre del modelo. Verificó los pesos están almacenados en este navegador y normalmente
-sobrevivir un reload; el navegador puede todavía evict su almacenamiento, y un sacado o evicted
-el modelo puede ser descargado otra vez. Si el almacenamiento es inutilizable, una descarga verificada puede estar a punto
- para la sesión actual sin ser descrito como instalado.
+Primero hay que descargarlo, y la barra lo dice: `Download` con su tamaño, unos 41 MB, con una
+pulsación explícita, nunca por sí solo. Antes de esa pulsación la barra indica el tamaño de descarga
+del modelo en el botón, y su licencia y fuente original detrás del ⓘ y en el menú pequeño sobre el
+nombre del modelo. Los pesos verificados se almacenan en este navegador y normalmente sobreviven a
+una recarga; el navegador igual puede desalojar su almacenamiento, y un modelo eliminado o
+desalojado se puede descargar de nuevo. Si el almacenamiento no está disponible, una descarga
+verificada puede quedar lista para la sesión actual sin que se describa como instalada.
 
-Abriendo la aplicación, armando Sugiere, o escogiendo el navegador nunca descarga perder
-pesos. Una elección almacenada para un modelo sabido queda seleccionada y asoma la acción
-de Descarga cuándo aquel modelo no es instalado. Un modelo instalado está cargado sólo cuándo la
-superficie de sugerencia lo necesita, y cargando de almacenamiento de navegador  no fetch el modelo
-otra vez. Saca de este navegador, en la carta del modelo, libera el modelo de correr y saca su almacenó
-pesos. La fuente de modelo recibe peticiones de artefacto durante una descarga explícita, pero
-la imagen y señala ser anotado queda lugareño durante inferencia de navegador. Self-hosted
-Los despliegues pueden reemplazar la fuente de modelo pública con `VITE_MODEL_CDN_BASE_URL`.
+Abrir la app, activar Suggest o elegir **Browser** nunca descarga pesos faltantes. Una elección
+guardada de un modelo conocido permanece seleccionada y muestra la acción Download cuando ese modelo
+no está instalado. Un modelo instalado solo se carga cuando la interfaz de sugerencias lo necesita,
+y cargarlo desde el almacenamiento del navegador no vuelve a obtener el modelo. **Remove from this
+browser**, en el menú del modelo, libera el modelo en ejecución y elimina sus pesos almacenados. La
+fuente del modelo recibe solicitudes de artefactos durante una descarga explícita, pero la imagen y
+los puntos que se anotan permanecen locales durante la inferencia en el navegador. Los despliegues
+autoalojados pueden reemplazar la fuente pública de modelos con `VITE_MODEL_CDN_BASE_URL`.
 
-Alt-El clic necesita Backend. El modelo que corre aquí toma sólo señala aquello es en
-el objeto; un punto que marca algo aquello no es separar de  está rechazado más que
-contestado con algo aquello no es una exclusión. Cambio a Backend a refine que
-manera. Todo más - el primer clic, refino con más puntos, la tolerancia,
-`↵` y `Esc` - obras igual en ambos.
+**Alt-clic requiere Backend.** El modelo que se ejecuta aquí solo acepta puntos que estén *sobre* el
+objeto; un punto que marca algo que no forma parte de él se rechaza en lugar de responderse con algo
+que no es una exclusión. Cambia a Backend para refinar así. Todo lo demás (el primer clic, refinar
+con más puntos, la tolerancia, `↵` y `Esc`) funciona igual en ambos.
 
 El gesto:
 
-| Pulsar | Qué él  |
+| Pulsación | Qué hace |
 | --- | --- |
-| izquierdo-el clic | añade un punto en el objeto, y pide otra vez |
-| alt-el clic | añade un punto que no es en el objeto, y pide otra vez |
+| clic izquierdo | añade un punto sobre el objeto y vuelve a preguntar |
+| alt-clic | añade un punto que **no** está sobre el objeto y vuelve a preguntar |
 | `↵` | acepta la propuesta como una anotación |
-| `[` / `]` | más tosco o más fino - pliega o mitades la tolerancia, sin inaugural cualquier cosa |
-| `Esc` | aclara los puntos; entonces pone la herramienta fuera |
+| `[` / `]` | más gruesa o más fina: duplica o reduce a la mitad la tolerancia, sin abrir nada |
+| `Esc` | borra los puntos; luego desactiva la herramienta |
 
-Cada clic envía todos los puntos colocados tan lejos - la ruta es stateless - y
-la respuesta reemplaza el preestreno. El primer clic en un marco es el lento un,
-porque el modelo lee la imagen entera una vez; refino después de que  es rápidamente.
+Cada clic envía **todos** los puntos colocados hasta el momento (la ruta no tiene estado) y la
+respuesta reemplaza la vista previa. El primer clic en un fotograma es el lento, porque el modelo
+lee toda la imagen una vez; refinar después es rápido.
 
-Una espera está asomada encima lo que el modelo está leyendo. En el mismo marco las hojas
-de petición, una banda de porras ligeras una región del cuadro - un barrio del
-clic, la forma ya propuesta cuándo refino, el marco entero para Detectar todo -
-y un chip junto a él - colocado donde no cubre ninguna forma  etiqueta de nombre y ninguna barra en el
-cuadro - dice `Looking at that…` (`Detecting every “car”…` para una
-detección). Pasado un segundo y un medio - bastante largo que esto es plausibly el primer
-clic en el marco - el chip dice `Still looking…` y por qué aquello uno es despacio, y un
-ⓘ en la barra dice igual. La barra mantiene un pequeño spinner y el nombre del
- modelo de contestar; la frase es todavía su estado vivo, así que un lector de pantalla lo oye una vez. Moción
-reducida debajo los controles de región todavía y la estancia de palabras.
+**Una espera se muestra sobre lo que el modelo está leyendo.** En el mismo cuadro en que sale la
+solicitud, una banda de luz barre una región de la imagen (un vecindario del clic, la forma ya
+propuesta al refinar, todo el fotograma para *Detect all*) y un chip al lado, colocado donde no
+cubre la etiqueta de nombre de ninguna forma ni ninguna barra sobre la imagen, dice
+`Looking at that…` (`Detecting every “car”…` para una detección). Pasado un segundo y medio, lo
+suficiente para que sea plausible que este sea el primer clic en el fotograma, el chip dice
+`Still looking…` y por qué ese es lento, y un ⓘ en la barra dice lo mismo. La barra mantiene un
+spinner pequeño y el nombre del modelo que responde; la frase sigue siendo su estado activo, así que
+un lector de pantalla la oye una vez. Con movimiento reducido la región se queda quieta y las
+palabras permanecen.
 
-Nada parece en el cursor. Una red en el punto de clic y un cursor ocupado utilizaron a,
-y ambos estuvieron tomados fuera: sentando junto al puntero,  leyeron como la máquina
-habiendo cogido más que tan obra en progreso. La porra cubre la región que es
-leído más que marcar la mano, y no toma ningún clic.
+No aparece nada en el cursor. Antes aparecían un anillo en el punto del clic y un cursor de ocupado,
+y ambos se quitaron: junto al puntero, se leían como si la máquina se hubiera trabado y no como
+trabajo en curso. El barrido cubre la región que se lee en lugar de marcar la mano, y no captura
+clics.
 
-Refino mientras una respuesta es todavía fuera es bien y es la manera normal de obrar: la
-forma ya encima la pantalla se queda dibujada, así que  mantienes la respuesta mejor tan lejos mientras el
-próximo uno es fetched. La porra lee que la caja de la forma para la duración,
-y la propuesta  propio Acepta rechaza su prensa (Esperando al modelo…) hasta
-la forma más nueva llega. `Esc` Toma la
-cosa entera recula inmediatamente. Una negativa reemplaza él con `Suggestion refused`, y las palabras propias del
-servidor - cuáles llevan el remedio - es el ⓘ es carta, verbatim, y la descripción del
-botón para un lector de pantalla; así que nada es nunca dejó decir una petición es
-fuera cuándo  es encima.
+Refinar mientras una respuesta sigue pendiente está bien y es la forma normal de trabajar: la forma
+que ya está en pantalla sigue dibujada, así que conservas la mejor respuesta hasta ahora mientras se
+obtiene la siguiente. El barrido recorre la caja de esa forma mientras tanto, y el Accept de la
+propia propuesta rechaza su pulsación (*Waiting for the model…*) hasta que llega la forma más nueva.
+`Esc` lo retira todo de inmediato. Un rechazo lo reemplaza con `Suggestion refused`, y las propias
+palabras del servidor, que llevan el remedio, son la tarjeta del ⓘ, textuales, y la descripción del
+botón para un lector de pantalla; así que nunca queda nada diciendo que hay una solicitud en curso
+cuando ya terminó.
 
-La propuesta no es una anotación hasta que  está aceptado.  Está dibujado faintly
-con un dashed esbozo - sólido es lo que una anotación aceptada coge - lleva una etiqueta
-con ✦, su clase y la confianza del modelo en su esquina, y es en tampoco el
-documento ni el deshacer historia. Sus decisiones lomontan: una barra pequeña encima  aguanta la
-confianza, Acepta (`↵`) y Discard (`Esc`), como botones de icono. `Esc` Es su deshacer. Cambiando clase, cambiando marcos o dejando la
-página discards lo, y nada está escrito.
+**La propuesta no es una anotación hasta que se acepta.** Se dibuja tenue con un contorno
+discontinuo (el continuo es lo que recibe una anotación aceptada), lleva en su esquina un tag con ✦,
+su clase y la confianza del modelo, y no está ni en el documento ni en el historial de deshacer. Sus
+decisiones van con ella: una barra pequeña encima contiene la confianza, **Accept** (`↵`) y
+**Discard** (`Esc`), como botones de icono. `Esc` es su deshacer. Cambiar de clase, cambiar de
+fotograma o salir de la página la descarta, y no se escribe nada.
 
-Sus vértices están dibujados los tiempos enteros   es arriba, el cual es lo que  marcas el encuadre
-de tolerancia algo  puedes ver más que un número que cambios. Una forma comprometida
-asoma sus vértices sólo mientras  está seleccionado; una propuesta no es seleccionada y les
-asoma en todo caso, porque escogiendo qué lejos el polígono puede ir a la deriva de la máscara es
-exactamente una cuestión aproximadamente dónde los puntos son.
+**Sus vértices se dibujan todo el tiempo que está activa**, que es lo que hace que el ajuste de
+tolerancia sea algo que puedes ver y no un número que cambia. Una forma ya aceptada muestra sus
+vértices solo mientras está seleccionada; una propuesta no está seleccionada y los muestra de todos
+modos, porque elegir cuánto puede desviarse el polígono de la máscara es exactamente una pregunta
+sobre dónde están los puntos.
 
-La forma puede ser ajustada antes de que  está aceptado, de Detalle en la misma
-barra - un chip, `Detail · 23 pts`, diciendo lo que los costes de esbozo, aquello abre una carta
-pequeña debajo él más que una panel sobre el cuadro.
+**La forma se puede ajustar antes de aceptarla**, desde **Detail** en la misma barra: un chip,
+`Detail · 23 pts`, que dice cuánto cuesta el contorno y abre una tarjeta pequeña debajo en lugar de
+un panel sobre la imagen.
 
-Uno poniendo, y si  aparece es la respuesta del servidor más que la suposición del
-editor (`docs/content/inference.md`). La carta nombra la cuenta y la
-tolerancia (`23 points · 2.0 px`), preestrenos los puntos del esbozo, y aguanta un
-dio un paso slider de Tosco de Multar con un tick en cada parón. Las parones son la
-editora   propios plegando ladder sobre la tolerancia - `16` px abajo a `0.25` px,
-defaulting a `1.0` - las mismas parones `[` (pliega él) y `]` (mitades él) paseo
-del teclado sin inaugural cualquier cosa, así que el chip y el pulgar siguen cada
-prensa de grupo. Cualquier manera no cuesta ninguna petición en absoluto: la respuesta llevó el
-esbozo  estuvo reducido de, y el editor re-lo simplifica aquí, así que la forma,
-sus vértices, la cuenta del chip y el movimiento de preestreno junto. En un objeto pequeño una
-tolerancia tosca puede dejar nada para asomar; el paso más fino y la forma vuelve.
+Un solo ajuste, y si aparece es la respuesta del servidor y no una conjetura del editor
+(`docs/content/inference.md`). La tarjeta indica el conteo y la tolerancia (`23 points · 2.0 px`),
+muestra una vista previa de los puntos del contorno y contiene un control deslizante por pasos de
+*Coarse* a *Fine* con una marca en cada parada. Las paradas son la propia escalera de duplicación
+del editor sobre la tolerancia (de `16` px a `0.25` px, con `1.0` por defecto), las mismas paradas
+que `[` (la duplica) y `]` (la reduce a la mitad) recorren desde el teclado sin abrir nada, así que
+el chip y el indicador siguen cada pulsación de corchete. De cualquier forma no cuesta ninguna
+solicitud: la respuesta llevaba el contorno del que se redujo, y el editor lo vuelve a simplificar
+aquí, así que la forma, sus vértices, el conteo del chip y la vista previa se mueven juntos. En un
+objeto pequeño una tolerancia gruesa puede no dejar nada que mostrar; afina y la forma vuelve.
 
-Cerrando la carta da la tela su teclado atrás cuándo el puntero lo abrió, y
-ninguno de los botones de la barra toma el foco en prensas, tan `[`, `]`, `Esc` y `↵` mantiene
-obrar. Abierto del teclado, el foco de regresos de la carta al chip.
+Cerrar la tarjeta devuelve el teclado al canvas cuando se abrió con el puntero, y ninguno de los
+botones de la barra toma el foco al pulsarse, así que `[`, `]`, `Esc` y `↵` siguen funcionando.
+Abierta desde el teclado, la tarjeta devuelve el foco al chip.
 
-En una clase que tiendas un Detalle de caja no parece en absoluto, porque la
-tolerancia cambia un esbozo y una caja tiene ninguno. El editor no sabe aquello;
-la respuesta dice tan, por nombrar ningún encuadre.
+En una clase que almacena una caja, Detail no aparece en absoluto, porque la tolerancia cambia un
+contorno y una caja no tiene ninguno. El editor no lo sabe; la respuesta lo dice, al no nombrar
+ningún ajuste.
 
-Dos encuadres eran aquí y no es. Cerrando los vacíos en la máscara y proponiendo
-cada pieza separada es todavía hecha, en fijo defaults. Como controles ellos
-nada a una máscara limpia normal - cada puesto dio la misma forma - y cada
-tacto de uno re-corrió el modelo para producirlo.
+**Había dos ajustes aquí y ya no están.** Cerrar los huecos de la máscara y proponer cada pieza
+separada se siguen haciendo, con valores predeterminados fijos. Como controles no hacían nada en una
+máscara limpia común (cada posición daba la misma forma), y cada toque en uno volvía a ejecutar el
+modelo para producirla.
 
-Ajustando a nada dice tan y deja los controles arriba. Un encuadre puede
-vacío la propuesta - cada pieza demasiado pequeño, o un esbozo redujo pasado siendo una
-forma - y cuándo él , la barra dice qué pasado y cada estancias de control
-donde  era, así que la manera atrás es la manera  viniste. El preestreno nunca sencillamente
-desaparece.
+**Si al ajustar no queda nada, se indica y los controles permanecen.** Un ajuste puede vaciar la
+propuesta (cada pieza demasiado pequeña, o un contorno reducido hasta dejar de ser una forma), y
+cuando lo hace, la barra dice qué pasó y cada control se queda donde estaba, así que el camino de
+vuelta es el camino por el que llegaste. La vista previa nunca desaparece sin más.
 
-Un clic propone una forma. Una máscara que vuelve en varias piezas es una
-objeta visto alrededor de una oclusión, no varios objetos, así que una respuesta de punto nunca
-rupturas a varias propuestas.
+**Un clic propone una forma.** Una máscara que vuelve en varias piezas es un objeto visto alrededor
+de una oclusión, no varios objetos, así que una respuesta por puntos nunca se divide en varias
+propuestas.
 
-Detecta todo propone cada caso, y  escoges cuál para mantener. Junto al
-estado, Detecta todo pide un texto-conexión de modelo de la detección - un declarando
-`text_detect` - para cada caso de la clase aguantada en esta imagen, por el nombre de la
-clase (`POST /inference/detect`, `docs/content/inference.md`).  Corre en
-Backend sólo: no hay ningún detector en el navegador, tan en el navegador el botón no
-es allí, y nada pidió  hay nunca enviado al servidor en cambio. Dónde
-varios detectores cabidos,  pide el elegido en la lista de modelo. Sin una conexión
-de detección lista que sorteos una forma los controles de clase, el botón está inutilizado,
-dice por qué en unas cuantas palabras junto a él, y su descripción dice que cuál falta. Una
-caja-cajas de respuestas de modelo únicas, incluso para una clase que también toma polígonos.
+**Detect all propone cada instancia, y tú eliges cuáles conservar.** Junto al estado, *Detect all*
+pide a una conexión de modelo de detección por texto (una que declare `text_detect`) cada instancia
+de la clase activa en esta imagen, por el nombre de la clase (`POST /inference/detect`,
+`docs/content/inference.md`). Se ejecuta solo en Backend: no hay detector en el navegador, así que
+en el navegador el botón no está, y nada de lo que se pida allí se envía nunca al servidor en su
+lugar. Cuando encajan varios detectores, pregunta al elegido en la lista de modelos. Sin una
+conexión de detección lista que dibuje una forma que la clase admita, el botón está deshabilitado,
+dice por qué en pocas palabras a su lado, y su descripción dice cuál falta. Un modelo que solo da
+cajas responde cajas, incluso para una clase que también admite polígonos.
 
-Cada candidato empieza escogido, cada cual con su confianza propia, y la barra  estatal
-lee tan uno cuenta, `N of M chosen`, un botón que abre la lista de candidatos.
-Mientras muchos son arriba, un pequeños queue barra en la copa de los espectáculos de cuadro ✦ y la
-cuenta escogida de encontrado, con Aceptar el escogido (`↵`) y Discard todo (`Esc`);
-una barra de reseña monta el candidato en foco con su confianza, Incluye / Deja
-fuera y Luego. Clic un candidato en el cuadro, uso su barra de reseña, o untick
-él en la lista, para  dejarlo fuera;  se queda encima pantalla así que  puede ser tomado atrás, dibujado
-tan excluido - un esbozo salpicado, un blanco y clase-escotilla de color en vez de su llenar,
-la forma entera en fuerza media con muted vértices, y `left out` en su etiqueta. En
-una detección un clic sólo escoge (y mueve la barra de reseña allí): un clic en ningún
-candidato coloca ningún punto. El queue es Acepta nombra cuántos  escribirá; con
-ninguno escogido  rechaza su prensa y dice por qué, el sitio de la cuenta en la barra lo
-dice también (`Choose a candidate to accept`, o `None chosen` donde la barra es estrecha),
-y `↵` escribe nada y no mueve al marco próximo - ni  `↵` mientras una
-respuesta es todavía fuera. `Esc` discards Cada candidato. Una
-detección lleva ningún esbozo para reducir, así que el detalle no parece para él.
+Cada candidato empieza elegido, cada uno con su propia confianza, y el estado de la barra se lee
+como un solo conteo, `N of M chosen`, un botón que abre la lista de candidatos. Mientras hay varios,
+una pequeña barra de cola en la parte superior de la imagen muestra ✦ y el conteo de elegidos sobre
+encontrados, con **Accept the chosen** (`↵`) y **Discard all** (`Esc`); una barra de revisión
+acompaña al candidato en foco con su confianza, **Include / Leave out** y **Next**. Haz clic en un
+candidato en la imagen, usa su barra de revisión o desmárcalo en la lista para dejarlo fuera;
+permanece en pantalla para poder recuperarlo, dibujado como excluido: un contorno punteado, un
+achurado blanco y del color de la clase en lugar de su relleno, toda la forma a media intensidad con
+vértices atenuados, y `left out` en su tag. En una detección un clic solo elige (y mueve allí la
+barra de revisión): un clic fuera de todo candidato no coloca ningún punto. El Accept de la cola
+indica cuántos escribirá; sin ninguno elegido rechaza su pulsación y dice por qué, el lugar del
+conteo en la barra también lo dice (`Choose a candidate to accept`, o `None chosen` donde la barra
+es estrecha), y `↵` no escribe nada ni pasa al siguiente fotograma, como tampoco lo hace `↵`
+mientras una respuesta sigue pendiente. `Esc` descarta todos los candidatos. Una detección no lleva
+ningún contorno que reducir, así que Detail no aparece en ella.
 
-Aceptando es una acción y uno deshacen. `Accept` Escribe las formas escogidas y un
-solos `mod+z` toma todo de ellos atrás; `mod+shift+z` trae todo de ellos atrás. Los
- dejaron fuera ir con la propuesta y nunca es escrito. Cambiando clase o marco
-mientras los candidatos son arriba, o mientras la respuesta es fuera, discards les y escribe
-nada.
+**Aceptar es una acción y un deshacer.** `Accept` escribe las formas elegidas y un solo `mod+z` las
+retira todas; `mod+shift+z` las recupera todas. Las que se dejaron fuera desaparecen con la
+propuesta y nunca se escriben. Cambiar de clase o de fotograma mientras hay candidatos, o mientras
+la respuesta está pendiente, los descarta y no escribe nada.
 
-La herramienta se queda armada mientras  cambias clase. Armando  es una decisión  aproximadamente cómo
-para obrar, y eligiendo la clase para obrar encima es la cosa próxima tú  - así que un cambio
-de clase acaba la propuesta encima pantalla y no la herramienta. El clic próximo pide bajo la
-clase nueva, en su geometría y su color. Sólo pulsando el botón otra vez, o
-moviendo a otro marco, pone la herramienta fuera.
+**La herramienta permanece activa mientras cambias de clase.** Activarla es una decisión sobre cómo
+trabajar, y elegir la clase en la que trabajar es lo siguiente que haces, así que un cambio de clase
+termina la propuesta en pantalla y no la herramienta. El siguiente clic pregunta bajo la nueva
+clase, en su geometría y su color. Solo pulsar el botón de nuevo, o moverse a otro fotograma,
+desactiva la herramienta.
 
-Tierra en una clase que puede aguantar ninguna propuesta - una etiqueta, un camino - y los parques de herramienta
-más que lo cambiar fuera: el botón dims y dice por qué, la barra dice qué
-para elegir, y la tela vuelve a dibujar que clase normalmente. Escoger una caja o una
-clase de polígono otra vez y la herramienta lleva encima, con nada para pulsar.
+Si llegas a una clase que no puede contener ninguna propuesta (un tag, un carril), la herramienta
+**se estaciona** en lugar de apagarse: el botón se atenúa y dice por qué, la barra dice qué elegir y
+el canvas vuelve a dibujar esa clase normalmente. Elige de nuevo una clase de caja o de polígono y
+la herramienta continúa, sin nada que pulsar.
 
-Aceptando crea anotaciones normales, en uno deshace paso, llevando
-`provenance: model`, el `model_ref` la respuesta nombrada y su `confidence` - igual
- escribir ruta una mano-la forma dibujada toma, así que el mismo schema las reglas aplican y el
-marco resuelve la misma manera.
+Aceptar crea anotaciones ordinarias, en un solo paso de deshacer, con `provenance: model`, el
+`model_ref` que indicó la respuesta y su `confidence`: la misma ruta de escritura que sigue una
+forma dibujada a mano, así que se aplican las mismas reglas del esquema y el fotograma se resuelve
+del mismo modo.
 
-La herramienta está ofrecida sólo para una clase que puede aguantar la respuesta. La propuesta
-vuelve como polígono para una clase de polígono y como la forma  bounding caja para una
-clase de caja; para una clase que controles tanto, una lista / de Polígono de la Caja después de la clase en
-la barra dice cuál un clic pide - la misma preferencia la tira de herramienta y los chips de forma de la
-fila de clase escriben. Un schema cuyas clases son etiqueta -únicos o camino-único coge ningún botón en absoluto,
-porque  hay no amable la respuesta podría ser expresada en. Aquello es el proyecto
-contestó; el aparcado estatal encima es la misma cuestión pedida de la clase  estás
-aguantando, y él dims el botón más que sacarlo porque los cambios de respuesta
-otra vez el momento  eliges otra clase.
+**La herramienta se ofrece solo para una clase que puede contener la respuesta.** La propuesta
+vuelve como un polígono para una clase de polígono y como la caja delimitadora de la forma para una
+clase de caja; para una clase que admite ambas, una lista Box / Polygon después de la clase en la
+barra dice cuál pide un clic, la misma preferencia que escriben la barra de herramientas y los chips
+de forma de la fila de la clase. Un esquema cuyas clases son solo de tags o solo de carriles no
+tiene ningún botón, porque no hay ningún tipo en el que la respuesta pudiera expresarse. Esa es la
+respuesta para el *proyecto*; el estado estacionado de arriba es la misma pregunta hecha sobre la
+clase que tienes activa, y atenúa el botón en lugar de quitarlo porque la respuesta cambia de nuevo
+en cuanto eliges otra clase.
 
-Armando él sin espectáculos de conexión utilizable, en la barra de la herramienta, qué falta -
-ninguno configuró, o configurado con sus pesos no todavía descargados - con la explicación
-llena detrás de su ⓘ y una acción para  fijarlo. Nada navigates fuera, y ninguna
-salida pierde obra. Una negativa del servidor está dicha en la misma barra, con las palabras propias del
-servidor detrás del ⓘ, el cual es qué lleva el reinstall orden cuándo
-el runtime es ausente, o la razón cuándo la programa tiene ninguno.
+Activarla sin una conexión utilizable muestra, en la barra de la herramienta, qué falta (ninguna
+configurada, o configurada con sus pesos aún sin descargar), con la explicación completa detrás de
+su ⓘ y una acción para arreglarlo. Nada navega a otro lado, y ninguna salida pierde trabajo. Un
+rechazo del servidor se dice en la misma barra, con las propias palabras del servidor detrás del ⓘ,
+que es lo que lleva el comando de reinstalación cuando falta el runtime, o el motivo cuando la
+plataforma no tiene ninguno.
 
-#### 3D label están dibujadas, no editados
+#### Las etiquetas 3D se dibujan, no se editan
 
-Un marco que lleva un `polyline_3d` o un `cuboid_3d` pide su calibración
-(`GET /projects/{id}/assets/{asset_id}/calibration`); un 2D-el marco único nunca hace. Cada cual 3D label
-está proyectada a través de la calibración eficaz por el annotator  headless
-`projectLabels3D` y dibujado debajo las 2D anotaciones exactamente como un unselected 2D polyline es,
-occluded carreras dashed. Sólo el intrinsics y el aplomar-bob la distorsión media: los puntos
-son ya en el marco de sensor del cámara, y el extrinsics mapa que marco al aparejo. Un
-segmento es clipped en un plano cercano 1 cm delante del cámara, y, debajo distorsión, en el
-radio donde los inicios de modelo de la lente para plegar atrás, radially o tangentially; una label completamente detrás del
- cámara dibuja nada.
-Debajo distorsión un segmento recto es sampled tan  dobla como la lente lo dobla.
+Un fotograma con un `polyline_3d` o un `cuboid_3d` pide su calibración
+(`GET /projects/{id}/assets/{asset_id}/calibration`); un fotograma solo 2D nunca lo hace. Cada
+etiqueta 3D se proyecta a través de la calibración **efectiva** con `projectLabels3D`, del núcleo
+sin interfaz del editor, y se dibuja debajo de las anotaciones 2D exactamente como una polilínea 2D
+sin seleccionar, con los tramos ocultos discontinuos. Solo intervienen los parámetros intrínsecos y
+la distorsión plumb-bob: los puntos ya están en el sistema de coordenadas del sensor de la cámara, y
+los parámetros extrínsecos llevan ese marco al rig. Un segmento se recorta en un plano cercano a 1
+cm delante de la cámara y, con distorsión, en el radio donde el modelo de la lente empieza a
+plegarse hacia atrás, radial o tangencialmente; una etiqueta completamente detrás de la cámara no
+dibuja nada. Con distorsión, un segmento recto se muestrea para que se curve como lo curva la lente.
 
-Un raster `mask` la anotación no es separar de este overlay: en una imagen las pinturas de pincel, borra y
-reseñas él en una capa de su propio (ve la tira de herramienta en [el annotator](ui/annotator.md#the-tool-strip)),
-y una máscara el editor no cambió está enviado byte posterior para byte.
+Una anotación raster `mask` no forma parte de esta superposición: en una imagen, el pincel la pinta,
+la borra y la revisa en una capa propia (consulta la barra de herramientas en
+[el editor de anotaciones](ui/annotator.md#the-tool-strip)), y una máscara que el editor no cambió
+se devuelve byte por byte.
 
-Un `cuboid_3d` está dibujado como sus doce bordes, cada proyectados y clipped exactamente como segmentodedos
-puntos de una ruta es: un borde que cruces el plano cercano está cortado en él más que caído, un
-borde completamente detrás del cámara está caído, y los bordes delante sorteo quieto. Sus esquinas son el
-centro  más medios la medida a lo largo del encabezando `(cos yaw, 0, -sin yaw)`, el ancho axial
-`(sin yaw, 0, cos yaw)` y el sensor  y eje (`cuboidCorners`). Una caja No graba ninguna visibilidad,
-así que cada borde está dibujado sólido .
+Un `cuboid_3d` se dibuja como sus doce aristas, cada una proyectada y recortada exactamente como lo
+es un segmento de dos puntos de una trayectoria: una arista que cruza el plano cercano se corta en
+él en lugar de descartarse, una arista completamente detrás de la cámara se descarta, y las aristas
+de adelante igual se dibujan. Sus esquinas son el centro más la mitad del tamaño a lo largo del
+rumbo `(cos yaw, 0, -sin yaw)`, el eje de ancho `(sin yaw, 0, cos yaw)` y el eje y del sensor
+(`cuboidCorners`). Una caja no registra visibilidad, así que cada arista se dibuja continua.
 
-El overlay no es en el documento: no es contado, listado, golpe-probado, seleccionado, deshecho o
-salvó.  Dibuja nada cuando el marco no tiene ninguna calibración, o cuándo la calibración estuvo
-medida en otra medida que la ventaja (nunca es rescaled). Cada cual de aquellos dice tan en un aviso
-de editor tranquilo, 3D label no son dibujadas en esta imagen, con la razón. Una calibración que
-no puede ser leído en absoluto dibuja nada bajo el mismo aviso, llevando la negativa: un modelo de lente
-esta build no sabe está rechazado por el control de respuesta antes de cualquier proyección, así que  asoma
-el genérico El servidor contestado con algo esta aplicación no reconoce. Bajo
-`MALFORMED_RESPONSE`. Un refetch aquello falla mientras una calibración es ya dibujada mantiene dibujar lo
-y cria ningún aviso.
+La superposición no está en el documento: no se cuenta, no se lista, no se somete a pruebas de
+impacto, no se selecciona, no se deshace ni se guarda. No dibuja **nada** cuando el fotograma no
+tiene calibración, o cuando la calibración se midió con un tamaño distinto al del activo (nunca se
+reescala). Cada uno de esos casos lo dice en un aviso discreto del editor, *3D labels are not drawn
+on this image*, con el motivo. Una calibración que no se puede leer en absoluto no dibuja nada bajo
+el mismo aviso, que lleva el rechazo: un modelo de lente que esta compilación no conoce lo rechaza
+la verificación de la respuesta antes de cualquier proyección, así que muestra el genérico *The
+server answered with something this app does not recognise.* bajo `MALFORMED_RESPONSE`. Una nueva
+consulta que falla mientras ya hay una calibración dibujada la sigue dibujando y no muestra ningún
+aviso.
 
-#### Un mapa de profundidad es una capa para mirar  a través de, no una herramienta
+#### Un mapa de profundidad es una capa para mirar a través, no una herramienta
 
-Una imagen cuyo listado dice `has_depth` tiene su descriptor leído
-(`GET /projects/{id}/assets/{asset_id}/depth`; uno sin nunca es pedido, y un
-`DEPTH_NOT_FOUND` de una bandera ida stale es ningún mapa, no un error) y ofrece su mapa de profundidad como
-leído-capa única del muelle de marco;  hay ninguna herramienta de profundidad, porque un mapa de profundidad está medido, nunca dibujado a mano. Las
-muestras (`…/depth/data`, `VSDEPTH1`) está leído sólo una vez la capa está cambiada encima, y dibujado en una
-tela en la medida propia de la ventaja dentro de la fase es una  transforma, así que  mueve con el zum y
-cacerola, más cercano-vecino en cada zum. Los fines de la rampa son el descriptor  mínimo y máximo sobre
-píxeles válidos, nunca recomputed en el navegador; un píxel sin medida es una escotilla gris y
-nunca un color de rampa. La capa no es en el documento: no es contado, golpe-probado, deshecho o
-salvó. Cómo  lee es en [el annotator](ui/annotator.md#the-depth-layer).
+Una imagen cuyo listado dice `has_depth` hace que se lea su descriptor
+(`GET /projects/{id}/assets/{asset_id}/depth`; a una sin él nunca se le pide, y un `DEPTH_NOT_FOUND`
+de una marca que quedó obsoleta significa que no hay mapa, no un error) y ofrece su mapa de
+profundidad como una capa de solo lectura desde el dock del fotograma; no hay herramienta de
+profundidad, porque un mapa de profundidad se mide, nunca se dibuja a mano. Las muestras
+(`…/depth/data`, `VSDEPTH1`) se leen solo cuando la capa se activa, y se dibujan en un canvas del
+tamaño propio del activo dentro de la única transformación del escenario, así que se mueve con el
+zoom y el desplazamiento, con vecino más próximo en cada nivel de zoom. Los extremos de la rampa son
+el mínimo y el máximo del descriptor sobre los píxeles válidos, nunca recalculados en el navegador;
+un píxel sin medición es un achurado gris y nunca un color de la rampa. La capa no está en el
+documento: no se cuenta, no se somete a pruebas de impacto, no se deshace ni se guarda. Cómo se lee
+está en [el editor de anotaciones](ui/annotator.md#the-depth-layer).
 
-#### point-cloud scans están vistos en 3D, y sus label editaron allí
+#### Los escaneos de nube de puntos se ven en 3D, y sus etiquetas se editan allí
 
-Un `point_cloud` la ventaja parece en galerías y listas con su superiores-abajo thumbnail, y su azulejo,
-timeline celda y marco-nombre de entrada de la galería él como escáner más que como marco (el timeline la celda
-lee `Scan 2, annotated`; un escáner tiene ningún número de marco). En la
-página de anotación su fase es un WebGL2 vista en vez de la tela de imagen: la página fetches
-`GET /projects/{id}/assets/{asset_id}/points` (como máximo 500,000 puntos, adelgazados por el servidor;
-la esquina de la vista dice cuántos de los puntos del escáner están asomados) y les dibuja con el
-annotator  `PointCloudCanvas`. Nada es re-expresó: las órbitas de vista sobre el arriba de axiales del
- marco la fuente del escáner declara (`+z` para `lidar_flu` y `lidar_rfu`, `-y` para `camera_rdf`), y una
-fuente que declara ningún marco está asomado con `z` arriba y tiene ninguna label para dibujar.
+Un activo `point_cloud` aparece en galerías y listas con su miniatura de vista superior, y su
+mosaico, celda de línea de tiempo y entrada de galería de fotogramas lo nombran como un escaneo y no
+como un fotograma (la celda de la línea de tiempo dice `Scan 2, annotated`; un escaneo no tiene
+número de fotograma). En la página de anotación su escenario es una vista WebGL2 en lugar del canvas
+de imagen: la página obtiene `GET /projects/{id}/assets/{asset_id}/points` (como máximo 500,000
+puntos, reducidos por el servidor; la esquina de la vista dice cuántos de los puntos del escaneo se
+muestran) y los dibuja con el `PointCloudCanvas` del editor. Nada se reexpresa: la vista orbita
+alrededor del **eje vertical del marco que declara la fuente del escaneo** (`+z` para `lidar_flu` y
+`lidar_rfu`, `-y` para `camera_rdf`), y una fuente que no declara ningún marco se muestra con `z`
+hacia arriba y no tiene etiquetas que dibujar.
 
-El trabajo abierto  `cuboid_3d` las label en el escáner están dibujadas como sus doce bordes, y un
-`polyline_3d` como sus segmentos, en el color de clase, en el marco propio del escáner - ninguna calibración está
-pedida o utilizó. Un cuboid  las esquinas son su centro  más medios su medida a lo largo del encabezando
-`cos(yaw)·forward + sin(yaw)·left`, a través de él, y a lo largo de arriba (`cuboidCorners3D`). Los bordes están dibujados
-sobre los puntos más que escondidos dentro les. Ambas clases viven en el documento de escáner de la página, tan
-en Editar modo, el cual añade un orthographic superior-abajo vista junto a la perspectiva un, cuboids
-puede ser seleccionado, dibujado, movido, resized, girado, eliminado y salvado, y polylines dibujado en el
-plano de tierra (Introduce o unas llegadasdeclic doble, la evasión anula), sus vértices arrastraron, insertados
-por un clic en el seleccionado polyline  segmento y sacado por alt-clic (nunca abajo dos), y la
-label entera eliminada con Eliminar (ve
-[el escáner editor](ui/annotator.md#editing-cuboids-and-polylines-on-a-scan)). Un escáner polyline
-visibilidad de vértice no es editable: un nuevo polyline hojas él fuera, así que  se queda desconocido, y un
-importado polyline mantiene su visibilidad declarada, con un vértice insertado grabó tan unlabeled.
-La panel de Anotaciones y la cuenta de placa del objeto tanto clases.
+Las etiquetas `cuboid_3d` de la tarea abierta sobre el escaneo se dibujan como sus doce aristas, y
+un `polyline_3d` como sus segmentos, en el color de la clase, en el propio marco del escaneo: no se
+pide ni se usa ninguna calibración. Las esquinas de un cuboide son su centro más la mitad de su
+tamaño a lo largo del rumbo `cos(yaw)·forward + sin(yaw)·left`, en perpendicular a él y a lo largo de la
+vertical (`cuboidCorners3D`). Las aristas se dibujan sobre los puntos en lugar de ocultarse dentro
+de ellos. Ambos tipos viven en el documento de escaneo de la página, así que en el modo **Edit**,
+que añade una vista superior ortográfica junto a la de perspectiva, los cuboides se pueden
+seleccionar, dibujar, mover, redimensionar, girar, eliminar y guardar, y las polilíneas se dibujan
+en el plano del suelo (Enter o doble clic termina, Escape cancela), sus vértices se arrastran, se
+insertan con un clic en el segmento de la polilínea seleccionada y se quitan con alt-clic (nunca por
+debajo de dos), y la etiqueta completa se elimina con Delete (consulta
+[el editor de escaneos](ui/annotator.md#editing-cuboids-and-polylines-on-a-scan)). La visibilidad de
+los vértices de una polilínea de escaneo no es editable: una polilínea nueva la omite, así que
+permanece desconocida, y una polilínea importada conserva su visibilidad declarada, y un vértice
+insertado se registra como sin etiquetar. El panel Annotations y el distintivo de objetos cuentan
+ambos tipos.
 
-Exterior Edita, arrastrar órbitas, un derechos o medios arrastrar (o turno-arrastrar) cacerolas, y los zums de rueda; con la vista
-enfocó, la órbita de tonos de la flecha, `+`/`-` zum y `0` reinicializaciones. El tono de la órbita está aguantado entre
-nivel con el objetivo y justo corto de recto abajo de arriba, medido sobre el declarado
-arriba, así que el escáner nunca es visto de debajo. Los controles en la esquina pintan
-los puntos por cota a lo largo de arriba, por intensidad, o por el color propio del escáner - un modo el escáner
- no récord está inutilizado con la razón - girar las label fuera y encima, y reinicialización la vista.
-La vista inaugural enmarca el ente del escáner, ignorando el más lejano 2% de regresos en cada eje.
-La tira de herramienta de la fase de imagen, grupo de zum y atajos de tela no son asomados en un escáner.
+Fuera de Edit, arrastrar orbita, un arrastre con el botón derecho o central (o shift-arrastre)
+desplaza, y la rueda hace zoom; con el foco en la vista, las flechas orbitan, `+`/`-` hacen zoom y
+`0` restablece. La inclinación de la órbita se mantiene entre la horizontal respecto al objetivo y
+apenas menos que directamente hacia abajo desde arriba, medida respecto a la vertical declarada, así
+que el escaneo nunca se ve desde abajo. Los controles de la esquina colorean los puntos por altura a
+lo largo de la vertical, por intensidad o por el color propio del escaneo (un modo que el escaneo no
+registra está deshabilitado con el motivo), apagan y encienden las etiquetas y restablecen la vista.
+La vista inicial encuadra el cuerpo del escaneo, ignorando el 2% de retornos más lejanos en cada
+eje. La barra de herramientas, el clúster de zoom y los atajos de canvas del escenario de imagen no
+se muestran en un escaneo.
 
-Un navegador sin WebGL2 coge un aviso en cambio, con la cuenta de punto del escáner, formato, marco y
-bounds y su superior-abajo thumbnail. Unos puntos piden aquello falla, o un buffer esta build puede no
-leída, dice los puntos del escáner no podrían ser cargado. Un contexto de gráfico perdido dice tan y la vista
-vuelve cuándo el navegador lo restaura.
+Un navegador sin WebGL2 recibe en su lugar un aviso, con el conteo de puntos, formato, marco y
+límites del escaneo y su miniatura de vista superior. Una solicitud de puntos que falla, o un búfer
+que esta compilación no puede leer, dice que los puntos del escaneo no se pudieron cargar. Si se
+pierde el contexto gráfico, se indica, y la vista vuelve cuando el navegador lo restaura.
 
-### La panel de lado de la anotación
+### El panel lateral de anotación
 
-`AnnotatorPanel` - Clases, Etiquetas y Anotaciones, tres stacked regiones sin
-tabuladores - vidas en `ui-core`, no en el annotator  adaptadores. El annotator  la reclamación entera es que  " posee no UI un producto
-querría restyle":  embarca headless, sin Tailwind y ningún diseño tokens,
-así que un styled panel dentro de `adapters/react` sería la primera cosa un embedder tuvo que
- luchar. `ui-core` Ya depende en el annotator, así que la dependencia corre la
-manera derecha.
+`AnnotatorPanel` (Classes, Tags y Annotations, tres regiones apiladas sin pestañas) vive en
+**`ui-core`**, no en los adaptadores del editor. La premisa del editor es que
+*"no posee ninguna interfaz que un producto querría rediseñar"*: se entrega sin interfaz, sin
+Tailwind ni tokens de diseño, así que un panel estilizado dentro de `adapters/react` sería lo primero
+contra lo que tendría que pelear quien lo integre. `ui-core` ya depende del editor, así que la
+dependencia va en el sentido correcto.
 
-La capacidad fue la otra manera y tuvo que. Escondiendo un objeto tiene que sacar él
-de la prueba de golpe así como el dibujo - `resolveTarget` lee el documento
-la máquina está dada, así que filtrando sólo el render la capa deja una forma invisible
-que coge cada clic encima lo, el cual es peor que no escondiéndolo en absoluto. Sólo la
-tela posee que documento, tan `AnnotatorCanvas` creció un `hiddenIds` prop y la
-panel lo conduce. El annotator obtenido una capacidad; `ui-core` obtenido el UI.
+La *capacidad* fue en sentido contrario y tenía que hacerlo. Ocultar un objeto debe quitarlo de la
+**prueba de impacto** además del dibujo: `resolveTarget` lee el documento que se le da a la máquina,
+así que filtrar solo la capa de renderizado deja una forma invisible que captura cada clic sobre
+ella, lo que es peor que no ocultarla en absoluto. Solo el canvas es dueño de ese documento, así que
+`AnnotatorCanvas` ganó una prop `hiddenIds` y el panel la controla. **El editor ganó una habilidad;
+`ui-core` ganó la interfaz.**
 
-Tres reglas la panel hereda:
+Cuatro reglas que hereda el panel:
 
-- Un `Selection`, dos vistas de él. La panel lee y escribe la misma tienda
-  la tela , así que el viaje de ronda es una hacienda  más que una sincronización.
-- Cada escribir es una orden. Elimina pasa por `removeAnnotationsCommand`, la
-  ruta el teclado toma, así que una entrada de historia lee el mismo aun así  estuvo
-  pedido.
-- Clase reassignment ofertas geometría única-clases compatibles, porque el
-  kernel geometría de jueces por clase (`DisallowedGeometry`) - ofreciendo el resto
-  sería ofrecer una negativa .  Aplica detrás de un botón, así que un teclado-conducido picker
-  no llena el deshacer historia con estados nadie escogió.
-- La lista de objeto está dibujada formas  sólo. Una etiqueta de clasificación No tiene ninguna coordenada
-  y renders en tampoco capa, así que  está asignado en la región de Etiquetas y contó
-  allí; listándolo aquí lo dio un botón de escondrijo que esconde nada e hizo un
-  tagged-pero-undrawn el marco lee `1 object` sobre una tela vacía.
+- **Una `Selection`, dos vistas de ella.** El panel lee y escribe el mismo almacén que el canvas, así
+  que la ida y vuelta es una propiedad y no una sincronización.
+- **Cada escritura es un comando.** La eliminación pasa por `removeAnnotationsCommand`, el camino que
+  toma el teclado, así que una entrada del historial se lee igual sin importar cómo se haya pedido.
+- **La reasignación de clase ofrece solo clases de geometría compatible**, porque el kernel juzga la
+  geometría por clase (`DisallowedGeometry`): ofrecer el resto sería ofrecer un rechazo. Se aplica
+  detrás de un botón, así que un selector manejado con el teclado no llena el historial de deshacer
+  con estados que nadie eligió.
+- **La lista de objetos son solo las formas dibujadas.** Un tag de clasificación no tiene coordenadas
+  y no se muestra en ninguna capa, así que se asigna en la región Tags y se cuenta allí; listarlo aquí
+  le daba un botón de ocultar que no oculta nada y hacía que un fotograma con tag pero sin dibujos
+  dijera `1 object` sobre un canvas vacío.
 
-La visibilidad es estado de vista  y regresa el objeto de documento mismo cuándo nada está
-escondido, el cual es qué mantiene `AnnotationLayer`  `memo` bailing fuera - #49  hallazgo
-sobre `skipId`, del otro lado.
+La visibilidad es estado de la vista y devuelve el **mismo objeto de documento** cuando nada está
+oculto, que es lo que mantiene al `memo` de `AnnotationLayer` sin volver a renderizar: el hallazgo de
+#49 sobre `skipId`, desde el otro lado.
 
-### Thumbnails, y el `<img>` que no puede obrar
+### Miniaturas, y el `<img>` que no puede funcionar
 
-Cada ruta pero `/health` y `/openapi.json` necesidades un credential, y un
-`<img src>` envía ningún encabezamiento. El navegador emite que petición él, con galletas
-y nada más, así que señalando un `<img>` en
-`GET /projects/{p}/assets/{a}/thumbnail` productos un 401 y un iconodeimagen rota en
-cada azulejo siempre que el credential es un token - y el API toma no token en la
-serie de consulta. Una sesión de navegador de hecho llevaría, desde una galleta es exactamente
-lo que un `<img>` envía; las estancias de mecanismo porque  tiene que obrar para ambos, y una
-verja de preestrenos que rendered sólo para localmente-firmados-en los usuarios serían la clase  de bug
-nadie reproduce. Tan `AssetThumbnail` fetches los bytes con el credentialed
-cliente y
-entrega el resultado encima como un objeto URL - que lo entonces revoca, porque un
-desplazamiento de verja mil ventajas  otherwise control mil JPEGs vivo
-con nada referencing les.
+**Toda ruta excepto `/health` y `/openapi.json` necesita una credencial, y un `<img src>` no envía
+ningún encabezado.** El navegador emite esa solicitud por sí mismo, con cookies y nada más, así que
+apuntar un `<img>` a `GET /projects/{p}/assets/{a}/thumbnail` produce un 401 y un icono de imagen
+rota en cada mosaico siempre que la credencial sea un token, y la API no acepta ningún token en la
+cadena de consulta. Una *sesión* del navegador en realidad sí viajaría, ya que una cookie es justo
+lo que un `<img>` envía; el mecanismo se queda porque debe funcionar para ambos, y una cuadrícula de
+vistas previas que se mostrara solo a usuarios con sesión local sería el tipo de error que nadie
+reproduce. Por eso `AssetThumbnail` obtiene los bytes con el cliente con credenciales y entrega el
+resultado como una URL de objeto, que luego **revoca**, porque, si no, una cuadrícula que recorre
+mil activos mantendría vivos mil JPEG sin que nada los referencie.
 
-El coste es más pequeño que  mira: para una imagen la ruta lleva
-`Cache-Control: public, max-age=31536000, immutable` con el thumbnail hash como su
-`ETag`, y un `fetch` coge HTTP del navegador cache tanto como un `<img>` hace. El preestreno de
-un escáner es `private, no-cache` y revalidado contra su `ETag` (un 304 cuando sin cambios),
-porque declarando otro marco para su fuente redraws lo.
+El costo es menor de lo que parece: para una imagen la ruta lleva
+`Cache-Control: public, max-age=31536000, immutable` con el hash de la miniatura como su `ETag`, y
+un `fetch` aprovecha la caché HTTP del navegador igual que un `<img>`. La vista previa de un escaneo
+es `private, no-cache` y se revalida contra su `ETag` (un 304 cuando no cambió), porque declarar
+otro marco para su fuente la vuelve a dibujar.
 
-Un NULL `thumbnail_hash` es un estado, no un fallo - un preestreno que  no
-render es intencionadamente no un `IngestFailure`, porque la ventaja existe y nada
-estuvo perdido.  Dibuja un placeholder, y ofrece ningún botón: el remedio,
-`backfill_thumbnails`, es reachable sólo del CLI y MCP.
+Un **`thumbnail_hash` NULL es un estado, no un fallo**: una vista previa que no se pudo generar
+deliberadamente no es un `IngestFailure`, porque el activo existe y no se perdió nada. Dibuja un
+marcador de posición y no ofrece ningún botón: el remedio, `backfill_thumbnails`, solo está
+disponible desde la CLI y MCP.
 
-Paging bounds La respuesta, y una cuenta que no mueve es cómo "tiene I visto
-todo" está contestado. `limit`/`offset` Atado la respuesta, y un cliente que lee las páginas de marcos de un
-lote él con `useInfiniteQuery` (`useBatchAssets`, exportado para anfitriones):
-"tiene I visto todo" es `seen < total`, porque `total` es la medida de qué la petición
-emparejada - el lote entero, o los marcos de un trabajo donde `job=` angosta él - y no mueve
-mientras te página él. El standalone las visión general y secciones de Ventajas de la aplicación leídos el
-listado propio del proyecto en cambio (`useProjectAssets`), una ventana a la vez; ninguna pantalla de él dibuja los marcos de
-un lote, el cual es el annotator es para asomar.
+**La paginación limita la respuesta, y un conteo que no se mueve es como se responde "¿ya lo vi
+todo?".** `limit`/`offset` limitan la *respuesta*, y un cliente que lee los fotogramas de un lote los
+pagina con `useInfiniteQuery` (`useBatchAssets`, exportado para los hosts): "¿ya lo vi todo?" es
+`seen < total`, porque `total` es el tamaño de lo que coincidió con la solicitud (el lote completo, o
+los fotogramas de una tarea cuando `job=` lo acota) y no se mueve mientras lo paginas. Las secciones
+Overview y Assets de la app independiente leen en cambio el listado propio del proyecto
+(`useProjectAssets`), una ventana a la vez; ninguna pantalla suya dibuja los fotogramas de un lote,
+que muestra el editor.
 
-#### Los trabajos de un lote, en su panel
+#### Las tareas de un lote, en su panel
 
-Una vez un lote tiene trabajos, la panel les lista, y nada dibuja sus marcos. Un lote es
-partitioned, y una persona obra uno separa de él, así que el trabajo es la unidad  los espectáculos de panel: quién
-lo aguanta (o Unassigned), `done/images` leído del progreso propio de aquel trabajo
-(`GET /jobs/{id}/progress`, nunca el lote es), un metro, y Abrir al editor en aquel trabajo
-o, cuándo  está acabado, Hecho. no hay ningún acordeón y no por-verja de marco del trabajo: un lote-verja
-ancha debajo un por-control de trabajo pondría dos alcances para los mismos marcos encima una pantalla, y los
-marcos son el annotator es para asomar, en su galería de marco overlay. El assignee está asomado, no
-editado - el navegador no reasigna un trabajo; `PUT /jobs/{id}/assignee` hace. Los trabajos están listados
-sólo una vez ellos existe, el mismo `hasJobs` puerta el progreso lee uso, así que un borrador no lee Ningún trabajo
-todavía. Aprobando los cortes de lote él a trabajos. Un falló leído asoma su negativa, con Probar otra vez,
-en vez de los trabajos silenciosamente desapareciendo - una lista vacía y un fallado uno mira idéntico al
-naive `undefined`-o-controldecero elementos, y sólo uno de ellos el medio allí es nada para abrir.
+**Una vez que un lote tiene tareas, el panel las lista, y nada dibuja sus fotogramas.** Un lote se
+divide en particiones, y una persona trabaja una parte, así que la tarea es la unidad que muestra el
+panel: quién la tiene (o *Unassigned*), `done/images` leído del progreso propio de esa tarea
+(`GET /jobs/{id}/progress`, nunca el del lote), un medidor, y *Open* hacia el editor en esa tarea o,
+cuando está terminada, *Done*. No hay acordeón ni cuadrícula de fotogramas por tarea: una cuadrícula
+de todo el lote debajo de un control por tarea pondría dos alcances para los mismos fotogramas en una
+pantalla, y los fotogramas le corresponde mostrarlos al editor, en su superposición de galería de
+fotogramas. El asignado se muestra, no se edita: el navegador no reasigna una tarea;
+`PUT /jobs/{id}/assignee` sí. Las tareas se listan solo una vez que existen, el mismo control
+`hasJobs` que usan las lecturas de progreso, así que un borrador dice
+*No jobs yet. Approving the batch cuts it into jobs.* Una lectura fallida muestra su rechazo, con
+*Try again*, en lugar de que las tareas desaparezcan silenciosamente: una lista vacía y una fallida
+se ven idénticas para la verificación ingenua de `undefined` o cero elementos, y solo una de ellas
+significa que no hay nada que abrir.
 
-Los marcos no son comisariados al por mayor en el navegador. Un lote tiene ninguna verja de marco, ningún bulk movimientos
-de progreso y ningún borrador-la afiliación que edita; por-obra de marco - marcaje, excluyendo, incluyendo otra vez,
-entregando para reseña, aceptando, confirmando las label de un modelo - pasa en el annotator, uno
-enmarca a la vez, y la afiliación de un borrador está editada a través del API y MCP único
-([lotes.md](batches.md#membership-is-editable-in-draft-and-nowhere-else)).
+**Los fotogramas no se curan en bloque en el navegador.** Un lote no tiene cuadrícula de fotogramas,
+ni movimientos de progreso en bloque ni edición de la membresía del borrador; el trabajo por
+fotograma (etiquetar, excluir, volver a incluir, enviar a revisión, aceptar, confirmar las etiquetas
+de un modelo) ocurre en el editor, un fotograma a la vez, y la membresía de un borrador se edita
+solo por la API y MCP ([batches.md](batches.md#membership-is-editable-in-draft-and-nowhere-else)).
 
-#### La manera en
+#### La entrada
 
-`Start annotating` Es en la barra superior de la panel sólo para un `approved` lote, y allí  es la
-transición  más que una puerta. Aquella prensa es `POST /batches/{id}/start`, el paso
-próximo propio del lote declaró tan `start` en su `allowed_actions` - y él navigates en ninguna parte: la panel re-lee
-el lote como `in_annotation`, y la puerta propia del trabajo es entonces qué lo abre. no hay ningún icono encima
-lo;  es un cambio estatal , no un enlace.
+**`Start annotating` está en la barra superior del panel solo para un lote `approved`, y allí es la
+transición y no una puerta.** Esa pulsación es `POST /batches/{id}/start`, el siguiente paso propio
+del lote declarado como `start` en sus `allowed_actions`, y no navega a ningún lado: el panel vuelve
+a leer el lote como `in_annotation`, y la puerta propia de la tarea es entonces la que lo abre. No
+tiene ningún icono; es un cambio de estado, no un enlace.
 
-Una vez el lote es abierto, la manera al annotator es la puerta propia del trabajo, porque sólo un trabajo
-contesta qué marcos. Un lote es partitioned, así que un control de barra tendría que elegir un trabajo
-silenciosamente; la panel lista los trabajos, y cada inacabados uno lleva Abierto, directamente al
-editor en aquel trabajo. El la excepción no esconde ninguna elección: un lote con exactamente un trabajo tiene Anotar
-en su barra superior, el cual abre que trabajo, y la panel abre encima lo mientras  hay obra dejó. Tampoco toma el trabajo: inaugural uno sólo navigates, y el editor él toma un
-`pending` trabajo a `in_progress` cuándo  lo abre.
+**Una vez abierto el lote, la entrada al editor es la puerta propia de la tarea, porque solo una
+tarea responde qué fotogramas.** Un lote se divide en particiones, así que un control en la barra
+tendría que elegir una tarea silenciosamente; el panel lista las tareas, y cada una sin terminar
+lleva *Open*, directo al editor en esa tarea. La única excepción no oculta ninguna elección: un lote
+con exactamente una tarea tiene *Annotate* en su barra superior, que abre esa tarea, y el panel se
+abre con el foco en él mientras quede trabajo. Ninguno toma la tarea: abrir una solo navega, y es el
+propio editor el que lleva una tarea `pending` a `in_progress` cuando la abre.
 
-La banda de lotes  `Annotate` sigue la misma regla uno nivela arriba.  Dice su nombre, con el
-bolígrafo antes de que lo, y su tooltip dice donde  va.  Abre el lote que es abierto
-para anotación - recto al un trabajo de aquel lote donde lo ha exactamente uno, y a la panel para elegir del
-lote un trabajo otherwise. Con dos o más los lotes abren  es un botón de ruptura : la
-label abre el lote abierto más nuevo que todavía tiene obra (su tooltip lo nombra y qué queda), y
-el galón welded a él lista cada lote abierto, porque el lote decide qué schema versión
-la obra está juzgada en contra; eligiendo un entonces aplica la misma regla, su trabajo solo o su panel.
-El lote de la label está leído del orden de la lista, nunca una elección recordada.
+**El `Annotate` de la franja de lotes sigue la misma regla un nivel más arriba.** Dice su nombre, con
+el lápiz antes, y su tooltip dice a dónde va. Abre el lote que está abierto para anotación:
+directamente en la única tarea de ese lote cuando tiene exactamente una, y si no, en el panel del
+lote para elegir una tarea. Con dos o más lotes abiertos es un **botón dividido**: la etiqueta abre
+el lote abierto más nuevo que todavía tiene trabajo (su tooltip lo nombra e indica cuánto queda), y
+el chevrón unido a él lista todos los lotes abiertos, porque el lote decide contra qué versión del
+esquema se juzga el trabajo; elegir uno aplica entonces la misma regla, su única tarea o su panel.
+El lote de la etiqueta se lee del orden de la lista, nunca de una elección recordada.
 
-### Lotes, y una máquina que sólo va delanteros
+### Lotes, y una máquina que solo avanza
 
-`draft → approved → in_annotation → completed`, con ninguna ruta atrás a `draft` -
-los trabajos son ya cortados contra el clavados schema. Así que la panel ofrece uno
-envía acción por estatal y nunca un revert: una acción que sería rechazado es una acción
-que no tendría que ser dibujado.
+`draft → approved → in_annotation → completed`, **sin ruta de vuelta a `draft`**: las tareas ya
+están divididas contra el esquema fijado. Por eso el panel ofrece una sola acción hacia adelante por
+estado y nunca una reversión: una acción que se rechazaría es una acción que no debe dibujarse.
 
-La aprobación es cuándo el proyecto  activo schema alfileres de versión al lote y para
-mover, el cual es por qué un lote  la fila y la panel en la Visión general asoman no schema alfiler hasta entonces. `complete` Está
-derivado más que automático - el servicio lee los trabajos y residuos mientras cualquiera
-es excepcional - de modo que el botón está ofrecido y su negativa es real.
+La aprobación es cuando la versión activa del esquema del proyecto **se fija al lote y deja de
+moverse**, por eso la fila y el panel de un lote en Overview no muestran ninguna versión fijada hasta
+entonces. `complete` es *derivado* y no automático (el servicio lee las tareas y rechaza mientras
+alguna esté pendiente), así que ese botón se ofrece y su rechazo es real.
 
-El aprobar el diálogo pide Aprueba {nombre}? Y dice qué  cuesta en uno sentencia: su congelación
-de imágenes, el proyecto  schema alfileres de versión (nombrados cuándo sabidos - nunca leídos a pre-empt la negativa del
-servidor, de quién Define vuestras estancias de remedio de las label), y un borrador no puede volver. Su un
-cambio, el inicio que anota ahora, es encima por default: aprobando entonces envía `start`, las mismas dos
-peticiones Aprueban y el inicio envía, y un inicio rechazado deja el lote aprobado y dice tan en
-el diálogo. Fuera, las parones de lote en `approved`, la ventana para asignar sus trabajos, y empezando
-estancias la ley explícita  es. El botón siempre lee Aprueba. Los trabajos están plegados detrás de su
-respuesta (Un trabajo, 3 trabajos de hasta 25), porque el lote común es un trabajo ; abierto,  es Un trabajo
-o Ruptura, y una ruptura es imágenes  por trabajo en un stepper (por fives en un lote encima 20 imágenes, por unos abajo, o escribió;  empieza en 25, o en medio un lote más pequeño) con los trabajos  hace junto a
-él - trabajo solo y por medida N en el cable. Cada inicios inaugurales de aquellos defaults. `BySegments` Es
-intencionadamente ausente, la misma llamada el CLI hizo: la visita única que aguanta una partición
-exacta es un programa ,  es el  estrategia que puede ser mal, y expresando
- significa escribir tuples de UUIDs. Su `kind` es siempre enviado explícitamente - la etiqueta de una
-unión discriminada emitted por default lee tan opcional en el schema mientras
-pydantic necesidades él en el dict para elegir una variante.
+**El diálogo de aprobación** pregunta *Approve {name}?* y dice lo que cuesta en una oración: sus
+imágenes se congelan, la versión del esquema del proyecto se fija (nombrada cuando se conoce; nunca
+se lee para adelantarse al rechazo del servidor, cuyo remedio *Define your labels* se mantiene), y
+no se puede volver al borrador. Su único interruptor, **Start annotating now**, está activado por
+defecto: aprobar entonces envía `start`, las mismas dos solicitudes que envía *Approve and start*, y
+un inicio rechazado deja el lote aprobado y lo dice en el diálogo. Desactivado, el lote se detiene
+en `approved`, la ventana para asignar sus tareas, e iniciar sigue siendo el acto explícito que es.
+El botón siempre dice *Approve*. Las **tareas** están plegadas detrás de su respuesta (*One job*, *3
+jobs of up to 25*), porque el lote común es una tarea; al desplegarlas, es *One job* o *Split*, y
+dividir es indicar las imágenes por tarea en un control de pasos (de cinco en cinco en un lote de
+más de 20 imágenes, de uno en uno por debajo, o escrito; empieza en 25, o en la mitad de un lote
+menor) con las tareas que produce al lado: **single job** y **by size N** en la API. Cada apertura
+parte de esos valores predeterminados. `BySegments` está deliberadamente ausente, la misma decisión
+que tomó la CLI: el único cliente que tiene una partición exacta es un programa, es la única
+estrategia que puede estar *mal*, y expresarla significa escribir tuplas de UUID. Su `kind` siempre
+se envía explícitamente: el discriminador de una unión discriminada emitido por defecto se lee como
+opcional en el esquema, mientras que pydantic lo necesita en el diccionario para elegir una
+variante.
 
 #### Dos pasos como uno
 
-Dos pares de lifecycle los pasos están ofrecidos como uno controla, en las pantallas donde una persona
-les toma junta. Aprueba con su Inicio que anota ahora cambia encima, su default, toma un
-borrador a través de `approved` a `in_annotation` - en el lote es aprueba diálogo, y en sitio como el
-Añadir el último paso de diálogo de imágenes, el cual dibuja la misma forma. Completo, con su Añadir el labeled imágenes al dataset cambio encima, cierra
-el lote y mueve su obra al tronco;  es la panel   una manera para acabar un lote,
-withheld hasta el lote lo declara, y dice lo que la prensa movida en la misma frase Añade a
-dataset usos. Su prensa es una petición , `POST /batches/{id}/finish`, el cual cierra los trabajos
-abiertos y el lote en uno kernel transacción; una negativa está dicha en palabras y cierra ningún trabajo, incluso
-cuándo una ventaja estuvo reabierta después de la panel último leído el lote.
+Dos pares de pasos del ciclo de vida se ofrecen como un solo control, en las pantallas donde una
+persona los da juntos. **Approve** con su interruptor *Start annotating now* activado, su valor por
+defecto, lleva un borrador por `approved` hasta `in_annotation`, en el diálogo de aprobación del
+lote y, en el mismo lugar, como último paso del diálogo Add images, que dibuja el mismo formulario.
+**Complete**, con su interruptor *Add the labeled images to the dataset* activado, cierra el lote y
+mueve su trabajo al trunk; es la única forma del panel de terminar un lote, retenida hasta que el
+lote la declare, y dice lo que movió la pulsación en la misma oración que usa *Add to dataset*. Su
+pulsación es una sola solicitud, `POST /batches/{id}/finish`, que cierra las tareas abiertas y el
+lote en una sola transacción del kernel; un rechazo se dice en palabras y no cierra ninguna tarea,
+incluso cuando un activo se reabrió después de la última lectura del lote por el panel.
 
-Tampoco es una transición nueva. Cada control envía las dos peticiones una persona podría enviar uno
-a la vez, en orden, y parones donde el kernel lo para: una negativa en el segundo paso
-deja el lote donde el primer paso lo puso, y el control dice tan - el resultado del
- primer paso como línea (Aprobado contra v3, Completado, encierro 1 trabajo abierto), la negativa del segundo
-paso debajo él en el vocabulario compartido, nunca en su sitio. Las estancias de línea
-una vez el lote  propio declaration ha movido encima, porque  es la cosa única  en la
-pantalla que explica el estatal el lote es ahora en.
+Ninguno es una transición nueva. Cada control envía las dos solicitudes que una persona podría enviar
+una a la vez, en orden, y se detiene donde el kernel lo detiene: un rechazo en el segundo paso deja
+el lote donde lo puso el primero, y el control lo dice: el resultado del primer paso como una línea
+(*Approved against v3*, *Completed, closing 1 open job*), y debajo el rechazo del segundo en el
+vocabulario compartido, nunca en su lugar. La línea permanece una vez que la declaración propia del
+lote ha avanzado, porque es lo único en la pantalla que explica el estado en que se encuentra ahora
+el lote.
 
-Aprueba y el inicio está ofrecido sólo mientras el proyecto tiene un activo schema. La aprobación clava
-uno, y `allowed_actions` no puede decir si  hay uno para clavar: aquello es un hecho  sobre
-el proyecto más que un estado del lote, así que la superficie lee el schema él.
-Sin uno, el lote mantiene sus controles de existir y la carta de carrera dice en palabras
-qué necesidades de aprobar, con la manera al schema sección junto a él, y mantiene el
-lote Abierto llenó. Sólo un schema aquello no existe cuentas como ninguno - cualquiera otro fallo de
-aquel leído dice nada sobre el proyecto, y la carta ofrece qué siempre hizo.
+*Approve and start* se ofrece solo mientras el proyecto tenga un esquema activo. La aprobación fija
+uno, y `allowed_actions` no puede decir si hay uno que fijar: ese es un dato del proyecto y no un
+estado del lote, así que la interfaz lee el esquema por sí misma. Sin uno, el lote conserva sus
+controles existentes y la tarjeta de ejecución dice en palabras qué necesita la aprobación, con el
+acceso a la sección del esquema al lado, y mantiene *Open batch* relleno. Solo un esquema que no
+existe cuenta como ninguno: cualquier otro fallo de esa lectura no dice nada sobre el proyecto, y la
+tarjeta ofrece lo que siempre ofreció.
 
-#### Eliminando un lote
+#### Eliminar un lote
 
-El controla en la barra superior de la panel que fines un lote más que emotivo él
-a lo largo de, y el único irreversible un - tan  sienta primero entre las acciones del lote, separados por un
-hairline del paso de delantero en su fin, tranquilo hasta que señalado en o enfocado, cuándo  toma el
-color destructivo, y pide antes de que  obra.  Es
-un componente solo  (`screens/DeleteBatch.tsx`) de modo que  hay uno deletreando del cual
-los estados pueden ser eliminados, del radio de explosión, y de la confirmación, más que una
-mano-espejo de la regla una capa arriba del `capabilities.ts` saca.
+El único control de la barra superior del panel que termina un lote en lugar de hacerlo avanzar, y
+el único irreversible, así que va primero entre las acciones del lote, separado por una línea fina
+del paso hacia adelante que está al final, discreto hasta que se le apunta o recibe el foco, cuando
+toma el color destructivo, y pregunta antes de actuar. Es un solo componente
+(`screens/DeleteBatch.tsx`) para que haya una sola forma de expresar qué estados se pueden eliminar,
+el alcance del daño y la confirmación, en lugar de una copia a mano de la regla una capa por encima
+de la que quita `capabilities.ts`.
 
-La disponibilidad es `delete` en el lote  propio `allowed_actions`. Dónde no es declarado, el
-botón está inutilizado con la razón en su tooltip (la frase
-es `withheldBecause` es, compartido con cada otro withheld control en estas pantallas). Aquello incluye
-un `completed` lote: las estancias de botón, inutilizados, y su tooltip puntos en un lote de corrección -
-el onward ruta, Correcto, junto a él. El declaration decide, nunca la palabra estatal: un lote
-completado cuyo declaration incluye `delete` (un servidor más nuevo) coge un botón vivo.
+La disponibilidad es `delete` en las `allowed_actions` propias del lote. Cuando no está declarada,
+el botón está **deshabilitado con el motivo** en su tooltip (la oración es de `withheldBecause`,
+compartida con todos los demás controles retenidos en estas pantallas). Eso incluye un lote
+`completed`: el botón se queda, deshabilitado, y su tooltip señala un lote de corrección, la ruta a
+seguir, *Correct*, a su lado. Decide la declaración, nunca la palabra del estado: un lote completado
+cuya declaración sí incluya `delete` (un servidor más nuevo) obtiene un botón activo.
 
-Qué el diálogo dice es el radio de explosión verificado. El lote, sus trabajos y el
-por-progreso de marco va; los marcos y su estancia de anotaciones, porque
-`annotation.asset_id` es el padre único de una label y un lote  cascade no puede lograr
-uno. Ambos números  cita salido `BatchOut`, el cual la panel ha ya cargada - una cuenta
-de trabajos necesitaría una segunda petición. Después del deletion la panel cierra, cayendo `?batch=`
-de la alocución: su tema entero ha parado existiendo, y la mesa junto a él es todavía
-la Visión general.
+Lo que dice el diálogo es el alcance **verificado** del daño. El lote, sus tareas y el progreso por
+fotograma desaparecen; los fotogramas y sus anotaciones se quedan, porque `annotation.asset_id` es
+el único padre de una etiqueta y la cascada de un lote no puede alcanzar ninguna. Ambos números que
+cita salen de `BatchOut`, que el panel ya cargó; un conteo de *tareas* necesitaría una segunda
+solicitud. Tras la eliminación el panel se cierra y quita `?batch=` de la dirección: todo aquello de
+lo que trata ha dejado de existir, y la tabla al lado sigue siendo Overview.
 
-#### Pre-Marcaje: la superficie `text_detect` estuvo declarado para
+#### Preetiquetado: la interfaz para la que se declaró `text_detect`
 
-El control es en la panel del lote, gated en `pre_label` en el lote  propio `allowed_actions` -
-nunca en el lote  estatal leído localmente, la misma regla cada control en estas pantallas sigue.
-Los marcos de un lote son partitioned a los trabajos y una carrera logra las ventajas de cada trabajo abierto, así que la
-lancha es una  corrido por trabajo abierto, y el diálogo abierto de la panel es sobre el lote
-([below](#auto-labeling-from-the-overview)). El diálogo primero construido para este - encima
-un trabajo, titulado para ambos, Pre-LOTE de label · trabajo N, gated en `pre_label` en aquel trabajo  propio
-`allowed_actions` - sigue en `ui-core` como `PreLabelDialog`, y  aguanta las piezas las reutilizaciones
-de diálogo del lote (los encuadres, el listado puntual, el reemplazar tick), así que todo abajo sobre
-aquellos es cierto de ambos; ninguna pantalla del standalone la aplicación monta el por-lancha de trabajo.  Es la razón  la capacidad paró ser un huérfano: una conexión podría
-declarar `text_detect` del día la página de Modelos (Inferencia nombrada entonces) describió la capacidad,
-y nada en la aplicación nunca pidió uno hasta este control existió a.
+**El control está en el panel del lote, condicionado a `pre_label` en las `allowed_actions` propias
+del lote**, nunca al estado del lote leído localmente, la misma regla que sigue cada control en
+estas pantallas. Los fotogramas de un lote se dividen en tareas y una ejecución alcanza los activos
+de cada tarea abierta, así que el lanzamiento es una ejecución por tarea abierta, y el diálogo que
+se abre desde el panel es sobre el lote ([abajo](#auto-labeling-from-the-overview)). El diálogo que
+se construyó primero para esto (sobre una tarea, con título por ambos, *Pre-label BATCH · job N*,
+condicionado a `pre_label` en las `allowed_actions` propias de esa tarea) sigue en `ui-core` como
+`PreLabelDialog`, y contiene las piezas que el diálogo del lote reutiliza (los ajustes, el listado
+del prompt, la casilla de reemplazo), así que todo lo que sigue sobre ellas vale para ambos; ninguna
+pantalla de la app independiente monta el lanzamiento por tarea. Es la razón por la que la capacidad
+dejó de estar huérfana: una conexión podía declarar `text_detect` desde el día en que la página
+Models (entonces llamada Inference) describió la habilidad, y nada en la app se lo pidió nunca a
+ninguna hasta que existió este control.
 
-El modelo selecciona está angostado a conexiones cuyo `capabilities` incluir `text_detect`, leído
-del cable más que adivinado de un nombre o un modelo id, en `inferenceQueries.ts` está estando
-regla. El campo de confianza defaults a `0.35` y está etiquetado afinidad puntual, intencionadamente
-nunca "confianza" o "exactitud": un texto-el modelo puntual puntúa qué bien una región empareja las palabras
- estuvo pedido, un punto-el modelo puntual es sugiere calidad de máscara de marcadores de herramienta contra un clic, y
-el dos corrido en balanza diferente - 37-78% observado para el primero, 68-98% para el segundo - así que un
-bare porcentaje luego a una forma no diría cuál  era encima. El por-diálogo de trabajo declara cuántos
-de las ventajas de el trabajo son untouched, leídos de `GET /jobs/{id}/progress` y nunca de las cuentas del
-lote, porque aquello es lo que  la carrera de hecho considerará y un lote-el número ancho aquí
-ofrecería a la label enmarca alguien más es holding - una
-ventaja ya pre-labeled, anotado, skipped, aguardando reseña o aceptado está pasado encima, y una
-label que las tierras introduce en `pre_labeled`, nunca `annotated`, así que un annotator corrige la suposición de
-una máquina más que heredarlo silenciosamente como propios obra.
+El selector de modelo se limita a las conexiones cuyas `capabilities` incluyen `text_detect`, leídas
+de la respuesta HTTP en lugar de adivinadas por un nombre o un ID de modelo, según la regla vigente
+de `inferenceQueries.ts`. El campo de confianza tiene `0.35` como valor predeterminado y se llama
+**prompt affinity** (afinidad con el prompt), deliberadamente nunca "confidence" ni "accuracy": un
+modelo de prompt de texto puntúa lo bien que una región coincide con las palabras que se le pidieron,
+la herramienta de sugerencia de un modelo de prompt por puntos puntúa la calidad de la máscara contra
+un clic, y ambas usan escalas distintas (37-78% observado en el primero, 68-98% en el segundo), así
+que un porcentaje a secas junto a una forma no diría en cuál estaba. El diálogo por tarea declara
+cuántos de los activos **de la tarea** están sin tocar, leídos de `GET /jobs/{id}/progress` y nunca
+de los conteos del lote, porque eso es lo que la ejecución realmente considerará y un número de todo
+el lote aquí ofrecería etiquetar fotogramas que otra persona tiene: un activo ya preetiquetado,
+anotado, omitido, en espera de revisión o aceptado se pasa por alto, y una etiqueta que llega entra
+como `pre_labeled`, nunca `annotated`, de modo que un anotador corrige la conjetura de una máquina en
+lugar de heredarla silenciosamente como trabajo propio.
 
-El puntual está nombrado, y así que es todo dejó fuera de él. Una cuenta de ventajas dice nada sobre
-qué clases una carrera buscará, así que un schema cuyo `vehicle` requiere un atributo completa una
-carrera, etiqueta ningún vehículo, y lee exactamente como un corrido que tener que haber labeled algo. El
-diálogo lee `GET /batches/{id}/pre-label?connection_id=` para el modelo escogido - y otra vez cuándo
-los cambios de modelo, porque un schema de clases de polígono es un puntuales para un segmenter y una negativa
-para un detector - y asoma tres cosas: las clases  pide; junto a ellos cada clase él
-no, con la razón - ninguna forma estos productos de modelo, o un atributo una predicción no puede suministrar;
-y lo que la carrera escribe (Escribe cajas.). Las listas salen el cable más que ser derivado
-del clavó schema en el navegador, porque el mismo estrechamiento decide lo que el corrido realmente
-apunta con.
- Están asomados otra vez bajo el resumen de una carrera resuelta, el cual es donde un corrido que labeled nada es
-de hecho leído. Un schema sin askable la clase en absoluto rechaza esto leído, y el diálogo renders
-que negativa y deja `Start` muerto más que esperando a la prensa para producirlo.
+**El prompt se nombra, y también todo lo que queda fuera de él.** Un conteo de activos no dice nada
+sobre qué clases buscará una ejecución, así que un esquema cuyo `vehicle` requiere un atributo
+completa una ejecución, no etiqueta ningún vehículo y se lee exactamente como una ejecución que
+debería haber etiquetado algo. El diálogo lee `GET /batches/{id}/pre-label?connection_id=` para el
+modelo elegido (y de nuevo cuando cambia el modelo, porque un esquema de clases de polígono es un
+prompt para un segmentador y un rechazo para un detector) y muestra tres cosas: las clases que pide;
+junto a ellas cada clase que no pide, con el motivo (ninguna forma que produzca este modelo, o un
+atributo que una predicción no puede aportar); y lo que escribe la ejecución (*Writes boxes.*). Las
+listas vienen en la respuesta HTTP en lugar de derivarse del esquema fijado en el navegador, porque
+el mismo recorte decide con qué hace realmente el prompt la ejecución. Se muestran de nuevo bajo el
+resumen de una ejecución terminada, que es donde realmente se lee una ejecución que no etiquetó nada.
+Un esquema sin ninguna clase que se pueda pedir rechaza esta lectura, y el diálogo muestra ese
+rechazo y deja `Start` inactivo en lugar de esperar a que la pulsación lo produzca.
 
-Un modelo que etiquetas las imágenes enteras corre una clase diferente de corrido. El diálogo lee el modelo
-`offers`: cuándo cada oferta que respuestas el clavados schema es `classify` (SigLIP 2  único un), la
-carrera es un clasificar corrido, y el diálogo dice tan por qué  pide. El campodeafinidad puntual da manera
-a label por imagen, un segmented elección de Varios (`multi_label`, el default, el servidor
-propio) o Un (`single_label`: la label superior sólo, y nada en una imagen que ya tiene una etiqueta),
-y marcador Mínimo, vacío por default. Vacío omite `minimum_confidence`, así que el servidor aplica
-su clasificar piso de `0.001` más que el detector `0.35`; un valor escrito de 0 a 1 está enviado.
-La copia dice que los marcadores son semejanza cruda , no probabilidades, que unos regresos de piso más altos menos
-label, y que una clase una imagen ya tiene y cualquier imagen alguien ha revisado nunca es
-overwritten. La lancha envía `task: "classify"` y `label_policy`, y el plan leído lleva
-`task=classify`. Una detección o modelo de segmentación envía tampoco clave y mantiene `0.35`. Qué corrido un
-modelo toma está decidido por el modelo escogido, nunca adivinó: un schema mezclando cajas e imagen-clases
-de nivel ofrece ambas clases de modelo, un clasificar el plan del modelo lista las clases de caja como ninguna forma estos
-productos de modelo, y escogiendo un modelo cambia los controles. Un clasificar el modelo no es un candidato para
-un schema sin imagen-clase de nivel, ni un detector para un schema de imagen-clases de nivel sólo; cada
-estancias en el seleccionar, inutilizado, nombrando qué  contesta. Clases cuyos nombres leídos como la misma palabra
-está listada como lee como la misma palabra como .... Un modelo que ofertas tanto clases encima uno schema está
-tratado como carrera de región.
+**Un modelo que asigna tags a imágenes completas realiza un tipo distinto de ejecución.** El diálogo
+lee las `offers` del modelo: cuando cada oferta que responde al esquema fijado es `classify` (la
+única de SigLIP 2), la ejecución es una ejecución de clasificación, y el diálogo lo dice por lo que
+pregunta. El campo de prompt affinity cede su lugar a **Labels per image**, una elección segmentada
+entre *Several* (`multi_label`, el valor predeterminado, el propio del servidor) o *One*
+(`single_label`: solo la etiqueta principal, y nada en una imagen que ya tiene un tag), y **Minimum
+score**, vacío por defecto. Vacío omite `minimum_confidence`, así que el servidor aplica su mínimo
+de clasificación de `0.001` en lugar del `0.35` del detector; un valor escrito de 0 a 1 se envía. El
+texto dice que las puntuaciones son similitud en bruto, no probabilidades, que un mínimo más alto
+devuelve menos etiquetas, y que una clase que una imagen ya tiene y cualquier imagen que alguien
+haya revisado nunca se sobrescriben. El lanzamiento envía `task: "classify"` y `label_policy`, y la
+lectura del plan lleva `task=classify`. Un modelo de detección o segmentación no envía ninguna de
+las dos claves y conserva `0.35`. Qué ejecución toma un modelo lo decide el modelo elegido, nunca se
+adivina: un esquema que mezcla cajas y clases a nivel de imagen ofrece ambos tipos de modelo, el
+plan de un modelo de clasificación lista las clases de caja como *no shape this model produces*, y
+elegir un modelo cambia los controles. Un modelo de clasificación no es candidato para un esquema
+sin ninguna clase a nivel de imagen, ni un detector para un esquema solo de clases a nivel de
+imagen; cada uno permanece en el selector, deshabilitado, indicando a qué responde. Las clases cuyos
+nombres se leen como la misma palabra se listan como *reads as the same word as ...*. Un modelo que
+ofrece ambos tipos sobre un mismo esquema se trata como una ejecución de regiones.
 
-Reemplazando un pase más temprano es un tick, fuera por default. La configuración viva - el modelo,
-la afinidad puntual mínima, las clases puntuales, y la cuenta de qué una carrera consideraría -
-sienta bajo whichever resumen el modo escribió, en cada modo con algo dejó para lograr:
-durante un corrido también, con sus campos y el tick discapacitados, y bajo un `done`, `stopped` o
-`failed` resumen siempre que el trabajo tiene un untouched la ventaja dejó, si o no cualquier cosa en él
-es pre-labeled. Dónde el trabajo aguanta
-pre-labeled marcos, debajo  sienta Reemplazar las label de modelo en N pre-labeled marco(s),
-unticked, diciendo que enmarca cualquiera ha editado, confirmado o skipped en este trabajo, o que
-otro lote confirmó, nunca es tocado y que esto no puede ser deshecho. N Es el trabajo
-`pre_labeled` cuenta, así que  incluye enmarca otro lote confirmó:  es un superior atado,
-porque ninguna cuenta declarada más barata existe. Ticked, la línea de cuenta añade que el corrido también reemplaza
-las label de modelo en aquellos N marcos, y el lanzadores -
-`Start`, `Run again`, `Continue` o `Try again` - va vivo. Un trabajo con nada untouched izquierdo
-y la caja unticked no ha corrido para lanzar en absoluto, así que la prensa es discapacitada y el aviso nombra
-el tick tan qué daría el corrido algo para hacer. El resumen de una carrera resuelta informa cuántas
-regiones de modelo más tempranas  reemplazó, y cuántos marcos  dejó sólo porque otro lote
-les confirmó (`assets_protected`): pre-labeled marcos en una carrera de reemplazar, y marcos sin
-label en cualquier carrera.
+**Reemplazar una pasada anterior es una casilla, desactivada por defecto.** La configuración activa
+(el modelo, la prompt affinity mínima, las clases del prompt y el conteo de lo que una ejecución
+consideraría) está debajo del resumen que haya escrito el modo, en cada modo en que quede algo que
+alcanzar: también durante una ejecución, con sus campos y la casilla deshabilitados, y bajo un
+resumen `done`, `stopped` o `failed` siempre que a la tarea le quede un activo sin tocar, haya o no
+algo preetiquetado en ella. Cuando la tarea contiene fotogramas preetiquetados, debajo está
+**Replace the model labels on N pre-labeled frame(s)**, sin marcar, que dice que los fotogramas que
+alguien haya editado, confirmado u omitido en esta tarea, o que otro lote haya confirmado, nunca se
+tocan y que esto no se puede deshacer. N es el conteo `pre_labeled` de la tarea, así que incluye
+fotogramas que otro lote confirmó: es una cota superior, porque no existe un conteo declarado más
+barato. Marcada, la línea del conteo añade que la ejecución también reemplaza las etiquetas del
+modelo en esos N fotogramas, y el lanzamiento (`Start`, `Run again`, `Continue` o `Try again`) se
+activa. Una tarea sin nada sin tocar y con la casilla sin marcar no tiene ninguna ejecución que
+lanzar, así que la pulsación está deshabilitada y el aviso nombra la casilla como lo que daría a la
+ejecución algo que hacer. El resumen de una ejecución terminada reporta cuántas regiones de modelo
+anteriores reemplazó y cuántos fotogramas dejó intactos porque otro lote los confirmó
+(`assets_protected`): fotogramas preetiquetados en una ejecución de reemplazo, y fotogramas sin
+etiquetas en cualquier ejecución.
 
-`POST /jobs/{id}/pre-label` Respuestas `202` con un trabajo de fondo, en la exportación y
-peso-rutas de descarga' contrato, y el diálogo lo encuesta exactamente tan `ExportDialog` urnas una
-exportación: nada aquí esperas para el corridos para acabar, pero nada cierra sobre un resultado oculto
-tampoco. Un diálogo reabierto después de un reload, en un segundo tabulador, o sobre una carrera lanzada de una
-terminal lee `JobOut.pre_label_run` - el corrido el trabajo él recuerda - más que
- un id un componente pasó para mantener. Cada negativa la ruta puede producir logra el diálogo
-como prosa - un trabajo cuyo lote paró ser `in_annotation` bajo la prensa, un trabajo alguien
-completó debajo lo, una conexión cuyos sitios de respuestas del modelo más que palabras, un clavó schema
-sin clase una detección puede ser escrita tan, y un local runtime aquello no es instalado, cuyo
-mensaje lleva el exacto `pip install` para correr.
+`POST /jobs/{id}/pre-label` responde `202` con una tarea en segundo plano, según el contrato de las
+rutas de exportación y descarga de pesos, y el diálogo la consulta exactamente como `ExportDialog`
+consulta una exportación: nada aquí espera a que termine la ejecución, pero tampoco nada se cierra
+sin que se vea el resultado. Un diálogo reabierto tras una recarga, en una segunda pestaña, o sobre
+una ejecución lanzada desde una terminal lee `JobOut.pre_label_run` (la ejecución que la propia
+tarea recuerda) en lugar de un ID que un componente haya conservado por casualidad. Cada rechazo que
+la ruta puede producir llega al diálogo en prosa: una tarea cuyo lote dejó de estar `in_annotation`
+durante la pulsación, una tarea que alguien completó durante la pulsación, una conexión cuyo modelo
+responde a lugares y no a palabras, un esquema fijado sin ninguna clase en la que se pueda escribir
+una detección, y un runtime local que no está instalado, cuyo mensaje lleva el `pip install` exacto
+que hay que ejecutar.
 
-#### Coche-marcaje de la Visión general
+#### Autoetiquetado desde Overview
 
-La palabra del producto para un pre-etiquetar corrido es coche-label: la persona lee Coche-label, el cable
-y el CLI mantienen `pre_label`, y lo que una carrera escribe es todavía pre-labeled.  Está ofrecido sobre la
-mesa de Lotes siempre que algún lote del proyecto declara `pre_label` en su propio
-`allowed_actions` - leído del listado, nunca derivado de estatal aquí - y es ausente otherwise.
+La palabra del producto para una ejecución de preetiquetado es **auto-label**: la persona lee
+*Auto-label*, la API pública y la CLI conservan `pre_label`, y lo que escribe una ejecución sigue
+siendo *pre-labeled*. Se ofrece sobre la tabla Batches siempre que algún lote del proyecto declare
+`pre_label` en sus propias `allowed_actions` (leído del listado, nunca derivado del estado aquí), y
+está ausente en caso contrario.
 
-Mientras las imágenes están esperando,  es una línea  entre la banda y la mesa: un robot boxeado, 233
-ventajas no tienen ninguna label todavía. Un modelo les puede reclutar para ti para comprobar., entonces Coche-etiquetarles y
-un ✕ (No ahora). La cuenta es el `progress.unannotated` de cada lote que declara la carrera,
-dejando fuera de un lote un modelo está reclutando ahora (su `pre_label_run` queued o corriendo), así que empezando una
-carrera es lo que  marcas la línea va. No ahora lo pone fuera a la banda como botón de icono tranquilo
-(Coche-label, su tooltip Coche-label 233 ventajas) y está recordado por proyecto en este
-navegador, contra la cuenta  estuvo dicho a: la línea vuelve sólo cuándo más las imágenes están esperando
-que aquello - las imágenes nuevas llegaron. Con lotes que declara la carrera y nada esperando, no hay ninguna
-línea y el icono de la banda todavía lo ofrece, desde un re-atropellar pre-labeled la obra es legal dónde
-declarado. Ambos abren el diálogo del proyecto sobre cada lote que declara la carrera; la
-carta de fila de un lote y la panel lo abre encima que lote sólo, Coche titulado-label y el nombre del lote.
+**Mientras hay imágenes esperando, es una línea entre la franja y la tabla**: un robot en un
+recuadro, *233 assets have no labels yet. A model can draft them for you to check.*, luego
+**Auto-label them** y una ✕ (*Not now*). El conteo es el `progress.unannotated` de cada lote que
+declara la ejecución, dejando fuera un lote que un modelo está preetiquetando ahora (su
+`pre_label_run` en cola o en ejecución), así que iniciar una ejecución es lo que hace que la línea
+desaparezca. **Not now** la guarda en la franja como un botón de icono discreto (*Auto-label*, su
+tooltip *Auto-label 233 assets*) y se recuerda por proyecto en este navegador, junto con el conteo
+que se mostraba al pulsarlo: la línea solo vuelve cuando hay más imágenes esperando que ese, es
+decir, llegaron imágenes nuevas. Con lotes que declaran la ejecución y nada esperando, no hay línea
+y el icono de la franja sigue ofreciéndola, ya que volver a ejecutar sobre trabajo preetiquetado es
+legal donde se declara. Ambos abren el diálogo del proyecto sobre cada lote que declara la
+ejecución; el menú de fila y el panel de un lote lo abren solo sobre ese lote, titulado *Auto-label*
+y el nombre del lote.
 
-La línea llega durante una sesión - un lote aprobó, imágenes ingested - por inaugurales su fila y
-ascendiendo a sitio, y hojas por cerrarlo, la mesa que sigue; una página que cargas con obra
-esperar sencillamente lo asoma. Puesto fuera, sus viajes de botón a la banda y acaece el icono
+La línea llega durante una sesión (un lote aprobado, imágenes importadas) abriendo su fila y
+subiendo a su lugar, y se va cerrándola, seguida por la tabla; una página que carga con trabajo
+pendiente simplemente la muestra. Al guardarla, su botón viaja a la franja y se convierte en el icono
 ([`DESIGN.md`](../../DESIGN.md#a-line-that-offers-work)).
 
-El diálogo toma el mismo modelo y controlesdeafinidad puntual como el por-diálogo de trabajo
-(un componente, una copia de la prosa, incluyendo el clasificar controles encima), entonces una lista de control de los lotes que declara la acción,
-cada cual con su untouched cuenta y comprobado por default cuándo aquella cuenta es encima cero. Su botón
-de inicio dice qué  logrará - Coche-etiquetar · 233 imágenes, el untouched imágenes del comprobó
-lotes - y postes `POST /projects/{id}/batches/pre-label` con exactamente el comprobados ids, tan lo que
-las carreras es qué estuvo visto. El elegir es por el lote y la lancha es por trabajo: la respuesta aguanta uno rema para cada
-trabajo abierto de cada lote comprobado, y el diálogo lista cada cual bajo el nombre de su lote, enlazando a
-la panel de aquel lote y diciendo tan cuando  unió un corrido ya en vuelo; un lote cortado a tres
-trabajos lee como tres filas, `BATCH · job N`. Cada fila sigue su carrera propia a través de
-`GET /background-jobs/{id}`: Queued, Marcaje con su cuenta, entonces Hecho, Anulado o
-Fallado con la razón en prosa. Cuándo una carrera acaba la Visión general re-lee el proyecto una vez, con el
-diálogo abierto o cerró. La fila del lote en la mesa de Visión general asoma un Reclutando n/m metro mientras el
-lote  `pre_label_run` - la carrera más nueva a través de sus trabajos - es vivo, y el diálogo propio de cada trabajo
-lee que la carrera del trabajo después. Una negativa - un alfiler sin clase las formas del modelo pueden ser
-escritas tan, nombrando el lote para dejar fuera - renders como prosa en el diálogo, y ningún trabajo está
-lanzado.
+El diálogo usa los mismos controles de modelo y prompt affinity que el diálogo por tarea (un
+componente, una sola copia del texto, incluidos los controles de clasificación de arriba), luego una
+lista de verificación de los lotes que declaran la acción, cada uno con su conteo de imágenes sin
+tocar y marcado por defecto cuando ese conteo es mayor que cero. Su botón de inicio dice a qué
+llegará (*Auto-label · 233 images*, las imágenes sin tocar de los lotes marcados) y envía
+`POST /projects/{id}/batches/pre-label` con exactamente los ID marcados, así que lo que se ejecuta
+es lo que se vio. **La selección es por lote y el lanzamiento es por tarea**: la respuesta contiene
+una fila por cada tarea abierta de cada lote marcado, y el diálogo lista cada una bajo el nombre de
+su lote, con un enlace al panel de ese lote y diciéndolo cuando se unió a una ejecución ya en curso;
+un lote dividido en tres tareas se lee como tres filas, `BATCH · job N`. Cada fila sigue su propia
+ejecución mediante `GET /background-jobs/{id}`: *Queued*, *Labeling* con su conteo, y luego *Done*,
+*Cancelled* o *Failed* con el motivo en prosa. Cuando termina una ejecución, Overview vuelve a leer
+el proyecto una vez, con el diálogo abierto o cerrado. La fila del lote en la tabla de Overview
+muestra un medidor **Drafting n/m** mientras el `pre_label_run` del lote (la ejecución más nueva
+entre sus tareas) está activo, y el diálogo propio de cada tarea lee después la ejecución de esa
+tarea. Un rechazo (una versión fijada sin ninguna clase en la que se puedan escribir las formas del
+modelo, que nombra el lote que hay que dejar fuera) se muestra en prosa en el diálogo, y no se lanza
+ninguna tarea.
 
-#### Revisando un pre-labeled lote
+#### Revisar un lote preetiquetado
 
-Las label de un modelo están revisadas en el annotator, un marco a la vez. La panel del lote lleva el progreso de la
-carrera (la fila está Reclutando n/m el metro y la panel es Un modelo está reclutando línea de label,
-mientras  es vivo) y la acción hecha después, y nada más de ellos: confirmando o discarding las label de un modelo no es disponible al por mayor
-anywhere en el navegador.
-En el editor un marco que aguanta sólo las label de un modelo es `pre_labeled`, y un unedited una ofertas
-Confirman label (`pre_labeled → annotated`, el `confirm` acción) de su propio
-`allowed_actions`. Sacando las label de un modelo es el editor  normal elimina, y un reemplazando
-re-corrido del Pre-diálogo de label es la manera de rehacer  el pase de la máquina sobre marcos todavía
-`pre_labeled`. Por-umbrales de clase y un filtro de umbral son intencionadamente no aquí todavía.
+Las etiquetas de un modelo se revisan en el editor de anotaciones, un fotograma a la vez. El panel
+del lote muestra el progreso de la ejecución (el medidor **Drafting n/m** de la fila y la línea
+*A model is drafting labels* del panel, mientras está activa) y después la proporción terminada, y
+nada más sobre ellas: confirmar o descartar las etiquetas de un modelo no está disponible en bloque
+en ninguna parte del navegador. En el editor, un fotograma que contiene solo las etiquetas de un
+modelo es `pre_labeled`, y uno sin editar ofrece **Confirm labels** (`pre_labeled → annotated`, la
+acción `confirm`) desde sus propias `allowed_actions`. Quitar las etiquetas de un modelo es la
+eliminación ordinaria del editor, y una nueva ejecución de reemplazo desde el diálogo Pre-label es la
+forma de rehacer la pasada de la máquina sobre fotogramas todavía `pre_labeled`. Los umbrales por
+clase y un filtro por umbral deliberadamente aún no están aquí.
 
-Continúa en [Flujos de trabajo y configuración del navegador](browser-workflows.md).
+Continúa con [Flujos y configuración del navegador](browser-workflows.md).

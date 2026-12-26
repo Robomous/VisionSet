@@ -1,1882 +1,2031 @@
-# La anotación workspace
+# El área de trabajo de anotación
 
-Abierto un trabajo de anotación para etiquetar e imágenes de reseña o point-cloud scans. Esta página describe el
-diseño, controles, y comportamiento del editor.
+Abre una tarea de anotación para etiquetar y revisar imágenes o escaneos de nubes de puntos. Esta
+página describe el diseño, los controles y el comportamiento del editor.
 
-Ve [El navegador client](../ui.md) para su API y salvar flujo,
-[Annotations](../annotations.md) para label y siguiendo reglas, y
-[DISEÑO.md](../../../DESIGN.md) Para la fundación visual.
+Consulta [El cliente de navegador](../ui.md) para su API y el flujo de guardado,
+[Anotaciones](../annotations.md) para las reglas de etiquetas y seguimiento, y
+[DESIGN.md](../../../DESIGN.md) para la base visual.
 
-## El workspace es self-suficiente
+## El área de trabajo es autosuficiente
 
-El editor salva antes de navigating espalda o moviendo entre ventajas. Crea perder clases de
-la lista de clase. Uso el botón de verja del muelle de marco para abrir los marcos del trabajo sobre el editor y
-regreso al mismo marco o abrir otro.
+El editor guarda antes de regresar o de pasar de un activo a otro. Crea las clases que falten desde
+la lista de clases. Usa el botón de cuadrícula del dock de fotogramas para abrir los fotogramas de
+la tarea sobre el editor y volver al mismo fotograma o abrir otro.
 
 ## El diseño
 
-Una barra, entonces tres columnas fijas: el raíl, el cuadro y la panel. Un 48px la barra corre el
-ancho lleno; debajo lo, el raíl de herramienta en el borde izquierdo, la fase que toma la sala entre, y la
-panel en el borde derecho, todo cota llena. Mientras  son abiertos, las pistas de una secuencia toman una cuarta
-columna entre el raíl y la fase. El orden de lectura es la obra  es: las herramientas que sorteo,
-el cuadro dibujado encima — con qué marco, la manera al otros y el zum que flota encima él en una
-píldora — entonces la panel que aguanta qué puede ser dibujado y qué está dibujado. Nada cambia puesto
-de enmarcar para enmarcar.
+**Una barra y luego tres columnas fijas: el rail, la imagen y el panel.** Una barra de 48px
+recorre todo el ancho; bajo ella, la barra de herramientas lateral en el borde izquierdo, el
+escenario ocupando el espacio intermedio y el panel en el borde derecho, todos a altura completa.
+Mientras están abiertos, los tracks de una secuencia ocupan una cuarta columna entre el rail
+y el escenario. El orden de lectura es el del trabajo: las herramientas que dibujan, la
+imagen sobre la que se dibuja (con qué fotograma, el camino a los demás y el zoom flotando sobre ella
+en una sola píldora) y luego el panel que contiene lo que se puede dibujar y lo que está dibujado.
+Nada cambia de posición de un fotograma a otro.
 
-| Contenidos | de zona |
+| Zona | Contenido |
 | --- | --- |
-| espalda | de Barra (encabezando la columna del raíl) · el nombre del lote `›` `Job · n frames` (`Job · n scans` para un trabajo de escáners) — entonces, en el fin lejano, el salvar estatal y el |
-| raíl de progreso del trabajo | cuatro carreras: Selecciona y la mano; las formas, entonces Sugerir, entonces las formas no drawable todavía; las etiquetas del marco (en un schema con una clase de etiqueta) y las pistas de la secuencia (en un marco de una secuencia); en el pie, el escondrijo/asoma todos los  objetos, entonces la capa de atajo. En un escáner las mismas carreras aguantan las herramientas del escáner: Selecciona y Órbita; Cuboid y 3D polyline; las etiquetas y las pistas del escáner; el mismo pie |
-| Sigue | 360px, sólo mientras abierto en un marco de una secuencia: sus pistas y, debajo les, la pista seguida y las herramientas de la secuencia |
-| Escenifican | la barra de la herramienta sobre el cuadro (la herramienta activa y la clase  dibuja; mientras Sugiere está armado, sus opciones y su estado; en su fin lejano, Confirmar label, trabajo de Reseña en el último marco, entonces deshacer y rehacer). En un escáner la misma barra nombra la herramienta del escáner, la clase  dibuja y lo que la prensa próxima , con el mismo fin lejano. En el cuadro: la información del marco ⓘ superior-izquierdo, con los chips de etiqueta del marco junto a él encima un schema con una clase de etiqueta, nota superior-derecho, y el muelle de marco centro inferior — `‹ Frame n of m ›`, los marcos del trabajo, el zum, y en una imagen con un mapa de profundidad su carta de profundidad, cuya leyenda entonces sienta inferior-izquierdo; en un escáner, el zum del escáner y su Panel de |
-| carta de la exposición | 256px, o más ancho si la persona lo arrastra, después de la fase: Clases y Anotaciones, de su copa |
+| Barra | regresar (encabeza la columna del rail) · el nombre del lote `›` `Job · n frames` (`Job · n scans` para una tarea de escaneos), y en el extremo opuesto el estado de guardado y el progreso de la tarea |
+| Rail | cuatro tramos: Select y la mano; las formas, luego Suggest, luego las formas que aún no se pueden dibujar; los tags del fotograma (en un esquema con una clase tag) y los Tracks de la secuencia (en un fotograma de una secuencia); al pie, ocultar/mostrar todos los objetos y luego la hoja de atajos. En un escaneo, los mismos tramos contienen las herramientas del escaneo: Select y Orbit; Cuboid y 3D polyline; los tags y tracks del escaneo; el mismo pie |
+| Tracks | 360px, solo mientras está abierto en un fotograma de una secuencia: sus tracks y, debajo, el track seguido y las herramientas de la secuencia |
+| Escenario | la barra de la herramienta sobre la imagen (la herramienta activa y la clase que dibuja; mientras Suggest está armada, sus opciones y su estado; en el extremo opuesto, *Confirm labels*, *Review job* en el último fotograma, y luego deshacer y rehacer). En un escaneo, la misma barra nombra la herramienta del escaneo, la clase que dibuja y lo que hará la siguiente pulsación, con el mismo extremo. Sobre la imagen: la información del fotograma ⓘ arriba a la izquierda, con los chips de tags del fotograma a su lado en un esquema con una clase tag, los avisos arriba a la derecha y el dock de fotogramas abajo al centro (`‹ Frame n of m ›`, los fotogramas de la tarea, el zoom y, en una imagen con mapa de profundidad, su menú de profundidad, cuya leyenda queda entonces abajo a la izquierda); en un escaneo, el zoom del escaneo y su menú de visualización |
+| Panel | 256px, o más ancho si la persona lo arrastra, después del escenario: Classes y Annotations, desde arriba |
 
- hay no Próximo y no Skip. Andando un trabajo es navegación : el muelle  `‹` / `›` y los
-tonos de flecha `←` / `→` salva primero y el movimiento — igual salva-primera ruta la panel de marcos, yendo a
-un número, `shift+←` / `shift+→` (diez marcos), `Home` / `End` y atrás tomar,
-tan  hay una tubería y uno coloca el no-regladeobra perdida está aplicada. Un marco con label
-está resuelto por el kernel como las label están escritas (`progress_after_annotating`), así que nada tiene que
- ser pulsado para  acabarlo. Qué queda al final está decidido en la reseña del trabajo, donde
-cada marco que todavía necesita una decisión es en ver inmediatamente — abajo.
+**No hay Next ni Skip.** Recorrer una tarea es navegar: las flechas `‹` / `›` del dock y las teclas
+`←` / `→` guardan primero y avanzan, el mismo camino de guardar primero que toman el panel de
+fotogramas, ir a un número, `shift+←` / `shift+→` (diez fotogramas), `Home` / `End` y regresar, así
+que hay un solo pipeline y un solo lugar donde se aplica la regla de no perder trabajo. El kernel
+resuelve un fotograma con etiquetas a medida que se escriben (`progress_after_annotating`), así que
+no hay que presionar nada para terminarlo. Lo que queda al final se decide en **la revisión de la
+tarea**, donde todos los fotogramas que aún necesitan una decisión están a la vista a la vez (abajo).
 
-Emotivo a otras tierras de marco en Seleccionar. Cualquier cosa estuvo armada — una forma de dibujo  y su clase,
-o Sugerir — está puesto abajo encima llegada, así que nada está dibujado en un marco por una herramienta escogida para el
-anterior un. El raíl y el espectáculo de cursor Seleccionan, y ninguna clase está armada. Una clase nuevamente añadida
-todavía se arma en el marco  estuvo añadido encima.
+**Pasar a otro fotograma aterriza en Select.** Lo que estuviera armado (una forma de dibujo y su
+clase, o Suggest) se suelta al llegar, así que nada se dibuja en un fotograma con una herramienta
+elegida para el anterior. El rail y el cursor muestran Select, y no hay ninguna clase
+armada. Una clase recién agregada todavía se arma sola en el fotograma donde se agregó.
 
-La anotación continua es optar-en. Diseño > de encuadres y las puntas > Mantienen dibujar herramienta entre
-marcos (fuera por default, mantenidos en este navegador único) lleva la clase de dibujo y forma al
-marco próximo cuándo aquel marco les puede tomar; un leído-marco único o incompatible tierras en Seleccionar. La
-herramienta armada es el  el raíl y el espectáculo de barra de la herramienta. Sugiere nunca es llevado, con la
-preferencia encima o fuera: AI la asistencia está cambiada fuera entre marcos, las propuestas pendientes están caídas
-y nada está pedido en el marco nuevo por él. El modelo y opciones último escogidos en el
-proyecto está recordado, así que armando Sugiere otra vez les ofrece, comprobado contra el marco nuevo y
-clase; un modelo recordado que ya no las acceso está dicha (`Choose a model`), nunca swapped para
-otro modelo, y nada está pedido hasta que uno está elegido de la lista.
+**La anotación continua es opcional y hay que activarla.** *Settings > Layout and tips > Keep drawing
+tool between frames* (desactivada por defecto, se guarda solo en este navegador) lleva la clase y la
+forma de dibujo al siguiente fotograma cuando ese fotograma puede recibirlas; un fotograma de solo
+lectura o incompatible aterriza en Select. La herramienta armada es la que muestran el rail y
+la barra de la herramienta. Suggest nunca se traslada, con la preferencia activada o desactivada: la
+asistencia de IA se apaga entre fotogramas, las propuestas pendientes se descartan y nada se solicita
+por sí solo en el nuevo fotograma. El modelo y las opciones elegidos por última vez en el proyecto se
+recuerdan, así que al armar Suggest de nuevo se ofrecen, verificados contra el nuevo fotograma y la
+clase; un modelo recordado que ya no sirve se declara (`Choose a model`), nunca se cambia por otro
+modelo, y nada se pide hasta elegir uno de la lista.
 
-La barra dice donde  eres y donde los estands de obra, y nada encima  mueve entre
-marcos. El breadcrumb trunca antes de que cualquier cosa en el derecho da manera. Bajo un 56rem barra
-(el 768 px viewport piso) el progreso cae su palabra y mantiene `settled / total`, y el
-salvar estatal mantiene su punto y cae su palabra, excepto `Not saved`; ambas estancia llena en el
-nombre accesible.
+**La barra dice dónde estás y en qué va el trabajo, y nada en ella se mueve entre fotogramas.** La
+ruta de navegación se trunca antes de que ceda algo de la derecha. Con una barra de menos de 56rem (el
+mínimo de viewport de 768 px), el progreso pierde su palabra y conserva `settled / total`, y el
+estado de guardado conserva su punto y pierde su palabra, salvo `Not saved`; ambos permanecen
+completos en el nombre accesible.
 
-- El progreso del trabajo está asomado aquí y en ninguna parte más: un muted píldora con una red — la acción
-  resuelta, cerrando en `success` — junto a `settled / total settled` en cifras tabulares.  Es una
-  imagen -label de función (`n of m frames settled`), no un control:  abre nada. Resuelto es
-  la palabra propia del producto, `SETTLED_PROGRESS` (anotado, skipped, aceptado): el total menos
-  `outstandingWork`, así que nunca va atrás cuándo un marco está aceptado. Los corros de
-  número resueltos en desde abajo cuándo  cambia (220ms; un apagarse moción reducida debajo), y la red  arc
-  facilidades a su periodo nueva. Qué todavía está esperando, estado por estatal, es la reseña del trabajo es — abajo.
-- El salvar estatal dice donde la obra es, sin un tooltip — `Edited`, `Saving`,
-  `All saved`, o, después de una negativa, `Not saved` en el `warning` tono. Una píldora con un hairline: un
-  punto que es el estado (muted mientras editado, pulsing mientras salvando, `success` una vez salvado,
-  `warning` después de una negativa) y la palabra, las cuatro palabras que comparten una celda de verja así que su ancho
-  nunca cambios.  Es un vivo `status`, y  viene primero, antes del progreso.  Alega un
-  salvar sólo después de que uno: en un marco aquello sólo ha sido mirado en  está montado pero vacío y
-  escondido (`data-state="idle"`), así que su sala está mantenida y nada junto a él mueve cuándo el primero
-  editar llega. Por qué un salvar estuvo rechazado es una frase en la columna de aviso, nunca aquí. La página
-  salva en su propio — ver [`ui.md`](../ui.md#saving) — tan  hay ningún Salvar botón; `⌘S` salva inmediatamente.
--  Hay ningún movimiento de reseña en la barra y ninguna carta de desbordamiento. Entrega para reseña, Acepta y
-  Regreso a annotator es movimientos en el azulejo de un marco en la reseña del trabajo, ofrecido por la misma regla
-  como cada otro movimiento allí. Los atajos de teclado son el raíl   botón de ayuda, o `?`.
+- **El progreso de la tarea se muestra aquí y en ningún otro lugar**: una píldora atenuada con un
+  anillo (la proporción resuelta, que se cierra en `success`) junto a `settled / total settled` en
+  cifras tabulares. Es una etiqueta con rol de imagen (`n of m frames settled`), no un control: no abre
+  nada. *Settled* es la palabra propia del producto, `SETTLED_PROGRESS` (anotado, omitido, aceptado): el
+  total menos `outstandingWork`, así que nunca retrocede cuando se acepta un fotograma. El número
+  resuelto entra rodando desde abajo cuando cambia (220ms; un fundido con movimiento
+  reducido), y el arco del anillo se suaviza hasta su nueva longitud. Lo que sigue esperando, estado
+  por estado, le corresponde a la revisión de la tarea (abajo).
+- **El estado de guardado dice dónde está el trabajo, sin tooltip**: `Edited`, `Saving`, `All saved` o,
+  tras un rechazo, `Not saved` en el tono `warning`. Una píldora con línea fina: un punto que es el
+  estado (atenuado mientras está editado, pulsando mientras guarda, `success` una vez guardado,
+  `warning` tras un rechazo) y la palabra, con las cuatro palabras compartiendo una celda de cuadrícula
+  para que su ancho nunca cambie. Es un `status` en vivo, y va primero, antes del progreso. **Solo
+  afirma un guardado después de uno**: en un fotograma que solo se ha mirado está montado pero vacío y
+  oculto (`data-state="idle"`), así que conserva su espacio y nada a su lado se mueve cuando llega la
+  primera edición. *Por qué* se rechazó un guardado es una frase en la columna de avisos, nunca aquí.
+  La página guarda sola (consulta [`ui.md`](../ui.md#saving)), así que no hay botón Save; `⌘S` guarda
+  de inmediato.
+- **No hay ninguna acción de revisión en la barra ni menú de desbordamiento.** Submit for review, Accept
+  y Return to annotator son acciones en el mosaico de un fotograma en la revisión de la tarea,
+  ofrecidas por la misma regla que cualquier otra acción ahí. Los atajos de teclado están en el botón de
+  ayuda del rail, o `?`.
 
-El muelle de marco es qué marco , la manera al otros, y el zum — una píldora en el
-cuadro. En el centro inferior de la fase: `‹`, `Frame n of m` en cifras tabulares, `›`; el botón
-de verja (`⊞`, o `g`) aquello abre los marcos del trabajo; entonces `− 86% +`, cabido (`mod+0`) y fullscreen.
- Está construido como las barras de tela son, una medida arriba — 32px botones en un 36px píldora en `popover`,
-lifted con `vs-float`, cada nombrando su acción y su tono en un tooltip. La puesto es tan ancha
-como el número más ancho del trabajo, así que andando un trabajo  no shuffle las flechas bajo un cursor aquello no
-ha movido, y una prensa encima  gira él a un campo: tipo un número, Introduce va allí (a través del mismo
- salvar-primera ruta), la evasión lo pone atrás. En cualquier fin unas estancias de flecha, withheld con su razón
-(`This is the last frame`), así que la píldora mantiene su forma. Ninguno de sus botones toma el foco en
-prensas, así que la tela mantiene el teclado; llegando en un marco entrega el teclado a su vista, así que un
-paseo de `→` pulsa logra cada marco. El cuadro está cabido por encima de la banda los estands de píldora
-en, tan en aptos la píldora cubre ninguno de él; zoomed o panned, el cuadro puede pasar debajo lo. Una imagen
-que lleva un mapa de profundidad añade el botón de profundidad (`Layers`) en el fin de la píldora, después del zum
-([La profundidad layer](#the-depth-layer)); una imagen sin uno no lo asoma.
+**El dock de fotogramas es qué fotograma, el camino a los demás y el zoom: una sola píldora sobre la
+imagen.** En el centro inferior del escenario: `‹`, `Frame n of m` en cifras tabulares, `›`; el botón
+de cuadrícula (`⊞`, o `g`) que abre los fotogramas de la tarea; luego `− 86% +`, ajustar (`mod+0`) y
+pantalla completa. Está hecho como las barras del canvas, una talla más grande (botones de 32px en una
+píldora de 36px sobre `popover`, elevada con `vs-float`), cada uno nombrando su acción y su tecla en un
+tooltip. La posición tiene el ancho del número más largo de la tarea, así que recorrer una tarea no
+desplaza las flechas bajo un cursor que no se ha movido, y presionarla la convierte en un campo:
+escribes un número, Enter va ahí (por el mismo camino de guardar primero) y Escape lo restaura. En
+cualquiera de los extremos, la flecha permanece, retenida con su motivo (`This is the last frame`), así
+la píldora conserva su forma. Ninguno de sus botones toma el foco al presionarlo, así que el canvas
+conserva el teclado; llegar a un fotograma entrega el teclado a su vista, de modo que una serie de
+pulsaciones de `→` llega a todos los fotogramas. La imagen se ajusta por encima de la banda donde
+está la píldora, así que en modo ajustar la píldora no cubre nada de ella; con zoom o desplazamiento,
+la imagen puede pasar por debajo. Una imagen con mapa de profundidad agrega el botón de profundidad
+(`Layers`) al final de la píldora, después del zoom ([La capa de profundidad](#the-depth-layer)); una
+imagen sin él no lo muestra.
 
-El fin lejano de la barra de herramienta es qué está hecho al marco globalmente, entonces el registro de orden.
+**En el extremo opuesto de la barra de la herramienta está lo que se hace al fotograma completo, y
+luego el registro de comandos.**
 
-- `Confirm labels`, mientras el cable declara `confirm` — el modelo del marco-escrito etiqueta
-  mantenido en uno pulsa, con su cuenta. No mueve del marco: confirmando está manteniendo
-  qué es encima pantalla, y la manera encima es el stepper.
-- `Review job` En el último marco, donde el paseo a través de los fines de trabajo — con la cuenta de
-  marcos todavía necesitando una decisión, llenó una vez que la cuenta es cero. Está ido una vez el trabajo
-  declara ninguna acción (un trabajo acabado) y  hay ningún lote para empezar. `r` Abre la reseña de
-  cualquier marco, y tan hace el trabajo de Reseña de la panel de marcos.
-- Deshacer y rehacer, inutilizado con la razón (`Nothing to undo`) más que escondido, porque una
-  historia vacía es un estatal una persona es en constantemente.  Mantienen los verbos de marco' lifetime: en un
-  marco resuelto dentro de un trabajo abierto  se quedan, withheld (`Viewing only`), así que la barra mantiene su
-  forma como el trabajo está andada; una vez el trabajo entero está cerrado ellos  deja.
-- Autosave Dice cuándo un gesto está aguantándolo: una vez la espera es arriba mientras un arrastrar, un polígono
-  abierto o una sugerencia pendiente es en progreso, el salvar estatal lleva
-  `data-autosave="held"`, y el salvar va el momento los fines de gesto. Las label de un escáner son
-  autosaved la misma manera: el marco mantiene ambos documentos, la espera retoma en un cambio a
-  tampoco, un plan lleva ambos, y una caja o polyline el ser dibujado o un arrastrar en el editor del
-   escáner aguanta el salvar como arrastrar en el cuadro hace.
-- En un escáner la barra aguanta la herramienta del escáner, la clase unos sorteos de herramienta del dibujo como (un seleccionar de
-  las clases que control que forma) y uno muted línea encima lo que la prensa próxima hace — o por qué las
-  herramientas de editar no pueden ser utilizadas — dónde las opciones de herramienta de un cuadro son, con el mismo fin lejano. Los zums de vista de un
-  escáner su cámara propio, así que el fin del muelle de marco aguanta el zum del escáner (− y +) y
-  su carta de exposición en vez del zum de un cuadro. Cuántos de los puntos del escáner los controles de vista,
-  y su marco, es un muted línea en la izquierda inferior de la vista, ido en una vista demasiado estrecho para él y
-  el muelle ambos.
+- **`Confirm labels`**, mientras la respuesta HTTP declare `confirm`: las etiquetas escritas por un
+  modelo en el fotograma se conservan con una sola pulsación, con su conteo. No te saca del fotograma:
+  confirmar es conservar lo que está en pantalla, y el camino para seguir son las flechas.
+- **`Review job`** en el último fotograma, donde termina el recorrido por la tarea, con el conteo de
+  fotogramas que aún necesitan una decisión, relleno cuando ese conteo es cero. Desaparece cuando la
+  tarea no declara ninguna acción (una tarea terminada) y no hay un lote que iniciar. `r` abre la
+  revisión desde cualquier fotograma, y también el *Review job* del panel de fotogramas.
+- **Deshacer y rehacer**, deshabilitados con el motivo (`Nothing to undo`) en lugar de ocultos, porque
+  un historial vacío es un estado en el que una persona está constantemente. Conservan la vigencia de
+  los verbos del fotograma: en un fotograma resuelto dentro de una tarea abierta permanecen, retenidos
+  (`Viewing only`), así la barra conserva su forma al recorrer la tarea; una vez cerrada toda la tarea,
+  desaparecen.
+- **El guardado automático avisa cuando un gesto lo está reteniendo**: cuando la espera termina
+  mientras hay un arrastre, un polígono abierto o una sugerencia pendiente en curso, el estado de
+  guardado lleva `data-autosave="held"`, y el guardado sale en cuanto termina el gesto. Las etiquetas de
+  un escaneo se guardan automáticamente igual: el fotograma conserva ambos documentos, la espera se
+  reinicia con un cambio en cualquiera, un solo plan lleva ambos, y una caja o polilínea que se está
+  dibujando o un arrastre en el editor del escaneo retienen el guardado como lo hace un arrastre sobre
+  la imagen.
+- **En un escaneo**, la barra contiene la herramienta del escaneo, la clase con la que dibuja una
+  herramienta de dibujo (un select de las clases que admiten esa forma) y una línea atenuada sobre lo
+  que hará la siguiente pulsación (o por qué no se pueden usar las herramientas de edición), donde van
+  las opciones de herramienta de una imagen, con el mismo extremo. La vista de un escaneo hace zoom con
+  su propia cámara, así que el final del dock de fotogramas contiene el zoom del escaneo (− y +) y su
+  menú de visualización en lugar del zoom de una imagen. Cuántos de los puntos del escaneo contiene la
+  vista, y su marco, es una línea atenuada abajo a la izquierda de la vista, ausente en una vista
+  demasiado angosta para ella y el dock a la vez.
 
-La reseña del trabajo resuelve qué queda y acaba el trabajo — un diálogo sobre el editor con
-cada marco del trabajo como azulejo, los todavía necesitando una decisión primero (`Needs a decision`,
-entonces `In review`, `Pre-labeled`, `Not labeled`, `Excluded`, `All`). Un azulejo asoma el cuadro
-entero con sus label dibujadas encima él en el clavado schema  colores, y dice en palabras lo que
-el cuadro puede no: el número de label, el marcador de modelo más bajo (`lowest 34%`), cuántas label
-de modelo son unscored, y cuántas label no son dibujadas — etiquetasdeimagen entera, máscaras, 3D label, o
-cada label de un marco sin medida grabada. label que no podría ser cargado dice tan, y nunca
-es asomado como marco sin label. Un azulejo pide sus label sólo mientras  es cercano la
-parte visible de la lista, y nunca cuándo  tiene ninguno. Cada azulejo ofrece los movimientos el marco
-propio `allowed_actions` declara: Confirma label (`confirm`), Excluye (`skip`),
-Incluye otra vez (`restore`) y el pase de reseña  propio tres — Entrega para reseña
-(`submit_for_review`, a `review_pending`), Acepta (`accept`) y Regreso a annotator
-(`return_to_annotator`, atrás a `annotated`, manteniendo las label y haciendo el marco editable
-otra vez) — y Abierto, el cual salva y abre el marco. Entregando está marcando un marco para un pase
-de reseña, no encaminamiento lo a una persona: este producto tiene no annotator identidad. Dónde el kernel nombres
-una negativa para un movimiento (`withheld_actions`), el movimiento está dibujado discapacitado con aquella frase;
-otherwise  es ausente — nada aquí lee un progreso y decide un movimiento es legal.  hay no
-Ningún objeto: grabando un marco vacío revisado no ha declarado acción, así que un marco vacío está
-excluido o etiquetado (ve [Annotations](../annotations.md)). Cada movimiento salva el marco abierto
-primero y estancias en la reseña — ninguno de ellos navigates; un rechazado uno dice tan por encima de los azulejos. `Finish job` Es en la jefa de la
-reseña: la acción propia del trabajo, `complete`, withheld con su razón y su cuenta — `3
-frames still need a decision — label, confirm or exclude them to finish the job` — hasta cada
-marco está resuelto.
+**La revisión de la tarea resuelve lo que queda y termina la tarea**: un diálogo sobre el editor con
+todos los fotogramas de la tarea como mosaicos, primero los que aún necesitan una decisión (`Needs a
+decision`, luego `In review`, `Pre-labeled`, `Not labeled`, `Excluded`, `All`). Un mosaico muestra la
+imagen completa con sus etiquetas dibujadas encima en los colores del esquema fijado, y dice con
+palabras lo que la imagen no puede: el número de etiquetas, la puntuación de modelo más baja
+(`lowest 34%`), cuántas etiquetas de modelo no tienen puntuación y cuántas etiquetas no se dibujan
+(tags de imagen completa, máscaras, etiquetas 3D, o todas las etiquetas de un fotograma sin tamaño
+registrado). Las etiquetas que no se pudieron cargar lo dicen, y nunca se muestran como un fotograma
+sin etiquetas. Un mosaico pide sus etiquetas solo mientras está cerca de la parte visible de la lista,
+y nunca cuando no tiene ninguna. Cada mosaico ofrece las acciones que declara el `allowed_actions`
+propio del fotograma: **Confirm labels** (`confirm`), **Exclude** (`skip`), **Include again**
+(`restore`) y las tres propias de la pasada de revisión (**Submit for review** (`submit_for_review`, a
+`review_pending`), **Accept** (`accept`) y **Return to annotator** (`return_to_annotator`, de vuelta a
+`annotated`, conservando las etiquetas y haciendo editable de nuevo el fotograma)), y **Open**, que
+guarda y abre el fotograma. Enviar a revisión es marcar un fotograma para una pasada de revisión, no
+enrutarlo a una persona: este producto no tiene identidad de anotador. Cuando el kernel nombra un
+rechazo para una acción (`withheld_actions`), la acción se dibuja deshabilitada con esa frase; en otro
+caso está ausente: nada aquí lee un progreso y decide que una acción es legal. No existe *No objects*:
+registrar un fotograma vacío revisado no tiene ninguna acción declarada, así que un fotograma vacío se
+excluye o se etiqueta (consulta [Anotaciones](../annotations.md)). Cada acción guarda primero el
+fotograma abierto y permanece en la revisión; ninguna navega; una rechazada lo dice sobre los mosaicos.
+**`Finish job`** está en el encabezado de la revisión: la acción propia de la tarea, `complete`,
+retenida con su motivo y su conteo (`3 frames still need a decision — label, confirm or exclude them to
+finish the job`) hasta que todos los fotogramas estén resueltos.
 
-Un marco excluido dice tan, con su remedio: el aviso sobre el cuadro (`… is excluded,
-so it will not reach the dataset …`) lleva Incluye otra vez mientras el cable declara
-`restore`.
+**Un fotograma excluido lo dice, con su remedio**: el aviso sobre la imagen (`… is excluded, so it
+will not reach the dataset …`) lleva **Include again** mientras la respuesta HTTP declare `restore`.
 
-La información del marco es un ⓘ, superior-izquierdo en el cuadro. Cerrado, es sólo el icono (32px).
-Pulsado, o en `i`,  crece en sitio a una carta — sobre el cuadro, emotivo nada — de quién
-primera línea es `Frame n of m ·` y la palabra de progreso junto a su punto (el estado nunca es pintar
-solo). Debajo lo: el contenido-hash jefa, allí siendo ningún filename en el cable, con un botón
-que copias el llenos hash; las label, y, cuándo un modelo escribió cualquiera de ellos, `N from the model`;
-los hechos del cuadro, o el escáner es (medida y formato, cuenta de punto, el nombre de la fuente, la puesto
-en un vídeo, cuándo  estuvo añadido) — sólo aquellos el cable tiene; y un footer nombrando el schema versión
-el lote está clavado a (`v1 pinned`), con `· v2 is active` cuándo la versión activa del proyecto es
-más nueva. El alfiler es el contrato  el lote está juzgado en contra y  es movible, así que  está dicho
-aquí; el nombre de la fuente y la versión activa está leída sólo mientras la carta es abierta. Abriendo
-no toma el teclado de la tela; Evasión o una prensa exterior lo cierra. Su estancia de palabras
-en la página mientras  está cerrado pero es inerte y escondido.
+**La información del fotograma es una ⓘ, arriba a la izquierda sobre la imagen.** Cerrada, es solo el
+icono (32px). Al presionarla, o con `i`, crece en su lugar hasta una tarjeta (sobre la imagen, sin mover
+nada) cuya primera línea es `Frame n of m ·` y la palabra de progreso junto a su punto (**el estado
+nunca es solo color**). Debajo: el inicio del hash de contenido, ya que la respuesta HTTP no tiene
+nombre de archivo, con un botón que copia el hash completo; las etiquetas y, cuando un modelo escribió
+alguna, `N from the model`; los datos de la imagen, o los del escaneo (tamaño y formato, conteo de
+puntos, el nombre de la fuente, la posición en un video, cuándo se agregó), solo los que la respuesta
+HTTP tiene; y un pie que nombra la versión del esquema que el lote tiene fijada (`v1 pinned`), con
+`· v2 is active` cuando la versión activa del proyecto es más nueva. La versión fijada es el contrato
+contra el que se juzga el lote y se puede mover, así que se dice aquí; el nombre de la fuente y la
+versión activa se leen solo mientras la tarjeta está abierta. Abrirla no le quita el teclado al canvas;
+Escape o presionar fuera la cierra. Sus palabras permanecen en la página mientras está cerrada, pero
+están inertes y ocultas.
 
-Las etiquetas del marco son chips junto al ⓘ, en un schema aquello declara una clase de etiqueta. Una etiqueta es una
-label  del cuadro entero, así que no tiene ninguna fila en la lista de objetos; la fila de chips dice cuál
-unos el marco tiene, en sitio, sin inaugural cualquier cosa: cada chip es la clase   swatch y su
-nombre (la palabra es siempre allí — un estado nunca es pintar solo), en el schema  orden, como muchos
-como cuatro y entonces `+n`. Un marco con ninguno dice `No tags`, tranquilamente; un schema sin clase de etiqueta
-asoma nada en absoluto, desde una fila que dice Ninguna etiqueta donde ninguno puede existir alegaría algo
-falta. Uno pulsa en la fila abre las etiquetas del marco popover debajo él — igual popover el botón de etiqueta del
-raíl y `t` abierto, y donde las etiquetas están editadas (abajo) — y los chips siguen una
-etiqueta como  es toggled allí. La fila está puesta sobre la fase junto al ⓘ es 32px esquina, así que
-nada mueve cuándo una etiqueta llega o va; mientras la ⓘ carta es abrir la carta crece encima lo y
-la fila se apaga fuera y deja el orden de tabulador. En un marco que no puede ser escrito los chips están
-asomados y el popover  propios está inutilizado. Una clase de etiqueta No tiene ningún grupo y ninguna etiqueta requerida: los
-chips son planos, y la fila nunca advierte.
+**Los tags del fotograma son chips junto a la ⓘ**, en un esquema que declara una clase tag. Un tag es
+una etiqueta de toda la imagen, así que no tiene fila en la lista de objetos; la fila de chips dice
+cuáles tiene el fotograma, en el sitio, sin abrir nada: cada chip es la muestra de color de la clase y
+su nombre (la palabra siempre está: un estado nunca es solo color), en el orden del esquema, hasta
+cuatro y luego `+n`. Un fotograma sin ninguno dice `No tags`, discretamente; un esquema sin clase tag no
+muestra nada, ya que una fila que dijera *No tags* donde no puede existir ninguno afirmaría que falta
+algo. Una pulsación en la fila abre debajo el popover de tags del fotograma (el mismo popover que abren
+el botón de tags del rail y `t`, y donde se editan los tags, abajo), y los chips siguen a un
+tag cuando se activa o desactiva ahí. La fila se superpone al escenario junto a la esquina de 32px de la
+ⓘ, así que nada se mueve cuando llega o se va un tag; mientras la tarjeta ⓘ está abierta, la tarjeta
+crece sobre ella y la fila se desvanece y sale del orden de tabulación. En un fotograma en el que no se
+puede escribir, los chips se muestran y los del popover están deshabilitados. Una clase tag no tiene
+grupo ni tag obligatorio: los chips son planos, y la fila nunca advierte.
 
-Un tono está dibujado una manera , como `Kbd` keycap — en los chips de etiqueta, las filas de clase y en
-tooltips; el hotkey continúa en fantasma y controles de esbozo, de `core/input/bindings.ts`. `enter`
-Cierra una red de polígono, acaba una línea y acepta una sugerencia, y  nada con nada en
-progreso; `←` / `→` paso entre marcos, `shift+←` / `shift+→` diez a la vez y `Home` / `End`
-a los fines (mientras una selección movible existe las flechas nudge lo en cambio; ve Precisión), `g` abre los marcos del trabajo, `u` y `l` va al marco próximo
-que necesita reseña y el próximo con un marcador de modelo bajo (ve La panel de marcos), `-` / `=` zum, `r` abre la reseña, `t` las etiquetas del
- marco y `i` la información del marco. Todos son en
-la capa de atajo, el cual deriva sus filas del registro obligatorio vivo.
+**Una tecla se dibuja de una sola manera, como una keycap `Kbd`**: en los chips de tags, las filas de
+clase y los tooltips; la tecla de atajo va en los controles fantasma y con contorno, desde
+`core/input/bindings.ts`. `enter` cierra el anillo de un polígono, termina una línea y acepta una
+sugerencia, y no hace nada si no hay nada en curso; `←` / `→` pasan de fotograma, `shift+←` /
+`shift+→` de diez en diez y `Home` / `End` a los extremos (mientras exista una selección movible, las
+flechas la empujan en su lugar; consulta *Precisión*), `g` abre los fotogramas de la tarea, `u` y `l`
+van al siguiente fotograma que necesita revisión y al siguiente con una puntuación de modelo baja
+(consulta *El panel de fotogramas*), `-` / `=` hacen zoom, `r` abre la revisión, `t` los tags del
+fotograma e `i` la información del fotograma. Todas están en la hoja de atajos, que deriva sus filas
+del registro de atajos en vivo.
 
-## En-mensajes de editor, y esperas
+## Mensajes en el editor y esperas
 
-En-mensajes de editor tienen uno emerge, superior-derecho de la fase (`EditorNotice`). Cada
-frase los flotadores de editor sobre el cuadro va a una columna inset 16px de bordes superiores y derechos de la
-fase: un rechazado salva, un movimiento de progreso rechazado, y un lote o trabajo
-que no podría ser abierto. El sugerir la herramienta no es en aquella columna: qué  está haciendo,
-por qué  puede no, y sus opciones son la herramienta   propios, así que  están dichos en la barra de la herramienta
-por encima del cuadro (La tira de herramienta, abajo) y nunca sobre el ser de cosa perfiló. Superior-derecho es la esquina nada más ocupa:
-la información ⓘ es superior-izquierdo y el muelle de marco centro inferior. El ⓘ es el chip del papel — un
-`background` superficie con un hairline borde, `rounded-[10px]` — y el muelle de marco es lifted
-como las barras de tela son, con `vs-float`.
-La columna es un stack, más-bloqueador primero, porque más de uno de aquellos puede ser cierto inmediatamente
-. Su ente envuelve mid-token — una remisión de modelo es una  unbroken serie y no el
-ancho fijo garantiza el próximo una acceso, así que envolviendo es el invariable y el ancho es consuelo .
+**Los mensajes en el editor tienen una sola superficie, arriba a la derecha del escenario**
+(`EditorNotice`). Cada frase que el editor hace flotar sobre la imagen va en una columna separada
+16px de los bordes superior y derecho del escenario: un guardado rechazado, un cambio de progreso
+rechazado, y un lote o una tarea que no se pudo abrir. **La herramienta de sugerencia no está en esa
+columna**: lo que está haciendo, por qué no puede y sus opciones son propios de la herramienta, así
+que se dicen en la barra de la herramienta sobre la imagen (*La tira de herramientas*, abajo) y nunca
+sobre lo que se está delineando. Arriba a la derecha es la esquina que nada más ocupa: la ⓘ de
+información está arriba a la izquierda y el dock de fotogramas abajo al centro. La ⓘ es el chip de
+Paper (una superficie `background` con borde fino, `rounded-[10px]`), y el dock de fotogramas está
+elevado como las barras del canvas, con `vs-float`. La columna es una pila, primero lo que más
+bloquea, porque más de uno de ellos puede ser cierto a la vez. Su cuerpo corta a mitad de token (una
+referencia de modelo es una cadena continua y ningún ancho fijo garantiza que la siguiente quepa, así
+que el ajuste de línea es la invariante y el ancho es comodidad).
 
-Una espera está informada apenas  empieza, y una vez informó  se queda para al menos 250ms.
-Obra aquello ha empezado y asoma nada es el estado  en qué cariz laborable y roto
-igualmente, así que el gatillo es la petición  dejando. El piso es la asimetría : pareciendo es
-gratis, y desapareciendo después de que dos marcos es el glitch. Dónde una espera tiene un segundo valor
-de umbral cruce, qué parece es prosa, nunca un segundo indicador. El ejemplo obrado es
-el sugerir herramienta: del momento la petición es dispatched una porra cruza la región el
-modelo está leyendo y un chip junto a él dice `Looking at that…`; pasado 1.5s el chip dice
-`Still looking…` con una segunda línea que dice que el primer clic en un marco es el lento un,
-y un ⓘ parece en la barra cuya carta dice igual.
+**Una espera se informa en cuanto empieza, y una vez informada permanece al menos 250ms.** El
+trabajo que comenzó y no muestra nada es el estado en que *funcionando* y *roto* se ven iguales, así
+que el disparador es la salida de la petición. El mínimo es la asimetría: aparecer es gratis, y
+desaparecer tras dos fotogramas es la falla. Cuando una espera tiene un segundo umbral que vale la
+pena cruzar, lo que aparece es **prosa**, nunca un segundo indicador. El ejemplo desarrollado es la
+herramienta de sugerencia: desde el momento en que se envía la petición, un barrido cruza la región
+que el modelo está leyendo y un chip a su lado dice `Looking at that…`; pasados 1.5s el chip dice
+`Still looking…` con una segunda línea que dice que el primer clic en un fotograma es el lento, y
+aparece una ⓘ en la barra cuya tarjeta dice lo mismo.
 
-Una espera está asomada sobre qué está siendo leído, y nunca en el cursor. Una red o un spinner
-junto al puntero lee como la máquina habiendo cogido más que tan obra en progresa —
- mueve con la mano y sienta en la cosa que es mirado en. El sugerir la espera de la herramienta es una
-región, no una marca en el clic: una banda de luz blanca con una clase-frente de color que barre una
-pantalla-sized barrio del clic (clipped al cuadro), la caja de la propuesta aguantada en un
-refine, o el marco entero para Detectar todo, sobre un décimo del color de clase con una clase-borde
-de color (`CanvasSuggestionWait`, una fase overlay junto a las barras de tela, inertes al puntero).
-Sus palabras son un chip flotante  junto a la región en el popover  superficie con `vs-float`, así que
- leyeron sobre un piso brillante y un oscuro uno igualmente — abajo lo, más encima, derecho o dejado (para
-Detectar todo, dentro del marco a lo largo de su copa, entonces su inferior), en la primera algo que portadas la etiqueta de ninguna
-forma y ninguna barra de tela. Las etiquetas' los sitios provienen la capa de etiqueta' diseño puro propio
-(`shapeTagRects`), nunca del DOM, y está salido sólo mientras una petición es fuera. La
-barra mantiene un pequeño spinner y el nombre del modelo de contestar; la frase es todavía su vivo
-`status`, leído por un lector de pantalla y escondido del ojo, y el chip está escondido de
-assistive tecnología, así que la espera está anunciada una vez. Transforma y opacidad sólo; moción reducida
-debajo los controles de banda todavía como lavado blanco y la estancia de palabras.  hay no cursor ocupado.
-Un indicador nunca es marca-pintó: color de clase y blanco en el cuadro, tranquilo
-neutrals en la barra.
+**Una espera se muestra sobre lo que se está leyendo, y nunca en el cursor.** Un anillo o un spinner
+junto al puntero se lee como si la máquina se hubiera *trabado* y no como trabajo en curso: se mueve con
+la mano y se posa sobre lo que se está mirando. La espera de la herramienta de sugerencia es una
+*región*, no una marca en el clic: una banda de luz blanca con un frente del color de la clase que barre
+un entorno del clic de tamaño fijo en pantalla (recortado a la imagen), la caja de la propuesta retenida
+en un refinamiento, o el fotograma completo para Detect all, sobre una décima del color de la clase
+con un borde del color de la clase (`CanvasSuggestionWait`, una superposición del escenario junto a
+las barras del canvas, inerte al puntero). Sus palabras son un chip flotante junto a la región, sobre
+la superficie del popover con `vs-float`, así que se leen igual sobre un fondo claro y uno oscuro:
+debajo de ella, si no arriba, a la derecha o a la izquierda (para Detect all, dentro del fotograma a
+lo largo de su parte superior, y luego de la inferior), en el primer lugar que no cubra la etiqueta
+de ninguna forma ni ninguna barra del canvas. Las posiciones de las etiquetas salen del diseño puro
+propio de la capa de etiquetas (`shapeTagRects`), nunca del DOM, y se calculan solo mientras hay una
+petición en curso. La barra conserva un spinner pequeño y el nombre del modelo que responde; la frase
+sigue siendo su `status` en vivo, que lee un lector de pantalla y está oculta a la vista, y el chip
+está oculto para la tecnología de asistencia, así que la espera se anuncia una sola vez. Solo
+transformación y opacidad; con movimiento reducido la banda queda quieta como un velo blanco y las
+palabras permanecen. No hay cursor de ocupado. **Un indicador nunca tiene color de marca**: color de
+clase y blanco sobre la imagen, neutros discretos en la barra.
 
 ## La región de clases
 
-Selección de clase es una lista  en la región superior de la panel — qué está siendo escogido
-entre es la ontología, y una lista mantiene todo de él uno clic fuera, tan qué puede  dibujo
-aquí es siempre encima pantalla. Las filas son tranquilas, 28px: el hotkey dígito como muted texto · un 8px punto en
-el color de la clase · el nombre · cuántos de la clase es en este marco (un cero faint, desde entonces
- es el caso común  y no noticioso), nada más, en el
-schema  authored orden y sólo aquello: una lista persistente que reordered él por
-recency movería filas bajo el cursor, y los dígitos son schema puesto. `c` Foco
-su filtro, Introduce toma el primer partido, dígitos 1–9 activa directamente, y la herramienta derivada
-sigue la clase. Cuándo nada empareja qué estuvo escrito la última fila es
-`Create class "<text>"`, el cual abre el añadir-un-diálogo de clase en aquel nombre; un vacío schema
-renders una invitación en vez de una lista vacía.  Asoma la clase de dibujo y nunca
-sigue la selección — re-classing una anotación de existir es una fila de objeto   carta, una
-cuestión diferente sobre un objeto diferente. En un marco nada puede ser dibujado encima, la lista
-todavía renders — qué clases existen las estancias ciertas allí — con cada fila discapacitada y
-llevando por qué.
+La selección de clase es una **lista** en la región superior del panel: se elige entre toda la
+ontología, y una lista la mantiene toda a un clic, así que *qué puedo dibujar aquí* está siempre en
+pantalla. Las filas son tranquilas, de 28px: el dígito de atajo como texto atenuado · un punto de 8px en
+el color de la clase · el nombre · cuántos objetos de la clase hay en este fotograma (un cero tenue, ya
+que es el caso común y no es novedad), nada más, en el **orden de autoría del esquema y solo en
+ese**: una lista persistente que se reordenara por uso reciente movería filas bajo el cursor, y los
+dígitos son posiciones del esquema. `c` enfoca su filtro, Enter toma la primera coincidencia, los
+dígitos 1–9 activan directamente, y la herramienta derivada sigue a la clase. Cuando nada coincide
+con lo escrito, la última fila es `Create class "<text>"`, que abre el diálogo para agregar una clase
+con ese nombre; un esquema vacío renderiza una invitación en lugar de una lista vacía. **Muestra la
+clase de dibujo y nunca sigue la selección**: cambiar la clase de una anotación existente es el menú
+de la fila de un objeto, una pregunta distinta sobre un objeto distinto. En un fotograma donde no se
+puede dibujar nada, la lista igual se renderiza (qué clases existen sigue siendo cierto ahí) con cada
+fila deshabilitada *y con el porqué*.
 
-La clase de dibujo  lifetime es el trabajo, no el marco:  sobrevive mover a la ventaja
-próxima, porque alguien etiquetando una clase a través de un clip lo elige una vez, y  sobrevive un
-re-alfiler.  Para en el borde del trabajo, el mismo alcance el portapapeles tiene y para la misma
-razón — un paté y una clase de dibujo tanto pertenecer a uno clavó schema.
+**La vigencia de la clase de dibujo es la tarea**, no el fotograma: sobrevive al pasar al siguiente
+activo, porque quien etiqueta una clase a lo largo de un clip la elige una vez, y sobrevive a volver a
+fijar una versión. Se detiene en el borde de la tarea, el mismo alcance que tiene el portapapeles y
+por la misma razón: un pegado y una clase de dibujo pertenecen a un solo esquema fijado.
 
-Una fila elige la clase, y el raíl elige la forma. Una clase acepta un conjunto de
-geometrías; pulsando una fila arma la clase con su primer drawable forma, y cuál de sus
-formas está dibujado es el raíl es — el raíl  lista el conjunto entero del proyecto de formas cualquier clase
-está armada, encendiendo la clase armada  propio, y pulsando una forma la clase armada no puede producir armas
-la clase que puede. Las filas utilizaron para llevar un chip por forma; el raíl es el  controla para
-aquella decisión, así que los chips fueron. Cada fila es un botón . Una fila que lleva una
-negativa es que botón `aria-disabled`, con la razón como su tooltip — explicado e
-inerte.
+**Una fila elige la clase, y el rail elige la forma.** Una clase admite un *conjunto* de
+geometrías; presionar una fila arma la clase con su primera forma dibujable, y cuál de sus formas se
+dibuja le toca al rail: este lista todo el conjunto de formas del proyecto sea cual sea la
+clase armada, iluminando las propias de la clase armada, y presionar una forma que la clase armada no
+puede producir arma la clase que sí puede. Las filas solían llevar un chip por forma; el rail es
+el único control para esa decisión, así que los chips desaparecieron. Cada fila es un botón. Una fila
+que lleva un **rechazo** es ese botón con `aria-disabled`, con el motivo como tooltip: *explicada e
+inerte*.
 
-Palabras de geometría son label de exposición , nunca el cable valora — `box`, no `bbox`; `tag`, no
-`classification_tag`. Un mapa, `GEOMETRY_LABELS`, compartido con la tira de herramienta.
+Las palabras de geometría son **etiquetas de presentación, nunca valores de la API pública**: `box`, no
+`bbox`; `tag`, no `classification_tag`. Un solo mapa, `GEOMETRY_LABELS`, compartido con la tira de
+herramientas.
 
-Una clase que declara sólo `classification_tag` no es en esta lista en absoluto.  Tiene ningún
-gesto de tela; las etiquetas del marco — abrieron del raíl — es donde  está asignado. Es también excluido de la cuenta
-la regla de cota de la región lee.
+**Una clase que declara solo `classification_tag` no está en absoluto en esta lista.** No tiene gesto
+en el canvas; los tags del fotograma (que se abren desde el rail) son donde se asigna. También
+se excluye del conteo que lee la regla de altura de la región.
 
-## La panel de lado
+## El panel lateral
 
-La panel, después del cuadro en el borde derecho, cota llena y 256px a no ser que ensanchado, con un hairline en su
-izquierdo. Flush Con la columna en `card`; sus movimientos de jefa entre marcos (encima), y resolviendo un
-marco es la reseña de trabajo  es, no esta columna es. Dos stacked regiones, ningún tabulador y no splitter — Clases, Anotaciones. Un tabulador
-es una reclamación  que las cosas son alternativas , y estos son dos respuestas  aproximadamente un marco, leído superior a
-fondo: qué puede  dibujo, qué tiene I dibujado. Ambos son encima pantalla inmediatamente. Las etiquetas del marco —
-qué es cierto del cuadro entero — está dicho en la fase por una fila de chips y abrir del botón de etiqueta del
-raíl (o `t`) junto a él, o de aquella fila, porque  están puestos una vez por marco más que
- leído en cada prensa; la panel todavía renders les como región para un anfitrión aquello no tiene ningún raíl. En un marco de una fuente de secuencia, las pistas contesta una cuestión
-sobre la secuencia más que el marco, lo que sigue este objeto de enmarcar para enmarcar; no es
- en la panel tampoco, pero en un popover abierto del raíl (abajo).
+El panel, después de la imagen en el borde derecho, a toda la altura y de 256px salvo que se
+ensanche, con una línea fina a la izquierda. Alineado con la columna sobre `card`; su encabezado
+permite cambiar de fotograma (arriba), y resolver un fotograma le toca a la revisión de la tarea, no
+a esta columna. **Dos regiones apiladas, sin pestañas ni divisor**: Clases y Anotaciones. Una
+pestaña afirma que las cosas son alternativas, y estas son dos respuestas sobre un mismo fotograma,
+leídas de arriba abajo: *qué puedo dibujar* y *qué he dibujado*. Ambas se ven a la vez. Los tags del
+fotograma (*qué es cierto de la imagen completa*) se declaran sobre el escenario con una fila de
+chips y se abren con el botón de tags del rail (o `t`) a su lado, o desde esa fila, porque se
+asignan una vez por fotograma y no se leen en cada pulsación; el panel igual los muestra como región
+en un host sin rail. En un fotograma de una fuente secuencial, los tracks responden una pregunta
+sobre la secuencia y no sobre el fotograma, *qué sigue a este objeto de un fotograma a otro*;
+tampoco están en el panel, sino en un popover que se abre desde el rail (abajo).
 
-La persona pone su ancho. Su borde izquierdo es el splitter el uso de panel del detalle: lo arrastra, o
-enfocarlo y pulsar las flechas; Introduce o una prensa doble pone 256px atrás.  Va de 256px a 640px,
-y menos en una ventana pequeña, así que el cuadro nunca es más estrecho que en el editor  mínimo viewport.
-El ancho está recordado en este navegador y regresos cuándo una ventana angostada ensancha otra vez. Un cuadro
-cabido está cabido otra vez como los movimientos de panel; uno aquello era zoomed o panned las estancias pusieron.
+**La persona define su ancho.** Su borde izquierdo es el divisor que usan los paneles de detalle:
+arrástralo, o enfócalo y usa las flechas; Enter o una doble pulsación restauran 256px. Va de 256px a
+640px, y menos en ventanas pequeñas, así que la imagen nunca es más angosta que en el viewport
+mínimo del editor. El ancho se recuerda en este navegador y vuelve cuando una ventana angostada se
+ensancha de nuevo. Una imagen ajustada se reajusta mientras el panel se mueve; una con zoom o
+desplazada se queda donde está.
 
-Estand de tostadas de la panel en cualquier ancho  tiene, y por encima del muelle de marco.
+Los toasts se apartan del panel con cualquier ancho, y quedan sobre el dock de fotogramas.
 
-Una región con nada al espectáculo no es rendered, y su divider va con él: ninguna clase
-cualquier cosa puede ser dibujada con, o ninguna clase que declara una etiqueta. Un encabezando sobre una caja vacía es una
-reclamación  que algo falta. Las anotaciones es la excepción  y siempre renders — un marco
-vacío es el estado normal  de un fresco un, y  dice tan en palabras.
+**Una región sin nada que mostrar no se renderiza**, y su separador se va con ella: ninguna clase
+con la que se pueda dibujar, o ninguna clase que declare un tag. Un título sobre una caja vacía
+afirma que falta algo. Anotaciones es la excepción y siempre se renderiza: un fotograma vacío es el
+estado normal de uno nuevo, y lo dice con palabras.
 
-Clases (superiores). Encabezamiento — la palabra `Classes`, la cuenta de clase en muted meta, y un `+`
-abriendo el añadir-un-diálogo de clase; entonces un `Filter classes…` entrada; entonces las filas describieron
-encima. Su cota es contenido -conducido y declarado en filas: un piso de uno 28px fila, una
-fila por clase después de que aquello, un techo de 6 (168px), después de qué la región es fija y el interior
-de rollos de la lista él — ocho 32px las filas dejaron un 700px ventana aproximadamente tres objetos abajo. La cuenta  está computado de es el schema es listó clases — el
-drawable unos — nunca el filtrados unos — una cota que siguió el filtro  reflow la región abajo él
-en cada keystroke. El encabezamiento y el filtro no son filas y  no rollo fuera. Un
-keypoints la clase es un drawable clase como cualquier otro y tiene su dígito; uno sin nombrado keypoints
-está armado todo igual, y la barra de la herramienta dice por qué no puede colocar (abajo).
+**Clases (arriba).** Encabezado (el texto `Classes`, el conteo de clases en meta atenuado y un `+`
+que abre el diálogo para agregar una clase); luego un campo `Filter classes…`; luego las filas
+descritas arriba. Su altura **depende del contenido y se expresa en filas**: un mínimo de una fila
+de 28px, una fila por clase después y un máximo de 6 (168px), tras el cual la región queda fija y la
+lista se desplaza dentro (ocho filas de 32px dejaban a una ventana de 700px unos tres objetos
+debajo). El conteo del que se calcula es el de **clases listadas del esquema** (las dibujables),
+nunca el de las filtradas: una altura que siguiera al filtro reacomodaría la región de abajo con
+cada tecla. El encabezado y el filtro no son filas y quedan siempre a la vista. Una clase de puntos
+clave es dibujable como cualquier otra y tiene su dígito; una sin puntos clave con nombre se arma de
+todos modos, y la barra de la herramienta dice por qué no puede colocar (abajo).
 
-Etiquetas (del raíl o la fase). En el editor  abren junto al botón de etiqueta del raíl (`t`) — en un
-escáner también — o bajo la fila de la fase de chips de etiqueta — como popover que la evasión o una prensa exterior cierra; un anfitrión sin raíl renders les como la región media de
-la panel. Ofrecido sólo cuándo el clavado schema declara un `classification_tag`
-clase. Encabezamiento — la palabra `Tags` y la cuenta asignada — entonces uno tacha de meta prosa,
-`Tags apply to the whole image.`, el cual es la diferencia entera  entre esta región y el
-dos alrededor lo. Entonces los chips: redondeado-lleno, swatch, nombre, y cualquiera el hotkey dígito o un
-control; tinted con un borde de acento cuándo asignado y perfiló muted cuando no.
-Multi-Seleccionar y unbounded: una imagen lleva una etiqueta por etiqueta-clase capaz y como muchas
-clases como el schema declara, el cual es el kernel  regla propia, así que los chips aplican
-nada el kernel contradiría. El angostando es las label propias de la reseña por elección
-de imagen (ve Revisar label de modelo), el cual sólo withholds; nunca saca una etiqueta. La región tiene su propio capped scroller, así que treinta clases
-de etiqueta no pueden pulsar la región de objetos de la panel. Ningún filtro — la regla de listas es
-sobre filas, y estos son chips  en una nube de envoltorio, leído en una mirada; una tercera entrada de filtro
-dentro de una panel que ya tiene dos costaría más la atención que él salva. Revisit
-Si un real schema llega con bastantes clases de etiqueta a disprove lo.
+**Tags (desde el rail o el escenario).** En el editor se abren junto al botón de tags del rail
+(`t`), también en un escaneo, o bajo la fila de chips de tags del escenario, como un popover que
+Escape o un clic fuera cierran; un host sin rail los renderiza como la región central del panel. Se
+ofrecen solo cuando el esquema fijado declara una clase `classification_tag`. Encabezado (el texto
+`Tags` y el conteo asignado), luego una línea de texto meta, `Tags apply to the whole image.`, toda
+la diferencia entre esta región y las dos que la rodean. Luego los chips: totalmente redondeados,
+con muestra de color, nombre y el dígito del atajo o una marca de verificación; teñidos con borde de
+acento cuando están asignados y atenuados con contorno cuando no. **Selección múltiple y sin
+límite**: una imagen lleva un tag por cada clase que admite tags y tantas clases como declare el
+esquema, que es la regla del kernel, así que los chips no imponen nada que el kernel contradiga. La
+única restricción es la elección *Labels per image* de la revisión (consulta *Revisar etiquetas de
+modelos*), que solo oculta; nunca quita un tag. La región tiene su propio scroll con tope, así que
+treinta clases de tag no pueden sacar la región de objetos del panel. **Sin filtro**: la regla de
+las listas trata de filas, y estos son chips en una nube que se ajusta, leídos de un vistazo; un
+tercer campo de filtro en un panel que ya tiene dos costaría más atención de la que ahorra.
+Reconsidéralo si llega un esquema real con suficientes clases de tag para refutarlo.
 
-Anotaciones (más bajos). Toma toda cota restante y rollos independientemente, y aguanta
-formas dibujadas sólo — una etiqueta no tiene ninguna coordenada, renders en tampoco capa de tela, y está
-asignado en la región encima; contándolo aquí daría un tagged-pero-undrawn marco
-`1 object` y un botón de escondrijo que esconde nada. Superior a fondo: encabezamiento (la palabra
-`Annotations` y la cuenta, `k of N` mientras un filtro angosta la lista — que esconde cada objeto es el raíl   espectáculo/de escondrijo-todo botón en
-su pie, el cual escribe igual escondido pone las filas' ojos , tan  hay uno tal control
-y nada para mantener en paso); el filtro — siempre
-rendered, porque un control que parece una vez una lista es mucho tiempo bastante es un control nadie
-encuentra; entonces las filas — filas tranquilas, uno tranquilo 28px línea cada cual, el detalle encima demanda.
+**Anotaciones (abajo).** Ocupa toda la altura restante, se desplaza por separado y contiene **solo
+formas dibujadas**: un tag no tiene coordenadas, no se renderiza en ninguna capa del canvas y se
+asigna en la región de arriba; contarlo aquí daría a un fotograma con tag pero sin dibujos
+`1 object` y un botón de ocultar que no oculta nada. De arriba abajo: el encabezado (`Annotations` y
+el conteo, `k of N` mientras un filtro reduce la lista; ocultar todos los objetos es el botón de
+ocultar/mostrar todo al pie del rail, que escribe el mismo conjunto oculto que los ojos de las
+filas, así que hay un solo control así y nada que mantener sincronizado); el filtro, *siempre*
+renderizado, porque un control que aparece cuando la lista ya es larga es un control que nadie
+encuentra; y luego las filas, **filas tranquilas**, una línea discreta de 28px cada una, con el
+detalle a pedido.
 
-| | Unos espectáculos de fila |
+| | Una fila muestra |
 | --- | --- |
-| En descansar | `#N` · un 8px punto en el color de la clase · la clase · sus valores como uno muted línea (truncado; el título de la fila dice todo de él) · un estado glyph |
-| Cerca, foco de teclado en la fila | igual, con editar atributos, escondrijo y `⋯` apagado en (150ms) sobre el fin de la línea en una tierra que se apaga en del izquierdo — puesto sobre la línea, nunca puesto fuera en él, así que nada mueve |
-| Seleccionado | un tint (`foreground` en 5%), las acciones mantuvieron, y una segunda inicio de línea (≤200ms, interruptible) con los valores como chips tranquilos y cada cual perdiendo valor requerido como un chip perfilado con la exposición de — punto del aviso sólo |
+| En reposo | `#N` · un punto de 8px con el color de la clase · la clase · sus valores en **una línea atenuada** (truncada; el título de la fila lo dice todo) · **un glifo de estado** |
+| Cursor encima o foco de teclado en la fila | lo mismo, con editar atributos, ocultar y `⋯` apareciendo (150ms) sobre el final de la línea sobre un fondo que aparece gradualmente desde la izquierda: superpuestos a la línea, nunca maquetados en ella, así que nada se mueve |
+| Seleccionada | un tinte (`foreground` al 5%), las acciones se mantienen y se abre una segunda línea (≤200ms, interrumpible) con los valores como chips discretos y cada valor requerido faltante como chip con contorno y el punto de advertencia (solo visualización) |
 
-El estado glyph es el más urgente de: un valor requerido con ninguno (el punto de aviso), escondido,
-la obra de un modelo (el @sparkle), una pista — y su tooltip y el nombre accesible dice cada uno de
-ellos, con un punto de esquina pequeño cuándo allí es más del glyph espectáculos. Una persona  completo,
-visible, untracked la forma lleva ninguno: la ausencia es el caso humano . La línea de valores dice, en
-orden declarado, un seleccionar es valor, un cierto booleano  nombre, un número es o el nombre de una serie entonces su
-valor — el nombre de la forma primero dónde la clase acepta más de una geometría — y un booleano
-aquello es falso, o ausente, dice nada. El color es la clase   punto y nada más: ninguna
-clase-texto pintado, chips en un muted superficie (`muted-foreground` en 8%) en muted tinta, el
-color de aviso en el punto desaparecido sólo.
+El glifo de estado es el más urgente entre: un valor requerido sin valor (el punto de advertencia),
+oculto, trabajo de un modelo (el destello), un track; y su tooltip y nombre accesible los declaran
+todos, con un punto en la esquina cuando hay más de lo que muestra el glifo. Una forma completa,
+visible, sin track y hecha por una persona no lleva ninguno: la ausencia es el caso humano. La línea
+de valores dice, en orden declarado, el valor de un select, el nombre de un booleano verdadero, el
+nombre de un número o cadena y luego su valor (primero el nombre de la forma cuando la clase acepta
+más de una geometría), y un booleano falso o ausente no dice nada. **El color es el punto de la
+clase y nada más**: sin texto del color de la clase, chips sobre una superficie atenuada
+(`muted-foreground` al 8%) en tinta atenuada, y el color de advertencia solo en el punto de valor
+faltante.
 
-El `⋯` — y un derecho-clic en la fila, el cual selecciona  —  abre la carta de la fila: Edita
-atributos, Clase ▸ (el mismo `reassignChoices` filas la tela  derecho-clic y barra de objeto
-sorteo, los dígitos incluidos, una clase rechazada inutilizada con su razón), pista de Espectáculo cuándo una pista
-sigue el objeto, detalles de Modelo en la label de un modelo, Escondrijo, y Eliminar último. Un escribir el marco no permite es ausente de
-él. Una pose no es una fila aquí: las listas de panel él en su región de Poses propia (abajo), y los escondrijos
-de ojo él de la tela como cualquier otro objeto. Un escáner  cuboid
-o 3D polyline lee `3D box` o `3D polyline` y sus atributos ciertos en la línea de valores
-(`3D box · parked`), y, seleccionado, sus alcances y encabezando en una segunda línea (`4.60 × 1.90 ×
-1.55 m · yaw 0°`; un polyline  cuenta de vértice);  selecciona de su fila, sus escondrijos de ojo él de
-la vista de escáner, y su pista y su eliminar es en su carta. Escondido = las palabras de la fila en 45%. La fila entera es el seleccionar apuntar —
-un botón invisible que lo llena — y los controles propios de la fila sientan encima lo tan siblings, nunca
-interior él. Seleccionando de una fila no toma foco de teclado: el foco de hojas de la prensa donde
- era, y si  era fuera de la tela  mueve a la tela, el cual lee sus acordes de su
-raíz propia, así que Elimina y la otra ley de tonos en la selección. ↑/↓ Movimiento entre filas para un
-teclado ya en la lista, e introducir en la fila seleccionada abre sus atributos. Las acciones
-siempre asoman donde  hay ningún cercar. Cada fila, encabezando y punto en los inicios de panel encima uno
-inset.
+El `⋯` (y un clic derecho en la fila, que la selecciona) abre el menú de la fila: *Edit attributes*,
+**Class ▸** (las mismas filas de `reassignChoices` que dibujan el clic derecho del canvas y la barra
+de objeto, dígitos incluidos, con la clase rechazada deshabilitada y su motivo), *Show track* cuando
+un track sigue al objeto, *Model details* en la etiqueta de un modelo, *Hide* y, al final, *Delete*.
+Una escritura que el fotograma no permite no aparece en él. Una pose no es una fila aquí: el panel
+la lista en su propia región Poses (abajo), y el ojo la oculta del canvas como a cualquier otro
+objeto. Un cuboide o una polilínea 3D de un escaneo se lee `3D box` o `3D polyline` y sus atributos
+verdaderos en la línea de valores (`3D box · parked`) y, seleccionado, sus dimensiones y orientación
+en una segunda línea (`4.60 × 1.90 × 1.55 m · yaw 0°`; el número de vértices de una polilínea); se
+selecciona desde su fila, su ojo lo oculta de la vista del escaneo, y su track y su eliminación
+están en su menú. Oculto = el texto de la fila al 45%. Toda la fila es el área de selección (un
+botón invisible la llena), y los controles propios de la fila quedan encima como hermanos, nunca
+dentro. Seleccionar desde una fila no toma el foco del teclado: la pulsación deja el foco donde
+estaba y, si estaba fuera del canvas, pasa al canvas, que lee sus atajos desde su propia raíz, así
+que Delete y las demás teclas actúan sobre la selección. ↑/↓ se mueven entre filas para un teclado
+que ya está en la lista, y Enter en la fila seleccionada abre sus atributos. Las acciones siempre se
+muestran donde no hay hover. Cada fila, título y punto del panel empieza en la misma sangría.
 
-Los atributos de un objeto abren en una forma junto a la panel. Una fila cuya clase declara
-los atributos lleva un editar botón (`Edit attributes of object N`) — encima cercar, encima foco de teclado
-dentro de la fila y en la fila seleccionada, gusta escondrijo y `⋯` — e introducir en la fila seleccionada y los atributos de la
-barra de tela abren la misma forma.  Abre un diálogonomodal
-ancló a aquella fila, al dejado de la panel y sobre la fase: 344px ancho, con un 6.5rem
-columna de label y un control por el atributo en la clase está declarado orden, y una jefa que nombra la
-clase y el número, cuántos valora está necesitado, y un `×`. Nunca cubre la panel, y
-nada en los movimientos de lista cuándo  abre.  Sigue la selección — que selecciona otro objeto
-lo mueve a aquella fila (a uno cuya clase tiene nada para editar, o a ningún objeto, cierra él) — y
-no es rechazado por una prensa en otro lugar, desde entonces escogiendo un valor y el dibujo son uno sesión
-laborable. Evasión o el `×` lo cierra. El foco sigue el WAI-ARIA patrón para un diálogonomodal
-: el editar foco de movimientos del botón al primer control, y cerrando del interior lo regresa al
- botón; una forma que sólo siguió la selección no toma el teclado. Evasión en un
-campo con un borrador reverts el campo primero.
+**Los atributos de un objeto se abren en un formulario junto al panel.** Una fila cuya clase declara
+atributos tiene un botón de edición (`Edit attributes of object N`), con el cursor encima, con foco
+de teclado dentro de la fila y en la fila seleccionada, como ocultar y `⋯`; Enter en la fila
+seleccionada y *Attributes* en la barra del canvas abren el mismo formulario. Abre un diálogo no
+modal anclado a esa fila, a la **izquierda** del panel y sobre el escenario: 344px de ancho, con una
+columna de etiquetas de 6.5rem y un control por atributo en el orden declarado por la clase, y un
+encabezado que nombra la clase y el número, cuántos valores se necesitan y una `×`. Nunca cubre el
+panel, y nada en la lista se mueve al abrirse. Sigue la selección (seleccionar otro objeto lo mueve
+a esa fila; a uno cuya clase no tiene nada que editar, o a ningún objeto, lo cierra) y una pulsación
+en otro lugar no lo descarta, porque elegir un valor y dibujar son una misma sesión de trabajo.
+Escape o la `×` lo cierran. El foco sigue el patrón WAI-ARIA para un diálogo no modal: el botón de
+edición mueve el foco al primer control, y cerrar desde dentro lo devuelve al botón; un formulario
+que solo siguió la selección no toma el teclado. Escape en un campo con borrador primero revierte el
+campo.
 
-Un seleccionar es un lleno-ancho dropdown la lectura Escoge, o segmentos cuándo  ha como máximo tres opciones
-que es cada cual como máximo ocho caracteres, así que cada opción lee entera; pulsando el segmento
-escogido otra vez lo aclara, y un claro `×` sienta junto a cualquier seleccionar, número o serie que tiene un
-valor. Un booleano es un cambio que dice Sí, Ningún o No puesto: fuera escribe `false` — el
-kernel lee requerido como presente de ser clave, así que un booleano alguien cambió fuera ha sido
-contestado — y No puesto es sólo lo que un tono ausente dice. Un número es una entrada  que comete encima
-empañar o Introducir y reverts encima Evasión; uno aquello  no parse está asomado nulo y nunca
-escrito. Una serie es un textarea aquello crece para asomar todo de él y comete la misma manera;
-Introduce lo comete y nunca añade una línea. Un emptied el campo aclara el atributo, y aclarando
-saca el tono. Cada cambio es `replaceAnnotationCommand` con los atributos nuevos — un
-cambio, uno deshace paso, exactamente como un reassignment — y el borrador de un campo está cometido incluso
-cuándo una prensa en la tela mueve la forma antes del campo podría empañar. Leído-único renders los mismos
- controles, inutilizados, con un refrán de línea por qué y no botones claros.
+Un select es un menú desplegable de ancho completo que dice *Choose*, o segmentos cuando tiene como
+máximo tres opciones de no más de ocho caracteres cada una, así cada opción se lee entera; pulsar de
+nuevo el segmento elegido lo limpia, y una `×` de limpiar acompaña a cualquier select, número o
+cadena con valor. Un booleano es un interruptor que dice **Yes**, **No** o **Not set**: apagado
+escribe `false` (el kernel entiende *requerido* como que la clave esté presente, así que un booleano
+que alguien apagó ya fue respondido), y *Not set* es solo lo que dice una clave ausente. Un número
+es un campo que confirma al perder el foco o con Enter y revierte con Escape; uno que no se puede
+interpretar se muestra como no válido y nunca se escribe. Una cadena es un área de texto que crece
+para mostrarse completa y confirma igual; Enter la confirma y nunca agrega una línea. Un campo
+vaciado limpia el atributo, y limpiar quita la clave. Cada cambio es un `replaceAnnotationCommand`
+con los atributos nuevos (un cambio, un paso de deshacer, exactamente igual que una reasignación), y
+el borrador de un campo se confirma aun cuando una pulsación en el canvas mueva el formulario antes
+de que el campo pierda el foco. En solo lectura se renderizan los mismos controles, deshabilitados,
+con una línea que dice por qué y sin botones de limpiar.
 
-La transcripción de una región de texto (#1713). Cuándo la clase designa texto
-([Texto regions](../schemas.md#text-regions)), las ventajas de forma con la transcripción
-designada, entonces un cambio ilegible, entonces los otros atributos como declaró; el orden
-de lectura, cuándo designado, es la entrada de número normal. La transcripción es un campo de serie  donde
-tres estados están dichos aparte por una línea debajo lo: No leer todavía (ningún clave), Leído como vacío (el
-valor `""`) y, para una región ilegible, Ilegible: ninguna lectura necesitó. Escribiendo y entonces
-emptying el campo escribe `""`, una lectura vacía, mientras el claro `×` saca el tono, el cual es
-el  coloca un emptied la serie no es un atributo aclarado. El cambio sienta sobre un booleano
-legibility atributo y es su inverse: encima escribe `false`, fuera escribe `true` (Legible), y un
-tono ausente lee No juzgado. Nunca escribe o aclara la transcripción. Una fila dice `empty` o `unreadable` en su línea de valores, y una región que es
-unread y no ilegible lleva unas Necesidades una marca de transcripción en su estado y No leer
-todavía en la jefa de la forma, el cual es cómo una región propuesto por un modelo sin unas esperas de lectura para una
-persona: corrigiendo  es el mismo campo , con el mismo deshacer paso. La marca es información  sólo,
-como un valor requerido. El navegador introduce y corrige el atributo designado; no puede designar uno o sacar
-un señalamiento, el cual un schema la archivo hace a través de REST, el CLI, MCP o el SDK.
+**La transcripción de una región de texto (#1713).** Cuando la clase designa texto ([Regiones de
+texto](../schemas.md#text-regions)), el formulario comienza con la transcripción designada, luego un
+interruptor **unreadable**, y después los demás atributos según se declararon; el orden de lectura,
+cuando está designado, es el campo numérico normal. La transcripción es un campo de cadena en el que
+una línea debajo distingue tres estados: *Not read yet* (sin clave), *Read as empty* (el valor `""`)
+y, para una región ilegible, *Unreadable: no reading needed*. Escribir y luego vaciar el campo
+escribe `""`, una lectura vacía, mientras que la `×` de limpiar quita la clave, que es el único caso
+donde una cadena vaciada no es un atributo limpiado. El interruptor opera sobre un atributo
+**booleano** de legibilidad y es su inverso: encendido escribe `false`, apagado escribe `true`
+(*Legible*), y una clave ausente se lee *Not judged*. Nunca escribe ni limpia la transcripción. Una
+fila dice `empty` o `unreadable` en su línea de valores, y una región sin leer y no ilegible lleva
+la marca *Needs a transcription* en su estado y *Not read yet* en el encabezado del formulario, así
+una región propuesta por un modelo sin lectura espera a una persona: corregirla es el mismo campo,
+con el mismo paso de deshacer. La marca es solo información, como un valor requerido. El navegador
+ingresa y corrige el atributo designado; no puede designar uno ni quitar una designación, cosa que
+un archivo de esquema hace por REST, la CLI, MCP o el SDK.
 
-Requerido es información. El punto en el estado de una fila y junto al nombre de un atributo (Necesita un
-valor encima cerca — en la fila  nombra los atributos — y como su nombre accesible) dice un atributo requerido es vacío. Nada es
-discapacitado o rechazado debido a él, y un valor requerido puede ser aclarado como cualquier otra — la
-regla es el kernel es (`MissingRequiredAttribute`, encima salvar), y un cliente que lo aplicó sería
- una segunda ortografía de él.
+**Requerido es información.** El punto en el estado de una fila y junto al nombre de un atributo
+(*Needs a value* con el cursor, que en la fila nombra los atributos, y como su nombre
+accesible) dice que un atributo requerido está vacío. Nada se deshabilita ni se rechaza por eso, y
+un valor requerido se puede limpiar como cualquier otro: la regla es del kernel
+(`MissingRequiredAttribute`, al guardar), y un cliente que la impusiera sería una segunda
+formulación de ella.
 
-Vértices, bajo las filas de objeto, mientras exactamente uno polyline está seleccionado. Un vértice No tiene ninguna
-selección de su propio y cada gesto de tela encima uno es ya tomado, así que esto es donde un
-vértice es marcado occluded. Encabezamiento — la palabra `Vertices` y el occluded cuenta, con
-`, N unlabeled` anexado sólo cuándo un vértice está grabado `unlabeled`, o `Not recorded` mientras
-el camino no lleva ninguna visibilidad — entonces uno toggle por vértice, numerado en orden de punto, en una
-verjadecinco columnas de celdas iguales así que númerosdetres dígitos tachan arriba, dentro de un scroller capped sobre
- ocho filas. Un toggle está pulsado (`aria-pressed`) cuándo occluded y se queda binario; un
-`unlabeled` el vértice es unpressed como un visible uno pero lleva una cuestión-marcar glyph, muted
-tinta, y `(unlabeled)` en su nombre accesible, así que el dos nunca leído igual. Cada prensa es
-una  undoable edita, y el-pista de línea por encima de la verja dice tan.
+**Vértices, bajo las filas de objetos, con exactamente una polilínea seleccionada.** Un vértice no
+tiene selección propia y cada gesto del canvas sobre uno ya está ocupado, así que aquí es donde se
+marca un vértice como ocluido. El encabezado lleva `Vertices` y el conteo de ocluidos, con
+`, N unlabeled` añadido solo si un vértice está registrado como `unlabeled`, o `Not recorded` si el
+carril no tiene visibilidad; luego un conmutador por vértice, numerados en orden de puntos, en una
+cuadrícula de cinco columnas de celdas iguales para alinear los números de tres dígitos, dentro de
+un scroll con tope de unas ocho filas. Un conmutador está presionado (`aria-pressed`) cuando está
+ocluido y sigue siendo binario; un vértice `unlabeled` está sin presionar como uno visible, pero
+lleva un glifo de signo de interrogación, tinta atenuada y `(unlabeled)` en su nombre accesible, así
+que nunca se leen igual. Cada pulsación es una edición reversible, y la pista de una línea sobre la
+cuadrícula lo dice.
 
-El toggles es uno `toolbar` con una parón de tabulador ambulante: el tabulador introduce en el último toggle utilizado
-y las hojas en una pulsan aun así mucho tiempo el camino es; paso Izquierdo y Derecho un vértice, Arriba y abajo
- una fila, Casa y salto de Fin a los fines; Espacial o Introducir toggles. Cercando o enfocando un
-toggle redes que vértice en la tela y escribe su número junto a él — la tienda
-`highlightedVertex`, junto a la selección y fuera de la historia — qué es qué "vértice 23"
-está encontrado en un camino. Sólo el apuntado-en el vértice está numerado: cuarenta números sobre el cuadro
-esconderían el camino  etiquetan. Ctrl/⌘+Z Y Mover+Ctrl/⌘+Z en un enfocado toggle deshacer y
-rehacer; ver la nota de teclado bajo la versión clavada.
+Los conmutadores son **un solo `toolbar` con foco itinerante**: Tab entra por el último conmutador
+usado y sale en una pulsación por largo que sea el carril; Left y Right avanzan un vértice, Up y
+Down una fila, Home y End saltan a los extremos; Space o Enter conmutan. Pasar el cursor o enfocar
+un conmutador **rodea ese vértice en el canvas y escribe su número al lado** (el `highlightedVertex`
+del store, junto a la selección y fuera del historial), así se encuentra el "vértice 23" en un
+carril. Solo se numera el vértice señalado: cuarenta números sobre la imagen ocultarían el carril
+que etiquetan. Ctrl/⌘+Z y Shift+Ctrl/⌘+Z en un conmutador enfocado deshacen y rehacen; consulta la
+nota sobre teclado en la versión fijada.
 
-Correcciones de camino, bajo el toggles mientras un camino está seleccionado y la página es writable. El
-vértice a mano es el toolbar  parón de tabulador, numerado tan `3 / 6` entre botones anteriores y
-próximos; Página Arriba y Página Abajo skip diez vértices en un camino largo. Cada control es uno  undoable
-edita, y un control que no puede obrar estancias en sitio, `aria-disabled`, con la razón en su
-nombre.
+**Correcciones de carril, bajo los conmutadores cuando hay un carril seleccionado y la página admite
+escritura.** El vértice en mano es la parada de tabulación de la barra de herramientas, numerado
+como `3 / 6` entre los botones anterior y siguiente; Page Up y Page Down saltan diez vértices en un
+carril largo. Cada control es una edición reversible, y un control que no puede actuar sigue en su
+lugar, `aria-disabled`, con el motivo en su nombre.
 
-| Efecto | de control |
+| Control | Efecto |
 | --- | --- |
-| Añadir (Inserta) | Un vértice en el medio del segmento después del vértice a mano;  toma que la visibilidad del vértice |
-| Elimina (Elimina) | Saca el vértice a mano y su visibilidad; rechazado en dos vértices |
-| Nudge (Alt+flechas, Turno para diez) | Mueve el vértice un píxel de imagen, clamped a la imagen; las coordenadas fraccionarias están mantenidas |
-| Extiende fin / de inicio | Un vértice que continúa la dirección y la periodo del último segmento, grabó `visible` cuándo la visibilidad de récords del camino; rechazado cuándo el borde de imagen  clamp él al Revés |
-| de fin | Anda el camino de su otro fin, la visibilidad girada con sus puntos. Nunca hecho implícitamente; `tusimple` residuos un camino cuyo Y no asciende, y esto es la manera explícita de fijar  sus Cortes |
-| de | Ruptura de la dirección en un vértice de interior a dos caminos de la misma clase, atributos y provenance; ambos mantienen el vértice de corte, así que nada está perdido |
-| Une | Fusiona un camino escogido a este uno en sus fines más cercanos. Rechazado a no ser que clase, provenance, modelo y partido de atributos. Un vértice de coincidir está mantenido una vez; un camino que grabó ninguna visibilidad une tan `unlabeled`, nunca como adivinar |
-| Liso (Preestreno, Aplica, Anular) | Estira cada vértice de interior hacia sus vecinos' midpoint. Fines, cuenta de vértice, orden y estancia de visibilidad; el preestreno está dibujado pero no en la historia hasta que Aplica |
+| Add (Insert) | Un vértice en el medio del segmento posterior al vértice en mano; toma la visibilidad de ese vértice |
+| Delete (Delete) | Elimina el vértice en mano y su visibilidad; se rechaza con dos vértices |
+| Nudge (Alt+flechas, Shift para diez) | Mueve el vértice un píxel de imagen, limitado a la imagen; se conservan las coordenadas fraccionarias |
+| Extend start / end | Un vértice que continúa la dirección y la longitud del último segmento, registrado `visible` si el carril registra visibilidad; se rechaza cuando el borde de la imagen lo haría quedar sobre el extremo |
+| Reverse | Recorre el carril desde su otro extremo, con la visibilidad invertida junto con sus puntos. Nunca se hace implícitamente; `tusimple` rechaza un carril cuya Y no asciende, y esta es la forma explícita de corregir su dirección |
+| Split | Corta en un vértice interior en dos carriles de la misma clase, atributos y procedencia; ambos conservan el vértice de corte, así que no se pierde nada |
+| Join | Une un carril elegido a este por sus extremos más cercanos. Se rechaza salvo que coincidan clase, procedencia, modelo y atributos. Un vértice coincidente se conserva una sola vez; un carril que no registraba visibilidad se une como `unlabeled`, nunca como una suposición |
+| Smooth (Preview, Apply, Cancel) | Acerca cada vértice interior al punto medio de sus vecinos. Los extremos, la cantidad, el orden y la visibilidad de los vértices se mantienen; la vista previa se dibuja, pero no entra al historial hasta Apply |
 
-Un camino nunca es cerrado y orden de vértice nunca es cambiado por cualquier de ellos. Corrigiendo el camino de
-un modelo edita geometría sólo: su provenance, modelo, confianza y estancia de clase, así que es todavía revisado
- como propuesta.
+Un carril nunca se cierra y ninguna de ellas cambia el orden de los vértices. Corregir el carril de
+un modelo edita solo la geometría: su procedencia, modelo, confianza y clase se mantienen, así que
+sigue en revisión como propuesta.
 
-Las mismas correcciones en la tela, bajo el seleccionar herramienta. Una línea bajo el extender
-los botones nombra los dos gestos de tela.
+**Las mismas correcciones en el canvas, con la herramienta de selección.** Una línea bajo los
+botones de extensión nombra los dos gestos del canvas.
 
-| Efecto | de gesto | Sin el gesto |
+| Gesto | Efecto | Sin el gesto |
 | --- | --- | --- |
-| Arrastrar un vértice del camino seleccionado | Mueve que vértice sólo, clamped a la imagen; su visibilidad se queda | Nudge (Alt+flechas) |
-| Dobles-clic un segmento (un grifo doble en un touchscreen) | Un vértice en el punto del segmento más cercano el clic, después del primer vértice del segmento;  toma que la visibilidad del vértice, y un camino que graba ninguno todavía graba ninguno. Rechazado en un vértice y más de 15 píxeles de pantalla de la línea | Añaden (Inserta), en el medio del segmento |
-| Alt+pasado de clic un fin, un camino seleccionó | Un vértice en el puntero, clamped a la imagen, añadido al fin más cercano; grabó `visible` cuándo la visibilidad de récords del camino | Extiende fin / de inicio |
+| Arrastrar un vértice del carril seleccionado | Mueve solo ese vértice, limitado a la imagen; su visibilidad se mantiene | Nudge (Alt+flechas) |
+| Doble clic en un segmento (doble toque en pantalla táctil) | Un vértice en el punto del segmento más cercano al clic, tras el primer vértice del segmento; toma la visibilidad de ese vértice, y un carril que no registra ninguna sigue sin registrarla. Se rechaza sobre un vértice y a más de 15 píxeles de pantalla de la línea | Add (Insert), en el medio del segmento |
+| Alt+clic más allá de un extremo, con un carril seleccionado | Un vértice en el puntero, limitado a la imagen, agregado al extremo más cercano; registrado `visible` si el carril registra visibilidad | Extend start / end |
 
-Cada cual es uno  undoable edita. Alt+Clic en la línea propia del camino seleccionado, corto de un fin,
-nada; encima uno de sus vértices  es un normal arrastra; sin el camino o varias formas
-seleccionaron Alt cambia nada. Un touchscreen tiene no Alt, así que la prórroga allí es los botones de
-la panel. Doble-el clic es el gesto sencillo  porque una prensa sola bajo el seleccionar la herramienta es
-ya una selección o un arrastrar, y Alt porque  es el  modifier el seleccionar la herramienta no utilizó
-: Ctrl/⌘ y el turno cambia la selección. Un leído-la página única hace tampoco: una prensa allí sólo
-selecciona.
+Cada uno es una edición reversible. Alt+clic sobre la línea del carril seleccionado, antes de un
+extremo, no hace nada; sobre uno de sus vértices es un arrastre normal; sin carril o con varias
+formas seleccionadas, Alt no cambia nada. Una pantalla táctil no tiene Alt, así que allí la
+extensión se hace con los botones del panel. El doble clic es el gesto simple porque una sola
+pulsación con la herramienta de selección ya es una selección o un arrastre, y Alt porque es el
+único modificador que la herramienta de selección no usaba: Ctrl/⌘ y Shift cambian la selección. Una
+página de solo lectura no hace ninguno de los dos: allí una pulsación solo selecciona.
 
-En el leído-modo único el toggles estancia, inutilizado más que escondido — `aria-disabled`,
-así que  mantienen la parón de tabulador, las flechas y el punto destacado de tela — y la pista va, porque
-nada puede ser pulsado: qué está grabado es el valor quieto que lee allí.
+En el modo de solo lectura los conmutadores permanecen, **deshabilitados en vez de ocultos**
+(`aria-disabled`, así que conservan la parada de tabulación, las flechas y el resaltado en el
+canvas), y la pista desaparece, porque no se puede pulsar nada: lo registrado sigue valiendo la pena
+leerlo allí.
 
-Las estancias desconocidas desconocidas hasta que alguien dice. Un polyline cargado sin `visibility` lo aguanta
-tan desconocido, y salvándolo untouched envía no `visibility` tono — tan nada está escrito que
-nadie juzgó. El primer toggle es un juicio del camino entero, y graba la lista entera:
-el vértice pulsado `occluded`, cada otro vértice `visible`. El prensado de persona  está mirando
-en el camino dibujado sobre la imagen, y dejando un vértice unpressed está diciendo  está visto — el mismo
- leyendo un nuevamente dibujado polyline coge. Aclarando una marca graba `visible` también. El annotator
-por tanto nunca escribe `unlabeled`; un estatal aquello llegado de en otro lugar (una importación, un agente)
-está mantenido como  es hasta que alguien pulsa que vértice.
-Un nuevamente dibujado polyline récords cada vértice `visible`. Edita mantener la lista alineada con los
-puntos: un camino movido o el vértice lo mantiene, un vértice insertado toma el estado del vértice
-antes de que lo — tan un vértice añadido dentro de un occluded la carrera se queda occluded — y un vértice eliminado
-toma su estado propio con él.
+**Lo desconocido sigue desconocido hasta que alguien lo diga.** Una polilínea cargada sin
+`visibility` la mantiene como desconocida, y guardarla sin tocar no envía ninguna clave
+`visibility`, así que no se escribe nada que nadie haya juzgado. El primer conmutador es un juicio
+sobre todo el carril y registra la lista completa: el vértice presionado `occluded` y los demás
+`visible`. Quien lo presiona está mirando el carril dibujado sobre la imagen, y dejar un vértice sin
+presionar es decir que se ve: la misma lectura que recibe una polilínea recién dibujada. Quitar una
+marca también registra `visible`. Así, el editor nunca escribe `unlabeled`; un estado que llegó de
+otro lugar (una importación, un agente) se conserva como está hasta que alguien presione ese
+vértice. Una polilínea recién dibujada registra cada vértice como `visible`. Las ediciones mantienen
+la lista alineada con los puntos: un carril o vértice movido la conserva, un vértice insertado toma
+el estado del vértice anterior (así que uno añadido dentro de un tramo ocluido sigue ocluido) y un
+vértice eliminado se lleva su propio estado.
 
-Precisión, bajo las filas de objeto mientras la selección aguanta una caja, un rotated caja, un polígono o una
-línea. Un `Precision` el encabezamiento nombra cuántas formas están seleccionadas. Qué aplica está leído de
-`selectionTransforms`; un control que no aplica a estas estancias de selección en sitio,
-`aria-disabled`, con la razón en su nombre y tooltip. Cada editar es uno undoable paso y
-geometría de cambios sólo, así que la propuesta de un modelo mantiene su provenance, modelo y confianza.
+**Precisión, bajo las filas de objetos si la selección contiene una caja, una caja rotada, un
+polígono o una línea.** Un encabezado `Precision` indica cuántas formas están seleccionadas. Lo que
+aplica se lee de `selectionTransforms`; un control que no aplica a esta selección sigue en su lugar,
+`aria-disabled`, con el motivo en su nombre y tooltip. Cada edición es un paso reversible y cambia
+solo la geometría, así que la propuesta de un modelo conserva su procedencia, modelo y confianza.
 
-| El control | Asomado para | Efecto |
+| Control | Se muestra para | Efecto |
 | --- | --- | --- |
-| X, Y, W, H | Uno boxea | Escrito en píxeles de imagen. Introduce o dejando el campo comete, la evasión pone el valor atrás. Un valor que no es un número, debajo 3 px, o pasado el borde de imagen está rechazado, no clamped, con la razón bajo el Centro |
-| de campos X, Centro Y, W, H, Ángulo | Un rotated caja | Igual, el ángulo en grados. La caja está almacenada canónica — el ancho es el lado más largo , el ángulo de −90° a 90° — así que escribiendo una cota por encima de los intercambios de ancho el dos y gira el ángulo 90°. Sólo la mentira de mosto del centro en el Movimiento |
-| de imagen (flechas) | Cualquier selección | Mueve cada forma seleccionada un píxel de imagen, diez con Turno, por la misma cantidad, cortado corto así que cada estancias en marco. En la tela las flechas  esto mientras tal selección existe, en vez de dar un paso marcos; la evasión deja la selección va y las flechas dan un paso otra vez. Una junta seleccionada mantiene las flechas. Rechazado mientras una etiqueta es seleccionó |
-| Rotate − / + con un 1°, 15° o 90° paso | Una selección con un rotated la caja | Gira cada rotated caja sobre su centro propio al múltiplo próximo del paso. Rechazado a no ser que cada forma seleccionada es un rotated la caja |
-| Alinea el / centro izquierdo / derecho / fondo / medio / superior | Dos o más las formas | Mueve cada forma encima uno axial así que sus líneas de alcance arriba en el borde o el medio de la selección; un rotated cuentas de caja por sus esquinas. Rechazado, no clamped, cuándo una forma dejaría el Espacio |
-| de imagen horizontalmente / verticalmente | Tres o más las formas | Mantiene el dos outermost formas y mueve el resto así que los vacíos entre vecinos son iguales. Rechazado mientras una etiqueta está seleccionada o cuándo las formas son ya equitativamente espaciados |
-| Fusiona | Dos polígonos | Une dos polígonos de una clase que acción un corrido de bordes al primero; el segundo está sacado. Overlapping Los polígonos están rechazados, y un par que sería disjunto o encerrar un agujero está rechazado con un puntero al pincel de máscara, el cual aguanta ambos |
+| X, Y, W, H | Una caja | Se escriben en píxeles de imagen. Enter o salir del campo confirma, Escape restaura el valor. Un valor que no es un número, menor de 3 px o fuera del borde de la imagen se rechaza, no se recorta, con el motivo bajo los campos |
+| Centre X, Centre Y, W, H, Angle | Una caja rotada | Igual, con el ángulo en grados. La caja se guarda en forma canónica (el ancho es el lado más largo, el ángulo de −90° a 90°), así que escribir una altura mayor que el ancho los intercambia y gira el ángulo 90°. Solo el centro debe estar en la imagen |
+| Move (flechas) | Cualquier selección | Mueve todas las formas seleccionadas un píxel de imagen, diez con Shift, por igual, acortada para que cada una quede en el encuadre. En el canvas las flechas hacen esto mientras exista tal selección, en vez de cambiar de fotograma; Escape suelta la selección y las flechas vuelven a cambiar de fotograma. Una articulación seleccionada conserva las flechas. Se rechaza si hay un tag seleccionado |
+| Rotate − / + con un paso de 1°, 15° o 90° | Una selección con una caja rotada | Gira cada caja rotada sobre su propio centro hasta el siguiente múltiplo del paso. Se rechaza salvo que todas las formas seleccionadas sean cajas rotadas |
+| Align left / centre / right / top / middle / bottom | Dos o más formas | Mueve cada forma en un eje para que su extensión se alinee con el borde o el centro de la selección; una caja rotada cuenta por sus esquinas. Se rechaza, no se recorta, cuando una forma saldría de la imagen |
+| Space horizontally / vertically | Tres o más formas | Mantiene las dos formas más externas y mueve las demás para que los espacios entre vecinas sean iguales. Se rechaza si hay un tag seleccionado o cuando las formas ya están espaciadas por igual |
+| Merge | Dos polígonos | Une en el primero dos polígonos de una misma clase que comparten una serie de aristas; el segundo se elimina. Se rechazan los polígonos superpuestos, y un par que quedaría disjunto o encerraría un hueco se rechaza remitiendo al pincel de máscara, que admite ambos casos |
 
-Un polígono seleccionó añade su lista de vértice y herramientas abajo. La lista de vértice es el camino
-toolbar (flechas, Casa, Fin y tonos de Página movimiento; Alt+flechas nudge, Turno para diez; Inserta añade;
-Elimina saca), con una prensa que elige el vértice a mano en vez de marcarlo occluded; el
-vértice a mano es ringed en la tela. Anterior y luego envolver alrededor de la red. Elimina está rechazado
-en tres vértices. Cortado de vértice n a… listas sólo los vértices un corte puede lograr — no un
-vecino, y no uno cuyo acorde deja el polígono o carreras a lo largo de su borde — y la ruptura hace
-dos polígonos que acción el acorde, el nuevo uno copiando cada otro campo. Chasquea arrastró los vértices
-a otras formas hace una tierra de vértice de polígono arrastrada en el vértice de otra forma, más su borde,
-dentro del grab tolerancia. Simplifica toma una tolerancia en píxeles (slider o número) y declara
-`7 → 4 vertices`; el preestreno dibuja el resultado en la tela sin introducir la historia o
-dejando el autosave fuego, Aplica lo mantiene tan uno da un paso, Anula lo cae y deja la historia
-como  era. Una tolerancia que sacaría nada, deja menos que tres vértices o hacer el
-polígono se cruza está rechazado con aquella razón.
+**Un polígono seleccionado** agrega debajo su lista de vértices y herramientas. La lista de vértices
+es la barra de herramientas del carril (las flechas y las teclas Home, End y Page cambian de
+vértice; Alt+flechas empujan, Shift para diez; Insert agrega; Delete elimina), donde una pulsación
+elige el vértice en mano en vez de marcarlo como ocluido; el vértice en mano se rodea en el canvas.
+Anterior y siguiente dan la vuelta al anillo. Delete se rechaza con tres vértices. *Cut from vertex
+n to…* lista solo los vértices a los que un corte puede llegar (no un vecino, ni uno cuya cuerda
+salga del polígono o corra por su borde), y *Split* crea dos polígonos que comparten la cuerda, el
+nuevo copiando los demás campos. *Snap dragged vertices to other shapes* hace que un vértice de
+polígono arrastrado caiga sobre el vértice de otra forma, o si no sobre su borde, dentro de la
+tolerancia de agarre. *Simplify* toma una tolerancia en píxeles (control deslizante o número) y
+declara `7 → 4 vertices`; *Preview* dibuja el resultado en el canvas sin entrar al historial ni
+dejar que se dispare el autoguardado, *Apply* lo conserva como un paso, *Cancel* lo descarta y deja
+el historial como estaba. Una tolerancia que no quitaría nada, que dejaría menos de tres vértices o
+que haría que el polígono se cruzara consigo mismo se rechaza con ese motivo.
 
-En el leído-modo único los valores se quedan legibles, los campos están leídos-únicos, y cada editar está
-inutilizado con Ver sólo. Los marcos de paso de las flechas allí.
+En el modo de solo lectura los valores siguen legibles, los campos son de solo lectura y toda
+edición está deshabilitada con *Viewing only*. Allí las flechas cambian de fotograma.
 
-Pistas (una columna junto al raíl), en un marco de una fuente de secuencia. Un [track](../annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks)
-sigue uno objeta a través de las ocurrencias de marco de un vídeo, imagen-secuencia o punto-nube-fuente de secuencia. El botón de Pistas del
-raíl (`tool-tracks`, las pistas glyph) abre y cierra una columnadecota llena entre el
-raíl y el cuadro, aguantando la región, en un escáner como en un cuadro. Nunca cubre el cuadro: un
-cuadro cabido está cabido otra vez en la sala dejó, y una vista alguien zoomed o panned mantiene su zum, tan
-hace una forma que es dibujado. El resto de la página mantiene obrar junto a él, así que un objeto puede ser seleccionado,
-dibujado o corregido con las pistas en vista. La pista de una fila de objeto
-glyph (cuándo la pista es lo que  sus espectáculos de estado) y la pista de Espectáculo de su carta lo abre demasiado, en aquella pista.
-El botón del raíl lo cierra, y tan Huye interior pulsado él, el cual da la tela el teclado atrás;
-la evasión en la tela se queda la tela  propio. Abierto con una prensa, la tela mantiene el
-teclado; abierto del teclado, la columna toma el foco. Sólo uno de Etiquetas y Pistas es abierto a la vez
-, y dando un paso a otro marco lo mantiene abierto. La columna es 360px ancho y nunca rollos de lado.
-Las estancias de panel del lado junto a él de un 1128px ventana; en un más estrecho uno el estand de pistas en el sitio de la panel
-de lado hasta que  están cerrados, abajo a 256px anchos en el 768px piso, y un control que necesidades la panel
-de lado (`C`, Editar atributos) les cierra primero. La
-lista tiene su propio scroller, tan alto como las herramientas debajo  lo deja y nunca más corto que unas filas
-de docena, menos una fuente está encabezando; los rollos de columna donde ambos  no cabidos, y una fila enfocada bajo los rollos de barra de acción pegajosos de la
-reseña de propagación aclaran de él. El botón es allí cuándo el marco sienta en una
-secuencia cuyas pistas estuvieron leídas, y también cuándo aquello lee fallado, así que el fallo ha a algún lugar para ser dicho. La
-región lee las ocurrencias del marco en cada fuente (`GET
-/projects/{id}/assets/{id}/occurrences`) y renders sólo cuándo  ha un poco; el marco de una carpeta y un
-cargar en ninguna secuencia tiene ninguno. Un escáner de un punto-secuencia de nube tiene la misma región, igual
-escribe y las mismas negativas como una imagen, con su cuboids donde una imagen tiene sus formas. Los bytes idénticos importaron a dos
-Las secuencias son una ventaja  en ambos, y cada fuente mantiene sus pistas propias, así que la región lee y
-lista las pistas de cada fuente el marco sienta en; con más de uno, las pistas de cada fuente sientan
-bajo su nombre (cada leído de `GET /sources/{id}`, sólo cuándo  hay más de un), y el nombre de una
-pista, una placa y un escribir es el resultado nombra la fuente también (`car 7 in drive-b`). Fuentes del mismo
- nombre también dice cuándo cada cual estuvo importado (`drive.mp4 (imported Dec 1, 2026, 9:30 AM)`), con su
-sitio entre aquellos del mismo minuto (`…, no. 2`). Las estancias de encabezar en ver mientras su rollo de filas. Un nombre no
-lee todavía encabeza sus pistas `Reading the name…`, uno aquello no puede ser leído `Name not read` con el
-fallo dicho bajo la región, y un resultado entonces nombra ninguna fuente más que un estand-en. Un leído
-aquello falla dice tan en el sitio de la región, con Probar otra vez, cuándo nada más puede ser asomado; una
-fuente cuyas pistas no pueden ser leídas dice tan bajo su propio encabezando, junto a las fuentes que
-contestó; un más tarde releído aquello falla dice tan bajo las pistas él todavía espectáculos. Encabezamiento — la palabra `Tracks`, la cuenta a través de cada
-fuente, y un `+` que inicios una pista del objeto seleccionado; entonces uno rema por pista de la
-fuente en orden de creación: swatch, el nombre de la pista (su clase y su
-importado id, más `#n` en la creación ordena — una pista no tiene ningún nombre de su propio), `here` cuándo  observa
-este marco, y cuántos marcos  observa. Pulsando una fila sigue que pista: una regla de acento izquierda
-y un tint, como fila de clase, porque ambos son una elección  de qué para obrar con más que una cosa en
-el cuadro. Siguiente está aguantado por encima del marco, así que  sobrevive mover entre marcos, y la fila
-seguida está traída a vista.
+**Tracks (una columna junto al rail), en un fotograma de una fuente secuencial.** Un
+[track](../annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks) sigue
+un objeto a través de las apariciones en fotogramas de una fuente de video, secuencia de imágenes o
+secuencia de nubes de puntos. El botón Tracks del rail (`tool-tracks`, el glifo de tracks) abre y
+cierra una columna de altura completa entre el rail y la imagen, que contiene la región, tanto en un
+escaneo como en una imagen. **Nunca cubre la imagen**: una imagen ajustada se reajusta al espacio
+restante, y una vista con zoom o desplazada conserva su zoom, igual que una forma que se está
+dibujando. El resto de la página sigue funcionando a su lado, así que se puede seleccionar, dibujar
+o corregir un objeto con los tracks a la vista. El glifo de track de una fila de objeto (cuando el
+track es lo que muestra su estado) y el *Show track* de su menú también la abren, en ese track. El
+botón del rail la cierra, y también Escape pulsado dentro de ella, que devuelve el teclado al
+canvas; Escape en el canvas sigue siendo del canvas. Si se abre con una pulsación, el canvas
+conserva el teclado; si se abre desde el teclado, la columna toma el foco. Solo uno de Tags y Tracks
+está abierto a la vez, y pasar a otro fotograma lo mantiene abierto. La columna mide 360px de ancho
+y nunca se desplaza en horizontal. El panel lateral sigue a su lado desde una ventana de 1128px; en
+una más angosta, los tracks ocupan el lugar del panel lateral hasta que se cierran, con un ancho que
+baja hasta 256px en el mínimo de 768px, y un control que necesita el panel lateral (`C`, *Edit
+attributes*) los cierra primero. La lista tiene su propio scroll, tan alto como lo permitan las
+herramientas de abajo y nunca menor que una docena de filas, menos el título de una fuente; la
+columna se desplaza cuando no caben ambos, y una fila enfocada bajo la barra de acciones fija de la
+revisión de propagación se desplaza hasta quedar libre de ella. El botón está cuando el fotograma
+pertenece a una secuencia cuyos tracks se leyeron, y también cuando esa lectura falló, para declarar
+ahí el fallo. La región lee las apariciones del fotograma en cada fuente
+(`GET /projects/{id}/assets/{id}/occurrences`) y se renderiza solo cuando hay alguna; el fotograma
+de una carpeta y una carga sin secuencia no tienen ninguna. Un escaneo de una secuencia de nubes de
+puntos tiene la misma región, las mismas escrituras y los mismos rechazos que una imagen, con sus
+cuboides donde una imagen tiene sus formas. Bytes idénticos importados en dos secuencias son un solo
+activo en ambas, y cada fuente conserva sus propios tracks, así que la región lee y lista los tracks
+de cada fuente a la que pertenece el fotograma; con más de una, los tracks de cada fuente van bajo
+su nombre (cada uno leído de `GET /sources/{id}`, solo cuando hay más de una), y el nombre de un
+track, una insignia y el resultado de una escritura nombran también la fuente (`car 7 in drive-b`).
+Las fuentes del mismo nombre también dicen cuándo se importó cada una
+(`drive.mp4 (imported Dec 1, 2026, 9:30 AM)`), con su posición entre las del mismo minuto
+(`…, no. 2`). El título permanece a la vista mientras sus filas se desplazan. Un nombre aún no leído
+encabeza sus tracks con `Reading the name…`, uno que no se puede leer con `Name not read`, con el
+fallo declarado bajo la región, y entonces un resultado no nombra ninguna fuente en vez de un
+sustituto. Una lectura que falla lo dice en el lugar de la región, con *Try again*, si no hay otra
+cosa que mostrar; una fuente cuyos tracks no se pueden leer lo dice bajo su propio título, junto a
+las fuentes que respondieron; una relectura posterior que falla lo dice bajo los tracks que aún
+muestra. El encabezado lleva `Tracks`, el conteo de todas las fuentes y un `+` que inicia un track
+desde el objeto seleccionado; luego una fila por track de la fuente en orden de creación: muestra de
+color, el nombre del track (su clase y su ID importado; si no, `#n` en orden de creación, pues un
+track no tiene nombre propio), `here` cuando observa este fotograma y cuántos fotogramas observa.
+Pulsar una fila sigue ese track: una regla de acento a la izquierda y un tinte, como en una fila de
+clase, porque ambas son una elección de con qué trabajar y no algo en la imagen. El seguimiento se
+mantiene por encima del fotograma, así que sobrevive al cambio de fotograma, y la fila seguida se
+trae a la vista.
 
-La pista seguida abre debajo la lista: su estando en este lote en una línea
-(`3 of 4 settled in this batch · 2 outside it`, de `GET /tracks/{id}/status`, derivado en cada
-leído), `‹` y `›` cualquier lado de donde  es en este marco (`On this frame at source 12`), entonces el escribe.
-Un marco tiene dos números, y la panel dice ambos. El editor cuenta los marcos de un trabajo de 1
-(`Frame 2 of 40`); una fuente numera sus puesto, y un clip necesita no empezar en 0. Wherever La
-panel nombra un marco — una fila de propuesta, una semilla, un keyframe chip, un timeline celda, un escribir es resultado, una
-reparación, un repropagation  keyframes, un rechazado deshace —  dice ambos, en uno forma (`Frame 2 · source 41`, `frameName` en `trackTimelineModel.ts`),
-y `Source frame 41` para un marco el trabajo no aguanta. Una gama o una lista de marcos — los campos de marco, una carrera es giró, un preestreno de aceptación, los marcos una
-corrección invalidó, lo que un deshacer saca — es en puesto de fuente y dice así que (`source frames 41–48`), exceptúa
-que una lista de una nombra su marco tanto maneras.
+El track seguido se abre bajo la lista: su situación en este lote en una línea
+(`3 of 4 settled in this batch · 2 outside it`, desde `GET /tracks/{id}/status`, derivada en cada
+lectura), `‹` y `›` a cada lado de su posición en este fotograma (`On this frame at source 12`), y
+luego las escrituras. **Un fotograma tiene dos números, y el panel dice ambos.** El editor cuenta
+los fotogramas de una tarea desde 1 (`Frame 2 of 40`); una fuente numera sus posiciones, y un clip
+no tiene por qué empezar en 0. Dondequiera que el panel nombre un fotograma (una fila de propuesta,
+una semilla, un chip de fotograma clave, una celda de la línea de tiempo, el resultado de una
+escritura, una reparación, los fotogramas clave de una repropagación, un deshacer rechazado), dice
+ambos, de una sola forma (`Frame 2 · source 41`, `frameName` en `trackTimelineModel.ts`), y
+`Source frame 41` para un fotograma que la tarea no tiene. Un rango o una lista de fotogramas (los
+campos de fotograma, el tramo de una ejecución, una vista previa de aceptación, los fotogramas que
+invalidó una corrección, lo que elimina un deshacer) va en posiciones de la fuente y lo dice
+(`source frames 41–48`), salvo que una lista de uno nombra su fotograma de ambas formas.
 
-Un paso abre la ventaja de observación anterior o próxima de la pista, a través del mismo salvar-primera
-ruta como el stepper, y sólo una ventaja este trabajo lleva: observaciones en ventajas otro trabajo aguanta — el
-resto de una secuencia un lote de corrección no tomó — está pasado encima, y el marco  aterriza encima dice
-`Passed over 2 frames outside this job.` Donde nada en las mentiras de trabajo que manera las estancias de flecha,
-inutilizados con su razón (`No later frame on this track`, o `Every later frame of this track is
-outside this job (3)`). Los vacíos necesitan nada: unos fines de pista donde su fin de observaciones y reaparece en
-el próximo un. Un marco cuyos bytes repiten en dos puesto es una ventaja  en dos ocurrencias, así que la
-puesto último dado un paso a es qué dice el dos aparte. En un escáner un paso, o una prensa de un cuboid
-placa de pista, también selecciona el cuboid la pista sigue allí, una vez, en el punto destacado
-seleccionado propio de la fase, así que dando un paso te mantienes encima el mismo objeto. Una selección hecha en aquel escáner primero está mantenido,
-y logrando un escáner por navegación sencilla selecciona nada; en una imagen la selección queda sólo.
+**Un paso abre el activo de la observación anterior o siguiente del track, por la misma ruta de
+guardar primero que el stepper**, y solo un activo que esta tarea contiene: las
+observaciones sobre activos que pertenecen a otra tarea (el resto de una secuencia que un lote de
+corrección no tomó) se pasan por alto, y el fotograma al que se llega dice
+`Passed over 2 frames outside this job.` Cuando nada en la tarea está en esa dirección, la flecha
+permanece, deshabilitada y con su motivo (`No later frame on this track`, o
+`Every later frame of this track is outside this job (3)`). Los huecos no requieren nada: un track
+termina donde terminan sus observaciones y reaparece en la siguiente. Un fotograma cuyos bytes se
+repiten en dos posiciones es un activo en dos apariciones, así que la última posición a la que se
+llegó es lo que distingue a las dos. En un escaneo, un paso, o una pulsación sobre la insignia de
+track de un cuboide, también selecciona allí el cuboide que sigue el track, una sola vez, con el
+resaltado de selección del escenario, así que avanzar te mantiene en el mismo objeto. Una selección
+hecha antes en ese escaneo se conserva, y llegar a un escaneo por navegación normal no selecciona
+nada; en una imagen la selección no se toca.
 
-Dos escribe, tanto un trabajo es, tanto el kernel es para juzgar. Añade el objeto seleccionado observa el
-seleccionó objeto dibujado en este marco, y Sacar de la pista toma la observación de la pista aquí fuera
-— las estancias de objeto, como el kernel lo mantiene. El `+` inicios una pista de la clase del objeto
-observando el objeto, en uno escribe: una negativa no deja ninguna pista detrás, y dice por qué.
-Añadiendo y empezando salva primero, así que un objeto dibujado un momento hace está almacenado antes de una pista lo nombra,
-y un rechazado salvar parones allí con su aviso propio; sacando nombres sólo la ocurrencia y necesita ningún
-salvar. Qué un escribir vino a está aguantado por encima del marco, así que uno aquellas tierras después de un paso es todavía dijo. Dónde este marco es varias puesto  de su fuente, un escribir
-pide qué (`At frame 1 · source 4`); empezando una pista en un marco en varias fuentes pide qué puesto del cual
- fuente (`At frame 1 · source 0 in drive-b`), y añadiendo nombres una puesto de la
-fuente propia de la pista seguida sólo, desde una pista nunca abarca dos. Sacando es gated en el marco que declara `annotate`; añadiendo y empezando
-en su declarando `observe`, el cual un marco de un modelo es etiqueta nadie ha juzgado todavía  no. Cada cual
-es otherwise withheld con su razón: `Viewing only`, el marco  propio `withheld_actions` código como
-prosa del vocabulario (`ASSET_NOT_JUDGED`: confirma o editar las label del modelo primero),
-`Select one drawn object to add it`, `That object is already on car 7`, `The track already follows
-an object on this frame`. Un objeto de otra clase está listado-y-rechazado, como el reassignment
-la carta rechaza una geometría: `This track follows “car”`. Una forma de otro amable que el la
-pista lee tan `geometry_kind` (un rotated la caja que cuenta como cajas) está rechazado la misma manera, con el
-kernel  propio `TRACK_GEOMETRY_MISMATCH` wording. En un escáner una pista sigue cuboids sólo, así que un
-seleccionado polyline es withheld de ambos escribe con `A track follows a scan's cuboids only — a
-polyline cannot be on one.`, y una pista escribe el kernel residuos *`INVALID_ANNOTATION` está dicho como
-aquella regla, para una imagen o un escáner. Qué sólo el kernel puede saber — una ventaja
-otro trabajo lleva, un declaration ido stale — es su negativa, rendered bajo la región como prosa;
-qué aterrizado está dicho allí también (`Added at frame 1 · source 4`). Por qué el `+` es withheld es también dicho
-en palabras bajo la jefa de Pistas (`New track: Select an object to start a track from it`) y es el
-La descripción del botón, así que  está encontrado sin cercar; una pista escribe en el vuelo no es dicho allí, así que
-la línea  no flicker. Cambiando la clase de una pista y eliminando una pista
-no es ofrecida en el editor; partiendo y fusionando es, abajo.
+**Dos escrituras, ambas de una tarea, ambas juzgadas por el kernel.** *Add selected object* observa
+aquí el único objeto dibujado seleccionado, y *Remove from track* quita aquí la observación del
+track; el objeto permanece, como el kernel lo conserva. El `+` inicia un track de la clase del
+objeto que observa el objeto, en una escritura: un rechazo no deja ningún track y dice por qué.
+Agregar e iniciar guardan primero, así que un objeto recién dibujado se almacena antes de que un
+track lo nombre, y un guardado rechazado se detiene ahí con su propio aviso; quitar solo nombra la
+aparición y no necesita guardar. El resultado de una escritura queda por encima del fotograma, así
+que uno que llega tras un paso se sigue mostrando. Cuando este fotograma ocupa varias posiciones de
+su fuente, una escritura pregunta cuál (`At frame 1 · source 4`); iniciar un track en un fotograma
+de varias fuentes pregunta qué posición de qué fuente (`At frame 1 · source 0 in drive-b`), y
+agregar nombra una posición solo de la fuente del track seguido, pues un track nunca abarca dos.
+Quitar depende de que el fotograma declare `annotate`; agregar e iniciar, de que declare `observe`,
+cosa que un fotograma con etiquetas de un modelo que nadie ha juzgado aún no hace. Si no, cada uno
+se retiene con su motivo: `Viewing only`, el código `withheld_actions` del fotograma como texto del
+vocabulario único (`ASSET_NOT_JUDGED`: primero confirma o edita las etiquetas del modelo),
+`Select one drawn object to add it`, `That object is already on car 7`,
+`The track already follows an object on this frame`. Un objeto de otra clase se lista y se rechaza,
+como el menú de reasignación rechaza una geometría: `This track follows “car”`. Una forma de un tipo
+distinto del que el track declara en `geometry_kind` (una caja rotada cuenta como caja) se rechaza
+igual, con la redacción `TRACK_GEOMETRY_MISMATCH` del kernel. En un escaneo un track solo sigue
+cuboides, así que una polilínea seleccionada se retiene en ambas escrituras con
+`A track follows a scan's cuboids only — a polyline cannot be on one.`, y una escritura de track que
+el kernel rechaza con `INVALID_ANNOTATION` se dice como esa regla, para una imagen o un escaneo. Lo
+que solo el kernel puede saber (un activo que pertenece a otra tarea, una declaración
+desactualizada) es su rechazo, renderizado como texto bajo la región; lo aplicado también se dice
+allí (`Added at frame 1 · source 4`). Por qué se retiene el `+` también se escribe bajo el
+encabezado de Tracks (`New track: Select an object to start a track from it`) y es la descripción
+del botón, así que se encuentra sin pasar el cursor; una escritura de track en curso no se anuncia
+allí, y así la línea no parpadea. Cambiar la clase de un track y eliminar un track no se ofrecen en
+el editor; dividir y unir sí, abajo.
 
-La secuencia  timeline sienta bajo las pistas: una celda por ocurrencia de la fuente (`GET
-/sources/{id}/occurrences`), nunca por ventaja, así que un marco cuyos bytes repiten es dos celdas. Las observaciones de la
-pista seguida llenan la celda, un marco no encima  es un muted celda, y un marco otros
-controles de trabajo es un dashed esbozo que no puede ser abierto (`Another job holds this frame`). Una tira delgada
-por encima de cada celda lleva el progreso del marco en el punto de progreso  tints, sin su forma, y un
-marco que no declara `annotate` dice por qué en su nombre. La celda de la ocurrencia encima la pantalla es ringed. Una fila de
-las marcas bajo las celdas dice, por un lucide icono y en el nombre de la celda, nunca por pintar sólo: un
-revisado keyframe (`Diamond`: un marco que lleva label en un progreso una persona juzgó —
-`annotated`, `review_pending` o `accepted`, el kernel  keyframe regla; ningún concepto nuevo), y, una vez una
-propagación contestó, la propuesta de cada ocurrencia como pendiente (`CircleDashed`), aceptado
-(`Check`), stale (`TriangleAlert`) o rehusado (`X`), y un vacío (`Minus`) dónde la carrera
-logró un marco y propuso nada; la leyenda nombra cada marca asomada. Una celda comparte el ancho de la fila
-en ningún menos de 20px y lleva un 16px marca; una secuencia larga envuelve a más filas, interior
-de rollos él pasado aproximadamente cinco de ellos con el marco encima pantalla en vista, y nunca rollos de lado. Las
-dos ocurrencias de un marco repetido llevan sus marcas propias. La tira es una parón de tabulador : los tonos de flecha, Casa y movimiento de Fin
-entre celdas, y una prensa, o Introducir, abre que ocurrencia a través del mismo salvar-primera ruta como
-paso. Junto a él, `‹ gap ›` pasos a marco anterior o próximo de la pista seguida  pierde (sólo
-entre su primera y última observación, pasando sobre marcos fuera del trabajo), y el arriba y abajo
-los galones siguen la pista anterior o próxima. Los tonos son `b` / `f` a lo largo de la pista seguida, `shift+b` / `shift+f` a
-sus vacíos, y `m` / `shift+m` a la pista próxima o anterior, listado en la capa de atajo mientras el
-marco sienta en una secuencia; cada cual contesta nada donde  hay en ninguna parte para ir. Un marcador está dicho sólo
-dónde el cable lo lleva: una observación almacenada tiene ninguno, una caja propuesta tiene su detector es, nombrado en
-la celda como marcador de modelo de 1 y no una probabilidad. Una celda de quién propagó propuestas todo marcador abajo
-Para su carrera lleva un `ChevronsDown` junto a su marca y marcador abajo para este corrido en su nombre, con su entrada
-de leyenda propia; un previewed los marcos de la pista nunca son marcado abajo.
+**La línea de tiempo de la secuencia** está bajo los tracks: una celda por aparición de la fuente
+(`GET /sources/{id}/occurrences`), nunca por activo, así que un fotograma con bytes repetidos son
+dos celdas. Las observaciones del track seguido rellenan la celda, un fotograma que no está en él es
+una celda atenuada, y un fotograma que pertenece a otra tarea es un contorno discontinuo que no se
+puede abrir (`Another job holds this frame`). Una franja fina sobre cada celda lleva el progreso del
+fotograma en los tintes del punto de progreso, sin su forma, y un fotograma que no declara
+`annotate` dice por qué en su nombre. La celda de la aparición en pantalla se rodea. Una fila de
+marcas bajo las celdas indica, con un icono de lucide y en el nombre de la celda, nunca solo con
+color: un **fotograma clave revisado** (`Diamond`: un fotograma con etiquetas en un progreso que una
+persona juzgó, `annotated`, `review_pending` o `accepted`, la regla de fotograma clave del kernel;
+no es un concepto nuevo) y, una vez que una propagación respondió, la propuesta de cada aparición
+como **pendiente** (`CircleDashed`), **aceptada** (`Check`), **obsoleta** (`TriangleAlert`) o
+**rechazada** (`X`), y un **hueco** (`Minus`) donde la ejecución llegó a un fotograma y no propuso
+nada; la leyenda nombra cada marca mostrada. Una celda comparte el ancho de la fila con no menos de
+20px y lleva una marca de 16px; una secuencia larga salta a más filas, se desplaza internamente
+desde unas cinco con el fotograma visible a la vista, y nunca en horizontal. Las dos apariciones de
+un fotograma repetido llevan sus propias marcas. La franja es una sola parada de tabulación: las
+flechas, Home y End se mueven entre celdas, y una pulsación, o Enter, abre esa aparición por la
+misma ruta de guardar primero que un paso. Al lado, `‹ gap ›` va al fotograma anterior o siguiente
+que le falta al track seguido (solo entre su primera y última observación, pasando por alto los
+fotogramas fuera de la tarea), y las flechas arriba y abajo siguen el track anterior o siguiente.
+Las teclas son `b` / `f` a lo largo del track seguido, `shift+b` / `shift+f` hacia sus huecos, y `m`
+/ `shift+m` al track siguiente o anterior, listadas en la hoja de atajos mientras el fotograma
+pertenece a una secuencia; cada una no hace nada donde no hay adónde ir. Una puntuación se muestra
+solo donde la respuesta HTTP la trae: una observación almacenada no tiene, una caja propuesta tiene
+la de su detector, nombrada en la celda como puntuación de modelo sobre 1 y no como probabilidad.
+Una celda cuyas propuestas propagadas puntúan todas bajo para su ejecución lleva un `ChevronsDown`
+junto a su marca y *score low for this run* en su nombre, con su propia entrada en la leyenda; los
+fotogramas de un track en vista previa nunca se marcan como bajos.
 
-Un botón de ayuda (`CircleHelp`, Lo que las marcas malas) acaba la fila de leyenda y abre un popover aquello
-explica cada signo una celda puede dibujar, cada cual junto al mismo icono o swatch y las palabras los usos
-de leyenda; el nombre de una celda dice las mismas palabras, nombrando el progreso del marco, el marcador de la propuesta o la
-razón de cerradura donde la leyenda tiene una palabra general.  Lista la tira de progreso con uno swatch por
-tint (acción anotada y aceptada un, y la tira cae la forma del punto de progreso); en la
-celda, en la pista, no en la pista, fuera de este trabajo, en la pista, fuera de este trabajo,
-dimmed (no writable aquí; el nombre de la celda dice por qué), este marco (ringed), enmarca perder (un
-hairline antes de una celda donde la fuente no aguanta ningún marco en entre) y correr parado: el marco ya
-tiene obra (una muesca de aviso); el previewed propuesta  dashed barra; cada marca; marcador abajo para esta
-carrera; y la línea de gama de la carrera bajo las celdas, el cual es la forma de seguir   gama, dibujado una vez la
-forma aguanta un válido un, antes de cualquier corrido también. Bajo la lista  dice las reglas de marcador: un marcador de
-modelo crudo de 0 a 1, nunca un porcentaje o una probabilidad; abajo es relativo a su carrera, necesita al menos cuatro
-propuestas cuyos marcadores son al menos 0.05 aparte, y nunca parte un lazo en el corte-fuera (0.1, 0.1,
-0.5 y 0.9 marca nada); bajo y stale es signos separados. Introduce o Espacial lo abre, movimientos de foco
-a él, y la evasión cierra sólo el popover — las pistas alrededor  se queda abierto — y foco
-de regresos al botón.
+Un botón de ayuda (`CircleHelp`, *What the marks mean*) cierra la fila de la leyenda y abre un
+popover que explica cada signo que una celda puede dibujar, cada uno junto al mismo icono o muestra
+y las palabras que usa la leyenda; el nombre de la celda dice las mismas palabras, nombrando el
+progreso del fotograma, la puntuación de la propuesta o el motivo del bloqueo donde la leyenda tiene
+una palabra general. Lista la franja de progreso con una muestra por tinte (*annotated* y *accepted*
+comparten uno, y la franja omite la forma del punto de progreso); en la celda, *on the track*, *not
+on the track*, *outside this job*, *on the track, outside this job*, *dimmed* (no se puede escribir
+aquí; el nombre de la celda dice por qué), *this frame* (rodeada), *frames missing* (una línea fina
+antes de una celda donde la fuente no tiene fotogramas en medio) y *run stopped: frame already has
+work* (una muesca de advertencia); la barra discontinua de la propuesta en vista previa; cada marca;
+*score low for this run*; y la línea de *run range* bajo las celdas, que es el rango del formulario
+de seguimiento, dibujada en cuanto el formulario tiene uno válido, también antes de cualquier
+ejecución. Bajo la lista dice las reglas de puntuación: una puntuación cruda del modelo de 0 a 1,
+nunca un porcentaje ni una probabilidad; bajo es relativo a su ejecución, necesita al menos cuatro
+propuestas cuyas puntuaciones estén separadas por al menos 0.05, y nunca divide un empate en el
+corte (0.1, 0.1, 0.5 y 0.9 no marcan nada); bajo y obsoleto son signos distintos. Enter o Space lo
+abre, el foco entra en él, y Escape cierra solo el popover (los tracks alrededor quedan abiertos) y
+devuelve el foco al botón.
 
-Corrigiendo la pista seguida de este marco: Partido aquí corta él en esta ocurrencia (`POST
-/jobs/{id}/tracks/{id}/split`), Fusiona…* toma otra pista de la misma fuente a él (*`…/merge`),
-y la reinicialización de ahí toma sus observaciones en este marco y después de que de la pista en una pide
-(`…/unobserve`), dejando los objetos; un marco que no declara `annotate`, u otros controles de trabajo, estancias
-y está nombrado. Cada cual pide primero, inline, y dice que el cambio está almacenado inmediatamente y fuera del
-deshacer historia. La pista otra vez de ahí llena la gama de la carrera de seguir de este marco, y es withheld
-mientras una carrera sigue funcionando. Una negativa es
-el kernel es, en el vocabulario (`TRACK_SPLIT_EMPTY`, `TRACK_CLASS_MISMATCH`, …); una reinicialización
-rechazada dice que nada estuvo sacado.
+**Corregir el track seguido desde este fotograma**: *Split here* lo corta en esta aparición
+(`POST /jobs/{id}/tracks/{id}/split`), *Merge…* incorpora otro track de la misma fuente (`…/merge`),
+y *Reset from here* quita del track, en una solicitud, sus observaciones aquí y posteriores
+(`…/unobserve`), dejando los objetos; un fotograma que no declara `annotate`, o que pertenece a otra
+tarea, se queda y se nombra. Cada uno pregunta primero, en línea, y dice que el cambio se guarda al
+instante y fuera del historial de deshacer. *Track again from here* rellena el rango de la ejecución
+de seguimiento desde este fotograma, y se retiene mientras una ejecución siga trabajando. Un rechazo
+es del kernel, en el vocabulario único (`TRACK_SPLIT_EMPTY`, `TRACK_CLASS_MISMATCH`, …); un reinicio
+rechazado dice que no se quitó nada.
 
-Siguiendo con un detector (Pista con un detector) carreras [detección y
-association](../inference.md#tracking-through-a-sequence) sobre una gama de la secuencia: un primera y última
- marco (llenado del marco encima pantalla con De este marco / A este marco, como máximo 300
-ocurrencias, y coloca los controles de fuente), un detector cuyo `detect` respuestas de oferta en cajas, cómo
-está pedido cuándo él contesta ambas palabras y su lista de clase propia, y los encuadres de enlace con el
-kernel  bounds. Propagar una máscara está asomada y withheld: `Prompted temporal mask propagation is not
-supported`. El progreso de la carrera, un anular pedido, un anulado o falló corrido y una negativa está dicha en
-palabras; nada está escrito hasta un Aceptar. Qué  propuso está listado con el modelo, revisión,
-runtime, puntual, `greedy_iou_v1` y los parámetros, cada pista con su giró y confianza mala; los
-preestrenos de ojo un en el timeline como dashed fila bajo las celdas, aparte de cualquier cosa almacenó; un corrido
-que parado en un marco ya llevando la obra marca que celda y dice por qué. Rehusando o discarding
-envía nada; Acepta seleccionado salva primero, entonces envía el escogido sigue sin cambios con su origen,
-todo o ninguno, y relee cada marco  puede tocar; mientras  es en vuelo la selección y el
-rehusa está aguantado. Un cambio de trabajo, clavó schema, la revisión del detector o la gama, o un
-`PROPOSAL_STALE` / `PROPOSAL_MISMATCH` negativa, cae las propuestas con la razón; nada está pedido
-otra vez en su propio. Un corrido todavía obrando nunca es cayó — su respuesta está juzgada una vez él tiene uno — y
-otra secuencia encima la pantalla sólo esconde la reseña hasta la secuencia de la carrera está de vuelta. La carrera y la
-reseña están aguantadas por encima del marco, así que dando un paso les mantiene.
+**Seguimiento con un detector** (*Track with a detector*) ejecuta [detección y
+asociación](../inference.md#tracking-through-a-sequence) sobre un rango de la secuencia: un primer y
+un último fotograma (rellenados desde el fotograma visible con *From this frame* / *To this frame*,
+a lo sumo 300 apariciones, y posiciones que la fuente tiene), un detector cuya oferta `detect`
+responde en cajas, cómo se le pregunta cuando responde tanto a palabras como a su propia lista de
+clases, y los ajustes de enlace con los límites del kernel. *Propagate a mask* se muestra y se
+retiene: `Prompted temporal mask propagation is not supported`. El progreso de la ejecución, una
+cancelación solicitada, una ejecución cancelada o fallida y un rechazo se explican en texto; no se
+escribe nada hasta un Accept. Lo que propuso se lista con el modelo, la revisión, el runtime, el
+prompt, `greedy_iou_v1` y los parámetros, cada track con su tramo y confianza media; el ojo
+previsualiza uno en la línea de tiempo como una fila discontinua bajo las celdas, separada de todo
+lo almacenado; una ejecución que se detuvo en un fotograma que ya tenía trabajo marca esa celda y
+dice por qué. Rechazar o descartar no envía nada; *Accept selected* guarda primero, luego envía sin
+cambios los tracks elegidos con su origen, todos o ninguno, y vuelve a leer cada fotograma que pueda
+tocar; mientras está en curso, la selección y los rechazos quedan retenidos. Un cambio de tarea, de
+versión fijada del esquema, de revisión del detector o de rango, o un rechazo `PROPOSAL_STALE` /
+`PROPOSAL_MISMATCH`, descarta las propuestas con el motivo; nada se vuelve a pedir por sí solo. Una
+ejecución que sigue trabajando nunca se descarta (su respuesta se juzga cuando la tiene), y otra
+secuencia en pantalla solo oculta la revisión hasta que vuelve la secuencia de la ejecución. La
+ejecución y la revisión viven por encima del fotograma, así que avanzar las conserva.
 
-Propagando de keyframes (Propaga de keyframes) lleva uno objeta de su revisó
-keyframes a través de una gama de la secuencia con un modelo es [secuencia
-session](../annotations.md#propagating-from-keyframes), sobre el [REST
-routes](../surfaces.md#sequence-auto-labeling-over-rest). Las semillas están ofrecidas de las observaciones de la pista
-seguida y el objeto seleccionado en este marco una vez  está salvado; uno en un marco nadie
-juzgó aquí, en el marco de otro trabajo, o aquello no es una caja o una máscara es listó inutilizado con por qué. Las
-semillas están listadas por puesto, así que escogiendo un o seleccionando un objeto nunca mueve una fila.
-La forma abre llenada en. El keyframe es el marco abierto es cuándo él puede sembrar una carrera (el objeto seleccionado es
-primero), más el único uno aquello puede; con varios para escoger de, ninguno es ticked. La dirección —
-Backward, Ambas maneras, inicios — de Delantero en Adelante, o en Backward donde ningún marco sigue el
-keyframe. Las carreras de gama hasta el objeto  próximo listó keyframe, el cual  deja fuera, o según lo que uno
-corre portadas. Estos defaults es la panel es: una petición todavía nombra cada cual uno. Un keyframe ticked o
-unticked, una dirección o una gama ponen a mano nunca es reemplazado, y una gama nadie editó sigue el
-keyframes y la dirección. La gama es un primera y última marco (Cabido al keyframes llena como máximo 300 ocurrencias en el lado
-los nombres de dirección, o De este marco / A este marco), y la panel cuenta los marcos las
-semillas logran — unas parones de paseo antes de otro keyframe o el cuadro propio de una semilla — aquellos el servidor
-skip, y, desde cada keyframe respuestas para él, cuántos propuestas como máximo cuándo un marco entre
-dos keyframes coge uno de cada. El keyframes y el modelo comparte la primera fila de la panel, y la
-dirección, la gama y Propagar su segundo, así que las estancias lanzadoras en lograr en pantalla a escasa. Un objeto seleccionado escogido se queda escogido después de dar un paso a otro
-marco; una pista escogida keyframe aquello es ya no ofreció las estancias listadas y bloquea el lanzador hasta que
- es unchecked. Propaga es withheld, con la primera cosa para fijar, para ningún keyframe, keyframes de dos
-clases, una gama que no aguanta cada keyframe, carreras de la secuencia o abarca más de
- 300 marcos, una gama en qué las semillas logra nada, y uno en qué ningún marco logró toma un
-Propuesta, contando aquellos marcos por qué bloquea cada cual: unreviewed label de modelo, en reseña, aceptado,
-skipped o fuera de este trabajo. Dónde el trabajo cuenta más marcos que la página cargada, un marco que pierde
-de la lista no es juzgada: las estancias lanzadoras abiertas, la gama dice que cuánto el servidor es para comprobar, y
-el default gama parones quietas antes de un keyframe encima uno. Qué es mal está dicho cortésmente bajo la gama apenas un keyframe es
-ticked, la gama estuvo editada o una lancha pulsó. La propagación no escribe el marco encima pantalla, así que  es
-gated en el trabajo, no el marco:  es withheld mientras el trabajo no declara `pre_label` — el
-trabajo  declaration para un unattended el modelo corrido a él, un lote abierto y un trabajo inacabado, como ninguna
-acción declara propagación él — y los jueces de servidor otra vez si cada marco toma una propuesta.
-Propaga salva primero, así que una semilla dibujada o editado en este marco está leído como almacenó. La lista de modelo pone el SAM 2.1
-puntos de asistencia primero; ninguna capacidad de modelo declara una sesión de secuencia, así que otras estancias de modelo ofrecieron
-con una nota y su carrera falla tan `SEQUENCE_SESSION_UNSUPPORTED`, dicho en palabras. El construido-en
-estand-en en revisión `sequence` carreras, así que no lleva ninguna nota. El progreso de la carrera
-es una barra y `done` de `total` marcos; Anular la carrera pide el queue para  pararlo, y una carrera
-anulada mantiene las propuestas de los marcos  contestó para reseña y dice cuántos nunca fue pidió.
-Un corrido aquello propuso nada dice tan y las ofertas sólo Rechazan, con nada para aceptar o rehusar.
-La reseña cuenta `N proposals on M frames` — donde los dos difieren  dice que un marco entre dos
-keyframes coge una propuesta de cada — y sus cuentas de estado son de propuestas.  Lista cada propuesta con su marco, su keyframe, su marcador y el kernel  estado
-(`POST .../sequence-proposals/review`, releído después de cada escribir al trabajo); un rechazo está enviado
-sólo con la reseña, nunca almacenado, y puede ser tomado atrás; la lista asoma un rechazo o su deshacer inmediatamente
-, mientras sólo el kernel está aceptado y stale estand encima lo. Un stale la fila de la propuesta dice cada
-causa los nombres de reseña en `reasons`, cada cual en las palabras de una someten (`STALE_REASON_WORDS` en
-`propagationModel.ts`): un keyframe editado, eliminado o ya no juzgado, otro schema versión, el modelo de la
-conexión, la gama, el cuadro o el progreso del marco, una label confirmó desde entonces, o uno
-Ya propagado al marco; una causa esta build no sabe lee algo la carrera confió
-encima cambiada, y una reseña que nombra ninguno cae atrás a la lectura propia del cliente.
+**Propagación desde fotogramas clave** (*Propagate from keyframes*) lleva un objeto desde sus
+fotogramas clave revisados a través de un rango de la secuencia con la [sesión de secuencia de un
+modelo](../annotations.md#propagating-from-keyframes), por las [rutas
+REST](../surfaces.md#sequence-auto-labeling-over-rest). Las semillas se ofrecen desde las
+observaciones del track seguido y del objeto seleccionado aquí una vez guardado; una en un fotograma
+que nadie juzgó aquí, en el fotograma de otra tarea, o que no sea una caja o una máscara, se lista
+deshabilitada con el motivo. Las semillas se listan por posición, así que elegir una o seleccionar
+un objeto nunca mueve una fila. El formulario se abre ya completado. El fotograma clave es el del
+fotograma abierto cuando puede sembrar una ejecución (primero el del objeto seleccionado); si no, el
+único que puede; si hay varios para elegir, ninguno se marca. La dirección (*Backward*, *Both ways*,
+*Forward*) empieza en *Forward*, o en *Backward* cuando ningún fotograma sigue al fotograma clave.
+El rango llega hasta el siguiente fotograma clave listado del objeto, que deja fuera, o tan lejos
+como cubre una ejecución. Estos valores por defecto son del panel: una solicitud igual nombra cada
+uno. Un fotograma clave marcado o desmarcado, una dirección o un rango definido a mano nunca se
+reemplaza, y un rango que nadie editó sigue a los fotogramas clave y la dirección. El rango es un
+primer y un último fotograma (*Fit to the keyframes* rellena a lo sumo 300 apariciones del lado que
+nombra la dirección, o *From this frame* / *To this frame*), y el panel cuenta los fotogramas que
+alcanzan las semillas (un recorrido se detiene antes de otro fotograma clave o de la imagen propia
+de una semilla), los que el servidor omitirá y, como cada fotograma clave responde por sí mismo,
+cuántas propuestas como máximo cuando un fotograma entre dos fotogramas clave recibe una de cada
+uno. Los fotogramas clave y el modelo comparten la primera fila del panel, y la dirección, el rango
+y *Propagate* la segunda, así que el lanzamiento queda al alcance en una pantalla baja. Un objeto
+seleccionado elegido sigue elegido al pasar a otro fotograma; un fotograma clave de track elegido
+que ya no se ofrece sigue listado y bloquea el lanzamiento hasta desmarcarlo. *Propagate* se
+retiene, indicando lo primero que hay que corregir, cuando no hay fotograma clave, los fotogramas
+clave son de dos clases, el rango no contiene todos los fotogramas clave, se sale de la secuencia o
+abarca más de 300 fotogramas, cuando las semillas no alcanzan nada en el rango, y cuando ningún
+fotograma alcanzado admite una propuesta, contando esos fotogramas según lo que bloquea a cada uno:
+etiquetas de modelo sin revisar, en revisión, aceptado, omitido o fuera de esta tarea. Cuando la
+tarea cuenta más fotogramas que los cargados por la página, un fotograma que falta en la lista no se
+juzga: el lanzamiento sigue disponible, el rango dice cuántos debe comprobar el servidor, y el rango
+por defecto igual se detiene antes de un fotograma clave situado en uno de ellos. Lo que está mal se
+dice con discreción bajo el rango en cuanto se marca un fotograma clave, se edita el rango o se
+pulsa lanzar. La propagación no escribe el fotograma visible, así que depende de la tarea, no del
+fotograma: se retiene mientras la tarea no declare `pre_label` (la declaración de la tarea para una
+ejecución de modelo desatendida en ella, un lote abierto y una tarea sin terminar, pues ninguna
+acción declara la propagación en sí), y el servidor juzga de nuevo si cada fotograma admite una
+propuesta. *Propagate* guarda primero, así que una semilla dibujada o editada aquí se lee tal como
+quedó guardada. La lista de modelos pone primero los checkpoints SAM 2.1; ninguna capacidad de
+modelo declara una sesión de secuencia, así que otro modelo sigue ofreciéndose con una nota y su
+ejecución falla como `SEQUENCE_SESSION_UNSUPPORTED`, explicado en texto. El sustituto incorporado en
+la revisión `sequence` funciona, así que no lleva nota. El progreso de la ejecución es una barra y
+`done` de `total` fotogramas; *Cancel the run* pide a la cola que la detenga, y una ejecución
+cancelada conserva para revisión las propuestas de los fotogramas que respondió y dice cuántos nunca
+se consultaron. Una ejecución que no propuso nada lo dice y solo ofrece *Dismiss*, sin nada que
+aceptar ni rechazar. La revisión cuenta `N proposals on M frames` (cuando ambos difieren dice que un
+fotograma entre dos fotogramas clave recibe una propuesta de cada uno) y sus conteos de estado son
+de propuestas. Lista cada propuesta con su fotograma, su fotograma clave, su puntuación y el estado
+del kernel (`POST .../sequence-proposals/review`, releído tras cada escritura en la tarea); un
+rechazo se envía solo con la revisión, nunca se almacena y se puede revertir; la lista muestra un
+rechazo o su reversión al instante, mientras que solo los estados aceptado y obsoleto del kernel
+prevalecen sobre él. La fila de una propuesta obsoleta dice cada causa que la revisión nombra en
+`reasons`, cada una con palabras de una tabla (`STALE_REASON_WORDS` en `propagationModel.ts`): un
+fotograma clave editado, eliminado o ya no juzgado, otra versión del esquema, el modelo de la
+conexión, el rango, la imagen o el progreso del fotograma, una etiqueta confirmada desde entonces, o
+una ya propagada sobre el fotograma; una causa que esta compilación no conoce se lee *something the
+run relied on changed*, y una revisión que no nombra ninguna recurre a la lectura propia del
+cliente.
 
-Después de una corrección — un keyframe editado, eliminado o añadido, o cualquier cosa más que propuestas de marcas
-stale — la reseña encabeza su lista con N sugerencias marcos — de fuente invalidada … (un solos uno por nombre, marco 2 · fuente 41) y las causas
-distintas. Repropagate Afectó los marcos es el  manera a recompute, y nunca carreras en su propios:
- salva primero, entonces envía el origen y las propuestas de la carrera sin cambios con la carrera  propio keyframes — por
-la label cada cual nombró, el cual el servidor lee tan  es ahora — más cualquier keyframe comprobado en la forma
-que es una observación de la pista propia de la carrera (la pista seguida, cuándo  aguanta uno de la carrera
-keyframes), a `POST .../sequence-proposals/refresh`, el cual escribe nada. Unchecking Un keyframe en
-la forma nunca cae uno de la carrera es, y un keyframe de otro objeto de la misma clase nunca es
-envió; la nota del grupo nombra qué está enviado (De la carrera  keyframe encima marco 2 · fuente 41 y
-keyframe encima marco 5 · fuente 44 añadido de su pista como  son ahora, más cualquier label aceptada de
-él que  editaste desde entonces). El servidor
-añade cada cual tal label editada como keyframe del mismo objeto, así que el refreshed carrera  propio keyframes
-incluirlo.  Es withheld, con la razón, en el mismo trabajo declaration como
-Propaga, mientras una carrera o una aceptación es en progreso, mientras un aceptar está siendo deshecho o rehecho,
-y mientras otro repropagation obras; cuándo un stale la causa es otro schema versión o el modelo de
-la carrera, el cual un repropagation no puede contestar,  es withheld y dice para proponer otra vez. Mientras  obra el grupo dice
-qué lejos lo cogido y las ofertas Anulan repropagation (el queue es anular), el cual toma el foco, y
-Aceptar seleccionado es withheld. Cuándo  tiene éxito sus propuestas reemplazan la lista: la selección, los
-rechazos y el último bulk el rechazo sigue cada cual propuesta llevada a su nuevo id, y un superseded
-o reestrenar la propuesta les deja y el cuadro; el resultado dice que qué marcos de fuente estuvieron reestrenados, cuántos las sugerencias son
-nuevas, mantenidos o reemplazados, y los movimientos de foco a él. Aceptó label y cada marco no afectó
-es untouched. Una carrera anulada, un fallado uno, uno algo confió encima cambiado debajo mientras  corrió
-(`PROPOSAL_STALE`, el cual los informes de carrera para un keyframe, el schema alfiler y el modelo igualmente, así que las
-palabras no adivinan qué), o uno aquello no puede ser leído mantiene la lista asomada y dice tan. Discarding
-La carrera, o lanzamiento otro, olvida un repropagation quieto laborable, y uno cuya respuesta llega
-para un corrido ya no asomado dice tan y reemplaza nada.
+**Tras una corrección** (un fotograma clave editado, eliminado o agregado, o cualquier otra cosa que
+deje propuestas obsoletas), la revisión encabeza su lista con *N suggestions invalidated — source
+frames …* (una sola por nombre, *frame 2 · source 41*) y las distintas causas. *Repropagate affected
+frames* es la única forma de recalcular, y nunca se ejecuta sola: guarda primero, luego envía sin
+cambios el origen y las propuestas de la ejecución con los fotogramas clave de la ejecución (por la
+etiqueta que cada uno nombró, que el servidor lee tal como está ahora), más cualquier fotograma
+clave marcado en el formulario que sea una observación del track de la ejecución (el track seguido,
+cuando contiene uno de los fotogramas clave de la ejecución), a
+`POST .../sequence-proposals/refresh`, que no escribe nada. Desmarcar un fotograma clave en el
+formulario nunca quita uno de los de la ejecución, y un fotograma clave de otro objeto de la misma
+clase nunca se envía; la nota del grupo nombra lo que se envía (*From the run's keyframe on frame 2
+· source 41 and keyframe on frame 5 · source 44 added from its track as they are now, plus any label
+accepted from it that you edited since*). El servidor agrega cada una de esas etiquetas editadas
+como fotograma clave del mismo objeto, así que los fotogramas clave de la ejecución actualizada la
+incluyen. Se retiene, con el motivo, según la misma declaración de la tarea que *Propagate*, con una
+ejecución o aceptación en curso, mientras se deshaga o rehaga una aceptación y mientras trabaje otra
+repropagación; cuando una causa de obsolescencia es otra versión del esquema o el modelo de la
+ejecución, que una repropagación no puede resolver, se retiene y dice que hay que proponer de nuevo.
+Mientras trabaja, el grupo dice hasta dónde llegó y ofrece *Cancel repropagation* (la cancelación de
+la cola), que toma el foco, y *Accept selected* se retiene. Cuando tiene éxito, sus propuestas
+reemplazan la lista: la selección, los rechazos y el último rechazo masivo siguen a cada propuesta
+trasladada hasta su nuevo ID, y una propuesta reemplazada o recalculada sale de ellos y de la
+imagen; el resultado dice qué fotogramas de la fuente se recalcularon, cuántas sugerencias son
+nuevas, conservadas o reemplazadas, y el foco pasa a él. Las etiquetas aceptadas y todos los
+fotogramas que no afectó quedan intactos. Una ejecución cancelada, una fallida, una en la que algo
+de lo que dependía cambió mientras corría (`PROPOSAL_STALE`, que la ejecución reporta igual para un
+fotograma clave, la versión fijada del esquema y el modelo, así que el texto no adivina cuál), o una
+que no se puede leer mantiene la lista mostrada y lo dice. Descartar la ejecución, o lanzar otra,
+olvida una repropagación que siga trabajando, y una cuya respuesta llega para una ejecución que ya
+no se muestra lo dice y no reemplaza nada.
 
-Listas de trabajos de la propagación, bajo la reseña, la secuencia  `annotation.sequence_proposal` y
-`annotation.sequence_refresh` trabajos de fondo (`GET /background-jobs`) — aquellos esta página empezada para
-la fuente, y resolvió unos cuya respuesta nombra este trabajo y la fuente — más nueva primero, cada cual con su
-estado (queued, corriendo con los marcos contestaron, hechos, fallados, anulados) y un Anular para
-uno quieto queued o corriendo; anulando un movimientos el foco a su fila.  Está leído una vez mientras la
-forma es abierta o la página ha empezado un estado en cartelera la fuente, y encuestó sólo mientras un corrido esta página
-empezada para la fuente es queued o corriendo — otra persona es o la carrera de otra secuencia nunca
-lo mantiene encuestando. Cada respuesta está cortada a las carreras de secuencia y sus resultados, los cuales llevan cada
-propuesta, no es mantenido.  Es ausente cuándo  hay ninguno; una lista que no puede ser leído dice tan.
+**Propagation jobs** lista, bajo la revisión, las tareas en segundo plano
+`annotation.sequence_proposal` y `annotation.sequence_refresh` de la secuencia
+(`GET /background-jobs`), las que esta página inició para la fuente y las resueltas cuya respuesta
+nombra esta tarea y esta fuente, de la más nueva a la más antigua, cada una con su estado (*queued*,
+*running* con los fotogramas respondidos, *done*, *failed*, *cancelled*) y un *Cancel* para la que
+siga en cola o en ejecución; cancelar una mueve el foco a su fila. Se lee una vez mientras el
+formulario está abierto o la página ha iniciado una ejecución para la fuente, y solo se sondea
+mientras una ejecución iniciada por esta página para la fuente esté en cola o en ejecución: la
+ejecución de otra persona o de otra secuencia nunca la mantiene sondeando. Cada respuesta se recorta
+a las ejecuciones de secuencia, y sus resultados, que llevan cada propuesta, no se conservan. No
+aparece si no hay ninguna; una lista que no se puede leer lo dice.
 
-Una propuesta está dibujada en su marco mientras  está pesado. Un ticked propuesta pendiente en el marco encima
-pantalla, y la fila señalada en o enfocado, está dibujado sobre el cuadro en el dashed
-esbozo cada forma no almacenada aún así desgastes, en el color de clase sobre una luz llena, el apuntado-en uno
-haloed, así que ninguno está tomado para una label almacenada; nunca almacenado y nunca pulsó.
-Sólo una caja o una máscara está dibujada, y sólo el marco encima la pantalla es. Una propuesta deja el cuadro cuándo
- es unticked, aceptado, rehusado o discarded; la fila bajo el
-puntero está dibujada sobre el enfocado uno, el cual está dibujado otra vez una vez las hojas de puntero; ambos están dejados ir
-cuándo el popover cierra, así que el ticked unos se quedan para ser juzgados con el popover cerrados. El
-enlace de marco de una fila mantiene ambos: el marco  abre dibuja el ticked las propuestas y la fila siguieron allí, el cual toma
-el foco atrás en la lista, así que  está dejado va como cualquier fila enfocada es. Con el
-popover cerrado el dibujo proviene qué era último leído: un salvar relee ningún estado y una carrera no es
-encuestados hasta el popover abre otra vez.
+**Una propuesta se dibuja en su fotograma mientras se evalúa.** Una propuesta pendiente marcada en
+el fotograma visible, y la fila señalada o enfocada, se dibujan sobre la imagen con el contorno
+discontinuo que lleva toda forma aún no almacenada, en el color de la clase sobre un relleno claro,
+la señalada con halo, así ninguna se toma por una etiqueta almacenada; nunca se almacenan ni se
+pueden pulsar. Solo se dibujan cajas o máscaras, y solo las del fotograma visible. Una propuesta
+sale de la imagen cuando se desmarca, acepta, rechaza o descarta; la fila bajo el cursor se dibuja
+sobre la enfocada, que vuelve a dibujarse cuando el cursor se va; ambas se sueltan cuando se cierra
+el popover, así que las marcadas quedan para juzgarse con el popover cerrado. El enlace de fotograma
+de una fila conserva ambas cosas: el fotograma que abre dibuja las propuestas marcadas y la fila
+seguida ahí, que recupera el foco en la lista, así que se suelta como cualquier fila enfocada. Con
+el popover cerrado el dibujo proviene de lo último leído: un guardado no relee ningún estado y una
+ejecución no se sondea hasta que el popover vuelve a abrirse.
 
-El marcador de una propuesta no es una probabilidad. El cable lleva uno `confidence` por propuesta, un marcador
-de modelo crudo en [0, 1] que nada declara calibrado, así que la fila dice Marcador 0.87 junto a metro
-a escaso cuya periodo es la marcadora  — nunca un porcentaje — y su nombre, su tooltip y la fila
-checkbox  la descripción dice marcador de Modelo 0.87 de 1 — un marcador de modelo crudo, no una probabilidad; no es calibrado
-. El timeline la celda dice igual en corto. Abajo para esta carrera (`ChevronsDown`, en
-palabras) marca las propuestas en el barrio más bajo de los marcadores propios de la carrera;  es relativo a aquella carrera
-y es ningún umbral. Un corrido de menos que cuatro propuestas, o uno cuya mentira de marcadores dentro 0.05 de cada
-otro, marca ninguno, y ligó los marcadores están tratados igualmente: un lazo que  overfill el barrio no es
-marcado. Bajo y stale es señales separadas con su icono propio y palabras, así que un stale la propuesta con
-una marcadora baja asoma ambos. El wording las vidas en una colocan (`scoreWords`, `LOW_FOR_RUN_NOTE` en
-`trackTimelineModel.ts`; la regla es `lowForRun` en `propagationModel.ts`).
+**La puntuación de una propuesta no es una probabilidad.** La respuesta HTTP lleva un `confidence`
+por propuesta, una puntuación cruda del modelo en [0, 1] que nada declara calibrada, así que la fila
+dice *Score 0.87* junto a un medidor corto cuya longitud es la puntuación (nunca un porcentaje), y
+su nombre, su tooltip y la descripción de la casilla de la fila dicen *Model score 0.87 of 1 — a raw
+model score, not a probability; it is not calibrated.* La celda de la línea de tiempo dice lo mismo
+en breve. **Low for this run** (`ChevronsDown`, con palabras) marca las propuestas en el cuarto más
+bajo de las puntuaciones de la ejecución; es relativo a esa ejecución y no es un umbral. Una
+ejecución de menos de cuatro propuestas, o una cuyas puntuaciones están a menos de 0.05 entre sí, no
+marca ninguna, y las puntuaciones empatadas se tratan igual: un empate que excedería el cuarto no se
+marca. Bajo y obsoleto son señales distintas con su propio icono y palabras, así que una propuesta
+obsoleta con puntuación baja muestra ambas. La redacción vive en un solo lugar (`scoreWords`,
+`LOW_FOR_RUN_NOTE` en `trackTimelineModel.ts`; la regla es `lowForRun` en `propagationModel.ts`).
 
-Dónde estos provinieron es una revelación en la copa de la reseña — un botón, abierto y cerrado
-con Introducir o Espacial — nombrando el modelo id, su revisión, la remisión de modelo, el runtime (o no
-grabado), el algoritmo, la dirección, la gama de marco y el keyframes. Cada fila mantiene su
-keyframe y si un más cercano keyframe también contestado (su fila) junto al marco, en el checkbox
-descripción también. El cable lleva no amable de marcador, ninguna calibración, ninguna oclusión y ninguna
-asociación-señal de incertidumbre para una propuesta, así que la reseña asoma ninguno de estos; sólo el marcador,
-la fila, el keyframe y el origen de la carrera está asomado.
+**De dónde vienen** es un desplegable al inicio de la revisión (un botón que se abre y cierra con
+Enter o Space) que nombra el ID del modelo, su revisión, la referencia del modelo, el runtime (o
+*not recorded*), el algoritmo, la dirección, el rango de fotogramas y los fotogramas clave. Cada
+fila conserva junto al fotograma su fotograma clave y si un fotograma clave más cercano también
+respondió (su orden de cercanía), también en la descripción de la casilla. La respuesta HTTP no
+lleva para una propuesta tipo de puntuación, calibración, oclusión ni señal de incertidumbre de
+asociación, así que la revisión no muestra ninguno; solo se muestran la puntuación, el orden de
+cercanía, el fotograma clave y el origen de la ejecución.
 
-Revisando al por mayor escoge propuestas un a la vez por su checkboxes, o muchos inmediatamente:
-Todo pendiente toma cada propuesta pendiente, uno por cuadro — el más cercano keyframe es donde un cuadro
-tiene dos; Invert selección (su tooltip: él intercambios qué propuestas pendientes están seleccionadas y rehusa
-nada; withheld con la razón dicha bajo la fila cuándo nada es pendiente) obra cuadro por cuadro — un cuadro que aguanta una propuesta pendiente seleccionada queda
-con ninguno, y cada otro cuadro toma su más cercano-keyframe propuesta pendiente — así que nunca escoge
-dos encima un cuadro; Claro empties la selección; marcos de Fuente de … a … con Añadir estos marcos añade
-que las propuestas pendientes de la gama, y la gama empties una vez unas tierras de aceptación; y, cuándo una carrera tiene más de uno keyframe, Añade de keyframe añade
-las propuestas pendientes un keyframe contestados, cada botón que les cuenta. Añadiendo mantiene una propuesta por
-cuadro: un cuadro ya aguantando una propuesta pendiente seleccionada lo mantiene, mientras una propuesta seleccionada
-aquello desde entonces ha ido stale o sido aceptado aguanta ningún cuadro. Sólo una propuesta pendiente  checkbox puede ser
-ticked; una propuesta seleccionada cuyo estado la reseña más tarde lee tan aceptada o stale estancias en la
-selección, unticked, así que el preestreno puede decir que qué acaecía de él, y nunca es envió. Uno corrido lleva un
-objeto, así que seleccionando por el objeto está seleccionando la carrera entera; la reseña no ofrece ninguna agrupación a través de carreras.
+**La revisión masiva** elige propuestas de a una con sus casillas, o varias a la vez: *All pending*
+toma cada propuesta pendiente, una por imagen (la del fotograma clave más cercano cuando una imagen
+tiene dos); *Invert selection* (su tooltip: intercambia cuáles propuestas pendientes están
+seleccionadas y no rechaza nada; se retiene, con el motivo bajo la fila, cuando no hay nada
+pendiente) funciona imagen por imagen (una imagen con una propuesta pendiente seleccionada queda sin
+ninguna, y cada otra imagen toma su propuesta pendiente del fotograma clave más cercano), así que
+nunca elige dos en una imagen; *Clear* vacía la selección; *Source frames from … to …* con *Add
+these frames* agrega las propuestas pendientes de ese rango, y el rango se vacía cuando se completa
+una aceptación; y, cuando una ejecución tiene más de un fotograma clave, *Add from keyframe* agrega
+las propuestas pendientes que respondió un fotograma clave, y cada botón las cuenta. Agregar
+conserva una propuesta por imagen: una imagen que ya tiene una propuesta pendiente seleccionada la
+conserva, mientras que una propuesta seleccionada que desde entonces quedó obsoleta o fue aceptada
+no ocupa ninguna imagen. Solo se puede marcar la casilla de una propuesta pendiente; una propuesta
+seleccionada cuyo estado la revisión luego lee como aceptada u obsoleta permanece en la selección,
+desmarcada, para que la vista previa diga qué fue de ella, y nunca se envía. Una ejecución lleva un
+objeto, así que seleccionar por objeto es seleccionar la ejecución completa; la revisión no ofrece
+agrupación entre ejecuciones.
 
-Si  aceptas preestrenos la aceptación; su primera línea, resumen a escaso — qué  almacena, en qué
-marcos, todo o ninguno — es la parte única anunciada como  cambia. Qué cada restos de línea encima: los estados — qué está enviado, qué es ya aceptado y no
-enviado otra vez, qué lee stale y no es enviado — es la respuesta de reseña del servidor; hasta aquella respuesta está
-leída para la petición actual (una respuesta más temprana asomada mientras el próximo está pedido no cuenta), el
-preestreno dice los estados no son leer todavía y el servidor juzga cada propuesta otra vez. Cuál del
-enviado enmarca ya label de control proviene el listado de ventaja del trabajo (su cuenta de label), y cada
-propuesta está añadida junto a ellos; nada almacenó está cambiado. Dos propuestas encima un cuadro está computado por
-el cliente del-por-el cuadro gobierna el servidor lo — aplica les rechazaría tan
-`PROPOSAL_MISMATCH` — así que Acepta seleccionado es withheld con aquella razón más que enviado, y el
-preestreno entonces lee Acepta es withheld: y la razón, con un icono de aviso, y dice nada de
-qué almacenando haría. Sólo una fila pendiente lleva un rehusar botón; un aceptado o stale la fila tiene ninguno.
-Rehusa seleccionado rehusa cada propuesta pendiente seleccionada inmediatamente y Deshacer rehusar toma exactamente
-que rechazo atrás, haciendo aquellas propuestas pendientes y seleccionándoles otra vez uno por cuadro. Ambos
-están dichos encima pantalla y anunciados en mensaje educado a escaso que dice la verdad de él — cuántos estuvieron seleccionados otra vez,
-y cuántos quedaron pendientes porque su cuadro ya tuvo una propuesta escogida — y la acción
-próxima aclara que mensaje y el resultado de la última aceptación. Deshace rehusa está asomado sólo mientras
- hay un rechazo para deshacer; pulsando  mueve foco para Rehusar seleccionado. Estancias claras en sitio,
-withheld con una razón, cuándo nada está seleccionado. Un withheld el control aquí — Acepta seleccionado incluido — está dibujado
-dimmed, con el cursornodejado y ningún cercar tierra o prensa, todavía se queda focusable con su razón
-como su tooltip. Acepta seleccionado, Rehusa seleccionado y Discard todos sientan en una barra que estancias en el fondo del
-   popover mientras los rollos de lista. Un rechazo — una fila es o la
-selección es — es el reviewer es:  se mantiene a base de esta pantalla, viaja sólo con la petición de reseña
-(`rejected`), nunca es almacenado, y está olvidado cuándo la carrera es discarded u otro está lanzado.
+*If you accept* previsualiza la aceptación; su primera línea, un resumen corto (qué almacena, en qué
+fotogramas, todo o nada), es la única parte que se anuncia al cambiar. En qué se basa cada línea:
+los estados (qué se envía, qué ya está aceptado y no se envía de nuevo, qué se lee como obsoleto y
+no se envía) son la respuesta de revisión del servidor; hasta que esa respuesta se lea para la
+solicitud actual (una respuesta anterior mostrada mientras se pide la siguiente no cuenta), la vista
+previa dice que los estados aún no se leyeron y el servidor juzga de nuevo cada propuesta. Cuáles de
+los fotogramas enviados ya tienen etiquetas sale del listado de activos de la tarea (su conteo de
+etiquetas), y cada propuesta se agrega junto a ellas; no se cambia nada almacenado. Dos propuestas
+en una imagen es algo que el cliente calcula a partir de la regla de una por imagen que impone el
+servidor (que las rechazaría como `PROPOSAL_MISMATCH`), así que *Accept selected* se retiene con ese
+motivo en vez de enviarse, y la vista previa entonces dice *Accept is withheld:* y el motivo, con un
+icono de advertencia, y no dice nada de lo que haría almacenar. Solo una fila pendiente tiene botón
+de rechazo; una fila aceptada u obsoleta no tiene ninguno. *Reject selected* rechaza de una vez
+todas las propuestas pendientes seleccionadas y *Undo reject* revierte exactamente ese rechazo,
+volviendo a dejar esas propuestas pendientes y seleccionándolas de nuevo una por imagen. Ambos se
+muestran en pantalla y se anuncian en un mensaje cortés y breve que dice la verdad: cuántas se
+seleccionaron de nuevo y cuántas quedaron pendientes porque su imagen ya tenía una propuesta
+elegida; la siguiente acción borra ese mensaje y el resultado de la última aceptación. *Undo reject*
+se muestra solo mientras haya un rechazo que deshacer; pulsarlo mueve el foco a *Reject selected*.
+*Clear* sigue en su lugar, retenido con un motivo, sin selección. Un control retenido aquí (*Accept
+selected* incluido) se dibuja atenuado, con el cursor de no permitido y sin fondo al pasar el cursor
+ni efecto de pulsación, pero sigue siendo enfocable con su motivo como tooltip. *Accept selected*,
+*Reject selected* y *Discard all* están en una barra que permanece al pie del popover mientras la
+lista se desplaza. Un rechazo (el de una fila o el de la selección) es del revisor: vive en esta
+pantalla, viaja solo con la solicitud de revisión (`rejected`), nunca se almacena y se olvida cuando
+la ejecución se descarta o se lanza otra.
 
-Acepta seleccionado salva primero, entonces envía sólo las propuestas pendientes seleccionadas, sin cambios con su
-origen (`POST .../sequence-proposals/accept`); el servidor les almacena todo o ninguno. Una aceptación
-parcial deja cada propuesta no envió tan  era: unselected las propuestas se quedan pendientes y
-unselected, y estancia de rechazos rehusó. De la prensa hasta la petición resuelve, o hasta la
-página es salva está rechazado, Acepta seleccionado es withheld como Aceptando…, y Propagar, Rehusa
-seleccionado, Discard todo y el checkboxes está aguantado también, así que una segunda prensa no es posible. Cuándo el
-salvar llegadas, la aceptación está enviada sólo si la misma carrera es todavía asomada y cada propuesta escogida
-es todavía seleccionada y no rehusado; otherwise nada está enviado y la panel dice tan. La aceptación es
-idempotente en el servidor: una propuesta ya almacenada está contado, no escrito otra vez, y la respuesta dice
-tan — Nada nuevo estuvo almacenado — todo N era ya aceptado — mientras una selección que es todo aceptó
-withholds Acepta tan nada para hacer. Una aceptación rechazada almacena nada y dice por qué en palabras
-(`PROPOSAL_STALE`: un keyframe, el schema o el modelo cambió; `STALE_WRITE`: un marco cambiado mientras
-almacenando); la selección está mantenida, la reseña relee, y el preestreno entonces nombra el seleccionado enmarca
-aquello fue stale, así que aceptando otra vez envía el resto. El keyframes y cada otra label almacenada nunca
-es cambió.
+*Accept selected* guarda primero y luego envía solo las propuestas pendientes seleccionadas, sin
+cambios y con su origen (`POST .../sequence-proposals/accept`); el servidor las almacena todas o
+ninguna. Una aceptación parcial deja como estaba cada propuesta que no envió: las no seleccionadas
+siguen pendientes y sin seleccionar, y los rechazos siguen rechazados. Desde la pulsación hasta que
+la solicitud se resuelve, o hasta que se rechaza el guardado de la página, *Accept selected* se
+retiene como *Accepting…*, y *Propagate*, *Reject selected*, *Discard all* y las casillas también
+quedan retenidos, así que no cabe una segunda pulsación. Cuando termina el guardado, la aceptación
+se envía solo si la misma ejecución sigue mostrada y cada propuesta elegida sigue seleccionada y sin
+rechazar; si no, no se envía nada y el panel lo dice. La aceptación es idempotente en el servidor:
+una propuesta ya almacenada se cuenta, no se escribe de nuevo, y la respuesta lo dice (*Nothing new
+was stored — all N were already accepted*), mientras que una selección toda aceptada retiene
+*Accept* por no haber nada que hacer. Una aceptación rechazada no almacena nada y explica por qué
+(`PROPOSAL_STALE`: cambió un fotograma clave, el esquema o el modelo; `STALE_WRITE`: un fotograma
+cambió mientras se almacenaba); la selección se conserva, la revisión vuelve a leer y la vista
+previa entonces nombra los fotogramas seleccionados que quedaron obsoletos, así que aceptar de nuevo
+envía el resto. Los fotogramas clave y las demás etiquetas almacenadas nunca cambian.
 
-Una aceptación es un paso de editor . Deshace acepta, junto al resultado de la aceptación, saca
-exactamente las label que la aceptación almacenada (nombrado en su descripción: Saca las 3 label encima
-la fuente enmarca 42–44 el último aceptar almacenado):  salva primero, lee cada espalda de label (como máximo cuatro marcos a la vez
- ), y les elimina en uno pide a través de la página  propio elimina ruta (`DELETE
-/jobs/{id}/annotations`) sólo cuándo cada uno es todavía como almacenó. Uno editado o sacado desde residuos
-la totalidad deshace, nombrando el marco (La label encima marco 3 · fuente 42 estuvo editado desde el aceptar),
-con nada sacó, así que una corrección nunca es eliminó. De la prensa
-hasta el deshacer o rehacer tierras el marco encima la pantalla — y cualquier marco dieron un paso a entretanto — toma ningún
-edita: la tela, las herramientas, las acciones de pista y el marco  propio deshace está leído-único, y una pancarta
-dice por qué (Deshaciendo el aceptar — este marco toma ningún edita hasta que  está hecho.), así que nada puede ser
-escrito entre el leído-posterior y el eliminar. Un marco dejó antes del eliminar está enviado rechaza el
-deshacer con nada sacó; una vez el eliminar está enviado  completa. Una negativa del servidor — un
-lote ya no abierto, un trabajo acabado — está dicho en palabras. Las label dejan el marco encima pantalla una vez
-el eliminar tierras, cualquiera otro unsaved la obra mantuvo. El control y el eliminar es dos peticiones, así que un editar
-hecho a través de otro cliente entre ellos no es vistos. Rehace acepta envía las mismas propuestas a través de la misma aceptación
-atómica, los cuales les pueden rechazar tan stale y dice tan. Un rehacer es las propuestas dejan la selección, así que ninguno se queda dibujado sobre su label almacenada. Cada cual es withheld mientras el trabajo no declara
- `pre_label` y mientras el otro es en vuelo; los movimientos de foco al counterpart una prensa
-trae en. `mod+z` Y `mod+shift+z` — y la tira de herramienta es deshacer y rehacer, el cual entonces lee Deshacer
-aceptar — … — lograrlo sólo mientras  es el último paso  tomado: el primero editar del documento de un marco
-después de que él (una orden, o el marco  propio deshacer o rehacer) entrega los tonos atrás a la historia del marco y
-olvida una aceptación deshecha, mientras el aceptado etiqueta llegar en el marco encima la pantalla no cuenta
-como un editar. Acciones fuera de los documentos del marco — observando, partiendo o eliminando una pista,
-poniendo el progreso del marco — no cuenta tampoco:  dejan la aceptación el último paso, y un
-Deshacer después de que uno todavía lee cada label aceptada atrás, así que uno tal acción que cambiado o sacó una
-label lo rechaza. Mientras un deshacer o rehacer es fuera de ambas estancia de tonos con él y  nada más, la tira
-de herramienta dice tan, y Aceptar seleccionó esperas. Cada paso pertenece al trabajo y secuencia su carrera estuvo
-hecha encima: los tonos, la tira de herramienta y los botones loofrecen sólo en un marco de aquella secuencia, y
-nunca citar los marcos de otra secuencia. La respuesta de tonos en los avisos del editor, el cual un paso a
-otro marco aclara tan  aclara cada aviso de editor; la respuesta de botones en la reseña, Rehace
-acepta asomar su clave como Deshace acepta hace.
+**Una aceptación es un paso del editor.** *Undo accept*, junto al resultado de la aceptación,
+elimina exactamente las etiquetas que esa aceptación almacenó (nombradas en su descripción: *Removes
+the 3 labels on source frames 42–44 the last accept stored*): guarda primero, vuelve a leer cada
+etiqueta (a lo sumo cuatro fotogramas a la vez) y las elimina en una solicitud por la ruta de
+eliminación de la página (`DELETE /jobs/{id}/annotations`) solo cuando cada una sigue como se
+almacenó. Una editada o eliminada desde entonces rechaza todo el deshacer, nombrando el fotograma
+(*The label on frame 3 · source 42 was edited since the accept*), sin eliminar nada, así que una
+corrección nunca se borra. Desde la pulsación hasta que el deshacer o rehacer termina, el fotograma
+visible (y cualquier fotograma al que se pase mientras tanto) no admite ediciones: el canvas, las
+herramientas, las acciones de track y el deshacer propio del fotograma son de solo lectura, y un
+banner dice por qué (*Undoing the accept — this frame takes no edits until it is done.*), así que no
+se puede escribir nada entre la relectura y la eliminación. Un fotograma que se abandona antes de
+que se envíe la eliminación rechaza el deshacer sin quitar nada; una vez enviada la eliminación, se
+completa. Un rechazo del servidor (un lote que ya no está abierto, una tarea terminada) se explica
+en texto. Las etiquetas salen del fotograma visible cuando se completa la eliminación, y se conserva
+cualquier otro trabajo sin guardar. La comprobación y la eliminación son dos solicitudes, así que
+una edición hecha por otro cliente entre ellas no se ve. *Redo accept* envía las mismas propuestas
+por la misma aceptación atómica, que puede rechazarlas como obsoletas y lo dice. Las propuestas de
+un rehacer salen de la selección, así que ninguna queda dibujada sobre su etiqueta almacenada. Cada
+uno se retiene mientras la tarea no declare `pre_label` y mientras el otro está en curso; el foco
+pasa a la contraparte que la pulsación trae. `mod+z` y `mod+shift+z` (y el deshacer y rehacer de la
+tira de herramientas, que entonces dicen *Undo accept — …*) lo alcanzan solo mientras sea el último
+paso dado: la primera edición posterior del documento de un fotograma (un comando, o el deshacer o
+rehacer del fotograma) devuelve las teclas al historial del fotograma y olvida una aceptación
+deshecha, mientras que las etiquetas aceptadas que llegan al fotograma en pantalla no cuentan como
+edición. Las acciones fuera de los documentos del fotograma (observar, dividir o eliminar un track,
+fijar el progreso del fotograma) tampoco cuentan: dejan la aceptación como el último paso, y un
+deshacer posterior a una sigue releyendo cada etiqueta aceptada, así que una acción así que haya
+cambiado o quitado una etiqueta lo rechaza. Mientras un deshacer o rehacer está en curso, ambas
+teclas permanecen con él y no hacen nada más, la tira de herramientas lo dice y *Accept selected*
+espera. Cada paso pertenece a la tarea y la secuencia en que se hizo su ejecución: las teclas, la
+tira de herramientas y los botones lo ofrecen solo en un fotograma de esa secuencia, y nunca citan
+los de otra. Las teclas responden en los avisos del editor, que un paso a otro fotograma borra como
+borra todo aviso del editor; los botones responden en la revisión, y *Redo accept* muestra su tecla
+como lo hace *Undo accept*.
 
-La fila de un objeto observado lleva una placa de pista (`Route`), después del modelo marca — un escáner
-cuboid fila también, antes de su eliminar: su nombre y
-la puesto encima cercan (`On track car 7 at frame 3 · source 12`), y una prensa abre las pistas en aquella pista. La placa es keyed
-por la anotación el kernel almacenado, así que un pasted la copia es en ninguno mentas — de paté de la pista un frescos id,
-el cual ninguno nombres de observación — y la copia y el paté son otherwise untouched por seguir. El
-reassignment la carta ofrece un objeto observado sólo la clase de su pista: de la fila y de la
-tela  lista cada otra clase inutilizada con la pista nombrada (`on track car 7`), y su
-hotkeys  nada. Las pistas leídas de cada fuente el marco sienta en es la palabra encima ellos,
-así que un objeto un Sacar de seguir aquí acaba de liberar es libre inmediatamente, whichever la pista de la fuente
- era. El marco  propio declaration — `observed` en la ventaja de lote, nombrando cada anotación una pista
-observa de cualquier fuente — cubre qué  pueden no: cualquier pista mientras su fuente está leída es
-pendiente o ha fallado (nombrado `on a track of “car”`, como la página no puede nombrar él).
-Deshace y rehacer mantener la cerradura también: un paso que movería un objeto cerrado de la clase  aguanta
-a cualquiera pero su pista es está rechazado, y el control lee inutilizado con la razón (`Undo would move
-an object off its track's class`). La historia es una línea , así que un paso rechazado también aguanta atrás cada
-paso detrás lo hasta que los cambios de pista del objeto. El kernel residuos quietos tal cambio en salvar
-(`TRACK_CLASS_MISMATCH`), como prosa en el salvar aviso, para un declaration aquello ha ido stale.
-Cambiando la clase de una pista entera es una operación de pista. Eliminando un objeto observado elimina su
-observación, y la región relee.
+**La fila de un objeto observado lleva una insignia de track** (`Route`), tras la marca del modelo
+(también la fila de cuboide de un escaneo, antes de su botón de eliminar): su nombre y posición al
+pasar el cursor (`On track car 7 at frame 3 · source 12`), y una pulsación abre los tracks en ese
+track. La insignia usa como clave la anotación que almacenó el kernel, así que **una copia pegada no
+está en ningún track** (pegar genera un ID nuevo, que ninguna observación nombra) y, por lo demás,
+el seguimiento no afecta copiar y pegar. **El menú de reasignación ofrece a un objeto observado solo
+la clase de su track**: desde la fila y desde el canvas lista las demás clases deshabilitadas con el
+track nombrado (`on track car 7`), y sus atajos no hacen nada. Las lecturas de tracks de cada fuente
+a la que pertenece el fotograma son la autoridad sobre sí mismas, así que un objeto que un Remove
+from track aquí acaba de liberar queda libre al instante, sea de la fuente que sea el track. La
+declaración del fotograma (`observed` en el activo del lote, que nombra cada anotación que un track
+observa desde **cualquier** fuente) cubre lo que ellas no pueden: cualquier track mientras la
+lectura de su fuente está pendiente o ha fallado (nombrado `on a track of “car”`, pues la página no
+puede nombrarlo). **Deshacer y rehacer también mantienen el bloqueo**: un paso que movería un objeto
+bloqueado de la clase que tiene a cualquier otra que no sea la de su track se rechaza, y el control
+se lee deshabilitado con el motivo (`Undo would move an object off its track's class`). El historial
+es una sola línea, así que un paso rechazado también retiene todos los pasos detrás de él hasta que
+cambie el track del objeto. El kernel igual rechaza ese cambio al guardar (`TRACK_CLASS_MISMATCH`),
+como texto en el aviso de guardado, para una declaración que quedó desactualizada. Cambiar la clase
+de un track entero es una operación de track. Eliminar un objeto observado elimina su observación, y
+la región vuelve a leer.
 
-La ruptura entre las regiones es un hairline, no un mango — un draggable splitter añadiría
- por-estado de usuario a una superficie cuyo valor entero está siendo igual en cada marco. Las dos
-regiones' seleccionó los tratamientos son intencionadamente diferentes — una fila de clase es una regla de acento izquierda
-más un tint, una fila de objeto es un borde lleno  — porque  son selecciones  de clases
-diferentes de la cosa y una persona lee ambos inmediatamente. El número de objeto es orden de sorteo  y
-filtrando  no renumber lo —  es el objeto   identidad en la tela, y una panel
-que renumbered como alguien escribió discreparía con el cuadro sobre qué forma es "3".
+La separación entre las regiones es una **línea fina, no un tirador**: un divisor arrastrable
+agregaría estado por usuario a una interfaz cuyo valor entero es ser igual en cada fotograma. Los
+tratamientos de selección de las dos regiones son deliberadamente distintos (una fila de clase es
+una regla de acento a la izquierda más un tinte, una fila de objeto es un borde completo), porque
+son selecciones de cosas de distinto tipo y una persona lee ambas a la vez. **El número de objeto es
+el orden de dibujo y filtrar no lo renumera**: es la identidad del objeto en el canvas, y un panel
+que renumerara mientras alguien escribe discreparía de la imagen sobre qué forma es la "3".
 
-El nombre de clase de la fila es el reassignment control — el nombre y un galón pequeño, nunca un
-icono junto a él, porque lo que los cambios de carta es lo que  el nombre dice. Pulsando  abre la
-carta sin seleccionar la fila. La carta lista cada clase el schema declara, con
-los cuya geometría no empareja esta anotación discapacitada y llevando la razón
-(`needs a polygon`), y, para un objeto una pista observa, cada clase pero la pista es
-(`on track car 7`). Listado-y-rechazado más que filtró fuera: la lista a escasa sin
-explicación lee como schema perdiendo sus clases, y la regla — el kernel geometría
-de jueces por clase — es invisible exactamente cuándo alguien está cazando para la clase que no
-es allí. Aplicado encima selección, no detrás de un Aplicar, tan  hay no por-keystroke estado para
-mantener fuera del deshacer historia. Cada elemento que puede ser elegido asoma su clase hotkey, y
-pulsando que dígito mientras la carta es abierta reasigna; un elemento discapacitado pasa la misma hueco
-en la razón en cambio, porque un chip clave en una fila que residuos el tono es una mentira .
+El **nombre de la clase** en la fila es el control de reasignación (el nombre y un pequeño chevrón,
+nunca un icono al lado, porque lo que el menú cambia es lo que dice el nombre). Pulsarlo abre el
+menú sin seleccionar la fila. El menú lista cada clase que declara el esquema, con las que tienen
+una geometría que no coincide con esta anotación deshabilitadas y **con el motivo**
+(`needs a polygon`) y, para un objeto que un track observa, todas las clases menos la del track
+(`on track car 7`). Se listan y rechazan en vez de filtrarse: una lista corta sin explicación se lee
+como un esquema al que le faltan clases, y la regla (el kernel juzga la geometría por clase) es
+invisible justo cuando alguien busca la clase que no está. Se aplica al seleccionar, no tras un
+Apply, así que no hay estado por pulsación que mantener fuera del historial de deshacer. Cada
+elemento que *sí* se puede elegir muestra el atajo de su clase, y pulsar ese dígito con el menú
+abierto reasigna; un elemento deshabilitado usa ese mismo espacio para el motivo, porque un chip de
+tecla en una fila que rechaza la tecla es una mentira.
 
-Un reassignment también reconcilia los atributos del objeto, en ambas anclas, en el mismo deshacer
-paso (`reassignedAnnotation` en el annotator núcleo, luego al sembrando un objeto dibujado coge):
-un valor para un atributo la clase nueva también declara está mantenido cuándo todavía cabe — su clase,
-y para un seleccionar uno de las opciones nuevas — cada otro atributo declarado toma la clase
-nueva  default, y tonos la clase nueva no declara está caído, porque el kernel
-les rechaza encima salvar (`UnknownAttribute`).
+Una reasignación también concilia los atributos del objeto, en ambos anclajes, en el mismo paso de
+deshacer (`reassignedAnnotation` en el core del editor, junto a la inicialización que recibe un
+objeto dibujado): el valor de un atributo que la nueva clase también declara se conserva cuando aún
+encaja (su tipo y, para un select, una de las nuevas opciones), todo otro atributo declarado toma el
+valor por defecto de la nueva clase, y las claves que la nueva clase no declara se descartan, porque
+el kernel las rechaza al guardar (`UnknownAttribute`).
 
-La barra de objeto: las acciones de la forma seleccionada, en la forma. Con exactamente una forma
-seleccionó un pequeño toolbar (`role="toolbar"`, `CanvasObjectBar`) monta encima lo, centrado y aclarar
-del chip que flota sobre su esquina (34px por encima de la forma: el dirigente, el chip y 6px de
-aire; más alto cuándo su chip tuvo que subir) — y aclarar de cada otro chip dibujado y dirigente
-(`placeObjectBar`, de la capa de etiqueta  propio placement): dónde un chip es en la manera encima,
- va bajo la forma, entonces a su derecho, entonces a su izquierdo, y sólo con en ninguna parte gratis
- toma la algo que cubre el fewest nombres.  Está mantenido dentro de la fase en cada lado y nunca
-remonta a la fila una detección  queue controles de barra. Botones de icono sólo, 28px en un 32px barra,
-cada nombrado y con un tooltip nombrando su tono: Clase (la clase swatch y un galón, abriendo
-la clase picker  filas otra vez — `reassignChoices`, así que la lista de clase, el discapacitado-con-razonar
-rendering, el hotkeys y el aplicar es uno deletreando a través de las tres anclas), Atributos
-(la misma forma la fila es edita el botón abre, junto a la panel; ausente para una clase que declara
-ninguno), entonces Espectáculo/de Escondrijo (el ojo de la fila) y Eliminar (`Delete`, la fila es ✕). Cada tierras
-a través de la ruta su otra puerta toma. En un leído-Clase de marco único y Eliminar es ausente,
-no inutilizado, y una cerradura dice tan; Atributos (leídos-únicos allí) y estancia de Escondrijo. La barra es ausente
-cuándo nada o más de una cosa está seleccionada, para una etiqueta de clasificación (dibujado en ninguna parte),
-y mientras un gesto es en vuelo.  Revienta en una vez por forma seleccionada (140ms, 0.97 → 1 y un
-apagarse del lado  cuelga encima; un apagarse sólo moción reducida debajo) y nunca replays en una cacerola,
-un zum o un movimiento; una balanza de prensa su botón a 0.96. Ninguno de sus botones toma el foco en
-prensas, así que la tela mantiene el teclado.  Lleva la fase chrome  elevación (`vs-float`)
-— la sombra única sobre el cuadro; nada dibujado encima  tiene uno.
+**La barra de objeto: las acciones de la forma seleccionada, sobre la forma.** Con exactamente una
+forma seleccionada, una pequeña barra de herramientas (`role="toolbar"`, `CanvasObjectBar`) va
+encima de ella, centrada y libre del chip que flota sobre su esquina (34px sobre la forma: la guía,
+el chip y 6px de aire; más arriba cuando su chip tuvo que subir), y libre de **todo otro chip y guía
+dibujados** (`placeObjectBar`, a partir de la colocación de la capa de tags): cuando un chip estorba
+arriba, va bajo la forma, luego a su derecha, luego a su izquierda, y solo sin ningún lugar libre
+toma el lugar que cubre menos nombres. Se mantiene dentro del escenario por todos los lados y nunca
+sube a la fila que ocupa la barra de cola de una detección. Solo botones de icono, de 28px en una
+barra de 32px, cada uno con nombre y con un tooltip que nombra su tecla: **Class** (la muestra de la
+clase y un chevrón, que abre de nuevo las filas del selector de clases, `reassignChoices`, así que
+la lista de clases, la representación deshabilitada con motivo, los atajos y la aplicación tienen
+una sola formulación en los tres anclajes), **Attributes** (el mismo formulario que abre el botón de
+edición de la fila, junto al panel; ausente para una clase que no declara ninguno), luego
+**Hide/Show** (el ojo de la fila) y **Delete** (`Delete`, la ✕ de la fila). Cada uno pasa por la
+ruta que toma su otro acceso. En un fotograma de solo lectura, Class y Delete están **ausentes**, no
+deshabilitados, y un candado lo dice; Attributes (ahí de solo lectura) y Hide permanecen. La barra
+no aparece sin selección o con más de una cosa, para un tag de clasificación (no se dibuja en ningún
+lado) y mientras hay un gesto en curso. Aparece con un salto una vez por forma seleccionada (140ms,
+de 0.97 a 1 y un desvanecimiento desde el lado del que cuelga; solo desvanecimiento con movimiento
+reducido) y nunca se repite al desplazar, hacer zoom o mover; una pulsación reduce su botón a 0.96.
+Ninguno de sus botones toma el foco al pulsarse, así que el canvas conserva el teclado. Lleva la
+elevación del chrome del escenario (`vs-float`), la única sombra sobre la imagen; nada dibujado en
+ella tiene una.
 
-Un derecho-el clic en una forma lo selecciona y abre su carta en el puntero
-([`DESIGN.md`](../../../DESIGN.md#context-menus)): Clase ▸ (la clase picker  filas otra vez,
-los dígitos incluidos), Copia (`⌘C`, el annotator  portapapeles), Escondrijo (el ojo de la fila de panel) y
-Eliminar. Nada encima  es nuevo — cada tierras de entrada a través de la ruta sus otros usos de puerta, así que
-deshace lo toma atrás. En un leído-Clase de marco único y Eliminar es ausente y Copia y estancia de Escondrijo,
-desde entonces tampoco escribe. no hay ningún Espectáculo: una forma escondida es fuera de la prueba de golpe, así que no puede ser derecho
--clicked, y el ojo de la panel lo trae atrás. Un derecho-el clic en el cuadro vacío abre
-nada; las estancias de carta del navegador suprimieron allí, porque una prensa secundaria es una cacerola
-([`annotations.md`](../annotations.md)). La carta cierra atrás a la fase, así que los tonos mantienen
-obrar.
+**Un clic derecho en una forma** la selecciona y abre su menú en el puntero
+([`DESIGN.md`](../../../DESIGN.md#context-menus)): **Class ▸** (de nuevo las filas del selector de
+clases, dígitos incluidos), **Copy** (`⌘C`, el portapapeles del editor), **Hide** (el ojo de la fila
+del panel) y **Delete**. Nada en él es nuevo: cada entrada pasa por la ruta que usa su otro acceso,
+así que deshacer la revierte. En un fotograma de solo lectura, Class y Delete están ausentes y Copy
+y Hide permanecen, pues ninguno escribe. No hay Show: una forma oculta queda fuera de la prueba de
+impacto, así que no se puede hacer clic derecho en ella, y el ojo del panel la trae de vuelta. Un
+clic derecho en la imagen vacía no abre nada; el menú del navegador sigue suprimido ahí, porque una
+pulsación secundaria es un desplazamiento ([`annotations.md`](../annotations.md)). El menú se cierra
+devolviendo el foco al escenario, así que las teclas siguen funcionando.
 
-### Revisando propuestas de modelo
+### Revisar propuestas de modelos
 
-Propuestas de modelo sienta por encima de las clases. Propone… lo abre; las conexiones son fetched sólo entonces
-. El modelo selecciona lista los modelos utilizables que la respuesta cuándo pedida con el clavado schema (un
-texto, clase-lista o unprompted cuestión, produciendo una forma algunos controles de clase clavados). Un modelo que
-contestaría pero no puede correr ahora (no poner arriba, los pesos que pierden, un runtime negativa) es listó
-inutilizado con su razón; un modelo que nunca respuestas sin un clic, como el punto
-suggester, no es listado. Ningún silencioso fallback: un rechazado pide está asomado tan la prosa y nada
-más está probado. Una Tarea selecciona parece cuándo las respuestas de modelo más de una tarea el schema
-controles; Esbozo cada cual encuentra con nombres una caja opcional-polígono apuntado segmenter cuándo el modelo
-detecta cajas de palabras (un composite tubería); Encontrar las juntas de cada persona con nombres un
-modelo de pose opcional (`pose` de `box_suggest`, como RTMPose) cuándo el schema controles keypoints y
-el modelo encuentra cajas de un schema, y el pedir entonces envía el detector junto al modelo de pose y
-pide cada keypoints clase para keypoints. El dos segundos pasos excluyen cada cual otro, un modelo nunca es
-paired con él, y conjunto único-arriba de los modelos están listados; un detector parece para un keypoints-único
-schema sólo mientras tal modelo de pose está puesto arriba, y con un modelo de pose pero ningún detector la panel
-dice que uno está necesitado. Las carreras de par en el servidor. Confianza mínima (0 a 1) es vacío para el
-modelo  default. Cada clase está pedida sólo para las formas  aguanta y el modelo escribe.
+**Model proposals** está encima de las clases. Lo abre **Propose…**; las conexiones se consultan
+solo entonces. El selector de modelo lista los modelos utilizables que responden al consultarlos con
+el esquema fijado (pregunta de texto, de lista de clases o sin prompt, que produzca una forma
+admitida por alguna clase fijada). Un modelo que respondería pero no puede ejecutarse ahora (sin
+configurar, sin pesos, rechazado por el runtime) aparece deshabilitado con su motivo; uno que nunca
+responde sin un clic, como el sugeridor de puntos, no aparece. **Sin respaldo silencioso**: una
+consulta rechazada se muestra como texto y no se intenta nada más. Aparece un selector **Task**
+cuando el modelo responde más de una tarea del esquema; **Outline each find with** nombra un
+segmentador opcional de polígonos guiado por cajas cuando el modelo detecta cajas a partir de
+palabras (un pipeline compuesto); **Find each person's joints with** nombra un modelo opcional de
+pose (`pose` de `box_suggest`, como RTMPose) cuando el esquema tiene puntos clave y el modelo
+encuentra cajas a partir de un esquema, y la consulta envía entonces el detector junto con el modelo
+de pose y pide puntos clave para cada clase de puntos clave. Los dos segundos pasos se excluyen
+entre sí, un modelo nunca se empareja consigo mismo y solo se listan modelos configurados; un
+detector aparece para un esquema solo de puntos clave únicamente mientras haya configurado un modelo
+de pose de ese tipo, y con modelo de pose pero sin detector el panel indica que hace falta uno. El
+par se ejecuta en el servidor. **Minimum confidence** (de 0 a 1) queda vacío para el valor
+predeterminado del modelo. A cada clase se le piden solo las formas que admite y que el modelo
+escribe.
 
-Propone en esta ventaja escribe nada. La respuesta abre con su provenance: una placa
-(Automático, Composite tubería o Interactivo puntual), el modelo, su revisión exacta, el
-runtime y la tarea, y para una tubería cada fase en orden corrido con el último marcado como el
-autor. Una respuesta de pose también nombra cada keypoints clase  dejó fuera porque la clase nombra otras
-juntas que el modelo de pose es; un schema con ninguno aquellos partidos está rechazado, y la negativa lista
-las juntas del modelo. Abajo lo, filtro de chips por clase y por tarea, un slider conjuntos una confianza mínima, y
-Todo / Ninguno / Invert seleccionar (Todo y Invert nunca seleccionar una propuesta ya labeled); las filas están ordenadas por la confianza y cada cual lleva un checkbox, el icono de la
-forma (espectáculodeetiquetas de imagen entera como chips), clase, tarea, confianza y un rehusar (✕). Una línea
-cuenta asomada · seleccionado · rehusó. Una propuesta que
-[reafirma una label ya en el frame](../batches.md#proposing-before-writing) lee Ya
-labeled, y la panel dice cuántos . Propone en esta ventaja salva local edita primero, así que
-la comparación es con qué es encima pantalla; un rechazado salva está asomado y el modelo no es pedido.
+**Propose on this asset** no escribe nada. La respuesta se abre con su procedencia: una insignia
+(*Automatic*, *Composite pipeline* o *Interactive prompt*), el modelo, su revisión exacta, el
+runtime y la tarea, y en un pipeline cada etapa en orden de ejecución, con la última marcada como
+autora. Una respuesta de pose también nombra cada clase de puntos clave que omitió porque la clase
+nombra articulaciones distintas de las del modelo de pose; un esquema sin ninguna que coincida se
+rechaza, y el rechazo lista las articulaciones del modelo. Debajo, chips filtran por clase y por
+tarea, un deslizador fija una confianza mínima y **All / None / Invert** seleccionan (All e Invert
+nunca seleccionan una propuesta ya etiquetada); las filas se ordenan por confianza y cada una lleva
+una casilla, el icono de la forma (los tags de imagen completa se muestran como chips), clase,
+tarea, confianza y un rechazo (✕). Una línea cuenta *shown · selected · rejected*. Una propuesta que
+[repite una etiqueta que ya está en el fotograma](../batches.md#proposing-before-writing) dice
+*Already labeled*, y el panel indica cuántas lo hacen. **Propose on this asset** guarda primero las
+ediciones locales, así la comparación es con lo visible en pantalla; un guardado rechazado se
+muestra y no se consulta al modelo.
 
-Los candidatos están dibujados en el cuadro como dashed, formasdeno escribir: cajas, rotated cajas,
-polígonos, máscaras (su frontera localizada), polylines y keypoints unido por el esqueleto de clase. Un
-candidato seleccionado tiene un borde sólido y un más fuerte llena, el enfocado uno un blanco halo, y una confianza
-baja recedes como una sugerencia. Bajo el seleccionar herramienta, un clic en un candidato toggles su
-selección; cada otra herramienta mantiene su propio pulsa.
+Los candidatos se dibujan sobre la imagen como formas discontinuas que no escriben: cajas, cajas
+rotadas, polígonos, máscaras (su contorno trazado), polilíneas y puntos clave unidos por el
+esqueleto de la clase. Un candidato seleccionado tiene borde continuo y relleno más intenso, el
+enfocado un halo blanco, y uno de confianza baja se atenúa como una sugerencia. Con la herramienta
+de selección, un clic sobre un candidato alterna su selección; las demás herramientas conservan sus
+propias pulsaciones.
 
-- Aceptar seleccionado (n) y Aceptar todo asomado (n) (cada candidato los filtros dejan
-  visibles, excepto aquellos ya labeled, el cual sólo una selección a mano acepta) salva local edita primero, entonces enviar el mantuvo las propuestas sin cambios, con su origen, para
-  aceptación como revisado, todo o ninguno. El almacenó las label unen el marco como uno deshace paso
-  (máscaras y posa cada cual en su historia propia), y mantener el modelo, revisión y escenifica aquello les
-  hizo.
-- Aceptar y editar acepta la selección, acaba la reseña y deja el aceptó las formas
-  seleccionaron para las herramientas habituales: pincel, editor de pose, herramientas de camino y la caja, rotated caja y
-  precisión de polígono edita.
-- Discard Cae todo asomado. Rehusado y discarded las propuestas nunca son enviadas y nunca
-  persistir.
+- **Accept selected (n)** y **Accept all shown (n)** (todos los candidatos que los filtros dejan
+  visibles, salvo los ya etiquetados, que solo acepta una selección manual) guardan primero las
+  ediciones locales y luego envían las propuestas conservadas sin cambios, con su origen, para
+  aceptarlas como revisadas, todas o ninguna. Las etiquetas almacenadas se unen al fotograma como
+  **un solo paso de deshacer** (máscaras y poses cada una en su propio historial) y conservan el
+  modelo, la revisión y las etapas que las crearon.
+- **Accept and edit** acepta la selección, termina la revisión y deja las formas aceptadas
+  seleccionadas para las herramientas habituales: pincel, editor de pose, herramientas de carril y
+  las ediciones de precisión de caja, caja rotada y polígono.
+- **Discard** descarta todo lo mostrado. Las propuestas rechazadas y descartadas nunca se envían ni
+  se persisten.
 
-Deshecho elimina mantener su récord. Un modelo etiqueta esta página aceptada - una sugerencia, una
-detección, una propuesta revisada o un detectar-y-tubería de esbozo - recuerda la conexión que
-contestado y, para una tubería, cada fase como el origen de la propuesta les nombró. Cuándo un deshacer o
-rehacer trae tal label atrás después de su eliminar estuvo salvado, el salvar lo crea otra vez con aquella
-reclamación en `suggested_by`, y el servidor graba el mismo modelo, revisión, motor y fases, o
-rechaza el salvar si la conexión de una fase está ida o ahora corre otro modelo
-([anotaciones.md](../annotations.md#provenance-is-the-models-own-rule-not-the-services)). Una label
-de modelo cargada del servidor tiene un récord pero ninguna conexión id - el récord es un valor , nunca una
-remisión - tan después de un reload esta página no lo puede alegar: traído atrás por un deshacer,  está salvado
-sin un récord, y la página dice tan en un aviso más que caerlo tranquilamente. Sugiere o
-proponerlo otra vez para  grabarlo.
+**Las eliminaciones deshechas conservan su registro.** Una etiqueta de modelo que esta página aceptó
+(una sugerencia, una detección, una propuesta revisada o un pipeline de detectar y contornear)
+recuerda la conexión que respondió y, en un pipeline, cada etapa tal como las nombró el origen de la
+propuesta. Cuando un deshacer o rehacer recupera esa etiqueta después de guardar su eliminación, el
+guardado la vuelve a crear con esa declaración en `suggested_by`, y el servidor registra el mismo
+modelo, revisión, driver y etapas, o rechaza el guardado si la conexión de una etapa desapareció o
+ejecuta ya otro modelo
+([annotations.md](../annotations.md#provenance-is-the-models-own-rule-not-the-services)). Una
+etiqueta de modelo cargada desde el servidor tiene registro pero no ID de conexión (el registro es
+un valor, nunca una referencia), así que, tras una recarga, esta página no puede declararla:
+recuperada por un deshacer, se guarda sin registro, y la página lo avisa en lugar de descartarlo en
+silencio. Vuelve a sugerirla o proponerla para registrarlo.
 
-Un candidato no puede ser editado antes de que  está aceptado: lo acepta, entonces corregirlo, y Deshacer toma
-la aceptación atrás. En un marco que era pre-labeled, deshaciéndolo a las label  tuvo, una vez salvado,
-también [regresa el marco a review](../annotations.md#undoing-an-acceptance-returns-the-frame-to-review),
-y Rehacer lo resuelve otra vez. Una aceptación rechazada (la propuesta fue stale o ya no partidos, el
-lote no es en anotación, el trabajo está acabado, el marco no es writable, un stale escribir) mantiene
-los candidatos, dice por qué en las ofertas y palabras propias del producto Proponen otra vez. Una label una persona
-ya revisada es todavía protegido por el servidor. Cambiando el trabajo, marco, versión clavada,
-modelo, tarea, segmenter o modelo de pose aclara qué está asomado y anula la petición en vuelo; una respuesta que
-llega tarde está caído, y dejando el marco con los candidatos pendientes escribe nada.
+Un candidato no puede editarse antes de aceptarlo: acéptalo, corrígelo después, y Undo revierte la
+aceptación. En un fotograma que estaba preetiquetado, deshacer hasta las etiquetas que tenía, una
+vez guardado, además [devuelve el fotograma a
+revisión](../annotations.md#undoing-an-acceptance-returns-the-frame-to-review), y Redo lo vuelve a
+resolver. Una aceptación rechazada (propuesta obsoleta o que ya no coincide, lote que no está en
+anotación, tarea terminada, fotograma que no admite escritura, escritura obsoleta) conserva los
+candidatos, explica por qué con las palabras del producto y ofrece **Propose again**. El servidor
+sigue protegiendo una etiqueta que una persona ya revisó. Cambiar de tarea, fotograma, versión
+fijada, modelo, tarea del modelo, segmentador o modelo de pose borra lo mostrado y cancela la
+solicitud en curso; una respuesta que llega tarde se descarta, y salir del fotograma con candidatos
+pendientes no escribe nada.
 
-| Dónde | Tono |  |
+| Dónde | Tecla | Qué hace |
 | --- | --- | --- |
-| Tela | `J` / `K` | Foco la Tela / de candidato |
-| anterior próxima | `X` | Rehusar la Tela de |
-| candidato enfocada | `A` / `Shift+A` | Aceptar seleccionado / acepta todo lista |
-| de Propuesta asomada | `J` `K` o las flechas | Mueven la lista |
-| de Propuesta del foco | `Space` | Toggle la lista de |
-| Propuesta de candidato enfocada | `X`, `A`, `Shift+A` | Rehusa, acepta seleccionado, acepta todo lista |
-| de Propuesta asomada | `Escape` | Discard |
+| Canvas | `J` / `K` | Enfocar el candidato siguiente / anterior |
+| Canvas | `X` | Rechazar el candidato enfocado |
+| Canvas | `A` / `Shift+A` | Aceptar los seleccionados / todos los mostrados |
+| Lista de propuestas | `J` `K` o flechas | Mover el foco |
+| Lista de propuestas | `Space` | Alternar el candidato enfocado |
+| Lista de propuestas | `X`, `A`, `Shift+A` | Rechazar, aceptar seleccionados, aceptar todos los mostrados |
+| Lista de propuestas | `Escape` | Descartar |
 
-Mientras los candidatos están asomados, `Space` en la tela se queda la mano y `Escape` la tela anula.
-La capa de atajo lista los acordes de tela y un En la sección de lista de la propuesta. Sugerencia
-de punto y su Detectar los botones son separados y sin cambios, como es la reseña de clasificación
-queue abajo. Obras de reseña del candidato para cualquier contrato-propuesta válida de estas clases. El editor
-es desktop-primer; las obras de sección en anchos de pastilla, con los controles que crecen para tocar medida en
-punteros toscos.
+Con candidatos a la vista, `Space` en el canvas sigue siendo la mano y `Escape` la cancelación del
+canvas. La hoja de atajos lista las combinaciones del canvas y una sección *In the
+proposal list*. La sugerencia por puntos y sus botones **Detect** son independientes y no cambian,
+como tampoco la cola de revisión de clasificación más abajo. La revisión de candidatos sirve para
+toda propuesta de estos tipos válida según el contrato. El editor está pensado primero para
+escritorio; la sección funciona en anchos de tableta, con controles que crecen al tamaño táctil en
+punteros gruesos.
 
-## La versión clavada, y añadiendo una clase
+## La versión fijada y añadir una clase
 
-La versión clavada es en la carta de información del marco. Su footer, `v{n} pinned`, nombra la
-versión este lote está juzgado en contra — no el proyecto  activo un, desde el alfiler es movible —
-y dice cuándo el proyecto ha movido encima (`· v{m} is active`). Nada sobre la versión activa
-está leído hasta la carta está abierta: el editor está juzgado contra el alfiler, y una página que leído
-la versión activa encima la llegada sería una  refactor de ofrecer clases el API entonces
-residuos. Una mano-revelación construida más que un popover, porque el annotator lee el
-teclado de su raíz propia y el foco tiene que vueltos a la tela. El enviando
-la excepción es los Vértices  toolbar: una persona que marca los vértices del teclado está obrando
-el documento de allí, así que su toggles respuesta el deshacer y rehacer acordes ellos, con las mismas
- encuadernaciones y el mismo leídos-negativa única. Nada más en la panel  — un acorde en
-el campo de filtro se queda el campo es.
+**La versión fijada está en la ficha de información del fotograma.** Su pie, `v{n} pinned`, nombra
+la versión *contra la que se juzga este lote* (no la activa del proyecto, ya que la fijación puede
+moverse) y avisa cuando el proyecto ha avanzado (`· v{m} is active`). No se lee nada sobre la
+versión activa hasta abrir la ficha: el editor se juzga contra la versión fijada, y una página que
+leyera la activa al llegar estaría a una refactorización de ofrecer clases que la API luego rechaza.
+Es un desplegable hecho a mano en lugar de un popover, porque el editor de anotaciones lee el
+teclado desde su propia raíz y el foco debe volver al canvas. La única excepción de reenvío es la
+barra de herramientas Vertices: quien marca vértices con el teclado está trabajando el documento
+desde ahí, así que sus conmutadores responden ellos mismos a deshacer y rehacer, con las mismas
+combinaciones y el mismo rechazo de solo lectura. Nada más en el panel lo hace: una combinación en
+el campo de filtro es del campo.
 
-Añade-un-diálogo de clase: uno sentando es uno publicó schema versión. `Create and add
-another` (⌘↵) Amontona la clase y aclara la forma; el primario publica todo amontonado
-más cualquier sigue en la forma. El amontonó espectáculo de clases como chips que puede ser tomado atrás
-fuera, el coche-la descripción escrita les nombra todo, y el primario dice cuántos  publicará
- (`Add 3 classes`). Abierto de la lista de clase es crea fila  empieza en el nombre
-que estuvo escrito; abierto de un `+`  empieza vacío, porque aquella prensa significa " quiero una
-clase", no un particular un. Un nombre la versión publicada ya declara es una oferta,
-no un error: el diálogo dice lo que aquella clase acepta hoy y qué publicando añadiría
-, y el primario lee `Add polygon to "sign"`;  lleva el
-color y los atributos de la clase de existir, así que una forma abrió para hacer una clase nueva puede no tranquilamente overwrite lo que el viejo
-uno declaró. Un nombre escribió dos veces en uno sentando estancias una negativa, porque ambos están siendo
-escritos ahora y fusionándoles  sería adivinar. Cuándo  aterriza, la última clase escrita
-acaece la clase de dibujo y una tostada dice tan — una sesión publica una versión y arma
-una clase, tampoco del cual cualquiera miró pasar. Anulando con las clases amontonaron
-pide, encima Evasión y el overlay también: todo unas vidas de controles de la sesión en el navegador,
-así que cerrando pierde exactamente qué estuvo escrito y nada más. El salvar-entonces-publicar-entonces-repin
-orden, el `canRepin` preflight aquello dice antes de la prensa cuándo un lote completado mantendrá
- su versión, y la negativa que nombres la sección de Clases es todo  descrito en
-[`docs/content/ui.md`](../ui.md).
+**Diálogo para añadir clases: una sesión es una versión de esquema publicada.**
+`Create and add another` (⌘↵) acumula la clase y limpia el formulario; el botón principal publica
+todo lo acumulado y lo que quede en el formulario. Las clases acumuladas se muestran como chips
+removibles, la descripción autogenerada las nombra todas y el botón principal dice cuántas publicará
+(`Add 3 classes`). Abierto desde la fila de creación de la lista de clases, empieza con el nombre
+escrito; abierto desde un `+`, empieza vacío, porque esa pulsación significa «quiero una clase», no
+una en particular. **Un nombre que la versión publicada ya declara es una oferta, no un error**: el
+diálogo dice qué admite hoy esa clase y qué añadiría publicar, y el botón principal dice
+`Add polygon to "sign"`; conserva el color y los atributos de la clase existente, así que un
+formulario abierto para crear una clase nueva no puede sobrescribir sin aviso lo que declaraba la
+anterior. Un nombre escrito dos veces en una sesión sigue siendo un rechazo, porque ambos se están
+escribiendo ahora y combinarlos sería adivinar. Al aplicarse, la **última** clase escrita pasa a ser
+la clase de dibujo y un toast lo dice: una sesión publica una versión y activa una clase, y nadie
+vio ocurrir ninguna de las dos cosas. Cancelar con clases acumuladas **pregunta**, también con
+Escape y con el overlay: todo lo que contiene una sesión vive en el navegador, así que cerrar pierde
+justo lo escrito y nada más. El orden guardar, publicar y volver a fijar, la comprobación previa
+`canRepin` que avisa *antes* de la pulsación cuándo un lote completado conservará su versión, y el
+rechazo que nombra la sección Classes se describen en [`docs/content/ui.md`](../ui.md).
 
-Agrupación de historia de la versión. La capa de Historia de la sección de Clases del proyecto lista cada
-versión, más nuevo primero, y el annotator publica versiones también, versiones tan consecutivas cuyo
-`provenance` es `annotation` está dibujado en un camino de su propio que ramas del principales uno y
-rejoins lo — uno rodeo por sentar, en su color propio — mientras `curated` versiones (y aquellos de
-antes de que el campo existido) estancia en el camino principal. Un corrido de uno no es una carrera. Cada versión mantiene
-su línea propia, así que nada está escondido detrás de una revelación; una versión abierta de una carrera nombra el
-sentándolo provino.
+**Agrupación del historial de versiones.** El panel deslizante History de la sección Classes del
+proyecto lista todas las versiones, de la más nueva a la más antigua, y el editor de anotaciones
+también las publica, así que las versiones consecutivas cuya `provenance` es `annotation` se dibujan
+en un carril propio que sale del principal y vuelve a él (un desvío por sesión, con su color),
+mientras las versiones `curated` (y las anteriores a que existiera el campo) quedan en el principal.
+Una racha de una no es una racha. Cada versión conserva su propia línea, así que nada queda oculto
+tras un desplegable; una versión abierta desde una racha nombra la sesión de la que salió.
 
-## La tira de herramienta
+## La tira de herramientas
 
-El raíl — un fijo 48px columna en `card` junto a la fase, bajo la flecha posterior. Cuatro carreras,
-dijo aparte por espacial, con un hairline sólo entre carreras:
+El rail: una columna fija de 48px sobre `card` junto al escenario, bajo la flecha de volver.
+**Cuatro grupos, separados por espacio, con una línea fina solo entre grupos**:
 
-1. Emotivo aproximadamente — Seleccionar (`V`) y la mano (`H`).
-2. Dibujando — el schema  formas, entonces Sugerir (`S`), entonces Dibuja encima mientras una forma o
-   Sugerir está armado (abajo), entonces las formas esta build no puede dibujar todavía, dimmed. Espaciado aparte
-   dentro de la carrera, nunca interleaved.
-3. Las etiquetas de — Marco de marco enteras (`T`) y Pistas, cada abriendo junto al raíl: las etiquetas en un popover, las pistas en una columna.
-4. Mirando, en el escondrijo — de pie/asoma todos los  objetos, entonces la capa de atajo (`?`).
+1. **Moverse**: Select (`V`) y la mano (`H`).
+2. **Dibujar**: las formas del esquema, luego Suggest (`S`), luego *Draw over* mientras una forma o
+   Suggest estén activos (abajo) y luego las formas que esta compilación aún no puede dibujar,
+   atenuadas. Separadas dentro del grupo, nunca intercaladas.
+3. **El fotograma completo**: Frame tags (`T`) y Tracks, cada uno abriéndose junto al rail: los tags
+   en un popover y los tracks en una columna.
+4. **Mirar**, al pie: ocultar/mostrar todos los objetos y luego la hoja de atajos (`?`).
 
-Los botones son 36px dentro de un 40px área de golpe con un 18px glyph. La herramienta a mano está encendida dos veces: un
-paso de superficie (`muted` con un hairline red) — nunca un llenar, porque un control llenado en la página
-es una decisión y el dibujo no es uno — y un 3px barra de tinta en el borde principal del raíl, así que qué herramienta
-es encima es una forma y no sólo un tint. La barra marca lo que la prensa próxima en el cuadro , tan
-exactamente un botón lo lleva: un popover  botón y la luz de ojo con el paso de superficie sólo,
-y mientras Sugiere está armado la barra es Sugiere es y la forma  pide mantiene el tint. Cerca es instante; una balanza de prensa a
-0.96 en 100ms, ninguno moción reducida debajo. El escaparate todavía flota la misma tira sobre su tela
+Los botones miden 36px dentro de un área de 40px con un glifo de 18px. **La herramienta en la mano
+se ilumina dos veces**: un cambio de superficie (`muted` con un anillo fino), nunca un relleno,
+porque un control relleno en la página es una decisión y dibujar no lo es, y una barra de tinta de
+3px en el borde inicial del rail, para que la herramienta activa se distinga por forma, no solo por
+tinte. La barra marca lo que hará la siguiente pulsación sobre la imagen, así que
+exactamente un botón la lleva: el botón de un popover y el ojo se encienden solo con el cambio de
+superficie, y con Suggest activo la barra es de Suggest y la forma que pide conserva el tinte. El
+cursor encima responde al instante; una pulsación escala a 0.96 en 100ms, sin escala con movimiento
+reducido. El escaparate aún muestra la misma tira flotando sobre su canvas
 (`layout="floating"`).
 
-Tooltips Abierto a la derecha — nunca sobre el cuadro — después de que 400ms para el primer un, entonces inmediatamente
- mientras el puntero lee abajo el raíl. Cada cual nombra el control y su tono: `V` para Seleccionar y,
-para una forma, el dígito de la clase que lo logra, desde la herramienta está derivada de la clase y
-las letras `B` y `P` no es atado; una forma  tooltip añade la clase unos sorteos de prensa con
-(persona de Sorteos). Un control discapacitado  tooltip es su razón en vez de su nombre.
+Los tooltips se abren a la derecha, nunca sobre la imagen: el primero tras 400ms y luego al instante
+mientras el puntero recorre el rail. Cada uno nombra el control y su tecla: `V` para
+Select y, en una forma, el dígito de la clase que llega a ella, ya que la herramienta se deriva de
+la clase y las letras `B` y `P` no están asignadas; el tooltip de una forma añade la clase con la
+que dibuja la pulsación (*Draws person*). El tooltip de un control deshabilitado es su motivo en
+lugar de su nombre.
 
-El glyphs es las formas la tela te entregas (`GeometryIcon`): una caja con sus agarradores de esquina,
-la misma caja girada para un rotated caja, una ruta cerrada y una ruta abierta con sus vértices, el esqueleto de una
-cifra para keypoints, una región pintada para una máscara; las pistas es una caja  con sus marcos
-más tempranos stacked detrás lo, y la capa de atajo es un teclado .  Están dibujados en lucide  verjade24
-unidades en uno 1.5px línea en cada medida, y cada superficie que nombres una forma por un icono — el raíl,
-la barra de herramienta, el sugerir la elección de forma de la barra, el modelo picker y los raíl y barra de herramienta de un escáner — sorteos
-él de allí.
+**Los glifos son las formas que te entrega el canvas** (`GeometryIcon`): una caja con sus tiradores
+de esquina, la misma caja girada para la caja rotada, una trayectoria cerrada y una abierta con sus
+vértices, el esqueleto de una figura para los puntos clave y una región pintada para la máscara;
+Tracks es una caja con sus fotogramas anteriores apilados detrás, y la hoja de atajos es
+un teclado. Se dibujan sobre la cuadrícula de 24 unidades de lucide con una línea de 1.5px en todos
+los tamaños, y toda interfaz que nombra formas con iconos (el rail, la barra de herramientas, la
+elección de forma de la barra de sugerencias, el selector de modelos y el rail y la barra de un
+escaneo) lo toma de ahí.
 
-El raíl lista el conjunto entero del proyecto de herramientas cualquier clase está aguantada: armando una caja nunca esconde
-el polígono otros sorteos de clase, y pulsando una forma la clase aguantada no puede producir armas la primera
-clase que puede. Un `mask` la clase coge el pincel  (abajo), logrado por su dígito como cualquier forma. Un
-`keypoints` la clase coge el Keypoints herramienta (abajo), logrado por su dígito como cualquier forma. Un
-visible keypoint es
-un punto llenado en el color de clase, un occluded uno un punto vacío cuyo esbozo es seis incluso dashes,
-y un unlabeled uno no es dibujado; los bordes de esqueleto de la clase unen dibujados señala en opacidad llena,
-dashed dónde un fin es occluded, y ningún borde logra un unlabeled punto. Un punto visible es ringed
-en blanco, así que  lee en un oscuro o un cuadro ocupado sin borde oscuro anywhere. Los bordes de la persona
-seleccionada son más pesados, y la junta seleccionada lleva una red más ancha y su nombre. Las poses están
-listadas en la panel y escondido allí o por el raíl como cualquier objeto. Cambiando a una clase que prohíbe la herramienta activa nunca
-hebras lo — la herramienta derivada resuelve a primera forma dejada de la clase — y escogiendo
-qué clase entre varios aquello dibuja la misma forma es la lista de clase  es.
-El raíl elige cómo para dibujar; no añade clases — una clase está añadida de la región de clase de
-la panel (su `+`, o el crear remar un filtro sin ofertas de partido).
+El rail muestra todas las herramientas del proyecto, sea cual sea la clase activa: activar una caja
+nunca oculta el polígono que dibuja otra clase, y pulsar una forma que la clase actual no puede
+producir activa la primera clase que sí puede. Una clase `mask` obtiene el **pincel** (abajo),
+accesible con su dígito como toda forma. Una clase `keypoints` obtiene la **herramienta Keypoints**
+(abajo), que se activa igual. Un punto clave visible es un punto relleno del color de la clase, uno
+ocluido es un punto hueco cuyo contorno son seis guiones iguales, y uno sin etiquetar no se dibuja;
+las aristas del esqueleto de la clase unen los puntos dibujados con opacidad total, discontinuas
+donde un extremo está ocluido, y ninguna llega a un punto sin etiquetar. Un punto visible lleva un
+anillo blanco, así que se lee sobre una imagen oscura o recargada sin ningún borde oscuro. Las
+aristas de la persona seleccionada son más gruesas, y su articulación seleccionada lleva un anillo
+más ancho y su nombre. Las poses se listan en el panel y se ocultan allí o en el rail como todo
+objeto. Cambiar a una clase que prohíbe la herramienta activa nunca la deja varada (la herramienta
+derivada se resuelve a la primera forma que permite la clase), y elegir *cuál* de varias clases que
+dibujan la misma forma corresponde a la lista de clases. **El rail elige cómo dibujar; no añade
+clases**: estas se añaden desde la región de clases del panel (su `+`, o la fila de creación que
+ofrece un filtro sin coincidencias).
 
-Junto a Seleccionar, la mano (`H`) — el botón el schema  no puerta, porque
- contesta una cuestión sobre el aparato más que el proyecto: un trackpad, una pastilla y un
-bolígrafo tienen ningún segundo botón para ofrecer para panning. Cursor `grab`, `grabbing` mientras un arrastrar es
-en marcha. La mano y la herramienta derivada son uno botón encendido, no dos: mientras la mano es
-encima, ninguna fila de herramienta lee tan activa, porque la tela contesta una prensa primaria con una cacerola — y
-pulsando cualquier herramienta, o cogiendo una clase, pone la mano abajo. Sugiere no es en aquel
-grupo:  es un modo  sobre la clase  toma prestado, así que es legítimamente encendido junto a una herramienta y
-mantiene su estado propio. Mientras la mano es encima  hay no crosshair y ningún agarrador destacado,
-porque ambos serían ofertas  la tela no puede mantener.
+**Junto a Select, la mano** (`H`): el único botón que el esquema no controla, pues responde a una
+pregunta sobre el *dispositivo*, no sobre el proyecto: un trackpad, una tableta y un lápiz no tienen
+un segundo botón que ofrecer para desplazar la vista. Cursor `grab`, y `grabbing` durante un
+arrastre. **La mano y la herramienta derivada son un solo botón encendido, no dos**: con la mano
+activa, ninguna fila de herramienta se ve activa, pues el canvas responde a una pulsación primaria
+desplazando la vista; y pulsar cualquier herramienta, o recurrir a una clase, suelta la mano.
+**Suggest no está en ese grupo**: es un modo sobre la clase que toma prestada, así que puede verse
+encendido junto a una herramienta y conserva su estado. Con la mano activa no hay mira ni tirador
+resaltado, pues ambos serían ofertas que el canvas no puede cumplir.
 
-Un clic en una anotación lo selecciona, cualquier cosa está armada. Con una herramienta de forma o Sugerir a mano
-, una prensa que inicios en una anotación visible y fines sin acaecer un arrastrar selecciona que
-anotación (Ctrl/⌘ toggles él a la selección), pone la clase abajo y desarma Sugiere:
-las luces de raíl Seleccionan y estancias allí — editando la forma y dejando  va no trae la
-clase atrás. Nada está dibujado, ningún modelo está pedido, y cambiando el modo añade ningún deshacer paso. Un arrastrar
-es dibujo quieto: con la caja o rotated-herramienta de cajas un arrastrar que los inicios dentro de una anotación dibuja
-una forma nueva encima lo y deja el debajo sólo. Una prensa en cuadro vacío behaves tan
-antes. Una anotación escondida nunca es elegida, y el topmost uno bajo la prensa es.
+**Un clic sobre una anotación la selecciona, sea cual sea la herramienta activa.** Con una
+herramienta de forma o Suggest en la mano, una pulsación que empieza sobre una anotación visible y
+termina sin convertirse en arrastre la selecciona (Ctrl/⌘ la alterna en la selección), suelta la
+clase y desactiva Suggest: el rail enciende Select y así queda (editar la forma y soltarla no
+recupera la clase). No se dibuja nada, no se consulta ningún modelo y cambiar de modo no añade un
+paso de deshacer. Un arrastre sigue siendo dibujar: con la herramienta de caja o de caja rotada, un
+arrastre que empieza dentro de una anotación dibuja una forma nueva encima y deja intacta la de
+abajo. Pulsar sobre imagen vacía funciona como antes. Una anotación oculta nunca se
+selecciona, y sí la que está más arriba bajo la pulsación.
 
-- Polígono y ruta — el primer clic elige cuándo  aterriza en una anotación; una vez la forma
-  está empezada, cada clic añade un vértice wherever  aterriza, así que un polígono puede ser localizado a través de
-  otras formas.
-- Sugerir — el primer clic elige; un clic una vez la sesión tiene puntos o una propuesta encima
-  pantalla refines lo tan antes, y un Alt el clic es todavía un punto negativo. Eligiendo discards la
-  sesión fresca, y una respuesta tardía a un pedir tomado atrás con `Esc` está ignorado.
-- Pincel y Keypoints — el inicio de un trazo, o la primera junta de una persona nueva, elige una caja,
-  polígono o ruta debajo lo; un trazo en vuelo y una persona con las juntas colocadas siempre continuar.
-  Una prensa sobre una máscara o una pose no es elegidas: las máscaras y las poses viven en sus documentos propios
-  y mantener su authoring-primer comportamiento (pintando encima, o empezando una persona encima, un).
+- **Polígono y trayectoria**: el primer clic selecciona si cae sobre una anotación; una vez empezada
+  la forma, cada clic añade un vértice dondequiera que caiga, así que se puede trazar un polígono a
+  través de otras formas.
+- **Suggest**: el primer clic selecciona; un clic cuando la sesión ya tiene puntos o una propuesta
+  en pantalla la refina como antes, y un clic con Alt sigue siendo un punto negativo. Seleccionar
+  descarta la sesión recién abierta, y se ignora la respuesta tardía de una consulta retirada con
+  `Esc`.
+- **Brush y Keypoints**: el inicio de un trazo, o la primera articulación de una persona nueva,
+  selecciona una caja, un polígono o una trayectoria que tenga debajo; un trazo en curso y una
+  persona con articulaciones colocadas siempre continúan. Una pulsación sobre una *máscara* o una
+  *pose* no la selecciona: las máscaras y las poses viven en sus propios documentos y conservan su
+  comportamiento de crear primero (pintar encima, o empezar una persona sobre otra).
 
-Para dibujar o pedir sobre una anotación, Turno de control, o el turno encima Dibuja encima en el raíl (unas
-capas glyph, pulsados mientras encima; su tooltip nombres `Shift`), la ortografía persistente para un bolígrafo o
-un dedo sin clave de aguantar. Cualquier manera una prensa hace exactamente qué  hizo antes de esta regla:
- dibuja o pide sobre cualquier es debajo lo. El sorteo encima está asomado sólo mientras una forma o Sugerir está
-armado, ausente en un leído-marco único, y mantenido a través de marcos como la mano.
+**Para dibujar o consultar encima de una anotación, mantén Shift**, o activa ***Draw over*** en el
+rail (un glifo de capas, pulsado mientras está activo; su tooltip nombra `Shift`), la variante
+persistente para lápiz o dedo, sin tecla que mantener. En ambos casos la pulsación hace lo mismo
+que antes de esta regla: dibuja o consulta sobre lo que haya debajo.
+*Draw over* solo se muestra mientras hay una forma o Suggest activos, falta en un fotograma de
+solo lectura y se conserva entre fotogramas, como la mano.
 
-Mientras Sugiere está armado, la barra de la herramienta lleva sus opciones y su estado, en uno rema:
+**Mientras Suggest está activo, la barra de la herramienta lleva sus opciones y su estado**, en una
+fila:
 
-- Donde El clic corre — un icono que abre lista a escasa (Backend o Navegador, cada
-  refrán de opción en un tachar qué  significa), asomado sólo una vez un navegador runtime está alambrado. El navegador está
-  inutilizado, con la razón en su línea, cuándo este navegador no puede correr ningún modelo. Cuándo el modelo de navegador
-  el proyecto último utilizado no es disponible aquí, la barra dice tan y los clics piden nada hasta que uno del
-   dos está escogido; el servidor nunca toma encima por él. Él y
-  la lista de la forma (`BarSelect`) abre en la superficie propia de la página, luz u oscuridad, como el modelo
-  lista — un listbox abierto en la opción escogida, ↑/↓ e introducir para escoger, Evasión para cerrar.
-- El modelo que contesta. El modelo último elegido en el proyecto mientras es todavía utilizable aquí,
-  más — con nada eligió — el primer listo un. Un modelo recordado que está ido, no
-  descargado o dibuja nada los controles de clase aguantados nunca es reemplazó: la barra lee
-  `Choose a model`, la lista de modelo abre con nada comprobado (incluso encima uno modelo utilizable), y
-  los clics piden nada hasta que uno está escogido. Un detector recordado o modelo de esbozo lee la misma
-  manera en su control propio (`Choose a detector`, Esbozo con `Choose`). Uno el modelo utilizable es su
-  nombre  como texto sencillo. Dos o más — contando
-  los detectores Detectan todos pueden ser señalados en — es la lista de modelo (`SuggestModelPicker`):
-  un searchable lista en la superficie propia de la página, luz u oscuridad, agrupados por qué cada modelo está
-  pedido (Clic para perfilar, Detecta todo), cada opción la marca de su origen, su nombre, el aparato
-   corre encima y el pedir como glyph, el escogido uno en cada grupo comprobó — uno elige por
-  pedir, así que escogiendo un detector nunca cambia lo que un clic pasa por. La carta de la opción
-  destacada sienta junto a la lista y sigue ↑/↓ y el puntero igualmente: nombre, qué  está
-  pedido y el catalogar es línea aproximadamente lo, familia, qué  dibuja, donde  corre (precisión ·
-  aparato · medida donde la última descarga lo conoce, o HTTP y el anfitrión), los pesos y su
-  revisión, y donde  provienen. Un modelo es una opción habilitada  sólo cuándo  está a punto y uno
-  de su declaró las ofertas contesta el pedir (un punto apunta para un clic, un texto apunta para Detectar
-  todo) en una forma los controles de clase aguantados - totalidad emparejada, así que un punto de asistencia que sirve cajas para palabras y
-  máscaras para un punto no es ofrecido un punto apunta para cajas. Cada otras estancias de modelo en la lista
-Debajo No disponible, inutilizado, cada cual con la razón el cable da (no poner arriba y qué para hacer
-  aproximadamente lo, rechazado por esta máquina  runtime en las palabras del servidor, o qué  contesta
-  en cambio); el footer es Dirigir los modelos va a la página de Modelos. La anotación manual nunca depende
-  encima cualquiera de este: el editor es igual sin modelo en absoluto. La familia de un modelo está nombrada como las personas
-  loescriben (`SAM 2`, `Grounding DINO`; `familyLabel`, junto a la página de Modelos es otra copia ),
-  nunca como el catalogar es crudo id. Escribiendo filtros, Introduce escoge,
-  la evasión cierra, y tonos de flecha nunca logran los atajos de marco. El modelo de navegador es su nombre
-  con Descarga y su medida, `Downloading…`, `Loading…` o `Ready`, y Sacar en una carta pequeña
-  en su nombre.
-- El estado en unas cuantas palabras — `Click the thing you want`, `Proposed shape`, `Nothing to
-  suggest there`, *`Suggestion refused`, *`No model connection`, *`“lane” cannot hold a
-  suggestion`, y para una detección *`Nothing detected` o *`N of M chosen` (un botón que abre
-  la lista de candidatos). Mientras un modelo está pedido los espectáculos de barra  sólo un pequeño spinner junto al nombre del
-  modelo de contestar, y la frase (`Looking at that…`, `Detecting…`) estancias en el vivos
-  `status` para un lector de pantalla; el cuadro lleva la espera (encima). Una ⓘ de quién carta aguanta la
-  explicación llena palabra por palabra (una negativa de servidor citada exactamente, porque  lleva el
-  remedio) es también la descripción del botón; la manera fuera sigue donde  hay un (`Set up`,
-  `Put the tool away`).
-- Antes de que las imágenes primero dejan a través de una conexión de HTTP, un diálogo nombra la conexión y el
-  anfitrión aquello les recibe. Envía envía el aguantado pide y está recordado en este navegador para aquella
-  alocución; no envía o la evasión envía nada.  Cubre clics, Detecta todo, Detecta y
-  esbozo, propuestas automáticas, siguiendo y propagación.
-- Detectar todo en Backend mientras nada es pendiente, pidiendo el detector elegido en la lista
-  de modelo. Discapacitado donde ningún texto listo-conexión de detección dibuja una forma los controles de clase, con
-  la razón en unas cuantas palabras junto a él (`No detector for this shape`) y en lleno como su
-  descripción; ausente en el navegador.
-- Detectar y esbozo junto a él, sólo dónde un par listo existe: una ofrenda de conexión
-  (`detect`, `text_detect`, `bbox`) y un diferente una ofrenda (`segment`, `box_suggest`,
-`polygon`), y la clase aguantada admite un polígono. Más de uno perfila el modelo añade un
-  Esbozo con lista, recordado por proyecto.  Pide `POST /jobs/{job_id}/assets/{asset_id}/proposals`
-  con `segmenter_connection_id`; cada esbozo es un candidato  asomado en la confianza del
-   detector, con el segmenter  marcador en la lista de candidato. Local edita está salvado antes del
-  pedir, y un esbozo que [reafirma una label ya en el frame](../batches.md#proposing-before-writing)
-  lee Ya labeled y los inicios dejaron fuera; sólo escogiendo  lo almacena. Aceptando envía las propuestas
-  escogidas y el origen regresado a `.../proposals/accept` como `reviewed`, así que la label almacenada
-  mantiene ambas fases. La página salva local edita primero, entonces adopta el almacenó filas al
-  documento como uno manda: uno deshace paso, y deshaciendo  les elimina a través del normal salva.
-  Rehaciendo  les crea otra vez a través del normal salva, alegando la conexión del origen y
-  ambas fases en `suggested_by`, así que el récord mantiene la tubería; ve Deshecho elimina mantener su
-  récord debajo [Revisando modelo proposals](#reviewing-model-proposals).
-  Un stale o aceptación rechazada renders como la negativa de la barra y almacena nada.
-- Detalle, una vez la respuesta lo declara: un chip, `Detail · N pts`, abriendo una carta — ve
-  Detalle en [`ui.md`](../ui.md).
-- La clase, entonces la forma — una lista / de Polígono de la Caja después de que lo, para una clase que admite
-  ambos.
+- **Dónde se ejecuta el clic**: un icono que abre una lista corta (Backend o Browser, cada opción
+  con una línea que explica qué significa), visible solo cuando hay un runtime de navegador
+  conectado. Browser está deshabilitado, con el motivo en su línea, cuando este navegador no puede
+  ejecutar ningún modelo. Si el último modelo de navegador usado por el proyecto no está disponible
+  aquí, la barra lo dice y los clics no consultan nada hasta elegir una de las dos; el servidor
+  nunca toma el relevo solo. Esta lista y la de formas (`BarSelect`) se abren
+  sobre la superficie propia de la página, clara u oscura, como la lista de modelos: un listbox
+  abierto en la opción elegida, ↑/↓ y Enter para elegir, Escape para cerrar.
+- **El modelo que responde.** El último elegido en el proyecto mientras sea utilizable aquí; sin
+  elección previa, el primero listo. Un modelo recordado que ya no existe, no está descargado o no
+  dibuja nada que admita la clase actual nunca se sustituye: la barra dice `Choose a model`, la
+  lista de modelos se abre sin nada marcado (incluso con un solo modelo utilizable) y los clics no
+  consultan nada hasta elegir uno. Un detector o un modelo de contorno recordado se presenta igual
+  en su propio control (`Choose a detector`, *Outline with* `Choose`). Un único modelo utilizable
+  aparece como su nombre en texto plano. Dos o más, contando los detectores a los que puede apuntar
+  *Detect all*, forman la **lista de modelos** (`SuggestModelPicker`): una lista con búsqueda sobre
+  la superficie propia de la página, clara u oscura, agrupada por lo que se le pide a cada modelo
+  (*Click to outline*, *Detect all*), cada opción con la marca de su origen, su nombre, el
+  dispositivo donde se ejecuta y la consulta como glifo, con la elegida de cada grupo marcada (**una
+  elección por consulta**, así que elegir un detector nunca cambia por dónde pasa un clic). La ficha
+  de la opción resaltada va junto a la lista y sigue a ↑/↓ y al puntero: nombre, qué se le pide y la
+  línea del catálogo al respecto, familia, qué dibuja, dónde se ejecuta (precisión · dispositivo ·
+  tamaño cuando la última descarga lo conoce, o HTTP y el host), los pesos y su revisión, y su
+  origen. Un modelo es una opción habilitada solo cuando está listo y una de sus **ofertas**
+  declaradas responde la consulta (un prompt de punto para un clic, un prompt de texto para Detect
+  all) con una forma que admite la clase actual, comparada por completo, así que a un checkpoint que
+  sirve cajas para palabras y máscaras para un punto no se le ofrece un prompt de punto para cajas.
+  Los demás modelos siguen en la lista bajo *Not available*, deshabilitados, cada uno con el motivo
+  que da la respuesta HTTP (sin configurar y cómo resolverlo, rechazado por el runtime de esta
+  máquina en palabras del servidor, o qué responde en su lugar); *Manage models*, en el pie, lleva a
+  la página Models. La anotación manual nunca depende de esto: el editor es igual sin modelos. La
+  familia de un modelo se nombra como la escribe la gente (`SAM 2`, `Grounding DINO`; `familyLabel`,
+  junto al resto de los textos de la página Models), nunca como el ID crudo del catálogo. Escribir
+  filtra, Enter elige, Escape cierra y las flechas nunca llegan a los atajos de fotograma. El modelo
+  de navegador es su nombre con Download y su tamaño, `Downloading…`, `Loading…` o `Ready`, y Remove
+  en un menú pequeño sobre su nombre.
+- **El estado en pocas palabras**: `Click the thing you want`, `Proposed shape`,
+  `Nothing to suggest there`, `Suggestion refused`, `No model connection`,
+  `“lane” cannot hold a suggestion` y, en una detección, `Nothing detected` o `N of M chosen` (un
+  botón que abre la lista de candidatos). Al consultar un modelo, la barra muestra solo un pequeño
+  spinner junto al nombre del modelo que responde, y la frase (`Looking at that…`,
+  `Detecting…`) permanece en el `status` vivo para el lector de pantalla; la imagen muestra la
+  espera (arriba). Una ⓘ cuya ficha contiene la explicación completa palabra por palabra (un rechazo
+  del servidor citado textualmente, porque lleva la solución) es además la descripción del botón; le
+  sigue la salida cuando la hay (`Set up`, `Put the tool away`).
+- **Antes de que las imágenes salgan por primera vez por una conexión HTTP**, un diálogo nombra la
+  conexión y el host que las recibe. *Send* envía la consulta retenida y queda recordado en este
+  navegador para esa dirección; *Don't send* o Escape no envían nada. Cubre clics, *Detect all*,
+  *Detect and outline*, propuestas automáticas, seguimiento y propagación.
+- ***Detect all*** en Backend mientras no hay nada pendiente, con el detector elegido en la lista de
+  modelos. Se deshabilita cuando ninguna conexión de detección por texto lista dibuja una
+  forma que admita la clase, con el motivo en pocas palabras al lado (`No detector for this shape`)
+  y completo como descripción; no existe en el navegador.
+- ***Detect and outline*** a su lado, solo cuando hay un par listo: una conexión que ofrece
+  (`detect`, `text_detect`, `bbox`) y otra distinta que ofrece (`segment`, `box_suggest`,
+  `polygon`), y la clase actual admite un polígono. Con más de un modelo de contorno se añade una
+  lista *Outline with*, recordada por proyecto. Envía
+  `POST /jobs/{job_id}/assets/{asset_id}/proposals` con `segmenter_connection_id`; cada contorno es
+  un candidato mostrado con la confianza del detector, con la puntuación del segmentador en la lista
+  de candidatos. Las ediciones locales se guardan antes de consultar, y un contorno que [repite una
+  etiqueta que ya está en el fotograma](../batches.md#proposing-before-writing) dice *Already
+  labeled* y empieza excluido; solo elegirlo lo almacena. Aceptar envía las propuestas elegidas y el
+  origen devuelto a `.../proposals/accept` como `reviewed`, y la etiqueta almacenada conserva ambas
+  etapas. La página guarda las ediciones locales y luego incorpora las filas almacenadas al
+  documento como un comando: un paso de deshacer, y deshacerlo las elimina mediante el guardado
+  habitual. Rehacerlo las vuelve a crear con ese guardado, declarando la conexión del origen y ambas
+  etapas en `suggested_by`, así que el registro conserva el pipeline; consulta *Las eliminaciones
+  deshechas conservan su registro* en [Revisar propuestas de modelos](#reviewing-model-proposals).
+  Una aceptación obsoleta o rechazada se presenta como el rechazo de la barra y no almacena nada.
+- **Detail**, cuando la respuesta lo declara: un chip, `Detail · N pts`, que abre una ficha;
+  consulta *Detail* en [`ui.md`](../ui.md).
+- **La clase** y luego **la forma**: una lista Box / Polygon a continuación, para una clase que
+  admite ambas.
 
-Mientras algo es pendiente con nada en la tela para decidir aproximadamente (quieto pidiendo, encontrado
-nada, rechazado), Claro `Esc` sienta en el fin lejano de la barra (abajo 48rem  mantiene sólo su
-`X`).
+Con algo pendiente sin nada que decidir en el canvas (aún consultando, sin
+resultados, rechazado), *Clear* `Esc` queda en el extremo de la barra (por debajo de 48rem conserva
+solo su `X`).
 
-Las decisiones sobre una propuesta montan la propuesta (`CanvasSuggestionBars`), y no es
-repetido en la barra. Ellos el mapa a qué la sesión puede hacer y nada más — escoge o dejar
-ir un candidato, aceptar el conjunto escogido (una orden, uno deshace paso), discard la sesión:
+**Las decisiones sobre una propuesta viajan con ella** (`CanvasSuggestionBars`) y no
+en la barra. Corresponden a lo que la sesión puede hacer y nada más (elegir o soltar un
+candidato, aceptar el conjunto elegido como un comando y un paso de deshacer, descartar la sesión):
 
-| Controles | de barra |
+| barra | contiene |
 | --- | --- |
-| barra de Reseña, en una propuesta solitaria | su confianza, Ya labeled dónde  es, entonces Aceptar (`↵`) y Discard (`Esc`) |
-| barra de Reseña, en el candidato en foco de varias | su confianza, Ya labeled dónde  es, Incluye / Deja fuera (los candidatos de una detección sólo), y Próximos |
-| Queue barra, en la fase  superior mientras varias espera | ✦ y `chosen/total` (la frase `N of M candidates chosen` es su nombre y tooltip), Aceptar el escogido (`↵`), Discard todo (`Esc`) |
+| **Barra de revisión**, en una propuesta única | su confianza, *Already labeled* cuando corresponde, luego Accept (`↵`) y Discard (`Esc`) |
+| **Barra de revisión**, en el candidato enfocado entre varios | su confianza, *Already labeled* cuando corresponde, Include / Leave out (solo candidatos de una detección) y Next |
+| **Barra de cola**, en la parte superior del escenario mientras esperan varios | ✦ y `chosen/total` (la frase `N of M candidates chosen` es su nombre y tooltip), aceptar los elegidos (`↵`), Discard all (`Esc`) |
 
-Botones de icono sólo, como en la barra de objeto; la confianza — porcentaje entero, pintado por tier
-(80% y sobre `success`, 50% y sobre `warning`, bajo `destructive`) — y Ya labeled
-es el texto único, y ambos son estados . Qué candidato es en el foco es la página   vista, no separar de la sesión:
- empieza en el primero, Luego lo mueve, y un clic en un candidato deja  va o lo toma atrás
-y mueve el foco allí; aceptando escribe el conjunto escogido whichever uno es en foco. La
-barra de reseña tiene ninguna animación de entrada ( mueve con cada `↵` y cada clic). Mientras un
-refine es fuera de la propuesta aguantada y su estancia de barras, y Aceptar residuos su prensa con
-Esperando al modelo…, tan `↵` escribe nada entonces; con ninguno escogido  dice Nada escogido
-para aceptar, o que cada propuesta empareja una label ya en el marco. El teclado es sin cambios: `↵` acepta y `Esc` discards de anywhere en la
-tela, y Luego tiene ningún acorde.
-Dónde las carreras de clic, el modelo y la forma están dibujados sólo mientras nada es pendiente. La
-barra es un envase de medida : abajo 48rem de barra su gota de palabras y su estancia de iconos (cada control
-mantiene su nombre), y qué todavía  no rollos aptos dentro de la fila sin scrollbar — lo
-nunca envuelve y nunca ensancha la página. Ninguno de sus botones toma el foco en prensas, así que la
-tela mantiene el teclado; una panel  abre (dónde  corre, la lista de modelo, la forma,
-Detalle) da la tela el teclado atrás cuándo  cierra después de un puntero lo abrió, y
-foco de regresos a su gatillo cuándo el teclado hizo.
+Solo iconos, como en la barra de objetos; la confianza (porcentaje entero, coloreada por nivel: 80%
+o más `success`, 50% o más `warning`, por debajo `destructive`) y *Already labeled* son el único
+texto, y ambos son estados. El candidato enfocado es vista de la página, no parte de la sesión:
+empieza en el primero, Next lo mueve, y un clic sobre un candidato lo suelta o lo recupera y lleva
+allí el foco; al aceptar se escribe el conjunto elegido, sea cual sea el enfocado. La barra de
+revisión no anima su entrada (se mueve con cada `↵` y cada clic). Mientras un refinamiento está en
+curso, la propuesta retenida y sus barras permanecen, y Accept rechaza la pulsación con *Waiting for
+the model…*, pues `↵` no escribe nada entonces; sin elección dice *Nothing chosen to accept*, o que
+todas las propuestas coinciden con una etiqueta que ya está en el fotograma. El teclado no cambia:
+`↵` acepta y `Esc` descarta desde cualquier punto del canvas, y Next no tiene combinación. Dónde se
+ejecuta el clic, el modelo y la forma se dibujan solo mientras no hay nada pendiente. La barra es un
+contenedor de tamaño: por debajo de 48rem de barra desaparecen sus palabras y quedan los iconos
+(cada control conserva su nombre), y lo que aún no cabe se desplaza en la fila sin barra de scroll;
+nunca salta de línea ni ensancha la página. Ninguno de sus botones toma el foco al pulsarlo, así que
+el canvas conserva el teclado; un panel que abra (dónde se ejecuta, la lista de modelos, la forma,
+Detail) devuelve el teclado al canvas al cerrarse si se abrió con el puntero, y devuelve el foco a
+su disparador si se abrió con el teclado.
 
-Mientras el pincel es a mano, la barra de la herramienta lleva el pincel (`MaskOptions`), en uno rema:
-Pintura y Borrar (`E` toggles les), la medida como slider y un número en píxeles de imagen (`[` y
-`]` lo da un paso, a no ser que una sugerencia es abierta y posee las grupo), los cuales enmascaran las pinturas de trazo próximas
-(Un trazo empieza una máscara nueva o Pintando máscara N), máscara Nueva (`N`), y un botón de encuadres para
-el overlay  la opacidad y Uno enmascaran por píxel. Abajo 48rem de barra las palabras, el slider y la
-gota de pista de la grupo; las estancias de número. Una clase que toma ninguna máscara, o un marco que no es una imagen,
-reemplaza los controles con la razón; tan hace una clase con un atributo requerido que tiene no
-default, mientras el trazo próximo empezaría una máscara nueva, porque el pincel no puede poner atributos y
-el kernel rechazaría la máscara nueva. Su almacenó las máscaras todavía pueden ser seleccionadas y pintados, y
-borró. El cursor es un círculo  la medida del pincel.
+**Con el pincel en la mano, la barra de la herramienta lleva el pincel** (`MaskOptions`), en una
+fila: Paint y Erase (`E` los alterna), el tamaño como deslizador y número en píxeles de imagen (`[`
+y `]` lo ajustan, salvo que haya una sugerencia abierta que se quede con los corchetes), qué máscara
+pinta el siguiente trazo (*A stroke starts a new mask* o *Painting mask N*), *New mask* (`N`) y un
+botón de ajustes para la opacidad de la superposición y *One mask per pixel*. Por debajo de 48rem de
+barra desaparecen las palabras, el deslizador y la pista de los corchetes; el número permanece. Una
+clase que no admite máscara, o un fotograma que no es una imagen, sustituye los controles por el
+motivo; también una clase con un atributo obligatorio sin valor predeterminado, mientras el
+siguiente trazo vaya a empezar una máscara nueva, pues el pincel no asigna atributos y el kernel la
+rechazaría. Sus máscaras almacenadas aún pueden seleccionarse, pintarse y borrarse. El cursor es un
+círculo del tamaño del pincel.
 
-Un trazo pinta la máscara seleccionada cuándo su clase es la clase  a mano; otherwise un añadir el trazo
-empieza una máscara nueva, y un borrar el trazo aclara el topmost máscara visible bajo la prensa (una máscara escondida con su ojo nunca es pintado o borrado). Las máscaras pueden overlap
-por default; con Uno enmascara por píxel encima, pintando un píxel toma él de cada otra máscara en el mismo
- deshacer paso. Aquel encuadre es por navegador y es la cosa única que decide propiedad: la tarea de anotación del
-proyecto  no. Sorteo de máscaras bajo las formas de vector en su color de clase,
-el seleccionado uno más brillante. Con Seleccionar, un clic elige el topmost máscara debajo él una vez ninguno respuestas
-de forma allí.
+Un trazo pinta la máscara seleccionada si su clase es la activa; si no, un trazo de pintar
+empieza una máscara nueva y uno de borrar limpia la máscara visible más alta bajo la pulsación (una
+máscara oculta con su ojo nunca se pinta ni se borra). Las máscaras pueden solaparse por defecto;
+con *One mask per pixel* activo, pintar un píxel se lo quita a todas las demás máscaras en el mismo
+paso de deshacer. Ese ajuste es por navegador y solo él decide la propiedad, no la tarea de
+anotación del proyecto. Las máscaras se dibujan bajo las formas vectoriales en el color de
+su clase, y la seleccionada más brillante. Con Select, un clic toma la máscara más alta bajo él
+cuando ninguna forma responde ahí.
 
-Un trazo que no puede aterrizar (una máscara almacenada cuya medida no es la imagen es, una máscara cuyas cuentas no descodifican
-, una máscara el kernel  límite de periodo rechazaría) cambia nada y dice por qué en un aviso en
-el derecho superior de la fase. Tal máscara está asomada con una cerradura y mantuvo exactamente como almacenó. Borrando cada
-píxel mantiene una máscara vacía; sólo Eliminar máscara (o `Delete` mientras  está seleccionado) lo saca.
+Un trazo que no puede aplicarse (una máscara almacenada cuyo tamaño no es el de la imagen, una cuyos
+recuentos no se decodifican, una que el límite de longitud del kernel rechazaría) no cambia nada y
+explica por qué en un aviso arriba a la derecha del escenario. Esa máscara se muestra con un candado
+y se conserva tal como está almacenada. Borrar cada píxel deja una máscara vacía; solo
+*Delete mask* (o `Delete` si está seleccionada) la elimina.
 
-Las máscaras tienen su propios deshace historia. Mientras el pincel es a mano o una máscara está seleccionada, `Mod+Z`,
-`Mod+Shift+Z` y `Delete` ley en máscaras, y la barra es deshacer y rehace hacer demasiado. Un trazo es un paso ,
-y un trazo que inicios una máscara deshace la máscara con él. Un salvar, por `Mod+S` o el autosave, envía
-las máscaras del marco con sus formas, y el autosave esperas para un trazo para acabar. Cambiando herramienta,
-una cacerola, o la ventana que pierde foco mid-el trazo aterriza qué estuvo pintado; cambiando marco mid-acariciar
-discards el trazo, tan `Escape` o un segundo dedo hace.
+**Las máscaras tienen su propio historial de deshacer.** Con el pincel en la mano o una máscara
+seleccionada, `Mod+Z`, `Mod+Shift+Z` y `Delete` actúan sobre máscaras, y también deshacer y rehacer
+de la barra. Un trazo es un paso, y deshacer el trazo que empieza una máscara la deshace también. Un
+guardado, con `Mod+S` o el autoguardado, envía las máscaras del fotograma junto con sus
+formas, y el autoguardado espera a que termine el trazo. Cambiar de herramienta, mover la vista
+o que la ventana pierda el foco a mitad de un trazo aplica lo pintado; cambiar de fotograma a mitad
+de un trazo lo descarta, igual que `Escape` o un segundo dedo.
 
-La panel lista las máscaras del marco (`MaskSection`), bajo las anotaciones, en orden de sorteo: clase,
-área y un ojo cada cual. Seleccionando un abre su clase, el estado y quién lo hicieron, con un botón
-para cómo un modelo lo hizo. Máscaras un modelo o una importación hicieron llevar un tick caja: untick los para echar fuera
-y la prensa Mantiene N, discard M. Aquello elimina el unticked unos tan uno deshace paso y mantiene el resto
-exactamente como  eran, provenance incluidos; nada está escrito hasta el marco salva. La máscara de un modelo
-el pincel corrige se queda el modelo es.
+**El panel lista las máscaras del fotograma** (`MaskSection`), debajo de las anotaciones, en orden
+de dibujo: clase, área y un ojo cada una. Al seleccionar una se abren su clase, su estado y quién la
+hizo, con un botón para ver cómo la hizo un modelo. Las máscaras de un modelo o una importación
+llevan una casilla: desmarca las que quieras desechar y pulsa *Keep N, discard M*. Eso elimina las
+desmarcadas en un paso de deshacer y conserva el resto tal cual, procedencia incluida; nada se
+escribe hasta guardar el fotograma. La máscara de un modelo que el pincel corrige sigue siendo del
+modelo.
 
-Mientras el Keypoints la herramienta es a mano, la barra de la herramienta lo lleva (`PoseOptions`): qué junta los
-sitios de prensa próximos (Persona 2 · próximo · rodilla izquierda · 14/17, o Una prensa empieza una persona nueva), Skip
-(`U`), Llegada (`Enter`) y persona Nueva (`N`). Una prensa coloca la junta a mano y movimientos encima al
- próximos unlabeled un, en el orden la clase  schema les nombra; un skipped la junta se queda
-unlabeled. Una clase sin nombró keypoints, un marco que no es una imagen, o una clase con un
-atributo requerido que tiene no default (una persona nueva única) reemplaza los controles con la razón
-y coloca nada. Con la herramienta a mano o una persona seleccionó, una junta está elegida por pulsarlo
-y arrastró; `.` y `,` seleccionar la junta próxima y anterior, `O` cambios él entre visible y
-occluded, `U` lo marca unlabeled, y las flechas nudge lo uno píxel, diez con `Shift`. `Delete`
-Saca la persona seleccionada, `Escape` las parones que colocan o deja ir de la persona, y una junta que
-no puede aterrizar dice por qué en un aviso en el derecho superior de la fase.
+**Con la herramienta Keypoints en la mano, la barra de la herramienta la lleva** (`PoseOptions`):
+qué articulación coloca la siguiente pulsación (*Person 2 · next · left knee · 14/17*, o *A press
+starts a new person*), *Skip* (`U`), *Finish* (`Enter`) y *New person* (`N`). Pulsar coloca la
+articulación en la mano y pasa a la siguiente sin etiquetar, en el orden en que las nombra el
+esquema de la clase; una omitida queda sin etiquetar. Una clase sin puntos clave con nombre, un
+fotograma que no es una imagen o una clase con un atributo obligatorio sin valor predeterminado
+(solo para una persona nueva) sustituye los controles por el motivo y no coloca nada. Con la
+herramienta en la mano o una persona seleccionada, una articulación se toma pulsándola y se
+arrastra; `.` y `,` seleccionan la siguiente y la anterior, `O` la alterna entre visible y ocluida,
+`U` la marca sin etiquetar y las flechas la mueven un píxel, diez con `Shift`. `Delete` elimina la
+persona seleccionada, `Escape` deja de colocar o suelta la persona, y una articulación que no puede
+colocarse se explica en un aviso arriba a la derecha del escenario.
 
-Las poses tienen su propios deshace historia. Mientras la herramienta es a mano o una persona está seleccionada, `Mod+Z`,
-`Mod+Shift+Z` y `Delete` ley en poses, y la barra es deshacer y rehace hacer demasiado. Cada placement,
-arrastra, nudge y cambio de visibilidad es uno  da un paso. Un salvar, por `Mod+S` o el autosave, envía las poses del
-marco con sus formas, hueco para hueco.
+**Las poses tienen su propio historial de deshacer.** Con la herramienta en la mano o una persona
+seleccionada, `Mod+Z`, `Mod+Shift+Z` y `Delete` actúan sobre poses, y también deshacer y rehacer de
+la barra. Cada colocación, arrastre, paso con flechas y cambio de visibilidad es un paso. Un
+guardado, con `Mod+S` o el autoguardado, envía las poses del fotograma junto con sus formas,
+posición por posición.
 
-La panel lista las poses del marco (`PoseSection`), bajo las anotaciones: uno rema por persona,
-con la clase, las juntas colocadas (14/17 juntas) y un ojo. Seleccionando un abre sus juntas por
-nombre, cada cual con un control de Sitio que marcas el sitio de prensa próximo que junta y un Visible,
-Occluded o Unlabeled elección, y quién lo hizo, con la confianza del modelo para la persona entera
-leída-único; confianza y la visibilidad de una junta es hechos diferentes y nunca compartir un control.
-Personas un modelo o una importación hicieron llevar un tick caja: untick los para echar fuera y la prensa Mantiene
-N, discard M, uno deshace paso; el mantenido unos se quedan tan  eran, provenance incluidos, y la persona de
-un modelo el editor corrige se queda el modelo es. Una persona cuya cuenta de punto no es el esqueleto de
-la clase está asomado con una cerradura y mantuvo exactamente tan almacenado, porque qué punto es qué junta  es
-desconocido. Izquierdo y derecho es el schema  nombres; el editor nunca intercambios o espejos les.
+**El panel lista las poses del fotograma** (`PoseSection`), debajo de las anotaciones: una fila por
+persona, con la clase, las articulaciones colocadas (*14/17 joints*) y un ojo. Al seleccionar una se
+abren sus articulaciones por nombre, cada una con un control *Place* para que la siguiente pulsación
+coloque esa articulación y una elección Visible, Occluded o Unlabeled, y quién la hizo, con la
+confianza del modelo para la persona completa en solo lectura; la confianza y la visibilidad de una
+articulación son datos distintos y nunca comparten control. Las personas de un modelo o una
+importación llevan una casilla: desmarca las que quieras desechar y pulsa *Keep N, discard M*, un
+paso de deshacer; las conservadas quedan como estaban, procedencia incluida, y la persona de un
+modelo que el editor de anotaciones corrige sigue siendo del modelo. Una persona cuyo número de
+puntos no es el del esqueleto de la clase se muestra con candado y se conserva tal como está
+almacenada, pues se desconoce qué punto es qué articulación. Izquierda y derecha son los nombres del
+esquema; el editor nunca los intercambia ni los refleja.
 
-En el pie del raíl, los dos controles aproximadamente mirando más que dibujar: el escondrijo/asoma todos
-los  objetos (`Eye` / `EyeOff`, pulsados mientras todo está escondido), el cual escribe conjunto escondido
-igual como la panel es por-ojos de fila — todo escondido ↔ ninguno escondido, keypoints incluido — y está
-inutilizado con su razón en un marco sin objetos; entonces la capa de atajo (un teclado
-glyph, `?`). El escondrijo/asoma todo tiene no clave.
+**Al pie del rail, los dos controles para mirar y no para dibujar**: ocultar/mostrar todos los
+objetos (`Eye` / `EyeOff`, pulsado con todo oculto), que escribe el mismo conjunto de ocultos que
+los ojos por fila del panel (todos ocultos ↔ ninguno oculto, puntos clave incluidos) y se
+deshabilita con su motivo en un fotograma sin objetos; luego la hoja de atajos (un glifo
+de teclado, `?`). Ocultar/mostrar no tiene tecla.
 
-Deshace y rehacer es en el fin lejano de la barra de herramienta, después del marco-los movimientos anchos — ven El
-diseño.
+**Deshacer y rehacer** están en el extremo de la barra de herramientas, tras las acciones
+de fotograma completo; ver *El diseño*.
 
-Las geometrías sin herramienta detrás les, `aria-disabled` más que `disabled`, y el
-sugerir el flujo entero de la herramienta es en [`docs/content/ui.md`](../ui.md).
+Las geometrías sin herramienta detrás, `aria-disabled` en lugar de `disabled`, y el flujo completo
+de la herramienta Suggest están en [`docs/content/ui.md`](../ui.md).
 
-## La panel de marcos
+## El panel de fotogramas
 
-El botón de verja del muelle de marco (`⊞`, o `g`) cria los marcos del trabajo del botón él, sobre
-el cuadro (0.96 → 1 en 200ms en la facilidad fuerte-fuera; un apagarse sólo moción reducida debajo), y
- deja inmediatamente. Cada marco es su cuadro  con el esbozo de imagen, y debajo él — no encima lo —
-su número y su estado como punto blando y la palabra (el progreso de Un marco es un punto blando en
-[DISEÑO.md](../../../DESIGN.md)). El marco encima la pantalla es una red blanda  y un tinted azulejo, y toma
-el foco en abierto, el cual es también lo que rollos un trabajo largo a él; el movimiento de tonos de la flecha entre
-azulejos y nunca lograr los tonos de marco. Por encima de la verja, el trabajo está resuelto cuenta  y un muted
-segmented filtro — `All / To do / Model-labeled / In review / Done`, contado sobre los marcos de
-este trabajo; el segmento escogido es una superficie criada  y un peso más pesado, nunca un inverted llena.
-Uno pulsa abre un marco — ningún seleccionar-entonces-abierto — a través del mismo salvar-primera ruta `‹` y
-`›` uso, así que un rechazado salva mantiene la obra y el marco. Evasión o una prensa fuera de regresos a
-exactamente el marco, zum, cacerola y clase armada que era allí. Su jefa lleva trabajo de Reseña,
-el cual cierra la panel y abre la reseña del trabajo. Ninguno acciones de lote de cualquier clase: ningún
-aprobar, ningún promover, ninguna selección, ningún bulk barra.  Es un switcher; la panel del lote en la
-Visión general es la casa  de operaciones de lote.  Está montado sólo mientras abierto, así que dando un paso a través de un
-trabajo nunca fetches su thumbnails.
+El botón de cuadrícula del dock de fotogramas (`⊞`, o `g`) despliega los fotogramas de la tarea
+desde el botón, sobre la imagen (0.96 → 1 en 200ms con ease-out marcado; solo un fundido con
+movimiento reducido), y se cierra al instante. Cada fotograma es su imagen con el contorno de
+imagen, y debajo (no encima) su número y su estado como **un punto suave y la palabra** (*A frame's
+progress is a soft dot* en [DESIGN.md](../../../DESIGN.md)). El fotograma en pantalla tiene un
+anillo suave y una celda teñida, y recibe el foco al abrir, lo que desplaza una tarea larga hasta
+él; las flechas se mueven entre celdas y nunca llegan a las teclas de fotograma. Sobre la
+cuadrícula, el recuento de resueltos de la tarea y un filtro segmentado atenuado
+(`All / To do / Model-labeled / In review / Done`, contado sobre los fotogramas de *esta tarea*); el
+segmento elegido es una superficie elevada y un peso tipográfico mayor, nunca un relleno invertido.
+**Una pulsación abre un fotograma** (sin seleccionar y luego abrir), por la vía de guardar primero
+de `‹` y `›`, así que un guardado rechazado conserva el trabajo y el fotograma. Escape o una
+pulsación fuera devuelve exactamente el fotograma, zoom, desplazamiento y clase activa que había. Su
+encabezado lleva **Review job**, que cierra el panel y abre la revisión de la tarea. **Ninguna
+acción de lote**: ni aprobar, ni promover, ni selección, ni barra masiva. Es un conmutador; el panel
+del lote en Overview es donde viven las operaciones de lote. Solo se monta mientras está abierto,
+así que recorrer una tarea nunca descarga sus miniaturas.
 
-### Revisando label de modelo
+### Revisar etiquetas de modelos
 
-La panel es también la reseña de clasificación queue. Junto a los segmentos  filtra por
-clase, por donde las label provinieron (modelo-escrito, persona o importado, mezclado, ninguno, o
-bulk-confirmó — no individualmente revisado, con su cuenta) y por marcador de modelo — bajo un
-umbral (0.50 por default, en pasos de 0.05) o unscored. Un marcador es una semejanza cruda , no una
-probabilidad calibrada, y la panel dice tan. Un marco que aguanta cualquier label de modelo sin marcadora es
-unscored (`unscored_model_count`), aun así alto sus otras label puntuadas, así que un marco puede ser ambos
-bajo y unscored; un marcador desaparecido nunca es leído tan abajo o alto. La jefa cuenta lo que
-reseña de necesidades, qué puntúa abajo, qué es unscored, qué era bulk-confirmado y cuántos marcos están
-asomados; cada estrechamiento es un chip  que aclara en su propio. Un azulejo que todavía quiere un cariz dice por qué
-debajo su Modelo — estatal-labeled, no todavía revisado, Marcador 0.31 abajo 0.50, Ningún marcador (o
-Algunas label de modelo no tienen ningún marcador), Bulk-confirmó — no individualmente revisado, el modelo pronosticó
-nada — no revisado.
+El panel es también la cola de revisión de clasificación. Junto a los segmentos filtra por
+**clase**, por **origen de las etiquetas** (escritas por modelo, por persona o importadas, mixtas,
+ninguna, o *bulk-confirmed — not individually reviewed*, con su recuento) y por **puntuación del
+modelo**: bajo un umbral (0.50 por defecto, en pasos de 0.05) o *unscored*. Una puntuación es una
+similitud cruda, no una probabilidad calibrada, y el panel lo dice. Un fotograma con alguna etiqueta
+de modelo sin puntuación es *unscored* (`unscored_model_count`), por alta que sea la de sus otras
+etiquetas, así que puede ser a la vez de puntuación baja y sin puntuación; una puntuación ausente
+nunca se lee como baja o alta. El encabezado cuenta lo que necesita revisión, lo que puntúa bajo, lo
+que no tiene puntuación, lo confirmado en bloque y cuántos fotogramas se muestran; cada acotación es
+un chip que se quita por separado. Una celda que aún pide una mirada dice por qué bajo su estado:
+*Model-labeled, not yet reviewed*, *Score 0.31 below 0.50*, *No score* (o *Some model labels have no
+score*), *Bulk-confirmed — not individually reviewed*, *Model predicted nothing — not reviewed*.
 
-Luego para revisar (`u`) y marcador bajo Próximo (`l`) abre el luego tal marco en orden de trabajo,
-envolviendo al final, dentro de los filtros activos y a través del mismo salvar-primera ruta; con ninguno
-dejó la fase dice tan y nada mueve o salva. Un marco está esperando en una persona mientras su
-progreso no es resuelto; un marco donde un acabado pre-etiquetar corrido a la izquierda nada se queda unsettled — una
-predicción vacía no es una reseña. Bulk La confirmación resuelve marcos para el trabajo, tan `u` nunca
-les logra —  es unsettled-único.  se quedan visibles como bulk-cuenta confirmada , quieta para un marcador
-bajo, y está logrado por el bulk-filtro confirmado y Próximo bulk-confirmado, un botón sin
-clave aquello parece mientras  hay cualquiera. `u` Y `l` respuesta en un escáner también, y con una pose seleccionó
-`u` es la junta skip sólo mientras  hay una junta a skip; otherwise  da un paso el queue.
+**Next to review** (`u`) y **Next low score** (`l`) abren el siguiente fotograma así en el orden de
+la tarea, volviendo al inicio al llegar al final, dentro de los filtros activos y por el mismo
+camino que guarda primero; si no queda ninguno, el escenario lo dice y nada se mueve ni se guarda.
+Un fotograma espera a una persona mientras su progreso no esté resuelto; uno en el que una ejecución
+de preetiquetado terminada no dejó nada sigue sin resolver: una predicción vacía no es una revisión.
+La confirmación en bloque resuelve fotogramas para la tarea, así que `u` nunca los alcanza: solo
+recorre los no resueltos. Siguen visibles como confirmados en bloque, siguen contando por
+puntuación baja y se alcanzan con el filtro correspondiente y con **Next bulk-confirmed**, un botón
+sin tecla que aparece mientras haya alguno. `u` y `l` responden también en un escaneo, y con una
+pose seleccionada `u` omite la articulación solo mientras haya una que omitir; si no, avanza en la
+cola.
 
-Los filtros, el umbral, la póliza de label y el aceptar las marcas abajo pertenecen a la sesión del
- trabajo:  sobreviven mover entre marcos y está olvidado encima dejando el trabajo. Nada está
-persistido.
+Los filtros, el umbral, la política de etiquetas y las marcas de aceptación de abajo pertenecen a la
+sesión de la tarea: sobreviven al cambiar de fotograma y se olvidan al salir de la tarea. Nada se
+persiste.
 
-Por-reseña de etiqueta. Las etiquetas del marco popover listas cada etiqueta con donde  provino y, para la etiqueta de un
-modelo, su marcador crudo y Aceptar / Rehusar. Rehusa elimina que anotación de modelo y
-nada más — undoable y autosaved — así que la etiqueta de una persona, de la misma clase u otro, estancias.
-Acepta es una marca
-la sesión mantiene:  cambia no provenance y mueve ningún progreso; una vez cada etiqueta de modelo está
-decidida, el cable del marco-declaró Confirmar las label es el paso próximo , nunca pulsados para ti. El
-pre-póliza de label no es almacenada con las label, así que la reseña tiene sus label propias por control
-de imagen, y él siempre inicios en Varios (multi-label): la elección de la carrera no puede ser recuperado.
-Debajo Uno, Acepta y girando una etiqueta encima es withheld mientras otra persona es o la etiqueta aceptada es en
-el marco, y Confirmar las label está rechazada mientras los controles de marco más de una etiqueta, nombrándoles —
-Solo-label: este marco tiene 2 etiquetas (gato, interior) — rehusa todo pero un antes de confirmar — sin
- la petición envió. Nada está sacado para ti. Los controles de regla para cada manera una etiqueta continúa en: el
-popover  chips y el dígito de una clase igualmente. La frase parece cuándo un withheld la prensa está probada,
-no en un marco que ya complies; un withheld el chip lleva la razón como su tooltip. Girando
-una etiqueta fuera nunca es rechazó. Esta póliza es la reseña  es, escogido mientras revisando — no es el pre-etiquetar corrido
-`label_policy`, el cual es una riña de carrera  y no es grabado.
+**Revisión por tag.** El popover de tags del fotograma lista cada tag con su origen y, en el de un
+modelo, su puntuación cruda y **Accept** / **Reject**. Reject elimina esa anotación de modelo y nada
+más (se puede deshacer y se autoguarda), así que el tag de una persona, de la misma clase o de otra,
+permanece. Accept es una marca que la sesión conserva: no cambia la procedencia ni mueve el
+progreso; cuando todo tag de modelo está decidido, *Confirm labels*, declarado en la respuesta HTTP
+del fotograma, es el paso siguiente, nunca pulsado por ti. La política de preetiquetado no se guarda
+con las etiquetas, así que la revisión tiene su propio control **Labels per image**, que siempre
+empieza en *Several* (multietiqueta): la elección de la ejecución no puede recuperarse. Con *One*,
+Accept y activar un tag se retienen mientras haya en el fotograma otro tag de persona o aceptado, y
+*Confirm labels* se rechaza mientras el fotograma tenga más de un tag, nombrándolos
+(*Single-label: this frame has 2 tags (cat, indoor) — reject all but one before confirming*) sin
+enviar ninguna solicitud. Nada se elimina por ti. La regla vale para toda forma de poner un tag: los
+chips del popover y el dígito de una clase por igual. La frase aparece al intentar una pulsación
+retenida, no en un fotograma que ya cumple; un chip retenido lleva el motivo como tooltip.
+Desactivar un tag nunca se rechaza. Esta política es la de la revisión, elegida mientras se revisa;
+no es el `label_policy` de la ejecución de preetiquetado, que es un argumento de ejecución y no se
+registra.
 
-## Zum, cacerola, y el modelo de aparato
+## Zoom, desplazamiento y el modelo de dispositivo
 
-El zum es el muelle de marco   fin — `− / readout / + / fit / fullscreen`, con `-` y `=` (o
-`+`) para los pasos y `mod+0` a aptos. Cambios de zum cómo la obra está mirada en, no la obra,
-el cual es por qué él no es en la barra pero en el cuadro con el stepper. Fullscreen Está pedido
-en el elemento de fase más que el documento, así que el cuadro y el muelle van con él,
-y  es ausente más que discapacitado donde el navegador tiene no Fullscreen API —
- hay no estatal una persona podría cambiar para  cogerlo. 5%–800%: un 8K el marco  no cabido un portátil
-pane encima aproximadamente 18%, así que un zum de marcas "de piso más alto fuera hasta que  puedes ver la cosa entera"
-unreachable; el techo es donde un píxel de ventaja es un bloquedeocho píxeles  y el cuadro
-tiene nada más allá para asomar — encima 4x la imagen renders `image-rendering: pixelated`, así que
-la profundidad asoma bloques de píxel real más que interpolated empaña. Ambos bounds está inutilizado
-con la razón — `aria-disabled` y un tooltip nombrando el límite, nunca una prensa que
-silenciosamente  nada.
+**El zoom** es el extremo del dock de fotogramas (`− / readout / + / fit / fullscreen`), con `-` y
+`=` (o `+`) para los pasos y `mod+0` para ajustar. El zoom cambia cómo se mira el trabajo, no el
+trabajo, por eso no está en la barra sino sobre la imagen con el stepper. La pantalla completa se
+pide sobre el elemento **stage** y no sobre el documento, así que la imagen y el dock van con ella,
+y está **ausente, no deshabilitada**, donde el navegador no tiene Fullscreen API: no hay estado que
+una persona pueda cambiar para obtenerla. **5%–800%**: un fotograma 8K no cabe en el panel de un
+portátil por encima de un 18%, así que un mínimo más alto haría inalcanzable «alejar hasta verlo
+entero»; el máximo es donde un píxel del activo es un bloque de ocho píxeles y la imagen no tiene
+más que mostrar: por encima de 4x se renderiza con `image-rendering: pixelated`, así que la
+profundidad muestra bloques de píxeles reales y no desenfoque interpolado. Ambos límites se
+**deshabilitan con el motivo** (`aria-disabled` y un tooltip que nombra el límite), nunca una
+pulsación que no hace nada en silencio.
 
-Navigating El cuadro es un modelo  a través de cada aparato. Cacerola: un dos-dedo trackpad
-rollo, un medio- o derecho-el botón arrastra, `Space` aguantado con cualquier arrastrar, o la herramienta de mano. Zum:
-una rueda de ratón, un trackpad pizca, `Ctrl`/`Cmd` con un rollo, el widget  `−`/`+`, y
-`mod+0` a apto. En un touchscreen un sorteos de dedo — o cacerolas mientras la mano es encima — y dos
-pizca de dedos y arrastrar junto. Un bare caso de rueda está contestado por aparato: un rollodedos
-dedos cacerolas, unos zums de muesca de la rueda.
+**Navegar por la imagen es un único modelo en todos los dispositivos.** Desplazar: scroll de dos
+dedos en trackpad, arrastre con botón central o derecho, `Space` mantenido con cualquier arrastre, o
+la herramienta mano. Zoom: rueda del ratón, pellizco en trackpad, `Ctrl`/`Cmd` con scroll, el
+`−`/`+` del widget y `mod+0` para ajustar. En pantalla táctil un dedo dibuja (o desplaza con la mano
+activa) y dos dedos pellizcan y arrastran a la vez. **Un evento de rueda sin más se responde según
+el dispositivo**: el scroll de dos dedos desplaza, una muesca de rueda hace zoom.
 
-Dónde un caso no puede nombrar el aparato, asumir el ratón y hacer el trackpad lo
-probar. Una ruedaderesolución alta informa una fracción de un detent, el cual es la forma  un
-trackpad informes en el mismo eje en las mismas unidades, así que ninguna aritmética en un caso solo
-les separa. La evidencia que hace es viaje en ambas hachas inmediatamente, el cual yendo a la deriva
-los dedos producen constantemente y ninguna rueda puede producir en absoluto — leyendo el eje horizontal
-sólo condenaría un ratón para un nudge de su rueda de pulgar propia. La carga de prueba sienta
-de este modo ronda porque las equivocaciones son medidas diferentes : un ratónerróneamenteasumido cuesta un
-trackpad un gesto antes de que se corrige, mientras un erróneamente-asumido trackpad costes un
-ratón su zum permanentemente, desde una rueda emits nada aquello podría overturn la suposición.
-El avistamiento está persistido por navegador, así que un trackpad pagas que gesto una vez. no hay ningún
-encuadre para esta — una inferencia que es bien sin ser pedido no necesita un
-control. La capa de atajo  Navigate la sección es el  coloca esto está escrito para un usuario,
-mano-escrito más que derivado, porque un gesto tiene ningún acorde para ser leído fuera.
+**Donde un solo evento no puede nombrar el dispositivo, se supone que es un ratón y el trackpad debe
+demostrarlo.** Una rueda de alta resolución reporta una fracción de muesca, la misma forma que
+reporta un trackpad en el mismo eje y las mismas unidades, así que ninguna aritmética sobre un solo
+evento los separa. La prueba que sí lo hace es el **recorrido en ambos ejes a la vez**, que los
+dedos a la deriva producen constantemente y ninguna rueda puede producir; leer *solo* el eje
+horizontal condenaría a un ratón por un roce de su rueda lateral. La carga de la prueba cae así
+porque los errores son de distinto tamaño: suponer mal un ratón le cuesta al trackpad un gesto antes
+de corregirse, mientras que suponer mal un trackpad le quita al ratón su zoom **permanentemente**,
+ya que una rueda no emite nada que pueda revertir la suposición. La detección se persiste por
+navegador, así que un trackpad paga ese gesto una vez. **No hay ajuste para esto**: una inferencia
+que acierta sin preguntar no necesita un control. La sección Navigate de la hoja de atajos
+es el único lugar donde esto se escribe para el usuario, a mano y no derivado, porque un gesto no
+tiene combinación de la que leerse.
 
-## El leído-modo único
+## El modo de solo lectura
 
-El workspace abre como espectador siempre que el cable withholds `annotate` en el marco — un
-`approved` lote nadie ha empezado, un lote completado, un trabajo acabado, o un marco resuelto
-dentro de un abierto un. Abriendo nunca empieza el lote: mientras  declara `start`, la pancarta
-lleva `Start annotating`, y pulsando  es lo que  turnos la página al editor, en sitio. El modo es el
-marco   propio declaration (`allowed_actions`), nunca la aritmética de esta página.
+El área de trabajo se abre como **visor** siempre que la respuesta HTTP retenga `annotate` en el
+fotograma: un lote `approved` que nadie ha iniciado, un lote completado, una tarea terminada o un
+fotograma resuelto dentro de una abierta. Abrir nunca inicia el lote: mientras este declare `start`,
+el banner lleva `Start annotating`, y pulsarlo es lo que convierte la página en el editor, sin salir
+de ella. El modo es la declaración del propio fotograma (`allowed_actions`), nunca un cálculo de
+esta página.
 
-Es también una transición, no sólo un estado de entrada. Pulsando `Finish job` turnos el
-workspace a un espectador en colocar — ventana misma, ninguna navegación, ningún reload — a través de cada
-marco del trabajo: la mutación invalida los marcos' declarations y la página
-re-deriva. La prensa dice tan fuera de fuerte con una tostada, porque todo más    es una
-sustracción , y una pantalla con menos encima no es una explicación.
+**También es una transición, no solo un estado de entrada.** Pulsar `Finish job` convierte el área
+de trabajo en visor **en el mismo lugar** (misma ventana, sin navegación ni recarga) en todos los
+fotogramas de la tarea: la mutación invalida las declaraciones de los fotogramas y la página las
+vuelve a derivar. La pulsación lo anuncia con un toast, porque todo lo demás que hace es una resta,
+y una pantalla con menos cosas no es una explicación.
 
-Qué un espectador es:
+Qué es un visor:
 
-- Una superficie de explicación. La pancarta sobre la fase dice `Viewing only.` con la
-  causa, y — cuándo el cable declara `create_correction` — la ruta onward:
-  `Correct this batch`. Él renders en cada marco de un lote cerrado o un trabajo acabado,
-  incluyendo excluido unos, donde el aviso excluido  otherwise promesa un Incluir otra vez el
-  cable withholds. Tres causas, tres frases, ranked: un lote cerrado lleva la
-  ruta de corrección; un trabajo acabado se nombra y ofrece nada, porque el modelo de trabajo
-  no tiene ninguna manera atrás y el lote es todavía abierto; un marco resuelto en unos puntos de lote abiertos en
-  el azulejo de la reseña, donde lo puede ser regresado.
-- Ninguna región de clases. La panel es la región de Anotaciones  sólo, en cota llena — la
-  región, su filtro, su rápido-crear y su hotkey las placas son ausentes, no inutilizados, y
-  `C` y los dígitos  nada. Qué puede  dibujo no es una cuestión un espectador puede pedir.
-- Puntos destacados de selección; no anuncia. Una forma seleccionada renders el trazo
-  de — tratamiento seleccionado 2.5 en su blanco debajo-trazo — sin agarradores y ninguno puntos de vértice, y el cursor es el
-  default flecha en todas partes: ningún resize palabras clave, porque no tal gesto existe. Un polyline
-  es la excepción para puntos: sus vértices llevan visibilidad grabada, así que un camino seleccionado
-  les dibuja, el vacío occluded el marcador incluido, como algo para leer más que arrastrar.
-- El raíl renders, llevando navegación y nada más. La mano no es una
-  herramienta de dibujo —  es lo que  una persona coge cuándo el cuadro es en el lugar equivocado —
-  y navigating un lote nadie puede editar es la mayoría de qué un espectador , así que el raíl mantiene
-  la mano, el escondrijo/asoma todos los  objetos, las etiquetas del marco (para  leerles) y la capa de atajo y
-  pierde cada otro botón. La barra de herramienta withholds deshacer y rehacer en un marco resuelto y les
-  cae una vez el trabajo está cerrado.
-- La selección es una  estatal, reflejó en todas partes. Una prensa en una forma lo selecciona, y los puntos destacados de fila de la
-  panel de objetos y rollos a vista. DOM Estancias de foco con la tela,
-  el cual lee sus acordes de su raíz propia.
-- Una vez el trabajo está cerrado, los verbos propios del marco van con él — y el trabajo es  no.
-  Deshace y rehacer, Confirmar las label y el aviso excluido es Incluye otra vez parar rendering en
-  cada marco de un lote completado o un trabajo acabado. La puerta es el trabajo , nunca el marco:
-Un marco meramente resuelto dentro de un trabajo laborable mantiene deshacer y rehacer, greyed, mientras un trabajo cerrado
-  withholds cada movimiento en cada marco igualmente, así que andando  cambia nada en la barra. La
-  reseña se queda reachable: `complete` es el trabajo  declaration, y una vez acabó su botón
-  lee `Finished`, la declaración de estar que la obra es encima.
-- Totalidad de estancias de la navegación. `‹`, `›`, las flechas, la galería de marco y los pasos de una pista toda
-  obra, y ningún salvar-primer guardia compromete —  hay nada para salvar, y nada nunca autosaves.
-  La estancia de pistas, con cada escribir withheld como `Viewing only`.
-- Lee la estancia viva. Zum, cacerola, fullscreen, visibilidad toggles, el filtro de objeto, y
-  copiar — la carretera una caja toma a un lote de corrección — todos obran; paté y cada otro
-  escribir está rechazado en el motor (`readOnly` en la tela, `READ_ONLY_KINDS` para el
-  teclado).
+- **Una sola superficie de explicación.** El banner sobre el escenario dice `Viewing only.` con la
+  causa y, cuando la respuesta declara `create_correction`, la vía para seguir:
+  `Correct this batch`. Aparece en todos los fotogramas de un lote cerrado o una tarea terminada,
+  incluidos los excluidos, donde el aviso de exclusión prometería un Include again que la respuesta
+  retiene. Tres causas, tres frases, por orden de prioridad: un lote cerrado lleva la vía de
+  corrección; una tarea terminada se nombra y no ofrece nada, porque el modelo de tareas no permite
+  volver atrás y el lote sigue abierto; un fotograma resuelto en un lote abierto apunta a la celda
+  de la revisión, desde donde puede devolverse.
+- **Sin región de clases.** El panel es solo la región Annotations, a altura completa: la región de
+  clases, su filtro, su creación rápida y sus insignias de teclas están ausentes, no
+  deshabilitados, y `C` y los dígitos no hacen nada. *Qué puedo dibujar* no es una pregunta que un
+  visor pueda hacer.
+- **La selección resalta; no anuncia.** Una forma seleccionada se renderiza con el tratamiento de
+  selección (trazo 2.5 sobre su subtrazo blanco), sin tiradores ni puntos de vértice, y el cursor es
+  la flecha por defecto en todas partes: sin cursores de redimensionar, porque no existe tal gesto.
+  La polilínea es la excepción en los puntos: sus vértices llevan visibilidad registrada, así que un
+  carril seleccionado los dibuja, incluido el marcador hueco de ocluido, como algo que leer y no
+  arrastrar.
+- **El rail se muestra, con navegación y nada más.** La mano no es una herramienta de dibujo (es a
+  lo que se recurre cuando la imagen está en el lugar equivocado) y navegar un lote que nadie puede
+  editar es casi todo lo que hace un visor, así que el rail conserva la mano, ocultar/mostrar todos
+  los objetos, los tags del fotograma (para leerlos) y la hoja de atajos, y pierde los
+  demás botones. La barra de herramientas retiene deshacer y rehacer en un fotograma resuelto y los
+  quita cuando la tarea está cerrada.
+- **La selección es un único estado, reflejado en todas partes.** Pulsar una forma la selecciona, y
+  la fila del panel de objetos se resalta y se desplaza a la vista. El foco del DOM sigue en el
+  canvas, que lee sus combinaciones desde su propia raíz.
+- **Cerrada la tarea, los verbos propios del fotograma se van con ella, y el de la tarea no.**
+  Deshacer y rehacer, *Confirm labels* y el *Include again* del aviso de exclusión dejan de
+  mostrarse en todos los fotogramas de un lote completado o una tarea terminada. **El control
+  depende de la tarea, nunca del fotograma**: uno meramente *resuelto* dentro de una tarea en curso
+  conserva deshacer y rehacer, en gris, mientras que una tarea cerrada retiene toda acción en todos
+  los fotogramas por igual, así que recorrerla no cambia nada en la barra. La revisión sigue
+  accesible: `complete` es la declaración de la *tarea*, y una vez terminada su botón dice
+  `Finished`, la constancia permanente de que el trabajo acabó.
+- **La navegación queda completa.** `‹`, `›`, las flechas, la galería de fotogramas y los pasos de
+  un track funcionan, y no interviene ningún control de guardar primero: no hay nada que guardar y
+  nada se autoguarda. Los tracks permanecen, con toda escritura retenida como `Viewing only`.
+- **Las lecturas siguen activas.** Zoom, desplazamiento, pantalla completa, conmutadores de
+  visibilidad, el filtro de objetos y copiar (el camino de una caja a un lote de corrección)
+  funcionan; pegar y toda otra escritura se rechazan en el motor (`readOnly` en el canvas,
+  `READ_ONLY_KINDS` para el teclado).
 
-## Editando cuboids y polylines en un escáner
+## Editar cuboides y polilíneas en un escaneo
 
-Un escáner  cuboids y polylines está editado con las herramientas del raíl, así que orbitando nunca compite con
-dibujar. Órbita (`h`) es el modo de vista un escáner abre en: un a la izquierda arrastrar órbitas, un derechos o el turno arrastra cacerolas.
-Selecciona (`v`), Cuboid y 3D polyline edita: un izquierdo arrastra edita, un derecho arrastrar órbitas, y un
-medios arrastrar - o el turno + bien arrastra, para un trackpad - cacerolas; la rueda zums quietos. Una herramienta de dibujo está
-armada por su botón de raíl o por su clase: la lista de Clases, o el dígito de — fila del dígito N armas el
-Nth clase el escáner puede dibujar (los que declaran `cuboid_3d` o `polyline_3d`), con o sin
-turno, como en un cuadro.
+Los cuboides y polilíneas de un escaneo se editan con las herramientas del rail, así que orbitar
+nunca compite con dibujar. **Orbit** (`h`) es el modo de vista en que abre un escaneo: el arrastre
+izquierdo orbita, el derecho o con Shift desplaza. **Select** (`v`), **Cuboid** y **3D polyline**
+editan: el arrastre izquierdo edita, el derecho orbita y el central (o Shift + arrastre derecho, en
+trackpad) desplaza; la rueda sigue haciendo zoom. Una herramienta de dibujo se activa con su botón
+del rail o por su clase: la lista Classes o la fila de dígitos (el dígito N activa la clase número N
+que el escaneo puede dibujar, las que declaran `cuboid_3d` o `polyline_3d`), con o sin Shift, como
+en una imagen.
 
-- Sorteo. Con el cuboid la herramienta y una clase eligieron, arrastra un borde de la huella en la
-  tierra (la cota robusta baja del escáner a lo largo del declarado arriba): el arrastrar es la periodo de la caja,
-  y su dirección es la caja  está encabezando, así que unos inicios de caja nuevos en el yaw del arrastrar, leído en
-  el delantero del marco declarado y hachas izquierdas como cada otro yaw. Un arrastrar más corto que el
-  alcance más pequeño (5 cm) tiene ninguna dirección y dibuja nada. Entonces mover el puntero a cualquier
-  lado de aquel borde para poner el ancho, a través del encabezando, y el clic o la prensa Introducen; entonces mover
-  el puntero para criar la cota, y el clic o la prensa Introducen para acabar. Mientras el ancho o la
-  cota está siendo puestos la pista de la barra de herramienta dice tan, y cómo para ir en, y cuándo la huella arrastra
-  fines con foco fuera de la vista, movimientos de foco a él, así que Introduce continúa en del teclado. La
-  clase elige lista clases únicas que declara `cuboid_3d`; con ninguno, la herramienta está inutilizada con
-  aquella razón. Un frente o carices de vista del lado a lo largo de la tierra, donde ninguna huella puede ser dibujada:
-  allí la prensa de una herramienta de dibujo  nada y la pista dice para cambiar la vista.
-- Dibujar un polyline. Con el polyline la herramienta y una clase eligieron, clic a lo largo de la línea; cada
-  clic coloca un vértice bajo el puntero, y el último segmento sigue el puntero. Un vértice
-  toma la cota del punto de escáner bajo el puntero: el punto más cercano el puntero encima
-  pantalla dentro 10 px, y entre puntos aproximadamente tan cercanos (dentro 3 px del más cercanos), el
-  más cercano el ojo, así que las tierras de vértice en la superficie en vista más que uno escondido detrás
-  lo; en el superior-abajo ver aquello es el topmost punto. Sólo la cota está tomada: las estancias
-  de vértice exactamente bajo el puntero y nunca salta de lado al punto. Dónde ningún punto es
-  dentro 10 px, las caídas de vértice atrás completamente plano, en la misma cota un cuboid
-  usos de huella. Un cuboid  la huella nunca chasquea. Introduce o un doble-el clic acaba la línea, y la evasión
-  lo anula. Unas necesidades de línea al menos dos vértices que no es todos en uno colocan; acabado uno
-  aquello tiene menos está rechazado y el dibujo lleva encima. La clase elige lista clases únicas que
-  declara `polyline_3d`; con ninguno, la herramienta está inutilizada con aquella razón. Mientras la herramienta está
-  armada la pista  dice cómo para acabar.
-- Ajustar. Con el seleccionar herramienta, una prensa en una caja lo selecciona y arrastra él a lo largo de la tierra;
-La caja seleccionada asoma un mango en cada cara girada hacia el cámara, el cual pulsa que
-  cara, y un dashed red en su base, el cual gira su yaw sobre el declarado arriba. Una cara en el
-  lado lejano de la caja asoma ningún mango y no puede ser grabbed a través de la caja; ronda de órbita para
-   lograrlo. La cara inferior está girada hacia el cámara sólo desde abajo la caja. La
-  prueba es la caja   caras propias contra el ojo: un mango delante de la caja pero detrás de otros
-  puntos u otra caja es todavía dibujados y grabbed, como nada prueba profundidad contra la nube u
-  otras label. Los mangos y la red son un overlay colocados por la misma proyección el editor elige
-  con, y el overlay y la acción de prueba del golpe una prueba para qué caras está ofrecida. La
-  caja seleccionada lleva la barra de objeto flotante del cuadro: su clase (las clases que control un
-  cuboid, uno deshace paso), Marco él (`f`, el cámara traído a él), y Eliminar.
-- Ajustar un polyline. Un clic en un polyline  el segmento lo selecciona, y el seleccionado polyline
-  espectáculos un mango en cada vértice. Arrastrando un mango mueve que vértice bajo el puntero, en la
-  cota del punto de escáner allí por la misma regla como dibujando, y en la cota propia del vértice
-  donde ningún punto es cercano. Una prensa en un segmento del seleccionado polyline inserta un vértice allí,
-  en la cota del escáner bajo el puntero o más en el segmento, y lo arrastra, como uno deshace
-  paso. Alt-El clic en un vértice lo saca, nunca abajo dos vértices; alt-clic
-  anywhere más  nada. Un traslado o arrastrar aquello dejaría cada vértice en uno coloca está
-  rechazado. Elimina saca la label entera. Por-visibilidad de vértice no es editable en un escáner: un
-  nuevo polyline hojas él fuera, así que  se queda desconocido, y un importado polyline mantiene su visibilidad
-  declarada, con un vértice insertado grabó tan unlabeled (`0`).
-- La vista. La carta de exposición, del fin del muelle de marco, aguanta la vista preset —
-  Perspectiva, Copa (orthographic, directamente abajo, adelante arriba de la pantalla), Frente y Lado
-  (orthographic, a lo largo de la tierra) — cada cual centrado en la caja seleccionada y girado con su encabezando
-  cuándo uno está seleccionado; qué los puntos están pintados por, un seleccionar donde un modo el escáner  no
-  récord está inutilizado con su razón; la medida de punto; vista de Reinicialización (`0`); y dos regiones la
-  fase añade, cada cual cambió encima o fuera en cualquier tiempo y recordado para el espectador: la caja
-Cercano-ups y la banda de cámara. Una vista en el Superior preset lee pulsa como el superior-abajo ve
-  hace — sólo las cuatro caras de lado están ofrecidas y ninguna cota está leída.
-- Las cajas cercanas-ups. Una columna en la fase  derecho de tres orthographic vistas en la caja
-  seleccionada — de arriba, de detrás lo y de su dejado — cada bastante cercano a cabido lo y manteniendo
-  sólo los puntos loredondean, bajo sus alcances y encabezando como cuatro escribió campos (Introduce o dejando
-  un campo lo comete tan uno deshace paso, la evasión lo pone atrás; la cota crece de la tierra).
-  Sin las cajas seleccionaron la columna dice Seleccionar una caja para verlo arriba cercana. La vista de arriba es
-  el editor  propio superior-abajo vista: con Seleccionar armado  mueve la caja, pulsa sus caras de lado y
-  gira su yaw mango en la misma máquina y tienda. Visto de detrás o del lado las
-  caras de lado son borde -encima, donde la máquina no ofrece ningún mango, así que aquellos dos vistas pulsan una cara o
-  deslizamiento la caja con su propio arrastra, escenificado en la misma tienda y cometido encima liberar tan uno
-  deshace paso. Cada cercano-arriba sigue la caja como comprometido, nunca un arrastrar en marcha.
-- Cámaras. La banda de cámara, cuándo encima, toma la fila superior de la fase. Ningún escáner tiene enlazó los cámaras
-  en esta release — sincronizaron multisensor el dato es exterior él (congelaciones de Alcance y
-  deferrals en [el apoyo matrix](../support-matrix.md)) — así que la banda dice que
-  Ningún cámara enlazó a este escáner, con la razón detrás de su ⓘ.
-- Tonos. Con la vista enfocó: Elimina saca la selección, la evasión anula un gesto o
-  deja ir de la selección, Introduce acaba una cota o un polyline, `mod+z` / `mod+shift+z` deshacer y rehacer,
-  `mod+s` salva, `v` las armas Seleccionan, `h` Órbita, `f` marcos la selección, `i` abre la información del
-  escáner, `g` espectáculos o esconde los escáners del trabajo, y `?` abre o cierra la lista de atajo del escáner. Los tonos son una mesa ,
-  `SCAN_KEY_BINDINGS`: el handler resuelve una prensa en contra lo y la lista (atajos de Teclado en el botón de ayuda del
-  raíl donde  hay uno, o `?`) renders sus filas, así que los dos no pueden ir a la deriva; la 2D capa nunca es asomada en un escáner.
-  Introduce no adelanta en un escáner, y tampoco hacer las flechas: Introduce es el editor es comete, y un
-  clave aquello movió al escáner próximo mid-edita sería un gesto perdido, así que dando un paso entre los escáners es
-El muelle de marco  solo, y su `‹` y `›` nombre ningún tono en un escáner. Deshace y rehacer es la barra de herramienta es: un par, el cual los tonos envían demasiado.
-  Mientras una label está siendo dibujada, deshace da un paso el borrador recula — el último vértice de un polyline,
-  la cota de una caja atrás a su ancho, su ancho a nada — y deja la historia sólo, y
-  rehace  nada; durante un arrastrar ambas gota el arrastrar primero y entonces deshacer o rehacer. El ancho y la cota de
-  una caja están leídos de donde el clic que les pone tierras, así que un grifo sin
-  cercar antes de que  dibuja qué  señala en. Como en el 2D editor, un clic en el
-  raíl, la barra de herramienta, los controles de la vista o un foco de hojas de fila de panel en la vista: la prensa de una fila
-  no toma foco, y si el foco no fue en la vista  va allí, así que Elimina leyes en
-  la fila sólo seleccionó.
+- **Dibujar.** Con la herramienta de cuboide y una clase elegida, arrastra un borde de la huella
+  sobre el suelo (la altura baja robusta del escaneo a lo largo del eje vertical declarado): el
+  arrastre es el largo de la caja y su dirección es su rumbo, así que una caja nueva empieza con el
+  yaw del arrastre, leído en los ejes frontal e izquierdo del marco declarado como cualquier otro
+  yaw. Un arrastre más corto que la dimensión mínima (5 cm) no tiene dirección y no dibuja nada.
+  Luego mueve el puntero a cualquier lado de ese borde para fijar el ancho, perpendicular al rumbo,
+  y haz clic o pulsa Enter; después muévelo para subir la altura y haz clic o pulsa Enter para
+  terminar. Mientras se fija el ancho o la altura, la pista de la barra de herramientas lo dice, y
+  cómo seguir, y si el arrastre de la huella termina con el foco fuera de la vista, el foco pasa a
+  ella, así que Enter continúa desde el teclado. El selector de clase lista solo clases que declaran
+  `cuboid_3d`; sin ninguna, la herramienta se deshabilita con ese motivo. Una vista frontal o
+  lateral mira a lo largo del suelo, donde no puede dibujarse una huella: allí la pulsación de una
+  herramienta de dibujo no hace nada y la pista indica cambiar de vista.
+- **Dibujar una polilínea.** Con la herramienta de polilínea y una clase elegida, haz clic a lo
+  largo de la línea; cada clic coloca un vértice bajo el puntero y el último segmento sigue al
+  puntero. Un vértice toma la altura del punto del escaneo bajo el puntero: el más cercano en
+  pantalla dentro de 10 px, y entre puntos casi igual de cercanos (a 3 px del más cercano), el más
+  próximo al ojo, así el vértice cae en la superficie visible y no en una oculta detrás; en la vista
+  cenital es el punto más alto. Solo se toma la altura: el vértice queda exactamente bajo el puntero
+  y nunca salta de lado hacia el punto. Si no hay ningún punto a menos de 10 px, el vértice recurre
+  al plano del suelo, a la misma altura que usa la huella de un cuboide. La huella de un cuboide
+  nunca se ajusta a un punto. Enter o doble clic termina la línea y Escape la cancela. Una línea
+  necesita al menos dos vértices que no estén todos en el mismo sitio; terminar una con menos se
+  rechaza y el dibujo continúa. El selector de clase lista solo clases que declaran `polyline_3d`;
+  sin ninguna, la herramienta se deshabilita con ese motivo. Con la herramienta activa, la pista
+  dice cómo terminar.
+- **Ajustar.** Con la herramienta de selección, pulsar una caja la selecciona y la arrastra por el
+  suelo; la caja seleccionada muestra un tirador en cada cara vuelta hacia la cámara, que empuja esa
+  cara, y un anillo discontinuo en su base, que gira su yaw en torno al eje vertical declarado. Una
+  cara del lado opuesto no muestra tirador ni puede tomarse a través de la caja; orbita para llegar
+  a ella. La cara inferior solo está vuelta hacia la cámara desde debajo de la caja. La prueba son
+  las propias caras de la caja contra el ojo: un tirador delante de la caja pero detrás de otros
+  puntos u otra caja igual se dibuja y se toma, pues nada comprueba la profundidad contra la nube u
+  otras etiquetas. Tiradores y anillo son una superposición colocada con la misma proyección con que
+  el editor selecciona, y la superposición y la prueba de impacto comparten una prueba de qué caras
+  se ofrecen. La caja seleccionada lleva la barra flotante de objeto de la imagen: su clase (las que
+  admiten un cuboide, un paso de deshacer), *Frame it* (`f`, la cámara se acerca a ella) y *Delete*.
+- **Ajustar una polilínea.** Un clic en un segmento la selecciona, y la polilínea seleccionada
+  muestra un tirador en cada vértice. Arrastrar un tirador mueve ese vértice bajo el puntero, a la
+  altura del punto del escaneo allí con la misma regla que al dibujar, y a la altura propia del
+  vértice donde no haya punto cerca. Pulsar un segmento de la polilínea seleccionada inserta un
+  vértice allí, a la altura del escaneo bajo el puntero o si no sobre el segmento, y lo arrastra,
+  como un paso de deshacer. Alt-clic en un vértice lo elimina, nunca por debajo de dos vértices;
+  Alt-clic en cualquier otro sitio no hace nada. Se rechaza una eliminación o arrastre que dejaría
+  todos los vértices en un mismo sitio. Delete elimina la etiqueta entera. La visibilidad por
+  vértice no se edita en un escaneo: una polilínea nueva la omite, así que queda desconocida, y una
+  polilínea importada conserva la declarada, con un vértice insertado registrado como sin etiquetar
+  (`0`).
+- **La vista.** El menú de visualización, junto al extremo del dock de fotogramas, contiene el
+  preset de vista (Perspective, Top (ortográfica, en vertical hacia abajo, con el frente hacia
+  arriba en pantalla), Front y Side (ortográficas, a lo largo del suelo)), cada uno centrado en la
+  caja seleccionada y girado con su rumbo cuando hay una; con qué se colorean los puntos, un select
+  donde un modo que el escaneo no registra está deshabilitado con su motivo; el tamaño de punto;
+  *Reset view* (`0`); y dos regiones que añade el escenario, cada una activable en cualquier momento
+  y recordada para el usuario: los primeros planos de la caja y la banda de cámaras. Una vista en el
+  preset Top lee las pulsaciones como la vista cenital: solo se ofrecen las cuatro caras laterales y
+  no se lee ninguna altura.
+- **Primeros planos de la caja.** Una columna a la derecha del escenario con tres vistas
+  ortográficas de la caja seleccionada (desde arriba, desde detrás y desde su izquierda), cada una
+  lo bastante cerca para encuadrarla y conservando solo los puntos a su alrededor, bajo sus
+  dimensiones y rumbo como cuatro campos editables (Enter o salir de un campo lo confirma como un
+  paso de deshacer, Escape lo restaura; la altura crece desde el suelo). Sin caja seleccionada la
+  columna dice *Select a box to see it up close*. La vista desde arriba es la propia vista cenital
+  del editor: con Select activo mueve la caja, empuja sus caras laterales y gira su tirador de yaw
+  con la misma máquina y store. Desde detrás o de lado las caras laterales se ven de canto, donde la
+  máquina no ofrece tirador, así que esas dos vistas empujan una cara o deslizan la caja con su
+  propio arrastre, preparado en el mismo store y confirmado al soltar como un paso de deshacer. Cada
+  primer plano sigue la caja tal como está confirmada, nunca un arrastre en curso.
+- **Cámaras.** La banda de cámaras, cuando está activa, ocupa la fila superior del escenario. En
+  esta versión ningún escaneo tiene cámaras vinculadas (los datos multisensor sincronizados quedan
+  fuera: *Scope freezes and deferrals* en [la matriz de soporte](../support-matrix.md)), así que la
+  banda dice *No cameras linked to this scan*, con el motivo tras su ⓘ.
+- **Teclas.** Con la vista enfocada: Delete elimina la selección, Escape cancela un gesto o suelta
+  la selección, Enter termina una altura o una polilínea, `mod+z` / `mod+shift+z` deshacen y
+  rehacen, `mod+s` guarda, `v` activa Select, `h` Orbit, `f` encuadra la selección, `i` abre la
+  información del escaneo, `g` muestra u oculta los escaneos de la tarea y `?` abre o cierra la
+  lista de atajos del escaneo. Las teclas son una sola tabla, `SCAN_KEY_BINDINGS`: el manejador
+  resuelve una pulsación contra ella y la lista (Keyboard shortcuts en el botón de ayuda del rail
+  cuando lo hay, o `?`) renderiza sus filas, así que no pueden divergir; el panel deslizante 2D
+  nunca se muestra en un escaneo. Enter no avanza en un escaneo, ni las flechas: Enter es la
+  confirmación del editor, y una tecla que pasara al siguiente escaneo a mitad de una edición sería
+  un gesto perdido, así que pasar de escaneo es cosa solo del dock de fotogramas, y sus `‹` y `›` no
+  nombran ninguna tecla en un escaneo. Deshacer y rehacer son los de la barra de herramientas: un
+  único par, que las teclas también disparan. Mientras se dibuja una etiqueta, deshacer retrocede el
+  borrador (el último vértice de una polilínea, de la altura de una caja a su ancho, de su ancho a
+  nada) sin tocar el historial, y rehacer no hace nada; durante un arrastre ambos primero lo
+  descartan y luego deshacen o rehacen. El ancho y la altura de una caja se leen donde cae el clic
+  que los fija, así que un toque sin pasar el cursor antes dibuja lo que señala. Como en el editor
+  2D, un clic en el rail, la barra, los controles de la vista o una fila del panel deja el foco en
+  la vista: pulsar una fila no toma el foco, y si no estaba en la vista pasa a ella, así que Delete
+  actúa sobre la fila recién seleccionada.
 
-La label seleccionada y el siendo dibujado está dibujado en su color de clase en un blanco
-debajo-trazo, sobre los puntos y las otras label, el cual los puntos dibujan más delgados en el suyo; los
-bordes los escondrijos de ente propio de una caja son dashed. Nada en el escáner está dibujado negro. Cada visible
-cuboid y 3D polyline desgastes la etiqueta del cuadro — el chip neutro con el punto de la clase, su nombre
-y el número de la panel, en un dirigente — puso fuera por la regla propia del cuadro, así que llenó los chips
-compactan a su número, subir su dirigente o ir bajo la label. El dirigente de una caja cumple el
-superior-esquina izquierda de su alcance encima pantalla, el cual mueve smoothly como las órbitas de vista (uno de sus esquinas propias saltaría), y un
-polyline es en su vértice más cercano el superior-izquierdo. Una label detrás del ojo o de la vista, un escondido
-uno, uno siendo arrastrado (sus esperas de etiqueta para la gota) y el siendo dibujado tiene ninguno; la
-caja seleccionada mantiene su etiqueta, y su barra mantiene clara de cada chip y dirigente en la vista por la regla del
-cuadro (encima, abajo, bien, dejó; la algo quecubremenos cuándo ninguno es libre). El cercano-ups llevar ninguna etiqueta: cada pane  el chip
-nombra qué  asoma. Las etiquetas siguen el cámara en el marco  dibuja en, sus puesto escritas
-directamente a ellos; la página re-renders una etiqueta sólo cuándo qué  dice, el cual lado  cuelga encima o
-qué lejos arriba de su dirigente  sienta cambios. Un chip selecciona su label, como en un cuadro: una prensa
-primaria encima  selecciona la label siempre que el editor es idle — con cualquier herramienta, la órbita incluida (la
-prensa selecciona más que órbitas), y en un leídos-Turno de — escáner único que lo añade y el toggle acorde
-toggling lo. Los fines de prensa allí: ninguna órbita, cacerola, sorteo, movimiento o empujón de cara inicios de un chip, la
-herramienta a mano se queda armada, y la vista mantiene el teclado. Cercando un chip lo dibuja entero y
-gira el cursor al puntero (las label de un escáner tienen ningún cercar estatal de su propio); un doble-el clic
-en un chip acaba nada; unas cacerolasdeclic derecho, como anywhere en la vista, desde las label de un escáner tienen
-ninguna carta. Los — mangos de cara de los agarradores de la label seleccionada, el agarrador de encabezar, un polyline  los vértices — están
-mantenidos claros de cada chip por el diseño, y una prensa en un agarrador edita cualquier cosa flota cercana lo. Mid-Sorteo
-o mid-arrastrar cada prensa es la vista  es. Los chips son todavía dibujados inertes: la fase pide la capa
-de etiqueta qué chip su último placement puesto bajo la prensa (`ScanTagsHandle.chipAt`, los rectángulos
- Escribió que marco, nunca el DOM) antes de la vista lo oye, así que la tela de la vista se queda el objetivo de la
-prensa. El cercano-ups tener ningún chip. La panel de Anotaciones
-lista cada cuboid y polyline; su fila selecciona la label, escondrijos él de la vista y elimina él
-a través de la misma historia como el teclado. La región de Clases de la panel en un escáner lista las clases un
-escáner puede dibujar, dígito por dígito, y una prensa arma la herramienta de dibujo de la clase; el escondrijo del raíl-todo esconde
-cada 3D label inmediatamente.
+La etiqueta seleccionada y la que se dibuja van en el color de su clase sobre un subtrazo blanco,
+por encima de los puntos y las demás etiquetas, que los puntos dibujan más finas en el suyo; las
+aristas que oculta el propio cuerpo de una caja son discontinuas. Nada en el escaneo se dibuja en
+negro. Cada cuboide y polilínea 3D visible lleva el tag de la imagen (el chip neutro con el punto de
+la clase, su nombre y el número del panel, sobre una guía), colocado con la regla de la imagen, así
+que los chips apiñados se compactan a su número, suben por su guía o van bajo la etiqueta. La guía
+de una caja llega a la esquina superior izquierda de su extensión en pantalla, que se mueve con
+suavidad al orbitar la vista (una de sus propias esquinas saltaría), y la de una polilínea a su
+vértice más cercano a la esquina superior izquierda. No tienen tag una etiqueta detrás del ojo o
+fuera de la vista, una oculta, la que se arrastra (su tag espera a soltar) ni la que se dibuja; la
+caja seleccionada conserva el suyo, y su barra evita todo chip y guía de la vista según la regla de
+la imagen (arriba, abajo, derecha, izquierda; el lugar que menos cubra cuando ninguno está libre).
+Los primeros planos no llevan tags: el chip de cada panel nombra lo que muestra. Los tags siguen la
+cámara en el fotograma en que dibuja, con sus posiciones escritas directamente en ellos; la página
+vuelve a renderizar un tag solo cuando cambia lo que dice, de qué lado cuelga o a qué altura de su
+guía está. **Un chip selecciona su etiqueta**, como en una imagen: una pulsación primaria la
+selecciona siempre que el editor esté inactivo (con cualquier herramienta, incluida Orbit, donde la
+pulsación selecciona en vez de orbitar, y en un escaneo de solo lectura); Shift la añade y la
+combinación de alternar la alterna. La pulsación termina ahí: ningún orbitado, desplazamiento,
+dibujo, movimiento ni empuje de cara empieza en un chip, la herramienta en la mano sigue activa y la
+vista conserva el teclado. Pasar el cursor por un chip lo dibuja entero y vuelve el cursor de
+puntero (las etiquetas de un escaneo no tienen estado hover propio); el doble clic en un chip no
+termina nada; el clic derecho desplaza, como en cualquier punto de la vista, pues las etiquetas de
+un escaneo no tienen menú. La disposición mantiene libres de chips los tiradores de la etiqueta
+seleccionada (tiradores de cara, el de rumbo, los vértices de una polilínea), y pulsar un tirador lo
+edita, flote lo que flote cerca. A mitad de dibujo o de arrastre, toda pulsación es de la vista. Los
+chips siguen dibujándose inertes: el escenario pregunta a la capa de tags qué chip dejó su última
+colocación bajo la pulsación (`ScanTagsHandle.chipAt`, los rectángulos que escribió ese fotograma,
+nunca el DOM) antes de que la vista se entere, así que el canvas de la vista sigue siendo el destino
+de la pulsación. Los primeros planos no tienen chips. El panel Annotations lista cada cuboide y
+polilínea; su fila selecciona la etiqueta, la oculta de la vista y la elimina con el mismo historial
+que el teclado. La región Classes del panel en un escaneo lista las clases que un escaneo puede
+dibujar, dígito por dígito, y una pulsación activa la herramienta de dibujo de la clase; ocultar
+todo en el rail oculta todas las etiquetas 3D a la vez.
 
-Un escáner es edita acción la página es una  salva plan y estado sucio con el documento de imagen: el
-autosave, cada paso entre escáners, `mod+s` y el unsaved-guardia de cambios todos les cubren, un cuboid creados en la
-página y ya almacenado está salvado otra vez bajo el servidor  id, y una importación editada mantiene
-su provenance. En un escáner la barra de herramienta es deshacer y rehacer andar el escáner etiqueta' historia, por la
-regla bajo Tonos. Cada frase en la página de un escáner nombra un escáner —
-la jefa de panel, el progreso del trabajo, la reseña y sus movimientos y trabajo de Llegada, las pancartas y
-el aviso excluido — y el marco "único" a la izquierda es el marco de coordenada. Selecciona y las herramientas
-de dibujo están inutilizadas, con la razón en cada y en la pista de la barra de herramienta, mientras la fuente del escáner está siendo leída, cuándo su fuente no declara ningún
-marco (el servidor rechaza cada 3D escribe allí), cuándo la petición para la fuente falla, o
-cuándo el escáner es abierto para ver sólo. Una petición de fuente fallada está dicha como uno: la fase
-asoma la negativa con un retry y el resumen lee `frame unknown`, nunca que la fuente
-declara ninguno; un escáner que los turnos leídos-únicos mid-editar caídas atrás para Orbitar en el mismo render. La órbita de controles del raíl de un
-espectador y las maneras de mirar sólo.
+Las ediciones de un escaneo comparten el plan de guardado y el estado sin guardar de la página con
+el documento de imagen: el autoguardado, cada paso entre escaneos, `mod+s` y la protección de
+cambios sin guardar los cubren a todos, un cuboide creado en la página y ya almacenado se vuelve a
+guardar con el ID del servidor, y una importación editada conserva su procedencia. En un escaneo,
+deshacer y rehacer de la barra recorren el historial de etiquetas del escaneo, según la regla de
+*Teclas*. Toda frase de la página de un escaneo nombra un escaneo (el encabezado del panel, el
+progreso de la tarea, la revisión, sus acciones y Finish job, los banners y el aviso de exclusión),
+y el único «marco» que queda es el marco de coordenadas. Select y las herramientas de dibujo se
+deshabilitan, con el motivo en cada una y en la pista de la barra, mientras se lee la fuente del
+escaneo, cuando su fuente no declara un marco (el servidor rechaza allí toda escritura 3D), cuando
+falla la solicitud de la fuente o cuando el escaneo se abre solo para ver. Una solicitud de fuente
+fallida se dice como tal: el escenario muestra el rechazo con un reintento y el resumen dice
+`frame unknown`, nunca que la fuente no declara ninguno; un escaneo que pasa a solo lectura a mitad
+de una edición recurre a Orbit en el mismo renderizado. El rail de un visor contiene solo Orbit y
+las formas de mirar.
 
-## La fase
+## El escenario
 
-EL área alrededor de la ventaja es el `stage` token, nunca `muted`, y la fase sigue
-el tema de página: un ligero gris en la página ligera, un oscuro gris en la oscuridad un. Él nunca
-cambios en su propios.  Es una función  de su propio para dos razones: el rodear turnos el
-contraste percibido y color del interior de fotografía él, el cual es un coste real  en una herramienta
-cuyo trabajo entero está mirando estrechamente en píxeles, así que  es un tranquilo neutro más que cualquier
-superficie que pasa para ser cercano — y una fase más oscura o más ligero que la página alrededor
- haría el pantalla alguien sienta delante de para una hora leída como aplicación
-diferente. Un escáner sienta en la misma fase, y sus puntos y la leyenda siguen el mismo
-tema (La vista de escáner en [`DESIGN.md`](../../../DESIGN.md)).
+El área alrededor del activo es el token **`stage`**, nunca `muted`, y **el escenario sigue el tema
+de la página**: gris claro en la página clara, gris oscuro en la oscura. Nunca cambia por su cuenta.
+Es un rol propio por dos razones: el entorno altera el contraste y el color percibidos de la
+fotografía que contiene, un coste real en una herramienta cuyo trabajo es mirar de cerca los
+píxeles, así que es un neutro discreto y no cualquier superficie cercana; y un escenario más oscuro
+o más claro que la página haría que la pantalla ante la que alguien pasa una hora pareciera otra
+aplicación. Un escaneo se asienta en el mismo escenario, y sus puntos y leyenda siguen el mismo tema
+(*The scan view* en [`DESIGN.md`](../../../DESIGN.md)).
 
- se tiene que quedar distinguishable del fondo de página así como de la imagen: una ventaja
-con bordes blancos tiene que asomar donde  acaba. El e2e suite afirma el vacío de contraste en la
-página ligera más que el hex; la página oscura está aguantada por el visual baselines. `stage` Es un
-VisionSet-concreto semántico token y está grabado como tal en [`DESIGN.md`](../../../DESIGN.md).
+Debe distinguirse del fondo de la página y también de la imagen: un activo con bordes blancos tiene
+que mostrar dónde termina. La suite e2e verifica la brecha de contraste en la página clara y no el
+hex; la página oscura la cubren las referencias visuales. `stage` es un token semántico específico
+de VisionSet y así consta en [`DESIGN.md`](../../../DESIGN.md).
 
 ## La capa de profundidad
 
-Un mapa de profundidad es una capa para mirar  en el cuadro a través de, nunca una herramienta.  Está medido, no dibujado
-a mano ([el decision](../architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md)),
-así que el editor tiene ninguna herramienta de profundidad y nada en la capa es un objetivo: el pane se queda el superficie
-de entrada.
+**Un mapa de profundidad es una capa para mirar a través de ella la imagen, nunca una herramienta.**
+Se mide, no se dibuja a mano ([la
+decisión](../architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md)), así
+que el editor no tiene herramienta de profundidad y nada en la capa es un objetivo: el panel del
+canvas sigue siendo la única superficie de entrada.
 
-- El botón de profundidad del muelle abre su carta: un cambio de Profundidad (Espectáculo el mapa de profundidad) y una
-  Opacidad slider, 10–100% en pasos de 5, 70% para empezar con. Ambos son el trabajo  es, así que  aguantan
-  de uno enmarca al próximo. Las muestras están leídas sólo una vez la capa está cambiado encima.
-- La capa sienta en la verja de píxel de la ventaja: una tela en la medida propia del mapa dentro de la fase es
-  transforma, sobre el cuadro y bajo cada label, más cercano-vecino en cada zum así que un
-  píxel medido nunca es blended con un unmeasured un. No añade ninguna fase CSS variable, y
-  la opacidad es una moda  que repaints nada. Un mapa cuya medida no es la ventaja es no es dibujado,
-  y dice tan.
-- La profundidad válida es viridis, perceptually uniforme y legible con el color común-deficiencias
-  de visión, oscuridad cercana a luz lejana, lineal entre el descriptor  mínimo y máximo sobre
-  píxeles válidos — la gama es el servidor  es, nunca recomputed aquí, y nada es clipped.
-- Ninguna medida es una escotilla gris , un color viridis nunca toma, claro entre sus líneas; un
-  píxelnofinito nunca introduce la rampa.
-- La leyenda, en la fase  inferior-izquierdo mientras la capa está asomada, es la rampa dibujada de la misma
-   mesa como la capa con sus dos fines en metros (1.50 m, 12.3 m), el mapeo
-  (Lineal · gama llena de píxeles válidos), la escotilla swatch nombrado Ninguna medida, la fuente
-  cuándo el mapa nombra uno, Estimado por un modelo, no medido. Cuándo el origen del mapa es
-  `estimated`, y un info glyph aquello dice la unidad y el eje: metros a lo largo del delantero del
-  cámara (z) eje, no a lo largo del rayo de cada píxel; no relativo, no
-  inverse, no una imagen de color. Un mapa sin píxel válido dice Ningún píxel en este mapa lleva una
-  medida. En el sitio y los sorteos de la rampa sólo la escotilla.
-- El readout es la última línea de la leyenda: el píxel de ventaja bajo el puntero y su profundidad —
-  x 64, y 200 · 2.00 m, o · ninguna medida — leída del descodificó muestras en el píxel que
-  contiene el puntero, en cualquier zum. Del cuadro  pide para ser señalado en él. Mientras las
-  muestras cargan  dice tan, y un rechazó leído es una frase en su sitio.
+- **El botón de profundidad del dock abre su menú**: un interruptor *Depth* (*Show the depth map*) y
+  un deslizador *Opacity*, 10–100% en pasos de 5, 70% al principio. Ambos son de la tarea, así que
+  se mantienen de un fotograma al siguiente. Las muestras se leen solo al activar la capa.
+- **La capa se asienta en la cuadrícula de píxeles del activo**: un canvas al tamaño propio del mapa
+  dentro de la transformación del escenario, sobre la imagen y bajo toda etiqueta, con vecino más
+  cercano en cada zoom para que un píxel medido nunca se mezcle con uno sin medir. No añade ninguna
+  variable CSS al escenario, y la opacidad es un estilo que no repinta nada. Un mapa cuyo tamaño no
+  es el del activo no se dibuja, y lo dice.
+- **La profundidad válida es viridis**, perceptualmente uniforme y legible con las deficiencias
+  comunes de visión del color, de oscuro cerca a claro lejos, lineal entre el mínimo y el máximo del
+  descriptor sobre los píxeles válidos; el rango es el del servidor, nunca se recalcula aquí y nada
+  se recorta.
+- **Sin medición es un rayado gris**, un color que viridis nunca toma, transparente entre sus
+  líneas; un píxel no finito nunca entra en la rampa.
+- **La leyenda, abajo a la izquierda del escenario mientras se muestra la capa**, es la rampa
+  dibujada con la misma tabla que la capa, con sus dos extremos en metros (*1.50 m*, *12.3 m*), el
+  mapeo (*Linear · full range of valid pixels*), la muestra de rayado llamada *No measurement*, la
+  fuente cuando el mapa la nombra, *Estimated by a model, not measured.* cuando el origen del mapa
+  es `estimated`, y un glifo de información que dice la unidad y el eje: metros a lo largo del eje
+  frontal (z) de la cámara, no a lo largo del rayo de cada píxel; ni relativa, ni inversa, ni una
+  imagen en color. Un mapa sin píxeles válidos dice *No pixel in this map carries a measurement.* en
+  el lugar de la rampa y dibuja solo el rayado.
+- **La lectura** es la última línea de la leyenda: el píxel del activo bajo el puntero y su
+  profundidad (*x 64, y 200 · 2.00 m*, o *· no measurement*), leída de las muestras decodificadas en
+  el píxel que contiene el puntero, a cualquier zoom. Fuera de la imagen pide que se la señale.
+  Mientras cargan las muestras lo dice, y una lectura rechazada es una frase en su lugar.
 
-## El rotated caja
+## La caja rotada
 
-Una clase que declara `obb` coge el rotated herramienta de caja (la caja glyph, girado), derivado de la
-clase como cada otra herramienta. Un arrastrar sorteos un axiales-rectángulo alineado, almacenado en ángulo 0 en su
-ortografía canónica - un alto arrastra está almacenado como la caja ancha giró un barrio, `width >= height` en
-`-pi/2` (ve [annotations](../annotations.md#a-rotated-box-is-a-centre-a-size-and-an-angle)); un
-clic demasiado corto de ser un arrastrar dibuja nada. Seleccionado,  ofrece:
+Una clase que declara `obb` obtiene la herramienta **caja rotada** (el glifo de caja, girado),
+derivada de la clase como toda herramienta. Un arrastre dibuja un rectángulo alineado a los ejes,
+almacenado en ángulo 0 en su forma canónica (un arrastre alto se almacena como la caja ancha girada
+un cuarto, `width >= height` a `-pi/2`; consulta
+[anotaciones](../annotations.md#a-rotated-box-is-a-centre-a-size-and-an-angle)); un clic demasiado
+corto para ser arrastre no dibuja nada. Seleccionada, ofrece:
 
-- Ocho agarradores en su marco girado propio, las cuatro esquinas y el cuatro lado midpoints. Un agarrador
-  aguanta la esquina opuesta o lado todavía, dedos la caja cuándo arrastrada pasado lo, y nunca deja una
-  caída de lado bajo el mínimo de la herramienta de caja; el resize turno de cursores con la caja;
-- un agarrador de rotación de la ronda en una raíz 24 píxeles de pantalla allende whichever el lado afronta más arriba encima
-  pantalla, así que  se queda por encima de la caja aun así  está deletreado;  gira la caja sobre su centro por
-  el ángulo las porras de puntero (`grab`, `grabbing` mientras torneado);
-- su ente, el cual lo mueve; el centro está continuado la ventaja , así que la caja siempre lo cumple.
+- **ocho tiradores en su propio marco girado**, las cuatro esquinas y los cuatro puntos medios de
+  los lados. Un tirador mantiene quieta la esquina o el lado opuesto, voltea la caja al arrastrarlo
+  más allá y nunca deja que un lado baje del mínimo de la herramienta de caja; los cursores de
+  redimensionar giran con la caja;
+- **un tirador redondo de rotación** en un tallo 24 píxeles de pantalla más allá del lado que más
+  mira hacia arriba en pantalla, así que queda sobre la caja como sea que esté escrita; la gira en
+  torno a su centro según el ángulo que barre el puntero (`grab`, `grabbing` al girar);
+- **su cuerpo**, que la mueve; el centro se mantiene sobre el activo, así que la caja siempre lo
+  toca.
 
-Mientras un arrastrar es en marcha la caja mantiene sus valores crudos, así que un agarrador nunca salta lados mid-gesto;
-la release comete la ortografía canónica, la evasión restaura la caja como  era, cada gesto es uno
-deshace paso, y la copia y el paté llevan le gusta una caja. Él renders como sus cuatro bordes, un esbozo cerrado
-en el color de clase.
+Durante un arrastre la caja conserva sus valores crudos, así que un tirador nunca salta de lado a
+mitad del gesto; al soltar se confirma la forma canónica, Escape restaura la caja como estaba, cada
+gesto es un paso de deshacer y copiar y pegar la llevan como a una caja. Se renderiza como sus
+cuatro aristas, un contorno cerrado en el color de la clase.
 
-## Forma rendering
+## Renderizado de formas
 
-Una clase-regla de color compartida por la tela, la panel de lado swatches, y las placas
-de clase en otro lugar en la aplicación: `classColor` en `frontend/annotator/src/adapters/react/paint.ts`. `ui-core`
-Lo importa; nada respells lo.
+Una regla de color de clase compartida por el canvas, las muestras del panel lateral y las insignias
+de clase del resto de la aplicación: `classColor` en
+`frontend/annotator/src/adapters/react/paint.ts`. `ui-core` **la importa**; nada la reescribe.
 
-- Una clase con un schema el color lo utiliza. Llena es el mismo color en una opacidad la forma
-  aplica — la alfa nunca es cocida en, porque el kernel acepta cualquier CSS ortografía de color.
-- Una clase sin una cae atrás a un determinista FNV-1un hash del nombre →
-  `hsl(hash % 360 72% 58%)` — establo por clase, por sesión, por máquina, sin paleta
-  prop a hilo abajo.
-- Un control que sólo puede tomar `#rrggbb` — `<input type="color">` en el schema el editor —
-  asoma la misma respuesta convertida, nunca un sustituto. `hexColor` En
-  `frontend/ui-core/src/palette.ts` cambios la notación y nada más;  regresa
-  `null` para un CSS deletreándolo no puede convertir, y la visita asoma un neutro para aquel caso
-  sólo.
-- Forma metrics, todo en píxeles de pantalla: trazo 1.5, 2 bajo el puntero (su forma o su
-  chip), 3 selección — seleccionada es un peso , nunca un segundo hue — la ronda une; el interior es
-  el color de clase  en 14%, 20% bajo el puntero, 22% seleccionó; la línea de una ruta es el color
-  de clase en 85%, la totalidad cuándo caliente o seleccionó. Unos estands de forma seleccionados en un blanco delgado debajo-trazo
-  (1.5 cualquier lado, 90%). Nada dibujado en el cuadro es negro — no oscuro debajo-trazo,
-  halo, esbozo o sombra en una forma, un agarrador, una etiqueta o un punto puntual. Los agarradores son ronda : puntos
-  blancos de 9 ringed 1.75 en el color de clase, en exactamente las ocho puesto las medidas de
-  prueba del golpe, más el agarrador de rotación en su raíz para un rotated caja; vértices render mientras
-  seleccionados o mientras la forma es un preestreno de sugerencia , radio 3.5, el mismo punto blanco y
-  red. El agarrador o el vértice bajo el puntero crece, ringed en el color propio de la forma.
-- Cada objeto dibujado lleva una etiqueta de nombre (`ShapeTags` — una label en la tela, no las etiquetas de clasificación de
-  un marco): un chip neutro que flotadores por encima de la forma, ligado a su superior-esquina
-  izquierda (el vértice más cercano lo, para cualquier cosa con vértices) por un dirigente. El chip es el
-  popover  superficie y tinta, así que  lee igual en una fotografía oscura y un brillante uno en
-  cualquier tema: 20px alto, plenamente ronda, 11px / 500, una clase-punto de color (8px), la clase, y
-  el número del objeto en muted cifras tabulares — el número propio de la panel, orden de sorteo sobre el
-  marco entero, así que escondiendo una forma renumbers nada. Su 1px el borde es el color de clase  en
-  55%, totalidad mientras el objeto está cercado o seleccionó. El dirigente es 1px del color de clase
-En 80% (la totalidad cuándo cercada o seleccionado), al menos 8px mucho tiempo, ascendiendo directamente al punto,
-  y fines en la esquina en un 7px clase-punto de color ringed en blanco. Ninguna sombra, ningún borde oscuro,
-  y nada encima  mueve: cerca y la selección cambia un color inmediatamente. Dónde chips
-  collide el más tardíos un derrumbamientos a su número en la misma algo, entonces sube su dirigente un
-  chip-remar a la vez (hasta tres filas; unas carreras de dirigente detrás de cualquier chip  pasa, desde cada
-  dirigente está dibujado bajo cada chip), y sólo entonces cuelga bajo la forma de su
-  inferior-esquina izquierda — y sólo dónde aquella algo cubre no otra forma: un chip en la caja de un
-  vecino lee como el nombre del vecino. Con en ninguna parte gratis  toma su esquina
-  colapsó, sobre otro chip, más que dejar una forma unnamed. Cercano el borde superior del marco
-   va bajo la forma;  está mantenido dentro del borde derecho del marco mientras su dirigente todavía
-  cumple la esquina. La forma seleccionada y la propuesta enfocada alegan sus algo primero. Un
-  proyectado el chip de 3D label dice `3D` y lleva una cerradura, sin número (la panel lista
-  ninguno para él).
-- Un chip selecciona su objeto (`chipAt`). Una prensa encima  es una prensa  en el nombre de su forma:
-   selecciona el turno — de objeto lo añade, el toggle acorde toggles lo, como en el ente — y va
-  no más lejano, así que ningún sorteo, movimiento o resize nunca inicios de un chip, cualquier herramienta está armada, y
-  un leído-el marco único selecciona también. Cercando un chip está cercando su forma (las luces de forma, la
-  totalidad de sorteos del chip, el cursor es el puntero ), un derecho-el clic abre la carta de la forma, y un
-  doble-el clic en un chip inserta ningún vértice a un borde debajo lo. Los chips son ver-a través de mientras
-  la mano es arriba, mid-sorteo (el vértice próximo de un polígono puede aterrizar donde unos flotadores de chip, y el
-  vértice gana) y mientras un sugerir la sesión es abierta (una prensa es un punto puntual ); una propuesta es
-  y un proyectado los chips de 3D label seleccionan nada. El chip es todavía dibujado inerte —
-  `pointer-events: none`, `aria-hidden`, ningún control: el pane golpe-pruebas los chips del mismo
-  plan puro los sorteos de capa de la etiqueta (`tagPlan`), así que el objetivo de la prensa es el pane, el cual ningún cometer
-  saca, y los focos gobiernan las capas inertes existen para los controles sin cambios. El teclado nunca
-  tierras en un chip; las filas de la panel dicen las mismas cosas con sus controles.
-- Lo que unos costes de etiqueta. Las etiquetas son HTML  colocados en coordenadas de ventaja dentro de la fase es
-Transforma y dibujado en medida de pantalla por `--vs-tag-scale` (el inverse zum la fase
-  publica con sus trazos), así que una etiqueta  props nunca mencionar el zum; el diseño está corrido en
-  el zum redondeó abajo a un paso de √2 (`layoutZoom`), así que una muesca de rueda dentro de un paso cuesta
-  las etiquetas nada y un paso cruzaron re-les pone fuera una vez, reescribiendo sólo las etiquetas cuya
-  decisión cambió. La tela hace que plan una vez y ambos sorteos y golpe-pruebas de él, así que
-  un puntero-el movimiento no hace ningún diseño; cerca reescribe sólo los dos chips  mueve entre. Las esperas de etiqueta de una
-  forma arrastrada para la gota.
-- Un proyectado 3D caja dibuja los bordes sus escondrijos de ente propios del cámara dashed, el
-  occluded-patrón corrido, y el sólido de resto.
+- Una clase **con color en el esquema** lo usa. El relleno es el mismo color con una opacidad que
+  aplica la forma; el alfa nunca va incorporado, porque el kernel acepta cualquier notación de color
+  CSS.
+- Una clase **sin él** recurre a un hash FNV-1a determinista del nombre → `hsl(hash % 360 72% 58%)`,
+  estable por clase, sesión y máquina, sin prop de paleta que propagar.
+- Un control que solo admite `#rrggbb` (`<input type="color">` en el editor de esquemas) muestra la
+  misma respuesta **convertida**, nunca un sustituto. `hexColor` en
+  `frontend/ui-core/src/palette.ts` cambia la notación y nada más; devuelve `null` para una notación
+  CSS que no puede convertir, y solo en ese caso quien llama muestra un neutro.
+- Métricas de forma, todas en píxeles de pantalla: trazo 1.5, 2 bajo el puntero (su forma o su
+  chip), 3 seleccionada (la selección es un peso, nunca un segundo matiz), uniones redondas; el
+  interior es el color de clase al 14%, 20% bajo el puntero, 22% seleccionada; la línea de una
+  trayectoria es el color de clase al 85%, pleno cuando está bajo el puntero o seleccionada. Una
+  forma seleccionada se apoya en un fino subtrazo blanco (1.5 a cada lado, 90%). **Nada dibujado
+  sobre la imagen es negro**: ningún subtrazo oscuro, halo, contorno ni sombra en una forma,
+  tirador, tag o punto de prompt. Los tiradores son redondos: puntos blancos de 9 con anillo de 1.75
+  del color de clase, exactamente en las ocho posiciones que mide la prueba de impacto, más el de
+  rotación en su tallo en una caja rotada; los vértices se renderizan mientras está seleccionada o
+  es una vista previa de sugerencia, radio 3.5, el mismo punto blanco y anillo. El tirador o vértice
+  bajo el puntero crece, con anillo del color de la forma.
+- **Cada objeto dibujado lleva un tag con su nombre** (`ShapeTags`, una etiqueta en el canvas, no
+  los tags de clasificación del fotograma): un chip neutro que flota sobre la forma, unido a su
+  esquina superior izquierda (el vértice más cercano a ella, en lo que tiene vértices) por una guía.
+  El chip usa la superficie y tinta del popover, así que se lee igual sobre una foto oscura o clara
+  en ambos temas: 20px de alto, totalmente redondo, 11px / 500, un punto del color de clase (8px),
+  la clase y el número del objeto en cifras tabulares atenuadas, el número propio del panel, según
+  el orden de dibujo de todo el fotograma, así que ocultar una forma no renumera nada. Su borde de
+  1px es el color de clase al 55%, pleno mientras el objeto tiene el cursor o la selección. La guía
+  es de 1px del color de clase al 80% (pleno con cursor o selección), de al menos 8px de largo, sube
+  recta hasta el punto y termina en la esquina en un punto de 7px del color de clase con anillo
+  blanco. Sin sombra ni borde oscuro, y nada en el tag se mueve: hover y selección cambian un color
+  al instante. Donde los chips chocarían, el posterior colapsa a su número en el mismo sitio, luego
+  sube por su guía una fila de chips cada vez (hasta tres filas; una guía pasa por detrás de todo
+  chip que cruza, pues todas se dibujan bajo todos los chips), y solo entonces cuelga bajo la forma
+  desde su esquina inferior izquierda, y solo donde ese sitio no cubre **ninguna otra forma**: un
+  chip sobre la caja vecina se lee como su nombre. Sin sitio libre, toma su esquina colapsado, sobre
+  otro chip, antes que dejar una forma sin nombre. Cerca del borde superior del fotograma va bajo la
+  forma; se mantiene dentro del borde derecho mientras su guía aún llegue a la esquina. La forma
+  seleccionada y la propuesta enfocada reclaman primero sus sitios. El chip de una etiqueta 3D
+  proyectada dice `3D` y lleva un candado, sin número (el panel no lista ninguno).
+- **Un chip selecciona su objeto** (`chipAt`). Pulsarlo es pulsar el nombre de su forma: selecciona
+  el objeto (Shift lo añade y la combinación de alternar lo alterna, como en el cuerpo) y no pasa de
+  ahí, así que ningún dibujo, movimiento o redimensionado empieza en un chip, sea cual sea la
+  herramienta, y un fotograma de solo lectura también selecciona. Pasar el cursor por un chip es
+  pasarlo por su forma (la forma se ilumina, el chip se dibuja entero, el cursor es el puntero), el
+  clic derecho abre el menú de la forma y el doble clic en un chip no inserta un vértice en la
+  arista de abajo. Los chips son traspasables con la mano activa, a mitad de dibujo (el siguiente
+  vértice de un polígono puede caer donde flota un chip, y gana el vértice) y con una sesión de
+  sugerencia abierta (la pulsación es un punto de prompt); los chips de una propuesta y de una
+  etiqueta 3D proyectada no seleccionan nada. **El chip sigue dibujándose inerte**
+  (`pointer-events: none`, `aria-hidden`, sin control): el panel del canvas comprueba los impactos
+  en los chips a partir del mismo plan puro que dibuja la capa de tags (`tagPlan`), así que el
+  destino de la pulsación es ese panel, que ningún commit elimina, y la regla de foco para la que
+  existen las capas inertes se mantiene intacta. El teclado nunca cae en un chip; las filas del
+  panel lateral dicen lo mismo con sus controles.
+- **Lo que cuesta un tag.** Los tags son HTML colocado en coordenadas del activo dentro de la
+  transformación del escenario y dibujado a tamaño de pantalla con `--vs-tag-scale` (el zoom inverso
+  que el escenario publica con sus trazos), así que las props de un tag nunca mencionan el zoom; la
+  disposición se calcula con el zoom redondeado hacia abajo a un paso de √2 (`layoutZoom`), así que
+  una muesca de rueda dentro de un paso no cuesta nada a los tags y cruzar un paso los recoloca una
+  vez, reescribiendo solo los tags cuya decisión cambió. El canvas hace ese plan una vez y de él
+  dibuja y comprueba impactos, así que mover el puntero no recalcula la disposición; el hover
+  reescribe solo los dos chips entre los que se mueve. El tag de una forma arrastrada espera a
+  soltar.
+- **Una caja 3D proyectada** dibuja discontinuas, con el patrón de tramo ocluido, las aristas que su
+  propio cuerpo oculta a la cámara, y el resto continuas.
 
-El preestreno de sugerencia es un tercer estado visual , no una forma marcada seleccionó. La selección
-lleva la fila de panel, el eliminar clave y el teclado gobierna una propuesta no tiene que tener. Sus
-vértices son arriba del tiempo entero es encima pantalla, undecimated en cada cambio de tolerancia, porque
-dónde la precisión estuvo obtenida o perdido es lo que el control de tolerancia es aproximadamente. Su esbozo es
-dashed (5 encima, 3 fuera) sobre un faint llenar (6%, 14% para el candidato en foco) y una anotación
-aceptada es es sólido, el cual es qué dice propuesto de comprometido en una mirada; su chip es
-un objeto   chip con ✦ para el punto, la clase y la confianza pintada por tier, su
-borde y dirigente dashed — sólido para el candidato en foco. Una propuesta débil (abajo 50%) lee más débil antes de su número está leído: pizca más a escasa
-en un trazo más ligero, y un fainter etiqueta. Un candidato de detección dejó fuera del aceptar está dibujado
-tan excluido más que meramente fainter — cuatro señales, porque la opacidad sólo leída casi tan
-sólido sobre una fotografía: un esbozo salpicado, una escotilla de blanco y clase-rayas de color en
-sitio de su llenar (así que  lee sobre un oscuro o una fotografía brillante, sin negro), la forma
-entera en fuerza media con sus vértices muted más allá, y `left out` en su etiqueta.
+**La vista previa de una sugerencia es un tercer estado visual, no una forma marcada como
+seleccionada.** La selección conlleva la fila del panel, la tecla de borrar y las reglas de teclado
+que una propuesta no debe tener. Sus vértices están visibles todo el tiempo que está en pantalla,
+sin decimar en cada cambio de tolerancia, porque *de eso* trata el control de tolerancia: dónde se
+ganó o perdió precisión. Su contorno es discontinuo (5 sí, 3 no) sobre un relleno tenue (6%, 14%
+para el candidato enfocado) y el de una anotación aceptada es continuo, lo que distingue de un
+vistazo lo propuesto de lo confirmado; su chip es el chip de un objeto con ✦ como punto, la clase y
+la confianza coloreada por nivel, con borde y guía discontinuos (continuos para el candidato
+enfocado). Una propuesta débil (menos del 50%) se ve más débil antes de leer su número: guion más
+corto con trazo más ligero y tag más tenue. Un candidato de detección excluido de la aceptación se
+dibuja como excluido y no meramente más tenue (cuatro señales, porque la opacidad sola se veía casi
+sólida sobre una fotografía): contorno punteado, un rayado de franjas blancas y del color de clase
+en lugar del relleno (se lee sobre una foto oscura o clara, sin negro), la forma entera a media
+intensidad con sus vértices más atenuados, y `left out` en su tag.
 
-Un occluded tramo de un polyline es dashed, con un patrón de su propio. Un segmento es
-occluded cuándo cualquiera de sus vértices está grabado occluded, así que la línea lee escondida del
-vértice escondido onward; consecutivo occluded los segmentos dibujan tan uno corrido, y el sólido y dashed
-las carreras comparten su vértice de unir. La pizca es corta y ampliamente espació — uno acaricia encima, tres
-fuera (1.5 y 4.5, en píxeles de pantalla) — así que  está dicho aparte del preestreno de dibujo  `6 4` y una sugerencia  `5 3`. Un
-`unlabeled` sorteos de vértice como un visibles un. Mientras el camino está seleccionado un occluded el vértice es
-vacío, su esbozo dashed. Un polyline con nada occluded es uno línea sólida, exactamente tan
-antes.
+**Un tramo ocluido de una polilínea es discontinuo, con un patrón propio.** Un segmento está ocluido
+cuando cualquiera de sus vértices está registrado como ocluido, así que la línea se lee oculta desde
+el vértice oculto en adelante; los segmentos ocluidos consecutivos se dibujan como un tramo, y los
+tramos continuos y discontinuos comparten el vértice de unión. El guion es corto y espaciado (un
+trazo sí, tres no: 1.5 y 4.5, en píxeles de pantalla), así que se distingue del `6 4` de la vista
+previa de dibujo y del `5 3` de una sugerencia. Un vértice `unlabeled` se dibuja como uno visible.
+Con el carril seleccionado, un vértice ocluido es hueco, con contorno discontinuo. Una polilínea sin
+nada ocluido es una línea continua, exactamente como antes.
 
-El cursor promete el resultado común, no el raro un. En Seleccionar modo, cercando una
-forma — su ente, su banda de borde, o un vértice — es la flecha sencilla : una prensa allí selecciona,
-y sólo acaece un movimiento si el puntero entonces viajes. Qué informes qué forma una prensa tomaría
- es el cercar punto destacado, no el cursor. El cuatro-flecha `move` parece sólo mientras un
-arrastrar es de hecho en vuelo, y el direccional resize palabras clave sólo en los agarradores de
-una caja seleccionada, donde  nombran un axiales la flecha puede no.
+**El cursor promete el resultado común, no el raro.** En modo Select, pasar sobre una forma (su
+cuerpo, su franja de borde o un vértice) muestra la flecha simple: pulsar ahí *selecciona*, y solo
+pasa a mover si el puntero luego se desplaza. Quien indica qué forma tomaría una pulsación es el
+**resaltado** de hover, no el cursor. El `move` de cuatro flechas aparece solo mientras hay un
+arrastre en curso, y los cursores direccionales solo en los tiradores de una caja seleccionada,
+donde nombran un eje que la flecha no puede.
 
-Los nombres de etiqueta; no esconde el cuadro. Cada objeto lleva un así que un marco puede ser
-leído sin la panel, y el diseño es qué mantiene cuarenta de ellos de esconder la ventaja:
-un chip llenado da manera a su número, entonces sube su dirigente, y va bajo su forma
-única donde aquello cubre no otra forma, más que cubrir un vecino  @subject.
+**El tag nombra; no oculta la imagen.** Cada objeto lleva uno para que un fotograma se lea sin el
+panel, y la disposición es lo que evita que cuarenta oculten el activo: un chip apretado cede a su
+número, luego sube por su guía, y va bajo su forma solo donde no cubre otra, antes que tapar el
+sujeto del vecino.
 
-La obra de un modelo está marcada; una persona es no es. `provenance: "model"` Gana los @sparkle
-glyph en el lado-el estado de fila de panel — asomado allí a no ser que una marca más urgente (un valor desaparecido,
-escondido) toma el hueco — y el nombre accesible del estado y tooltip siempre llevar la reclamación
-en palabras con el llenos `model_ref`. Aquel glyph es el único provenance marca en la fila, y  es un
-botón :  abre un 300px popover (`ModelDetails`) junto a la panel, sobre la fase, aquello dice cómo
-el modelo hizo la label, como el récord almacenado tiene él - modelo, revisión, tarea, clase puntual y
-runtime, cada campo la lectura vacía izquierda récord No grabado - o, para una label sin
-récord en absoluto, el `model_ref` y No grabado; nada está inferido del nombre del modelo.
-El nombre del modelo envuelve, una revisiónde40 caracteres lee como su primer siete, y ambas copia en lleno.
-La fila  `⋯` la carta abre el mismo popover (detalles de Modelo), el cual es la manera  en cuándo una marca
-más urgente tiene la hueco; una máscara es y una pose está Hecha por la línea tiene el mismo botón. Seleccionando una
-label nunca lo abre. Movimientos inaugurales el teclado al popover; Evasión o una prensa exterior
-cierra sólo lo, y el teclado vuelve a qué lo tuvo. Una sugerencia aceptada de una conexión almacenada está salvada con
-aquella conexión y la clase puntual (`point_suggest` para un clic, `text_detect` para Detectar todo),
-así que el servidor lo graba; un modelo de navegador no ha almacenado la conexión y sus label graban ninguno. Nunca pintar color — de clase sola es ya dato de usuario y puede no también significar
-provenance. La ausencia es el caso humano : ninguna "placa" manual, ninguna marca en la ruta común,
-porque la fila un reviewer ve mil tiempo es el  aquello se tiene que quedar tranquilo. `import`
-provenance Es unmarked hasta que  hay un importer cuya marca significaría algo.
+**El trabajo de un modelo se marca; el de una persona no.** `provenance: "model"` gana el glifo de
+destellos en el estado de la fila del panel lateral (se muestra ahí salvo que una marca más urgente,
+un valor faltante o el estar oculta, ocupe el único hueco), y el nombre accesible y el tooltip del
+estado llevan siempre la afirmación en palabras con el `model_ref` completo. Ese glifo es la *única*
+marca de procedencia de la fila, y es un botón: abre un popover de 300px (`ModelDetails`) junto al
+panel, sobre el escenario, que dice cómo hizo el modelo la etiqueta, según el registro almacenado
+(modelo, revisión, tarea, tipo de prompt y runtime, con cada campo que el registro dejó vacío como
+**Not recorded**) o, para una etiqueta sin registro, el `model_ref` y **Not recorded**; nada se
+infiere del nombre del modelo. El nombre del modelo se ajusta en líneas, una revisión de 40
+caracteres muestra sus primeros siete, y ambos se copian completos. El menú `⋯` de la fila abre el
+mismo popover (*Model details*), que es la vía cuando una marca más urgente ocupa el hueco; la línea
+*Made by* de una máscara y de una pose tiene el mismo botón. Seleccionar una etiqueta nunca lo abre.
+Abrirlo lleva el teclado al popover; Escape o una pulsación fuera cierran solo el popover, y el
+teclado vuelve a donde estaba. Una sugerencia aceptada de una conexión almacenada se guarda con esa
+conexión y el tipo de prompt (`point_suggest` para un clic, `text_detect` para Detect all), así que
+el servidor la registra; un modelo de navegador no tiene conexión almacenada y sus etiquetas no
+registran ninguna. Nunca solo color: el color de clase ya es dato del usuario y no puede significar
+además procedencia. **La ausencia es el caso humano**: sin insignia "manual", sin marca en el camino
+común, porque la fila que un revisor ve mil veces es la que debe permanecer callada. La procedencia
+`import` no se marca hasta que haya un importador cuya marca signifique algo.
 
-Confianza renders en el preestreno de sugerencia vivo — su etiqueta y su barra de reseña — y en ninguna parte más en el editor. El
-número dice alguien si para aceptar una propuesta; una vez aceptado, la forma es una label
-como cualquier otro y el marcador es decoración  en cada lectura subsiguiente de él. No es
-discarded — `confidence` y `model_ref` está almacenado sin cambios — y su casa es la reseña  de label
-de modelo, donde una superficie que lo asoma también tiene que nombrar qué  mide: un punto-marcador
-de máscara apuntada y la afinidad puntual de una detección es cantidades diferentes en balanza diferente
-y no puede ser pooled, thresholded u ordenado junto. Dónde  está asomado,  tiene uno
-deletreando, y aquello es porcentaje entero : `confidencePercent` en
-`frontend/annotator/src/adapters/react/paint.ts` — quienquiera asoma el número lo importa,
-porque dos notaciones para una cantidad es un número que discrepa con él. Un `null`
-la confianza lee tan ausente — nunca tan `0`, nunca como marcador bajo.
+**La confianza se muestra en la vista previa viva de una sugerencia (su tag y su barra de revisión)
+y en ningún otro lugar del editor.** El número dice a alguien si aceptar una propuesta; una vez
+aceptada, la forma es una etiqueta como cualquier otra y la puntuación es adorno en cada lectura
+posterior. No se descarta (`confidence` y `model_ref` se almacenan sin cambios) y su sitio es la
+revisión de etiquetas de modelo, donde una interfaz que la muestre debe además nombrar *qué mide*:
+la puntuación de una máscara pedida por punto y la afinidad de prompt de una detección son
+magnitudes distintas en escalas distintas, y no pueden agruparse, umbralizarse ni ordenarse juntas.
+**Donde se muestra, tiene una sola forma, el porcentaje entero**: `confidencePercent` en
+`frontend/annotator/src/adapters/react/paint.ts`; quien muestre el número la importa, porque dos
+notaciones para una magnitud son un número que se contradice. Una confianza `null` se lee como
+ausente, nunca como `0` ni como puntuación baja.
