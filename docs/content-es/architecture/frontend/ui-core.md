@@ -78,7 +78,7 @@ obligatorios, `listTargets` y `executorFor`, solo se ocupan de consultar un mode
 responder. Los que se agregaron después son opcionales, y eso permitió incorporarlos sin romper
 un host que implementa la interfaz anterior: `modelCatalog?`, lo que este host puede descargar,
 iniciar o eliminar; `listAcquisitions?()`, que nombra los modelos que este dispositivo podría
-ejecutar una vez descargados sus bytes; `setActiveAsset?()`, que le indica al runtime qué asset
+ejecutar una vez descargados sus bytes; `setActiveAsset?()`, que le indica al runtime qué activo
 está en pantalla para que las comprobaciones de vigencia de un ejecutor tengan con qué comparar;
 y `unavailableReason?()`, que explica por qué este navegador no puede ejecutar nada, en palabras
 que una persona pueda leer. Así es exactamente como
@@ -91,18 +91,18 @@ opcional.
 > inferencia en el navegador es algo que este navegador puede hacer. No son dos formas de
 > escribir la misma idea, y ninguna se puede derivar de la otra.
 
-## El asset mostrado es la fuente de píxeles del navegador
+## El activo mostrado es la fuente de píxeles del navegador
 
-`AssetImage` obtiene un asset una sola vez mediante el cliente de datos con credenciales, conserva
-ese Blob exacto solo mientras el asset está montado y es responsable de la URL de objeto que
-entrega a la imagen existente del anotador. Cuando el asset se reemplaza o se desmonta, la URL se
+`AssetImage` obtiene un activo una sola vez mediante el cliente de datos con credenciales, conserva
+ese Blob exacto solo mientras el activo está montado y es responsable de la URL de objeto que
+entrega a la imagen existente del anotador. Cuando el activo se reemplaza o se desmonta, la URL se
 revoca y se aborta cualquier solicitud sin terminar. No hay una caché de Blobs en JavaScript:
-volver a un asset depende de la caché HTTP inmutable del servidor.
+volver a un activo depende de la caché HTTP inmutable del servidor.
 
 `AnnotatorCanvas` invoca `onImageReady` cuando la imagen visible termina de cargarse. El callback
 proporciona un lease (acceso temporal) para esa imagen. La aplicación lo pasa al runtime mediante
 `setActiveAsset()`, y el ejecutor llama a `readRgb(width, height)` cuando una sugerencia necesita
-píxeles en el sistema de coordenadas del descriptor del asset. Esa llamada lee la imagen visible a
+píxeles en el sistema de coordenadas del descriptor del activo. Esa llamada lee la imagen visible a
 través de un canvas. Mostrar la imagen, por sí solo, no requiere leer ningún canvas. Reemplazar la
 fuente o desmontar el canvas invalida el lease.
 
@@ -113,12 +113,12 @@ El canvas del navegador y Pillow pueden decodificar la misma fuente de forma dis
 diferencias observadas están el redondeo de píxeles parcialmente transparentes, la rotación EXIF
 automática en el navegador y la conversión de color de los perfiles ICC AdobeRGB. Las sugerencias
 del navegador usan el RGB del canvas, mientras que las del servidor usan la decodificación del
-servidor. Estas diferencias pueden afectar la máscara obtenida con el mismo asset y el mismo clic.
+servidor. Estas diferencias pueden afectar la máscara obtenida con el mismo activo y el mismo clic.
 
 ## Pedir una sugerencia no es enviarla
 
 `inference/suggestionExecutor.ts` define la solicitud y el resultado que comparten las sugerencias
-del servidor y las del navegador. Una `SuggestionRequest` identifica el asset, los puntos del
+del servidor y las del navegador. Una `SuggestionRequest` identifica el activo, los puntos del
 prompt en el orden en que se colocaron, los tipos de geometría aceptados y los valores de ajuste.
 El ejecutor vincula la solicitud a una conexión del servidor o a un destino del navegador.
 
@@ -126,7 +126,7 @@ El ejecutor vincula la solicitud a una conexión del servidor o a un destino del
 produce un ejecutor que envía un POST a `/inference/suggest`. Cuando no hay ninguna conexión
 utilizable, el panel muestra el impedimento que devuelve `usableConnection()`. Para un destino
 activo del navegador, el host suministra un ejecutor mediante `executorFor()`. Ese ejecutor lee la
-imagen mostrada a través del lease del asset activo y adapta la salida del modelo local al mismo
+imagen mostrada a través del lease del activo en pantalla y adapta la salida del modelo local al mismo
 tipo de resultado.
 
 Todos los ejecutores responden con una misma forma, `SuggestionOut`. Gracias a ello, la sesión de
@@ -212,7 +212,7 @@ estable puede atravesar con seguridad un cambio de principal, tenant, workspace 
 exponer datos anteriores. El provider observa los resultados de rechazo normalizados de todas las
 llamadas al puerto, incluidas las solicitudes binarias directas y las imperativas, mientras que las
 suscripciones a la caché quedan como respaldo para los errores que genera directamente el trabajo
-de TanStack. Por eso, un token revocado mientras un anotador tiene un trabajo abierto produce una
+de TanStack. Por eso, un token revocado mientras un anotador tiene una tarea abierta produce una
 sola respuesta del host, en lugar de que todas las vistas compitan por borrar el token.
 
 ## El contrato generado y la comprobación que lo acompaña
