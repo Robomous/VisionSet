@@ -58,7 +58,7 @@ path no file backs; [`api.md`](api.md#where-the-ui-lives) describes the server-s
 fallback that answers it.
 
 The shell is the workbench: a collapsible rail (the logo, Projects, Models, the collapse
-toggle, the open project's sections while one is open, Settings — 56px collapsed by default, 240px expanded), the open-project tabs across the top, the status bar along the bottom — the rules
+toggle, Settings — 56px collapsed by default, 240px expanded), the open-project tabs across the top, the status bar along the bottom — the rules
 are in [`ui/navigation.md`](ui/navigation.md#the-workbench-frame). Anything richer growing on the rail is what the thin-app audit exists to catch - a
 capability in `app/` is one the future enterprise UI cannot reuse. `Models` joined by
 the decision recorded on #421 (2026-08-08), as *Inference* until the page was renamed for
