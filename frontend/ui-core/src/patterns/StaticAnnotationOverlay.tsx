@@ -15,11 +15,12 @@
  */
 
 import { useMemo, type CSSProperties, type JSX } from "react";
-import { keypointLabels, parseGeometry, parseStoredGeometry, type Geometry, type KeypointsGeometry } from "@visionset/annotator";
+import { keypointLabels } from "@visionset/annotator";
 import { BboxShape, KeypointLayer, ObbShape, PolygonShape, PolylineShape, STROKE_PX } from "@visionset/annotator/react";
 
 import type { WireAnnotation } from "../annotator/jobQueries";
 import { classColor, type LabelClass } from "../palette";
+import { geometryOf, keypointsOf } from "./drawnAnnotations";
 
 export interface StaticAnnotationOverlayProps {
   /** The picture's pixel size, which is the frame every coordinate is read in. */
@@ -66,6 +67,8 @@ export interface AnnotationLayerProps {
   readonly height: number;
   readonly annotations: readonly WireAnnotation[];
   readonly classes?: readonly LabelClass[];
+  /** Roughly how wide the picture is drawn, in CSS pixels, so a thumbnail's outlines keep the stage's weight. */
+  readonly drawnWidth?: number;
 }
 
 /**
@@ -73,7 +76,7 @@ export interface AnnotationLayerProps {
  * picture drawn by someone else — the Images section's own frame, whose box is
  * already the picture's aspect — they land where the picture is.
  */
-export function AnnotationLayer({ width, height, annotations, classes = NO_CLASSES }: AnnotationLayerProps): JSX.Element {
+export function AnnotationLayer({ width, height, annotations, classes = NO_CLASSES, drawnWidth = 800 }: AnnotationLayerProps): JSX.Element {
   const declared = new Map(classes.map((one) => [one.name, one]));
   const keypoints = useMemo(() => keypointLabels(keypointsOf(annotations), classes), [annotations, classes]);
   const colorOf = (labelClass: string): string => classColor(declared.get(labelClass), labelClass);
@@ -81,7 +84,7 @@ export function AnnotationLayer({ width, height, annotations, classes = NO_CLASS
   // The stage scales its stroke variables with the zoom; a static viewer has no
   // zoom, so the stroke is a fraction of the picture's width instead, and stays
   // the same apparent weight however large the picture is drawn.
-  const stroke = Math.max(1, (STROKE_PX * width) / 800);
+  const stroke = Math.max(1, (STROKE_PX * width) / drawnWidth);
   const strokeVars = {
     "--vs-stroke": `${stroke}px`,
     "--vs-stroke-selected": `${stroke}px`,
@@ -126,28 +129,4 @@ function Shape({
       )}
     </g>
   );
-}
-
-/** The keypoints annotations, each read strictly; a malformed one is left out rather than failing the page. */
-function keypointsOf(
-  annotations: readonly WireAnnotation[],
-): { readonly id: string; readonly label_class: string; readonly geometry: KeypointsGeometry }[] {
-  return annotations.flatMap((annotation) => {
-    if ((annotation.geometry as { readonly type?: unknown } | null)?.type !== "keypoints") return [];
-    try {
-      const geometry = parseStoredGeometry(annotation.geometry);
-      return geometry.type === "keypoints" ? [{ id: annotation.id, label_class: annotation.label_class, geometry }] : [];
-    } catch {
-      return [];
-    }
-  });
-}
-
-/** `null` for a geometry the engine does not draw — a stored shape is never a reason to fail the page. */
-function geometryOf(annotation: WireAnnotation): Geometry | null {
-  try {
-    return parseGeometry(annotation.geometry);
-  } catch {
-    return null;
-  }
 }

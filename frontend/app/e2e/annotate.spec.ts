@@ -24,6 +24,7 @@ import {
   zoomWheel,
 } from "./_frame";
 import {
+  asset,
   BATCH,
   JOB,
   openedWorld,
@@ -1896,6 +1897,67 @@ test("a frame goes out for review, comes back, and is accepted the second time",
   await closeReview(page);
   await expectProgress(page, "accepted");
   await expect(page.getByTestId("readonly-banner")).toContainText(/correction batch/i);
+});
+
+test("the review draws each frame's labels on its picture, and asks only for the tiles in reach (#2126)", async ({ page }) => {
+  const box = (index: number, x: number, y: number, width: number, height: number): Wire["AnnotationOut"] => ({
+    id: `box-${index}`,
+    asset_id: `asset-${index}`,
+    label_class: "vehicle",
+    schema_version: 3,
+    geometry: { type: "bbox", x, y, width, height },
+    attributes: {},
+    provenance: "model",
+    model_ref: "detector@1",
+    confidence: 0.34,
+    job_id: JOB,
+    inference: null,
+  });
+  const COUNT = 200;
+  const sent: Request[] = [];
+  // Wider and taller than the tile's 4:3; each box fills its frame to the edges.
+  await serveApi(page, sent, undefined, undefined, undefined, [box(2, 0, 0, 1920, 800), box(3, 0, 0, 600, 1200)]);
+  const items = Array.from({ length: COUNT }, (_unused, at) => ({
+    ...asset(at + 1, "pre_labeled"),
+    ...(at === 2 ? { width: 600, height: 1200 } : { width: 1920, height: 800 }),
+    annotation_count: 1,
+    model_count: 1,
+    min_confidence: 0.34,
+  }));
+  await page.route(`**/api/batches/${BATCH}/assets*`, (route) =>
+    route.fulfill({ json: { items, total: COUNT } satisfies Wire["BatchAssetPage"] }),
+  );
+  await page.goto(`/jobs/${JOB}`);
+  await page.getByTestId("token-input").fill("a-token");
+  await page.getByTestId("token-submit").click();
+  await expect(page.getByTestId("annotation-page")).toBeVisible();
+  await openReview(page);
+
+  for (const id of ["asset-2", "asset-3"]) {
+    const tile = reviewTile(page, id);
+    await expect(tile.getByTestId("review-label-facts")).toHaveText("lowest 34%");
+    const overlay = tile.getByTestId("preview-overlay");
+    const drawn = (await overlay.locator("[data-testid^='preview-shape-']").boundingBox())!;
+    const frame = (await overlay.boundingBox())!;
+    const button = (await tile.getByRole("button", { name: /^Open frame/ }).boundingBox())!;
+    const aspect = id === "asset-2" ? 1920 / 800 : 600 / 1200;
+    expect(frame.width / frame.height).toBeCloseTo(aspect, 1);
+    expect(Math.abs(drawn.width - frame.width)).toBeLessThan(4);
+    expect(Math.abs(drawn.height - frame.height)).toBeLessThan(4);
+    // The whole frame is inside the tile's picture box, so no label is cropped away.
+    expect(frame.x).toBeGreaterThanOrEqual(button.x - 1);
+    expect(frame.y).toBeGreaterThanOrEqual(button.y - 1);
+    expect(frame.y + frame.height).toBeLessThanOrEqual(button.y + button.height + 1);
+    const image = (await tile.getByTestId("thumbnail").boundingBox())!;
+    expect(Math.abs(image.width - frame.width)).toBeLessThan(1);
+    expect(Math.abs(image.height - frame.height)).toBeLessThan(1);
+  }
+
+  const asked = () => new Set(sent.map((r) => /\/assets\/([^/]+)\/annotations$/.exec(new URL(r.url()).pathname)?.[1]).filter((id) => id !== undefined));
+  expect(asked().size).toBeLessThan(40);
+  expect(asked().has(`asset-${COUNT}`)).toBe(false);
+  await reviewTile(page, `asset-${COUNT}`).scrollIntoViewIfNeeded();
+  await expect.poll(() => asked().has(`asset-${COUNT}`)).toBe(true);
 });
 
 test("the job's progress counts settled frames, and accepting never takes it backwards", async ({ page }) => {

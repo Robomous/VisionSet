@@ -28,7 +28,7 @@ const SCHEMA = {
   ],
 } satisfies Wire["SchemaVersionOut"];
 
-function asset(
+export function asset(
   index: number,
   progress: Wire["AssetProgress"],
   batchState: Wire["BatchState"] = "in_annotation",
