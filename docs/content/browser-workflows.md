@@ -53,11 +53,11 @@ reading: duration · size on screen · bytes · container · codec · source rat
 Whether *this browser* can decode a clip is a dot and words under it, and why that matters - it is
 decoded here and never uploaded - is in its info card. The new-project dialog's Assets step is this
 same view. Images and scans are named here
-(*Source name*, suggesting the first file's stem, because without one the server names the source
-- and the batch after it - by the upload's content digest), and scans state their **coordinate
+(*Source name*, suggesting the first file's stem, because without one the server names the source -
+and the batch after it - by the upload's content digest), and scans state their **coordinate
 frame** here too, with no default: it rides on the registration itself, and the server cannot read
-it from the bytes. The primary is *Upload N images* / *Upload N scans*, which registers the source
-- one multipart request, so there is a pending state and no percentage - or, for a clip, *Choose
+it from the bytes. The primary is *Upload N images* / *Upload N scans*, which registers the source -
+one multipart request, so there is a pending state and no percentage - or, for a clip, *Choose
 frames*, offered once the decoder has read it. Nothing about a clip is uploaded at all.
 
 A refused registration renders in the shared prose under the selection; walking back to step 1
@@ -342,8 +342,8 @@ TypeScript copy would drift until the screen called a change safe that the API t
 refused.
 
 **The draft autosaves, on the server, on a debounce.** There is no "save draft" button to
-remember to press: every edit reschedules a 400ms timer, and when it fires the whole draft
-- classes, note and the version it was based on - is written through `PUT
+remember to press: every edit reschedules a 400ms timer, and when it fires the whole draft -
+classes, note and the version it was based on - is written through `PUT
 .../schema/drafts/curated`, naming the revision it was last read at. The response's
 `revision` is folded back into the locally-held draft so the next keystroke's write names
 it in turn; nothing about that write ever invalidates the query that seeds the editor,

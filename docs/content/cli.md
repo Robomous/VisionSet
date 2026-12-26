@@ -343,15 +343,22 @@ the callback would have to *precede* the subcommand - `visionset --workspace X t
 ci` would work and `visionset token create --name ci --workspace X` would fail with "No such
 option". Nobody types the first one.
 
-`--json` is per command for the identical reason, and so is every other option here. Six
-commands do without `--workspace`, each because it needs none: `visionset format list`,
-`visionset format matrix` and `visionset target list` read installed distributions, which is a
-fact about the process, and
-`visionset inference providers` reads the installed drivers too (and with `--probe-devices` the
-devices this machine has, without loading a model, downloading anything or opening a workspace); `visionset inference size` asks
-the publishing hub about a model that no row has to name yet; `visionset init` takes a positional
-`PATH`,
-because it names where to *make* a workspace rather than which one to use — and for that reason it
+`--json` is per command for the identical reason, and so is every other option here. Thirteen
+commands do without `--workspace`, each because it needs none:
+
+- `visionset format list`, `visionset format matrix`, `visionset target list`,
+  `visionset geometry list`, `visionset recipe operations` and `visionset recipe presets` read what
+  is installed, which is a fact about the process.
+- `visionset inference providers` reads the installed drivers too (and with `--probe-devices` the
+  devices this machine has, without loading a model, downloading anything or opening a workspace).
+- `visionset inference size` asks the publishing hub about a model that no row has to name yet.
+- `visionset settings` shows the settings of the process.
+- `visionset recipe replay` reads an export report.
+- `visionset workspace restore` and `visionset workspace recover` take the directories they read and
+  write as arguments.
+- `visionset init` takes a positional `PATH`.
+
+`visionset init` takes a path because it names where to *make* a workspace rather than which one to use — and for that reason it
 never walks, never reads `$VISIONSET_WORKSPACE`, and never trades the directory you named for its
 parent.
 
