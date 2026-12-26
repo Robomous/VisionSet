@@ -37,6 +37,7 @@ import {
 
 import { unavailableProse } from "../screens/modelAvailability";
 import { excludedProse } from "../screens/exclusionProse";
+import { ALREADY_LABELED, alreadyLabeledProse } from "./alreadyLabeled";
 import { GeometryIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
 import type { ProposalReview, ProposalReviewConfig } from "./useProposalReview";
@@ -405,13 +406,6 @@ function toggledSet(current: ReadonlySet<string> | null, all: readonly string[],
   return next.size === all.length ? null : next;
 }
 
-function alreadyLabeledProse(count: number, rest: number): string {
-  if (rest === 0) return "Every proposal shown matches a label already on this frame. Select one to add it anyway.";
-  return count === 1
-    ? "1 proposal matches a label already on this frame and is left out of Accept all shown."
-    : `${count} proposals match labels already on this frame and are left out of Accept all shown.`;
-}
-
 function Results({ review }: { readonly review: ProposalReview }): JSX.Element {
   const { state } = review;
   const listId = useId();
@@ -515,7 +509,7 @@ function Results({ review }: { readonly review: ProposalReview }): JSX.Element {
 
       {shown.length > acceptableCount && (
         <p className="text-xs text-muted-foreground" data-testid="proposal-already-labeled">
-          {alreadyLabeledProse(shown.length - acceptableCount, acceptableCount)}
+          {alreadyLabeledProse(shown.length - acceptableCount, acceptableCount, "left out of Accept all shown")}
         </p>
       )}
 
@@ -652,7 +646,7 @@ function Row({
           )}
           {candidate.task === null ? null : <span className="text-muted-foreground"> · {candidate.task}</span>}
         </span>
-        {candidate.alreadyLabeled && <span className="truncate text-muted-foreground">Already labeled</span>}
+        {candidate.alreadyLabeled && <span className="truncate text-muted-foreground">{ALREADY_LABELED}</span>}
       </span>
       <span className="tabular-nums text-muted-foreground">{confidencePercent(candidate.confidence)}</span>
       <Button

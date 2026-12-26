@@ -692,6 +692,18 @@ describe("detecting every instance", () => {
     expect(state.chosen).toEqual([true, true, true, true, true]);
     expect(state.suggestions.map((one) => one.confidence)).toEqual([0.9, 0.8, 0.7, 0.6, 0.5]);
   });
+
+  it("starts with a candidate already labeled let go, and still takes it by hand", () => {
+    const fresh = five();
+    const state = answered(fresh, fresh.serial, {
+      modelRef: "acme/detector@abc",
+      confidence: null,
+      parameters: [],
+      suggestions: fresh.suggestions.map((one, at) => (at === 1 ? { ...one, alreadyLabeled: true } : one)),
+    });
+    expect(state.chosen).toEqual([true, false, true, true, true]);
+    expect(chosenCount(withChoice(state, 1, true))).toBe(5);
+  });
 });
 
 describe("choosing some of a detection", () => {

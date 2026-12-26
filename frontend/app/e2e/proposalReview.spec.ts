@@ -175,3 +175,57 @@ test("propose, filter, select a subset, reject one, accept the selection as one 
   await page.getByTestId("tool-redo").click();
   await expect(page.getByTestId("object-count")).toHaveText("2");
 });
+
+test("Detect and outline marks an outline already labeled and leaves it out until it is chosen", async ({ page }) => {
+  await openJob(page, [], undefined, undefined, SIZE);
+  const served = await serveProposals(page);
+  const finder = { ...DETECTOR, produces: ["bbox"], offers: offersFor(["text_detect"], ["bbox"]) } satisfies Wire["ConnectionOut"];
+  const outliner = {
+    ...READY_SAM,
+    id: "99999999-9999-4999-8999-999999999999",
+    name: "outliner",
+    capabilities: ["box_suggest"],
+    produces: ["polygon"],
+    offers: offersFor(["box_suggest"], ["polygon"]),
+  } satisfies Wire["ConnectionOut"];
+  const lane = (n: number, x: number): Record<string, unknown> => ({
+    id: id(n),
+    task: "segment",
+    label_class: "lane",
+    label: "lane",
+    confidence: 0.9 - n / 100,
+    mask_confidence: 0.9,
+    geometry: { type: "polygon", points: [[x, 220], [x + 140, 220], [x + 140, 300], [x, 300]] },
+  });
+  await page.route("**/inference/connections", (route) =>
+    route.fulfill({ json: { items: [finder, outliner], total: 2 } satisfies Wire["ConnectionPage"] }),
+  );
+  let labeled: string[] = [];
+  await page.route("**/assets/*/proposals", (route) =>
+    route.fulfill({
+      json: { ...(proposalSet("asset-1") as object), proposals: [lane(1, 60), lane(2, 260), lane(3, 440)], already_labeled: labeled } as never,
+    }),
+  );
+
+  await page.getByTestId("class-row-lane-name").click();
+  await page.getByTestId("tool-suggest").click();
+  await page.getByTestId("suggest-detect-outline").click();
+  await page.getByTestId("suggest-chosen").click();
+  await page.getByTestId("suggest-chosen-1").click();
+  await page.getByTestId("suggest-chosen-2").click();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("suggest-accept").click();
+  await expect(page.getByTestId("object-count")).toHaveText("1");
+
+  labeled = [id(1)];
+  await page.getByTestId("suggest-detect-outline").click();
+  await expect(page.getByTestId("suggest-status")).toHaveText("2 of 3 chosen · 1 already labeled");
+  await expect(page.getByTestId("suggest-review-labeled")).toHaveText("Already labeled");
+  await page.getByTestId("suggest-chosen").click();
+  await expect(page.getByTestId("suggest-chosen-0")).toContainText("Already labeled");
+  await expect(page.getByTestId("suggest-chosen-0")).toHaveAttribute("aria-checked", "false");
+  await page.keyboard.press("Escape");
+  await page.getByTestId("suggest-accept").click();
+  await expect(page.getByTestId("object-count")).toHaveText("3");
+  expect(served.accepted.at(-1)!.proposals.map((one) => one.id)).toEqual([id(2), id(3)]);
+});

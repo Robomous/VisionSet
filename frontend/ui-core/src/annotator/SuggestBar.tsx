@@ -84,7 +84,7 @@
  * a shape the class holds, with that reason in a few words beside it (principle
  * 9) and in full as its description.
  *
- * Each candidate starts chosen; the bar's phrase becomes the count, `N of M
+ * Each candidate starts chosen, but one already labeled; the bar's phrase becomes the count, `N of M
  * chosen`, and opens the list that — like a click on the candidate itself, or
  * its review bar's toggle — lets one go or takes it back. With none chosen
  * there is nothing to accept, so the canvas's Accept refuses its press and the
@@ -146,6 +146,7 @@ import type { TargetBlocker } from "../inference/targetBlocker.js";
 import { InfoTip } from "../patterns/InfoTip";
 import { admissionProse } from "../screens/modelAvailability";
 import { OriginLogo } from "../screens/OriginLogo";
+import { ALREADY_LABELED, alreadyLabeledCount, sessionLabeledProse } from "./alreadyLabeled";
 import { proposalOnCanvas } from "./suggestReview";
 import { GeometryIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
@@ -533,9 +534,19 @@ function readStatus(facts: Facts): Status | null {
     const total = session.suggestions.length;
     if (!detection) return { testId: "suggest-shown", tone: "calm", phrase: "Proposed shape" };
     const count = chosenCount(session);
+    const labeled = alreadyLabeledCount(session);
+    if (count === 0 && labeled === total) {
+      return {
+        testId: "suggest-shown",
+        tone: "calm",
+        phrase: `${ALREADY_LABELED} · choose one to add it anyway`,
+        short: ALREADY_LABELED,
+        reasonId: ACCEPT_REASON_ID,
+      };
+    }
     return count === 0
       ? { testId: "suggest-shown", tone: "calm", phrase: "Choose a candidate to accept", short: "None chosen", reasonId: ACCEPT_REASON_ID }
-      : { testId: "suggest-shown", tone: "calm", phrase: `${count} of ${total} chosen` };
+      : { testId: "suggest-shown", tone: "calm", phrase: `${count} of ${total} chosen${labeled === 0 ? "" : ` · ${labeled} already labeled`}` };
   }
   return idleStatus(facts);
 }
@@ -622,7 +633,9 @@ function detectionTip(session: SuggestionState): readonly TipLine[] {
     return [["none", `The model found no “${name}” here above its confidence floor. Nothing was written. Detect all again, or click the thing you want.`]];
   }
   if (isProposed(session)) {
+    const labeled = sessionLabeledProse(session);
     return [
+      ...(labeled === null ? [] : [["labeled", labeled] as const]),
       ["choose", "Click a candidate, or use the list, to leave it out — only the chosen ones are accepted."],
       ["discard", "Esc discards every candidate. Nothing is written until you accept."],
     ];
@@ -1194,7 +1207,10 @@ function Chosen({
               onSelect={(event) => event.preventDefault()}
               onCheckedChange={() => onToggle(index)}
             >
-              {candidateLabel(one, index)}
+              <span className="flex flex-col">
+                <span>{candidateLabel(one, index)}</span>
+                {one.alreadyLabeled === true && <span className="text-xs text-muted-foreground">{ALREADY_LABELED}</span>}
+              </span>
             </DropdownMenuCheckboxItem>
           ),
         )}

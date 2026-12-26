@@ -27,8 +27,8 @@
  *
  * The review bar is the highest-frequency surface in the editor — Enter, a
  * click, Enter — so it simply is where the proposal is, with no animation that
- * would replay on every answer. The confidence is the only text it carries, and
- * it is a state, coloured by tier.
+ * would replay on every answer. The confidence, coloured by tier, and
+ * *Already labeled* are the only text it carries, and both are states.
  *
  * ## While the model is thinking
  *
@@ -55,6 +55,7 @@ import {
   placeBar,
   screenExtent,
 } from "./canvasBarLayout";
+import { ALREADY_LABELED, nothingChosenReason } from "./alreadyLabeled";
 import { proposalOnCanvas } from "./suggestReview";
 
 /** A confidence's ink, by tier. */
@@ -62,6 +63,9 @@ const TIER_TEXT = { high: "text-success", medium: "text-warning", low: "text-des
 
 /** The confidence's slot: `100%` at 12px tabular, and its padding. */
 const SCORE_PX = 40;
+
+/** *Already labeled* at 12px, and its padding. */
+const LABELED_PX = 96;
 
 /** The queue's count: ✦ and `12/12`. */
 const COUNT_PX = 60;
@@ -92,7 +96,7 @@ export function CanvasSuggestionBars({
   const index = Math.min(Math.max(0, focus), total - 1);
   const asking = session.status === "asking";
   const chosen = chosenCount(session);
-  const acceptReason = asking ? "Waiting for the model…" : chosen === 0 ? "Nothing chosen to accept" : undefined;
+  const acceptReason = asking ? "Waiting for the model…" : nothingChosenReason(session);
   return (
     <>
       {several && (
@@ -150,6 +154,7 @@ function ReviewBar({
   const confidence = candidate.confidence;
   const parts = [
     ...(confidence === null ? [] : [SCORE_PX]),
+    ...(candidate.alreadyLabeled === true ? [LABELED_PX] : []),
     ...(choosable ? [BUTTON_PX] : []),
     ...(several ? [BUTTON_PX] : [DIVIDER_PX, BUTTON_PX, BUTTON_PX]),
   ];
@@ -166,6 +171,15 @@ function ReviewBar({
       width={width}
     >
       {confidence !== null && <Score confidence={confidence} />}
+      {candidate.alreadyLabeled === true && (
+        <span
+          data-testid="suggest-review-labeled"
+          className="shrink-0 truncate text-center text-xs text-muted-foreground"
+          style={{ width: LABELED_PX }}
+        >
+          {ALREADY_LABELED}
+        </span>
+      )}
       {choosable && (
         <BarButton
           label={included ? `Leave out ${name}` : `Include ${name}`}
@@ -202,7 +216,7 @@ function ReviewBar({
   );
 }
 
-/** The model's confidence in this one, coloured by tier: the only words a bar carries. */
+/** The model's confidence in this one, coloured by tier. */
 function Score({ confidence }: { readonly confidence: number }): JSX.Element {
   const tier = confidenceTier(confidence) ?? "high";
   return (

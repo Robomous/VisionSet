@@ -39,7 +39,7 @@
  * detection session a click chooses a candidate rather than placing a point.
  *
  * Which candidates are kept is `chosen`, one flag per shape: every shape of a
- * fresh answer starts chosen, {@link withChoice} flips one, and
+ * fresh answer starts chosen but one already labeled, {@link withChoice} flips one, and
  * {@link acceptedAnnotations} writes only the chosen ones. The rest are discarded
  * with the session — nothing unchosen is ever written, and accepting with nothing
  * chosen is not acceptance at all ({@link isAcceptable}).
@@ -257,6 +257,8 @@ export interface Suggestion {
   readonly suggestedBy?: SuggestionClaim;
   /** An outline's own score from the segmenter, when a detector found it first. Never merged into `confidence`. */
   readonly maskConfidence?: number;
+  /** It restates a label the asset already holds, so it starts let go and only a choice by hand accepts it. */
+  readonly alreadyLabeled?: boolean;
 }
 
 /**
@@ -344,7 +346,7 @@ export interface SuggestionState {
   readonly source: SuggestionSource;
   /**
    * Whether each of `suggestions` will be written on accept, index for index.
-   * Every shape of a fresh answer starts chosen.
+   * Every shape of a fresh answer starts chosen, but one already labeled.
    */
   readonly chosen: readonly boolean[];
   /** Where the setting stands. Sent on every ask, echoed by every answer. */
@@ -438,7 +440,7 @@ export function answered(state: SuggestionState, serial: number, answer: Answer)
     ...state,
     status: "shown",
     suggestions: answer.suggestions,
-    chosen: answer.suggestions.map(() => true),
+    chosen: answer.suggestions.map((one) => one.alreadyLabeled !== true),
     parameters,
     refusal: null,
   };
