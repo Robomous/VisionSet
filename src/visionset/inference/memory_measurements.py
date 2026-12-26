@@ -12,7 +12,7 @@ from typing import Final
 
 from visionset.kernel.domain.admission_record import MemoryKey, MemoryMeasurement
 
-_REAL_RUN: Final = "docs/content/inference.md#real-inference-on-demand"
+_REAL_RUN: Final = "docs/content/inference-model-reference.md#real-inference-on-demand"
 
 _POINT_RUN: Final = (
     "fp32, peak device memory torch allocated in the process, model load included; the "
