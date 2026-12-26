@@ -26,10 +26,18 @@ export default defineConfig({
   integrations: [
     docsSource(),
     starlight({
-      title: "VisionSet Documentation",
+      title: {
+        en: "VisionSet Documentation",
+        es: "Documentación de VisionSet",
+      },
       description:
         "Local-first, SDK-first computer-vision dataset tooling by Robomous — ingest, annotate, version, split and export, with every surface a thin client of one SDK.",
       favicon: "/favicon.ico",
+      defaultLocale: "root",
+      locales: {
+        root: { label: "English", lang: "en" },
+        es: { label: "Español", lang: "es" },
+      },
       // The VisionSet wordmark, one per theme. It already says the product's name, so
       // it replaces the title text; Robomous is credited in the footer instead.
       logo: {

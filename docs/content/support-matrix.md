@@ -199,12 +199,12 @@ every row.
 | Chromium | Stable | The only browser CI drives: the app, cycle, media and browser-inference suites run in Chromium |
 | Firefox and Safari | Unverified | No CI suite drives either. Video import needs WebCodecs, `OffscreenCanvas` and module workers, and refuses a browser without them ([ingest](ingest.md#in-the-browser)) |
 | WebCodecs video import | Stable | `frontend/media/browser/inspect.spec.ts` and `frontend/app/cycle/video-import.spec.ts`, in Chromium; the codecs available depend on the browser and platform |
-| Local inference on `cpu` | Conditional | The `inference-smoke` job runs torch on cpu, with stand-in models and no real forward pass. Released checkpoints of every family are run on demand, outside CI: [real inference](inference.md#real-inference-on-demand) |
-| Local inference on `cuda` | Unverified | The runner has no GPU. Device choice and refusal of an absent device are tested against a stub: `tests/inference/test_device.py`. Earlier on-demand runs, fp32 on two GPUs (`cuda` and `cuda:1`), predate the runtime gate and are outside CI: [real inference](inference.md#real-inference-on-demand). Evidence for the default-install runtime on real CUDA: one developer machine, narrow scope (see [local inference by platform](#local-inference-by-platform)) |
+| Local inference on `cpu` | Conditional | The `inference-smoke` job runs torch on cpu, with stand-in models and no real forward pass. Released checkpoints of every family are run on demand, outside CI: [real inference](inference-model-reference.md#real-inference-on-demand) |
+| Local inference on `cuda` | Unverified | The runner has no GPU. Device choice and refusal of an absent device are tested against a stub: `tests/inference/test_device.py`. Earlier on-demand runs, fp32 on two GPUs (`cuda` and `cuda:1`), predate the runtime gate and are outside CI: [real inference](inference-model-reference.md#real-inference-on-demand). Evidence for the default-install runtime on real CUDA: one developer machine, narrow scope (see [local inference by platform](#local-inference-by-platform)) |
 | Local inference on `mps` | Unverified | No macOS runner and no GPU. Device choice and refusal of an absent device are tested against a stub: `tests/inference/test_device.py` |
 | Local inference runtime, default install | Conditional | A default dependency of the distribution with a platform marker allowlist (`pyproject.toml`); the `inference-smoke` job installs it on Linux x86_64 CPU only, and every other platform in [the platform table](#local-inference-by-platform) is unverified, limited or unsupported, including platforms where the install itself fails. The `local-inference` extra is an empty alias |
 | `mlflow` extra | Conditional | `pyproject.toml` requires `mlflow-skinny>=3.18.0`; `uv.lock` and the Compose server image are at 3.18.2, and the `tracking-smoke` job runs the extra on Python 3.11 and 3.14. No other client or server version is run in CI; see [tracking](tracking.md#turning-it-on) |
-| Browser inference | Conditional | A frontend package, not a pip extra: `@visionset/browser-inference`, verified in Chromium by `frontend/browser-inference/browser/efficientSam.spec.ts`. It runs one model, EfficientSAM-Ti. WebAssembly and WebGPU were each run against the reference on demand (WebGPU on one NVIDIA adapter in Chromium; [evidence](inference.md#browser-execution-evidence)), and neither runs in CI |
+| Browser inference | Conditional | A frontend package, not a pip extra: `@visionset/browser-inference`, verified in Chromium by `frontend/browser-inference/browser/efficientSam.spec.ts`. It runs one model, EfficientSAM-Ti. WebAssembly and WebGPU were each run against the reference on demand (WebGPU on one NVIDIA adapter in Chromium; [evidence](inference-model-reference.md#browser-execution-evidence)), and neither runs in CI |
 
 ## Local inference by platform
 
@@ -221,7 +221,7 @@ This table uses four labels, which are about *evidence*, not intent:
 
 | Platform | Label | What is true |
 | --- | --- | --- |
-| Linux x86_64, CPU | limited | The `inference-smoke` job installs and loads the lock's runtime on CPU, but runs stand-in models with no real forward pass, so no real inference is verified in CI. Real forward passes are on demand ([real inference](inference.md#real-inference-on-demand)). The PyPI wheels bundle CUDA: about a 3 GB download and 5.5 GB installed |
+| Linux x86_64, CPU | limited | The `inference-smoke` job installs and loads the lock's runtime on CPU, but runs stand-in models with no real forward pass, so no real inference is verified in CI. Real forward passes are on demand ([real inference](inference-model-reference.md#real-inference-on-demand)). The PyPI wheels bundle CUDA: about a 3 GB download and 5.5 GB installed |
 | Linux x86_64, CUDA | verified (limited scope) | The built wheel installed into a fresh Python 3.12 venv resolved torch 2.15.0+cu132, torchvision 0.29.2 and transformers 5.24.1, and `pip check` was clean. A real SAM point-prompt suggestion with `--device cuda` (fp16, SlimSAM) ran on one RTX 4070 and returned a polygon; an absent `cuda:7` and `mps` were refused as `INFERENCE_DEVICE_UNAVAILABLE` through the CLI, MCP and REST with no writes. Not exercised: text-prompt detection (Grounding DINO), the second GPU, other drivers. One developer machine, not CI |
 | Linux aarch64 | unverified | The wheels exist on PyPI and the lock resolves; the runtime was never installed or run on aarch64 hardware |
 | Windows AMD64 | limited | PyPI's torch is CPU-only, so a plain `pip install visionset` gets the CPU runtime. CUDA takes torch and torchvision from a PyTorch CUDA index first, then `pip install visionset` ([recipe](install.md#cuda-on-windows)); that recipe was checked by resolution only. Nothing was run on Windows, so both the CPU and the CUDA path are unverified on hardware |
@@ -252,9 +252,9 @@ is a gap a flag closes.
   ([why](architecture/backend/inference.md#video)). Carrying keyframes through frames runs on the
   four SAM 2.1 checkpoints admitted for it ([propagating from keyframes](annotations.md#propagating-from-keyframes)).
 - **Any browser model other than EfficientSAM-Ti**, and EfficientSAM-Ti is not a curated model:
-  its execution is verified in Chromium on WebAssembly and WebGPU ([evidence](inference.md#browser-execution-evidence)), but its admission is pending, so
+  its execution is verified in Chromium on WebAssembly and WebGPU ([evidence](inference-model-reference.md#browser-execution-evidence)), but its admission is pending, so
   it is an explicit download that shows the verdict. The other registry entries are experimental
-  and not offered ([status](inference.md#browser-models-and-their-status)). No pose, detection, classification or
+  and not offered ([status](inference-model-reference.md#browser-models-and-their-status)). No pose, detection, classification or
   semantic model runs in the browser.
 - **SAM 3 as an offered model.** The checkpoint is denied admission (weights under the SAM License)
   and is listed disabled with its reason; a connection somebody already made keeps working

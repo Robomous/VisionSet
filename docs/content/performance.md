@@ -589,7 +589,7 @@ differs from the constant in the code.
 Browser frame times are measured by the separate annotator benchmark, not by this harness:
 220 annotations on a 4K asset hold 60 fps for pan and drag with no stalls, and the zoom is the
 first gesture to drop frames under CPU throttling. The scene, the instrument and the recorded
-baseline are in [annotations.md](annotations.md#the-performance-benchmark). The server half of
+baseline are in [annotations.md](annotation-editor-reference.md#the-performance-benchmark). The server half of
 responsiveness is the `browse` and `curate` latency rows above. Nothing here measures the two
 together through a real browser against a large workspace.
 

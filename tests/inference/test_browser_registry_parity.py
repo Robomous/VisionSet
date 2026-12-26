@@ -21,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = REPO_ROOT / "frontend/app/src/data/browserInference/fixtures/registry-v1.json"
 
 MODELS_DIR = REPO_ROOT / "frontend/browser-inference/src/models"
-DOCS = REPO_ROOT / "docs/content/inference.md"
+DOCS = REPO_ROOT / "docs/content/inference-model-reference.md"
 
 SUPPORTED: dict[str, str] = {
     "efficient-sam-ti": "efficient-sam-ti",
@@ -124,6 +124,6 @@ def test_docs_table_lists_every_registry_model_with_its_status() -> None:
         for browser_id in browser_ids()
     }
     assert documented_status() == expected, (
-        "the status table in docs/content/inference.md must have exactly one row per registry "
+        f"the status table in {DOCS.relative_to(REPO_ROOT)} must have exactly one row per registry "
         "model, supported only if it has a browser-inference definition"
     )

@@ -646,7 +646,7 @@ Tracking for [#1585](https://github.com/Robomous/VisionSet/issues/1585) admits n
 and changes no verdict. Detection-based association runs on a detector's existing `detect` offer
 in `bbox`, so every admitted detector above can be used, at the revision its manifest pins. The
 recorded run used `ustc-community/dfine-small-coco`
-([evidence](../../inference.md#real-inference-on-demand)).
+([evidence](../../inference-model-reference.md#real-inference-on-demand)).
 
 The tracking mode `mask_propagation` stays refused with `TRACKING_MODE_UNSUPPORTED`: the track
 proposal path calls no sequence session ([why](inference.md#video)). Keyframe propagation, which
@@ -861,7 +861,7 @@ for 517 x 333, 333 x 517, 512 x 384 and 384 x 512 inputs. A harder synthetic set
 two-tone object clicked on an inner patch) separates nothing useful: the top-predicted mask is the inner patch
 for every model but MobileSAM, while the best of the three masks scores 0.97 to 0.99 for all five, so it
 measures each model's IoU ranking rather than its masks. Peak CUDA memory for SlimSAM and SAM 2.1 matches the
-[recorded run](../../inference.md#real-inference-on-demand) within 9%.
+[recorded run](../../inference-model-reference.md#real-inference-on-demand) within 9%.
 
 **Prompt constraints, from each model's code.** EfficientSAM takes at most six points and silently drops the
 rest. Its label 0 has no learned embedding, so a negative point acts as a positive: in a probe it moved the
@@ -1032,6 +1032,6 @@ own overhead. What exists instead:
 
 - [inference](inference.md) - the curating rules and the shared weights checks.
 - [admission record](admission-record.md) - the per-runtime record derived from the evidence and the manifest.
-- [Browser model licences](../../inference.md#licence-and-integrity-of-the-browser-models).
+- [Browser model licences](../../inference-model-reference.md#licence-and-integrity-of-the-browser-models).
 - [A model is offered as tuples, never as sets](../decisions/a-model-is-offered-as-tuples-never-as-sets.md).
-- [The Models page](../../inference.md#the-models-page) - where a verdict reaches the New model list: badge, disabled when denied, never the default.
+- [The Models page](../../inference-model-reference.md#the-models-page) - where a verdict reaches the New model list: badge, disabled when denied, never the default.

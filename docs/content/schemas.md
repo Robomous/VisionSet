@@ -289,7 +289,7 @@ no tool for either, and loads a job holding one and saves it untouched. The `kit
 `nuscenes` importers write `cuboid_3d` labels on the scans they import, and a project with no
 schema gets its classes from the dataset (see [import.md](import.md)). The schema editor offers
 both as **3D box** and **3D polyline** under *Drawn as* (see
-[the schema editor](ui.md#the-schema-editor-and-the-three-409s)), beside the image shapes: one
+[the schema editor](browser-workflows.md#the-schema-editor-and-the-three-409s)), beside the image shapes: one
 class may declare 2D and 3D geometries together, and which of them a label may take is decided
 per asset when it is written. See
 [annotations](annotations.md#a-3d-polyline-is-read-against-a-calibration) and [the cuboid's fields](annotations.md#a-3d-cuboid-is-a-center-a-size-and-a-yaw).
@@ -670,7 +670,7 @@ rows open to the class in full - its shapes and its attributes - with nothing to
 version's head has the way back to the draft, a navigator to the older and newer versions (and
 every version, searchable), and a way to restore it. A restore makes the draft that version's classes and
 publishes nothing until Save, as the next version: history is never rewritten. None of that is part of the contract: the draft, the preview and the publish below see
-the same class list whatever presents it. See [ui.md](ui.md#the-schema-editor-and-the-three-409s).
+the same class list whatever presents it. See [ui.md](browser-workflows.md#the-schema-editor-and-the-three-409s).
 
 `POST /projects/{id}/schema/preview` routes `SchemaService.preview`, so a client can ask
 both questions about a *draft* before it publishes; the commit bar's Review lists the preview's
@@ -684,7 +684,7 @@ preview refuses, and from a class removal it refuses - rather than as a section 
 Each row links to every batch holding its frame - an annotation names no batch, so there is no
 single one to send anybody to - and the dialog shows the first twelve and states the total. Both
 readings walk the project once, the same way, so the count and the rows never disagree. See
-[ui.md](ui.md#frames-in-the-way),
+[ui.md](browser-workflows.md#frames-in-the-way),
 [api.md](api.md#asking-before-you-are-refused) and
 [api.md](api.md#reaching-what-is-in-the-way).
 

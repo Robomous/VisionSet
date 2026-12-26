@@ -774,7 +774,7 @@ will not touch, or a browser missing WebCodecs entirely - surfaces one of `Video
 closed set of reasons rather than a generic failure, and starts no import at all.
 
 Directory ingest shows the progress count and groups issues by `IngestFailureKind`. It offers
-**Resume** when a run has failed. See [the Add images dialog](ui.md#the-add-images-dialog-and-the-order-the-domain-forces).
+**Resume** when a run has failed. See [the Add images dialog](browser-workflows.md#the-add-images-dialog-and-the-order-the-domain-forces).
 
 Video import shows how many frames the session has received and commits automatically after the
 last frame is uploaded. Use **Cancel import** to stop an in-progress import before the commit.

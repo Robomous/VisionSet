@@ -72,10 +72,12 @@ export const REPO_ROOT = path.resolve(SITE_ROOT, "..");
 
 /** The canonical documentation, repository-relative. Read only; this script never writes here. */
 const CORPUS = "docs/content";
+const SPANISH_CORPUS = "docs/content-es";
 const PUBLIC = "docs/public";
 
 /** The same, absolute. */
 export const DOCS_DIR = path.join(REPO_ROOT, CORPUS);
+export const SPANISH_DOCS_DIR = path.join(REPO_ROOT, SPANISH_CORPUS);
 
 /** Where the projection lands. Generated, git-ignored, never edited by hand. */
 export const CONTENT_DIR = path.join(SITE_ROOT, "src", "content", "docs");
@@ -182,7 +184,7 @@ export function sitePath(docsRelative) {
  * The three outcomes are the three kinds of destination a link in the corpus has: a
  * page of this site, a file of this repository, and somewhere else entirely.
  */
-export function rewriteTarget(target, fromDocsRelative) {
+export function rewriteTarget(target, fromDocsRelative, corpus = CORPUS, localePrefix = "") {
   if (external(target)) return target;
 
   const hash = target.indexOf("#");
@@ -192,14 +194,14 @@ export function rewriteTarget(target, fromDocsRelative) {
 
   // Resolved against the repository root, so a target that climbs out of the
   // corpus is simply a path that does not start with it.
-  const fromDir = path.posix.dirname(path.posix.join(CORPUS, fromDocsRelative));
+  const fromDir = path.posix.dirname(path.posix.join(corpus, fromDocsRelative));
   const repoRelative = path.posix.normalize(path.posix.join(fromDir, where));
 
-  if (repoRelative === CORPUS || repoRelative === `${CORPUS}/`) return `/${fragment}`;
-  if (repoRelative.startsWith(`${CORPUS}/`)) {
-    const inDocs = repoRelative.slice(CORPUS.length + 1);
-    if (isDirectory(repoRelative)) return `${sitePath(inDocs)}${fragment}`;
-    if (inDocs.endsWith(".md")) return `${sitePath(inDocs)}${fragment}`;
+  if (repoRelative === corpus || repoRelative === `${corpus}/`) return `/${localePrefix}${fragment}`;
+  if (repoRelative.startsWith(`${corpus}/`)) {
+    const inDocs = repoRelative.slice(corpus.length + 1);
+    if (isDirectory(repoRelative)) return `/${localePrefix}${sitePath(inDocs).slice(1)}${fragment}`;
+    if (inDocs.endsWith(".md")) return `/${localePrefix}${sitePath(inDocs).slice(1)}${fragment}`;
     // Anything else under the corpus is a file this site does not serve, so it
     // falls through to the repository below like any other.
   }
@@ -279,7 +281,7 @@ function within(ranges, start, end) {
 const LINK = /(!?\[(?:[^\]\n]|\n(?!\n))*\]\(\s*)([^)\s]+)((?:\s+"[^"]*")?\s*\))/g;
 const DEFINITION = /^([^\S\n]{0,3}\[[^\]\n]+\]:[^\S\n]*)(\S+)/gm;
 
-export function rewriteLinks(source, fromDocsRelative) {
+export function rewriteLinks(source, fromDocsRelative, corpus = CORPUS, localePrefix = "") {
   // One pass per pattern, and the regions are recomputed for each: a rewritten
   // target is a different length, so every offset behind it has moved and the
   // ranges from the previous pass would name the wrong characters.
@@ -292,7 +294,7 @@ export function rewriteLinks(source, fromDocsRelative) {
       if (within(fences, offset, offset + match.length)) return match;
       const start = offset + open.length;
       if (within(spans, start, start + target.length)) return match;
-      return `${open}${rewriteTarget(target, fromDocsRelative)}${close}`;
+      return `${open}${rewriteTarget(target, fromDocsRelative, corpus, localePrefix)}${close}`;
     });
   };
 
@@ -304,15 +306,40 @@ function yamlString(value) {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
+/** Preserve English deep-link targets when a Spanish heading has a translated slug. */
+function englishAnchorAliases(source) {
+  const seen = new Map();
+  const anchors = [];
+  for (const { line, code } of lines(source)) {
+    if (code) continue;
+    const heading = /^\s{0,3}#{1,6}\s+(.*)$/.exec(line);
+    if (heading === null) continue;
+    const base = heading[1]
+      .replace(/\s+#+\s*$/, "")
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/[*`]/g, "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N} _-]/gu, "")
+      .replace(/ /g, "-");
+    if (base === "") continue;
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    anchors.push(count === 0 ? base : `${base}-${count}`);
+  }
+  if (anchors.length === 0) return "";
+  return `<div hidden>${anchors.map((anchor) => `<span id="${anchor}"></span>`).join("")}</div>\n\n`;
+}
+
 /**
  * One document, as the page Starlight should build from it.
  *
  * A pure function of `(source, docsRelative)` apart from asking the filesystem
  * whether a link target is a directory. That is what makes `--check` meaningful.
  */
-export function transform(source, docsRelative) {
+export function transform(source, docsRelative, { corpus = CORPUS, localePrefix = "", englishSource = null } = {}) {
   const { title, body } = splitTitle(source);
-  const content = rewriteLinks(body, docsRelative).replace(/^\n+/, "");
+  const content = rewriteLinks(body, docsRelative, corpus, localePrefix).replace(/^\n+/, "");
 
   const frontmatter = [
     "---",
@@ -321,12 +348,13 @@ export function transform(source, docsRelative) {
     // projection moves two kinds of path: `README.md` becomes `index.md`, and the
     // site's root is `content/` rather than the repository's root. A global prefix
     // would send every index page at a file that does not exist.
-    `editUrl: ${yamlString(`${GITHUB}/edit/${GITHUB_BRANCH}/${CORPUS}/${docsRelative}`)}`,
+    `editUrl: ${yamlString(`${GITHUB}/edit/${GITHUB_BRANCH}/${corpus}/${docsRelative}`)}`,
     "---",
     "",
   ].join("\n");
 
-  return `${frontmatter}${content}`;
+  const aliases = englishSource === null ? "" : englishAnchorAliases(englishSource);
+  return `${frontmatter}${aliases}${content}`;
 }
 
 /** Where a `content/`-relative document is written inside the content collection. */
@@ -359,10 +387,20 @@ function existingPages(dir = CONTENT_DIR, prefix = "") {
  */
 export function sync({ write = true } = {}) {
   const expected = new Map();
-  for (const docsRelative of documentPaths()) {
+  for (const docsRelative of documentPaths(DOCS_DIR)) {
     expected.set(
       contentPathFor(docsRelative),
       transform(readFileSync(path.join(DOCS_DIR, docsRelative), "utf8"), docsRelative),
+    );
+  }
+  for (const docsRelative of documentPaths(SPANISH_DOCS_DIR)) {
+    expected.set(
+      contentPathFor(`es/${docsRelative}`),
+      transform(readFileSync(path.join(SPANISH_DOCS_DIR, docsRelative), "utf8"), docsRelative, {
+        corpus: SPANISH_CORPUS,
+        localePrefix: "es/",
+        englishSource: readFileSync(path.join(DOCS_DIR, docsRelative), "utf8"),
+      }),
     );
   }
 
