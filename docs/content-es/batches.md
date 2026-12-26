@@ -1,8 +1,8 @@
 # Lotes
 
-Unas ventajas de proyecto de grupos de lote a una ronda de obra de anotación. Mientras el lote es un borrador ,
- puedes añadir y sacar ventajas. La aprobación fija afiliación, particiones las ventajas a trabajos,
-y clava la anotación activa schema. Inicio el lote aprobado para abrir él para anotación.
+Un lote agrupa activos del proyecto en una ronda de trabajo de anotación. Mientras el lote está en
+borrador, puedes añadir y quitar activos. La aprobación fija la membresía, divide los activos en
+tareas y fija el esquema de anotación activo. Inicia el lote aprobado para abrirlo a la anotación.
 
 ```python
 from visionset.kernel.domain import BySize
@@ -20,57 +20,58 @@ with WorkspaceService.open("./road-signs") as workspace:
     batches.complete(batch.id)  # only once every job is done
 ```
 
-## El lifecycle es una mesa, y  es un-manera
+## El ciclo de vida es una tabla y va en un solo sentido
 
 ```
 draft ──approve──> approved ──start──> in_annotation ──complete──> completed
 ```
 
-`BATCH_TRANSITIONS` En `kernel/domain/batch.py` es la totalidad de qué es legal; el servicio
-consulta él más que reafirmar él en guardias, y cualquier cosa ausente cria
-`InvalidTransition` nombrando donde el lote puede ir de ahí.
+`BATCH_TRANSITIONS` en `kernel/domain/batch.py` define todo lo legal; el servicio la consulta en vez
+de repetirla en controles, y lo ausente lanza `InvalidTransition` indicando a dónde *puede* ir el
+lote desde aquí.
 
-`start` Es siempre alguien es ley explícita  - `batches.start`, el CLI  `batch start` o
-`--start`, o un `Start annotating` control en el navegador. Inaugural uno de un `approved` los marcos o los escáners del
- lote para mirar en él nunca empieza el lote: la página de anotación abre leída-único hasta
-aquel control está pulsado.
+`start` es siempre un acto explícito de alguien: `batches.start`, el `batch start` o `--start` de la
+CLI, o un control `Start annotating` en el navegador. Abrir uno de los fotogramas o escaneos de un
+lote `approved` para mirarlo nunca inicia el lote: la página de anotación se abre en solo lectura
+hasta que se presiona ese control.
 
-no hay ninguna ruta atrás a `draft`. Un lote  schema la versión está clavada en la aprobación y sus
-trabajos son ya partitioned contra aquel alfiler, así que reabriendo la afiliación silenciosamente invalidaría
- la obra ya hecha. Haciendo otro lote es barato; un-helado uno no es.
+No hay camino de regreso a `draft`. La versión del esquema de un lote se fija al aprobarlo y sus
+tareas ya están divididas según esa versión, así que reabrir la membresía invalidaría en silencio el
+trabajo ya hecho. Crear otro lote es barato; descongelar uno no lo es.
 
-## La afiliación es editable en `draft` y en ninguna parte más
+## La membresía es editable en `draft` y en ningún otro estado
 
-`add_assets` Y `remove_assets` criar `BatchNotEditable` de `approved` onward. Después de que
-aprobación el lote ha sido cortado a trabajos: añadiendo una ventaja dejaría él en ningún trabajo, y
-sacando un dejaría un trabajo que describe obra que ya no existe.
+`add_assets` y `remove_assets` lanzan `BatchNotEditable` desde `approved` en adelante. Después de la
+aprobación, el lote ya se dividió en tareas: añadir un activo lo dejaría sin ninguna tarea, y quitar
+uno dejaría una tarea describiendo trabajo que ya no existe.
 
-Aquellos controles contra una aprobación concurrente también. Una afiliación edita aguanta el lote  `draft` estado
-hasta que  comete (`UnitOfWork.set_batch_state`, guarded en el estatal lo leído), y `approve`
-movimientos el estatales primero y sólo entonces lee los miembros él particiones. Whichever Comete el segundo
-ve el otro: un editar después de que la aprobación cria `BatchNotEditable`, y una aprobación después de un editar
-particiones la ventaja  añadió.
+Vale también ante una aprobación concurrente. Una edición de membresía retiene el estado `draft` del
+lote hasta que se confirma (`UnitOfWork.set_batch_state`, protegido por el estado que leyó), y
+`approve` primero cambia el estado y solo después lee los miembros que va a dividir. La que se
+confirme en segundo lugar ve a la otra: una edición posterior a la aprobación lanza
+`BatchNotEditable`, y una aprobación posterior a una edición incluye en la división el activo que
+esta añadió.
 
-La afiliación es un que añade conjunto una ventaja el lote ya los controles cambia nada, y
-sacando un no aguanta es un no-op. El orden es las ventajas de orden  era primero añadió. Cada
-ventaja tiene que pertenecer al proyecto del lote, más `AssetNotFound`.
+La membresía es un **conjunto**: añadir un activo que el lote ya contiene no cambia nada, y quitar
+uno que no contiene no tiene efecto. El orden es aquel en que se añadieron los activos por primera
+vez. Cada activo debe pertenecer al proyecto del lote; de lo contrario, `AssetNotFound`.
 
-Leyéndolo atrás es `batches.assets(batch_id)`, el cual contesta con el `Asset` filas en aquel
-orden almacenado - `DatasetService.assets` sobre el tronco, aplicado a un lote.  Es qué "qué
-que ingest de hecho reunir" está contestado, y un miembro cuya ventaja no es almacenada es
-`WorkspaceCorrupt` más que una lista silenciosamente más corta: `batch_asset.asset_id` cascades de
-`asset`, de modo que no puede pasar mientras los tonos extranjeros son encima, y un lote tranquilamente aguantando menos de
- dice es peor que una negativa.
+Se lee con `batches.assets(batch_id)`, que responde con las filas `Asset` en ese orden almacenado:
+es `DatasetService.assets` sobre el trunk, aplicado a un lote. Es la forma de responder "qué reunió
+realmente esa ingesta", y un miembro cuyo activo no está almacenado es `WorkspaceCorrupt` en vez de
+una lista más corta sin aviso: `batch_asset.asset_id` se propaga en cascada desde `asset`, así que
+eso no puede ocurrir mientras las claves foráneas estén activas, y un lote que contiene en silencio
+menos de lo que dice es peor que un rechazo.
 
-Excluyendo una ventaja después de que la aprobación es una ley diferente :  es marcado `skipped`, un por-decisión
-de progreso de la ventaja el récord mantiene más que una afiliación edita aquello lo borra. Alguien
-decidió no para etiquetar aquella ventaja, y que la decisión vale más de una lista ordenada. El
-progreso los declara pertenece al servicio de trabajo - ver [trabajos.md](jobs.md).
+Excluir un activo tras la aprobación es otra cosa: se marca como **`skipped`**, una decisión de
+progreso por activo que el registro conserva, en vez de una edición de membresía que la borre.
+Alguien decidió no etiquetar ese activo, y esa decisión vale más que una lista ordenada. Los estados
+de progreso en sí pertenecen al servicio de tareas; consulta [jobs.md](jobs.md).
 
-## La aprobación clava el schema versión
+## La aprobación fija la versión del esquema
 
-`Batch.schema_version` Es `None` mientras un borrador, y puesto una vez en aprobación de la versión activa de
-el proyecto. Nunca sigue  la versión activa:
+`Batch.schema_version` es `None` mientras el lote está en borrador, y se define una sola vez al
+aprobarlo a partir de la versión **activa** del proyecto. Nunca *sigue* a la versión activa:
 
 ```python
 batches.approve(batch.id)  # pins version 2
@@ -78,19 +79,19 @@ schemas.create_version(project.id, wider)  # → version 3
 batches.get(batch.id).schema_version  # still 2
 ```
 
-Un schema aquello evolucionó mid-el lote cambiaría las reglas debajo obran ya en vuelo, el cual es
-exactamente lo que versioning existe para impedir. El alfiler es el contrato de validación  para este lote es
-en-obra de progreso: cada anotación escrita a sus trabajos está validado contra la versión clavada,
-no en contra cualquier cosa es más nueva.
+Un esquema que evolucionara a mitad del lote cambiaría las reglas del trabajo ya en curso, justo lo
+que el versionado busca evitar. La versión fijada es el contrato de validación para el trabajo en
+curso de este lote: cada anotación escrita en sus tareas se valida contra la versión fijada, no
+contra la más reciente.
 
-Aprobando un proyecto que tiene no schema cria `SchemaNotFound`. Creando versión 1 aquí sería
- una segunda puerta a un schema, y [schemas.md](schemas.md) Ha sólo uno.
+Aprobar en un proyecto sin esquema lanza `SchemaNotFound`. Crear aquí la versión 1 sería una segunda
+puerta a un esquema, y [schemas.md](schemas.md) tiene una sola.
 
-## El alfiler sigue una versión de ensanchar en su propio
+## La versión fijada sigue sola a una versión que amplía
 
-Una versión que sólo ensancha el contrato mueve cada lote abierto a él, en la misma
- transacción que lo publica (#381). `create_version` Respuestas con la
-versión y los lotes  movió:
+**Una versión que solo amplía el contrato mueve a ella todos los lotes abiertos**, en la misma
+transacción que la publica (#381). `create_version` responde con la versión *y* con los lotes que
+movió:
 
 ```python
 published = schemas.create_version(project.id, [*current, LANE])
@@ -98,103 +99,102 @@ published.published.version  # 2
 published.advanced_batches  # every batch that was `approved` or `in_annotation`
 ```
 
-La riña de seguridad es la regla entera , y  es una construcción  más que una
-póliza: `diff_classes` las respuestas hace una anotación válida bajo la estancia de
-versión vieja válida bajo el nuevo un?, y cuándo  contesta sí un contrato más ancho no puede
-invalidar cualquier cosa ya dibujado. Tan  hay nada en esta ruta para un paso
-manual para proteger — y lo que el coste de paso manual era que una clase publicada mientras
-alguien anotaba quedado invisible a ellos hasta que  encontraron `repin`.
+El argumento de seguridad es toda la regla: una construcción, no una política. `diff_classes`
+responde *¿una anotación válida bajo la versión anterior sigue siendo válida bajo la nueva?*, y
+cuando responde que sí, un contrato más amplio no puede invalidar nada de lo ya dibujado. Así que no
+hay nada que un paso manual deba proteger aquí, y ese paso costaba que una clase publicada mientras
+alguien anotaba le fuera invisible hasta que encontrara `repin`.
 
-Una versión de estrechamiento mueve nada, con `allow_destructive` o sin él: no mueve
-el contrato de validación de un lote abierto. Aquella bandera dice publicar esto, nunca y arrastrar cada lote
-abierto a través de él.
-Cruzando un estrechamiento es `repin`, un lote a la vez, juzgado contra las label propias de
-aquel lote.
+Una versión que **restringe** no mueve nada, con `allow_destructive` o sin él: no mueve el contrato
+de validación de un lote abierto. Esa opción dice *publica esto*, nunca *y arrastra todos los
+lotes abiertos a la nueva versión*. Cruzar una restricción es `repin`, un lote a la vez, evaluado
+contra las etiquetas propias de ese lote.
 
-`REPINNABLE_STATES` Es lo que ambas rutas leyeron. Un borrador tiene ninguna aprobación — de alfiler toma
-la versión activa, el cual es el nuevo uno en todo caso — y el alfiler de un lote completado es
-el récord de qué su obra acabada estuvo juzgado en contra.
+`REPINNABLE_STATES` es lo que leen ambos caminos. Un borrador no tiene versión fijada (la aprobación
+toma la versión activa, que de todos modos es la nueva), y la versión fijada de un lote completado
+es el registro de aquello contra lo que se evaluó su trabajo terminado.
 
-## Moviendo el alfiler a mano: `repin`
+## Mover la versión fijada a mano: `repin`
 
-El alfiler también mueve cuándo alguien pide, el cual es cómo una versión de estrechamiento está
-cruzado:
+La versión fijada también se mueve cuando alguien lo pide, que es como se cruza una versión que
+restringe:
 
 ```python
 batches.repin(batch.id)  # → pinned to 3, the current active version
 ```
 
-Esto existe porque el caso común está añadiendo una clase, y sin él una clase de label creada
-después de que la aprobación es invisible en cada lote ya en vuelo - el annotator tendría que abandonar
- un lote para utilizar la label sólo hicieron. Qué el alfiler protege es un objetivo de
-validación estable y trabajos partitioned en contra lo; tampoco está hecho daño por un contrato más ancho. No protege
- reproducibilidad de release, el cual el sistema ya trata tan mixto: `publish` estampa el
-manifestar con la versión activa mientras las anotaciones llevan su lote-clavó unos.
+Existe porque lo común es *añadir* una clase, y sin esto una clase de etiqueta creada tras la
+aprobación es invisible en todos los lotes ya en curso: el anotador tendría que abandonar un lote
+para usar la etiqueta que acaba de crear. La versión fijada protege un destino de validación estable
+y las tareas divididas según él; un contrato más amplio no daña ninguno. **No** protege la
+reproducibilidad de las releases, que el sistema ya trata como mixta: `publish` sella el manifiesto
+con la versión *activa*, mientras que las anotaciones llevan la versión fijada en su lote.
 
-La puerta es el mismo classifier `create_version` usos, pedidos del otro fin
+El control es el mismo clasificador que usa `create_version`, consultado desde el otro extremo
 ([schemas.md](schemas.md)):
 
-| La versión activa, contra el clavado uno | Qué `repin`  |
+| La versión activa, frente a la fijada | Qué hace `repin` |
 | --- | --- |
-| Aditivo (una clase añadió, un atributo opcional, un más ancho `select`) | Pasa por, ninguna bandera |
-| Destructiva, nada en este lote labeled debajo él | `DestructiveSchemaChange`; retry con `allow_destructive=True` |
-| Destructivo, y estas label de controles del lote bajo una clase afectada | `SchemaChangeWouldOrphan`, y ninguna bandera overrides lo |
+| Aditiva (una clase añadida, un atributo opcional, un `select` más amplio) | Se aplica, sin opción |
+| Destructiva, nada en este lote etiquetado bajo lo afectado | `DestructiveSchemaChange`; reintenta con `allow_destructive=True` |
+| Destructiva, y este lote contiene etiquetas bajo una clase afectada | `SchemaChangeWouldOrphan`, y **ninguna opción lo anula** |
 
-El control huérfano es scoped a este lote: las label únicas juzgaron por este alfiler es en juego, así que una
-label escrita en algunos otro lote no bloquea un re-clavar aquí. Aquello es el  coloca esta
-negativa difiere de `SchemaService`  proyecto-ancho un.
+La comprobación de huérfanos se limita a **este lote**: solo están en juego las etiquetas evaluadas
+por esta versión fijada, así que una etiqueta escrita en otro lote no bloquea aquí el cambio de
+versión. Ese es el único punto en que este rechazo difiere del de `SchemaService`, que abarca todo
+el proyecto.
 
-Legal sólo mientras el lote es `approved` o `in_annotation` - `REPINNABLE_STATES` en
-`kernel/domain/batch.py`. Un borrador No tiene ningún alfiler todavía; el alfiler de un lote completado es historia, y
-reescribiéndolo reescribiría el récord más que las reglas. Ambos residuos con
-`InvalidTransition`, pedidos a través de `require_state` en `kernel/domain/transitions.py` - el
-sibling de `require_move` para las operaciones que necesidad el lote para ser a algún lugar más que
-para ir a algún lugar. Re-Clavando es uno:  mueve el alfiler, no el lote, así que  aparece en ninguna fila
-de `BATCH_TRANSITIONS` y  otherwise ser el cuestión de licitud pedida fuera del
-embudo.
+Solo es legal mientras el lote está en `approved` o `in_annotation` (`REPINNABLE_STATES` en
+`kernel/domain/batch.py`). Un borrador todavía no tiene versión fijada; la de un lote completado es
+**historia**, y reescribirla reescribiría el registro en vez de las reglas. Ambos rechazan con
+`InvalidTransition`, consultado mediante `require_state` en `kernel/domain/transitions.py`, el
+equivalente de `require_move` para las operaciones que necesitan que el lote *esté* en algún estado
+en vez de que *vaya* a alguno. Cambiar la versión fijada es una de ellas: mueve la versión fijada,
+no el lote, así que no aparece en ninguna fila de `BATCH_TRANSITIONS` y, de otro modo, sería la
+única consulta de legalidad fuera del embudo.
 
-Re-Clavando a la versión ya clavada es un no-op: el mismo lote vuelve, nada está
-escrito y nada está anunciado. Las anotaciones ya escritas mantener el `schema_version`
- estuvieron estampados con - únicos nuevos escribe está juzgado contra el alfiler nuevo.
+Volver a fijar la versión que ya está fijada no tiene efecto: regresa el mismo lote, no se escribe
+nada y no se anuncia nada. Las anotaciones ya escritas conservan la `schema_version` con la que se
+sellaron; solo las escrituras nuevas se evalúan contra la nueva versión fijada.
 
-Esto utilizó para ser la tercera llamada de la página de anotación, y no es más. #233 es añadir una clase
-sin dejar el trabajo era salva → `create_version` → `repin`, y en aquella ruta el cambio es
-aditivo  por construcción — así que la versión ahora lleva el lote a lo largo de y  hay ninguna tercera
-llamada para hacer. Qué queda para este método es el caso  la puerta era siempre realmente para: alguien
-más angostó el schema pasado el alfiler de este lote, y cruzando que es una decisión sobre las label de este
-lote. Ve [ui.md](ui.md).
+**Esta solía ser la tercera llamada de la página de anotación, y ya no lo es.** El flujo de #233
+para *añadir una clase sin salir de la tarea* era guardar → `create_version` → `repin`, y en ese
+camino el cambio es aditivo por construcción, así que ahora la versión arrastra consigo al lote y no
+hay una tercera llamada que hacer. Lo que le queda a este método es el caso para el que el control
+siempre existió en realidad: otra persona restringió el esquema más allá de la versión fijada de
+este lote, y cruzar eso es una decisión sobre las etiquetas de *este* lote. Consulta [ui.md](ui.md).
 
 ## La partición es exacta
 
-`approve` Corta el lote a segmentos, un `AnnotationJob` cada cual. La partición es siempre
-exacta: los segmentos son pairwise disjuntos y su unión es el lote .
+`approve` corta el lote en segmentos, un `AnnotationJob` cada uno. La partición es siempre
+**exacta**: los segmentos son disjuntos entre sí y su unión es el lote.
 
-Ambas mitades son queaguantancarga. Una ventaja en dos trabajos es dos annotators marcaje él sin
-saber sobre cada otro; una ventaja en ningún trabajo es un lote que puede nunca completo, porque
-la conclusión está derivada de sus trabajos. Ambos fallos son silenciosos, el cual es por qué
-`partition_assets` en `kernel/domain/partition.py` establece la invariante en uno función
-pura más que confiar en cada visita.
+Ambas mitades son esenciales. Un activo en dos tareas son dos anotadores etiquetándolo sin saber uno
+del otro; un activo en ninguna tarea es un lote que nunca puede completarse, porque la finalización
+se deriva de sus tareas. Ambas fallas son silenciosas, y por eso `partition_assets` en
+`kernel/domain/partition.py` establece el invariante en una sola función pura en vez de confiar en
+cada cliente.
 
-| Estrategia | Qué él  |
+| Estrategia | Qué hace |
 | --- | --- |
-| `SingleJob()` | Un trabajo para el lote entero. El default. |
-| `BySize(size=n)` | Trabajos de `n` ventajas cada; el último toma el resto. |
-| `BySegments(segments=...)` | Exactamente estos segmentos - comprobados contra el lote. |
+| `SingleJob()` | Una tarea para todo el lote. La predeterminada. |
+| `BySize(size=n)` | Tareas de `n` activos cada una; la última toma el resto. |
+| `BySegments(segments=...)` | Exactamente estos segmentos, comprobados contra el lote. |
 
-`BySegments` Está comprobado, no confiado en: una ventaja desaparecida, un repetido uno, una ventaja que no es
-en el lote, o un segmento vacío cada cual cria `InvalidPartition` nombrando el ofendiendo ids. Una
-visita quién escribió los segmentos fuera a mano tiene una lista concreta para fijar.
+`BySegments` se comprueba, no se da por bueno: un activo faltante, uno repetido, un activo que no
+está en el lote o un segmento vacío lanzan cada uno `InvalidPartition` indicando los ID
+infractores. Quien escribió los segmentos a mano tiene una lista concreta que corregir.
 
-Un lote vacío no puede ser aprobado (`EmptyBatch`) - lo  partición a ningún trabajo en absoluto,
-y un lote completa cuando todos sus trabajos completos, así que  podría nunca llegada.
+Un lote vacío no se puede aprobar (`EmptyBatch`): no se dividiría en ninguna tarea, y un lote se
+completa cuando se completan todas sus tareas, así que nunca podría terminar.
 
-La aprobación es una transacción . Una negativa anywhere deja un `draft` lote sin grupo de tarea
-y ningún trabajo, nunca un medio-partitioned un.
+La aprobación es **una sola transacción**. Un rechazo en cualquier punto deja un lote `draft` sin
+grupo de tareas y sin tareas, nunca uno dividido a medias.
 
-### Grupos de tarea
+### Grupos de tareas
 
-La aprobación crea un `TaskGroup` holding un trabajo por segmento. El grupo es la ronda  de
-obra; los trabajos son sus partes :
+La aprobación crea un `TaskGroup` que contiene una tarea por segmento. El grupo es la *ronda de
+trabajo*; las tareas son sus partes:
 
 ```
 Batch "city centre" (60 assets)
@@ -204,54 +204,57 @@ Batch "city centre" (60 assets)
      └─ AnnotationJob   assets 51–60
 ```
 
-Unos inicios de ventaja `unannotated` - a no ser que ya lleva label, en qué caso  empieza
-`annotated`. Ve [las correcciones abren en las label que es ya there](#corrections-open-on-the-labels-that-are-already-there).
-Una ronda de reseña más tardía sería un segundo grupo  junto al primero, sin schema cambio.
+Un activo comienza en `unannotated`, salvo que ya tenga etiquetas, en cuyo caso comienza en
+`annotated`. Consulta [Las correcciones se abren sobre las etiquetas que ya
+existen](#corrections-open-on-the-labels-that-are-already-there). Una ronda de revisión posterior
+sería un segundo grupo junto al primero, sin cambio de esquema.
 
-## La conclusión está derivada
+## La finalización es derivada
 
 ```python
 batches.complete(batch.id)  # BatchNotComplete: 2 of 5 jobs still unfinished
 ```
 
-`complete` Lee los trabajos y residuos si cualquiera es excepcional. En el navegador el
-botón Completo de el lote está inutilizado, con el número de marcos todavía para anotar o skip como su razón, más que
-ofrecido y rechazó; el API rechaza el mismo movimiento con 409. Derivado no significa automático
- -  significa el servicio recomputes más que tomar la palabra de la visita, porque un lote
-completado es qué deja su anotó ventajas ser promovidos al Dataset. `complete` Está declarado
-sólo mientras cada ventaja está resuelta, así que un declarado `complete` significa cada trabajo puede ser cerrado; el
-servicio residuos quietos hasta que cada cual ha sido. Moviendo un trabajo a
-`completed` es el servicio de trabajo  empresarial - ver [trabajos.md](jobs.md); `complete` Sólo lo lee.
+`complete` lee las tareas y rechaza si alguna está pendiente. En el navegador, el botón **Complete**
+del lote está deshabilitado, con la cantidad de fotogramas que faltan por anotar u omitir como
+motivo, en vez de ofrecerse y ser rechazado; la API rechaza la misma acción con 409. Derivada no significa automática:
+significa que el servicio la recalcula en vez de confiar en la palabra del
+cliente, porque un lote completado es lo que permite promover sus activos anotados al Dataset.
+`complete` se declara solo mientras todos los activos estén resueltos, así que un `complete`
+declarado significa que todas las tareas se pueden cerrar; el servicio aun así rechaza hasta que
+cada una lo esté. Pasar una tarea a `completed` es asunto del servicio de tareas (consulta
+[jobs.md](jobs.md)); `complete` solo lo lee.
 
-### El acabado cierra los trabajos y el lote junto
+### Terminar cierra las tareas y el lote a la vez
 
 ```python
 batches.finish(batch.id)  # FinishedBatch(batch=…, jobs_completed=2)
 ```
 
-`finish` Es el pedir un lote que declara `complete`. En una transacción  empieza cada
-`pending` trabajo y lo completa, completa cada `in_progress` un, hojas `completed` unos sólo -
-cada movimiento a través de `JOB_TRANSITIONS` - y entonces completa el lote. Cada escribir las tierras o ninguno
-hace.  Rechaza a no ser que el lote declara `complete` (`batch_actions` sobre la cuenta del lote):
-`InvalidTransition` cuándo el lote no es `in_annotation`, `BatchNotComplete` mientras una ventaja es
-unsettled.
+`finish` es la llamada para un lote que declara `complete`. En **una sola transacción** inicia cada
+tarea `pending` y la completa, completa cada una `in_progress` y deja intactas las `completed` (cada
+movimiento a través de `JOB_TRANSITIONS`), y luego completa el lote. Se aplican todas las escrituras
+o ninguna. Rechaza a menos que el lote declare `complete` (`batch_actions` sobre el recuento del
+lote): `InvalidTransition` cuando el lote no está en `in_annotation`, `BatchNotComplete` mientras
+haya un activo sin resolver.
 
-La decisión está hecha dos veces: una vez en el primer leído, y otra vez bajo el escribir cerrar la llamada
-entonces apechuga con el lote  estatal, sobre los trabajos leídos otra vez bajo aquella cerradura. Una ventaja reabrió
-anywhere entre las dos marcas los residuos de llamada enteros y deja cada trabajo como  era. Un cliente
-que cerró los trabajos una petición a la vez no podría prometer aquello: los trabajos cerraron antes de la
-negativa se quedó cerrada, porque la obra completada es adelante-único. `BatchCompleted` Sigue el
-cometer, como  hace para `complete`, y `jobs_completed` cuenta los trabajos esta llamada cerró.
+La decisión se toma dos veces: una en la primera lectura y otra bajo el bloqueo de escritura que la
+llamada toma entonces sobre el estado del lote, sobre tareas leídas de nuevo bajo ese bloqueo. Un
+activo reabierto en cualquier momento entre ambas hace que toda la llamada rechace y deja cada tarea
+como estaba. Un cliente que cerrara las tareas con una solicitud a la vez no podría prometer eso:
+las tareas cerradas antes del rechazo quedarían cerradas, porque el trabajo completado solo avanza.
+`BatchCompleted` sigue a la confirmación, igual que con `complete`, y `jobs_completed` cuenta las
+tareas que cerró esta llamada.
 
-## Las correcciones abren en las label que es ya allí
+## Las correcciones se abren sobre las etiquetas que ya existen
 
-Un `completed` el lote no tiene ninguna salida, así que la respuesta a "este marco es mal" es un lote
-de corrección - un lote nuevo sobre las mismas ventajas, llevando `parent_batch_id` atrás al
- corrige. Qué aquellos inicios de lote con es el tema de esta sección, y  está resuelto
-póliza  (auditoría G5): la corrección abre en las label la ronda más temprana dejó.
+Un lote `completed` no tiene salida, así que la respuesta a "este fotograma está mal" es un **lote
+de corrección**: un lote nuevo sobre los mismos activos, que lleva `parent_batch_id` apuntando al
+que corrige. Con qué *comienza* ese lote es el tema de esta sección, y es una política establecida
+(auditoría G5): la corrección se abre sobre las etiquetas que dejó la ronda anterior.
 
-Nada está copiado para hacer aquello pasa. Un `Annotation` cuelga de su `asset_id` y nada
-más, así que las label son ya en la ventaja:
+No se copia nada. Una `Annotation` cuelga de su `asset_id` y de nada más, así que las etiquetas ya
+están en el activo:
 
 ```python
 parent = batches.create_correction(finished.id, "fix the three bad frames", [frame])
@@ -261,41 +264,42 @@ batches.approve(parent.id)
 annotations.for_asset(job.id, frame)  # the earlier round's boxes, drawn and editable
 ```
 
-Cada cual de aquellas label todavía graba la ronda que lo escribió (`Annotation.job_id`) y el
-schema versión  estuvo juzgado en contra, y siendo visto por un trabajo más tardío reescribe tampoco. Una label
-la corrección edita es re-estampado con el trabajo de corregir y la versión
-clavada propia de la corrección; uno  deja sólo mantiene ambos.
+Cada una de esas etiquetas sigue registrando la ronda que la escribió (`Annotation.job_id`) y la
+versión del esquema contra la que se evaluó, y que una tarea posterior la vea no reescribe ninguna
+de las dos. Una etiqueta que la corrección *edita* se vuelve a sellar con la tarea de corrección y
+con la versión fijada propia de la corrección; una que deja intacta conserva ambas.
 
-Unos inicios de ventaja sembrados `annotated`, no `unannotated`. Una ventaja que muestra tres cajas
-mientras una galería lo filtra debajo "Unannotated" es una mentira, y `annotated` es también el estatal
-la máquina de progreso puede mover fuera de cuándo alguien elimina la última caja. La regla lee la
-ventaja, nunca el apellido - un lote normal corta a mano encima ya-labeled las ventajas está
-sembrada exactamente la misma manera, porque una regla que pedido "es esto una corrección?" Sería incorrecto
-sobre whichever caso no había sido escrito para.
+**Un activo sembrado comienza en `annotated`, no en `unannotated`.** Un activo que muestra tres
+cajas mientras una galería lo filtra como "Unannotated" es una mentira, y `annotated` es además el
+estado *del que* la máquina de progreso puede salir cuando alguien elimina la última caja. La regla
+lee el activo, nunca el linaje: un lote común armado a mano sobre activos ya etiquetados se siembra
+exactamente de la misma forma, porque una regla que preguntara "¿es esto una corrección?" se
+equivocaría en cualquier caso para el que no se hubiera escrito.
 
-Una ventaja lee de manera diferente, y la regla todavía lee la ventaja: una ventaja cuya cada label es
-un modelo  es — cualquier cosa un lote más temprano hecho de ellos — abre `pre_labeled`, porque un segundo lote
-no tiene que ser la cosa que turnos unreviewed predicciones promotable. Provenance Es la cuestión
-entera aquí; el progreso de qué una ronda más temprana dicho sobre el marco no es leer en absoluto. Un marco
-confirmado en un lote por tanto abre `pre_labeled` en un más tardío uno corta encima lo, y está
-confirmado otra vez allí. Un editar mantiene una label  provenance — una caja una persona movió es todavía la caja de un
-modelo — así que una ventaja cuyas label son todo modelo -hechos, ajustados o no, abre `pre_labeled`
-en un lote más tardío. Un reemplazando corrido allí todavía lo deja sólo una vez cualquiera otro lote lo confirmó,
-abierto o completado, promovido o no: ve [pre-labeling](#pre-labeling) para la regla y su una
-excepción.
+Hay un activo que se lee distinto, y la regla sigue leyendo el activo: un activo cuyas etiquetas son
+todas de un modelo (hiciera lo que hiciera con ellas un lote anterior) se abre en `pre_labeled`,
+porque un segundo lote no debe ser lo que vuelva promovibles unas predicciones sin revisar. Aquí
+solo importa la procedencia; lo que el progreso de una ronda anterior haya dicho sobre el fotograma
+no se lee en absoluto. Así, un fotograma confirmado en un lote se abre en `pre_labeled` en uno
+posterior armado sobre él, y se vuelve a confirmar ahí. Una edición conserva la procedencia de una
+etiqueta (una caja que una persona movió sigue siendo la caja de un modelo), así que un activo cuyas
+etiquetas fueron todas hechas por un modelo, ajustadas o no, se abre en `pre_labeled` en un lote
+posterior. Una ejecución de reemplazo ahí aun así lo deja intacto una vez que cualquier otro lote lo
+haya confirmado, esté abierto o completado, promovido o no: consulta [preetiquetado](#pre-labeling)
+para ver la regla y su única excepción.
 
-La consecuencia sincera: `annotated` es en `SETTLED_PROGRESS`, así que una corrección cuya cada
-ventaja sembró `annotated` puede ser completado sin edita en absoluto. Aquello es la lectura pretendida  -
-una corrección es optar-en por ventaja, y la alternativa está haciendo alguien re-declarar obra
-nadie discutido.
+La consecuencia honesta: `annotated` está en `SETTLED_PROGRESS`, así que **una corrección en la que
+todos los activos se sembraron como `annotated` puede completarse sin ninguna edición**. Esa es la
+lectura que se busca: una corrección es opcional activo por activo, y la alternativa es obligar a
+alguien a volver a declarar un trabajo que nadie cuestionó.
 
-### Corrigiendo un analytics selección
+### Corregir una selección de analytics
 
-Un [selección token](analytics.md#evidence-revisions-and-selection-tokens) nombra ventajas de un dataset o una release, los cuales pueden
-provenir varios lotes. `CorrectionService` Lo envía a corrección como uno recluta por lote
-original: el lote cuyo ascenso último puesto la ventaja en el dataset, el
-`promoted_by_batch_id` espectáculos. Cada borrador lleva que lote en `parent_batch_id` y es una corrección
-normal de allí encima.
+Un [token de selección](analytics.md#evidence-revisions-and-selection-tokens) nombra activos de un
+dataset o de una release, que pueden provenir de varios lotes. `CorrectionService` lo envía a
+corrección como **un borrador por cada lote original**: el lote cuya promoción puso por última vez
+el activo en el dataset, el que muestra `promoted_by_batch_id`. Cada borrador lleva ese lote en
+`parent_batch_id` y de ahí en adelante es una corrección común.
 
 ```python
 corrections = CorrectionService(workspace)
@@ -304,630 +308,694 @@ if plan.can_create:
     created = corrections.create(token, "fix small signs")
 ```
 
-| Plan | de superficie | Crea |
+| Interfaz | Planificar | Crear |
 | --- | --- | --- |
 | REST | `GET /analytics/selections/{token}/correction-plan?name=N` | `POST /analytics/selections/{token}/corrections` con `name`, 201 |
 | CLI | `analytics correct TOKEN --name N --dry-run` | `analytics correct TOKEN --name N` |
 | MCP | `get_selection_correction_plan` | `create_selection_corrections` |
 
-El plan lleva `can_create`, `asset_count` (la selección entera), `batches` (`parent_batch_id`,
-`parent_name`, el final `name` y `asset_count` de cada) y `left_out` (`reason` y
-`asset_count`). Cada ventaja seleccionada es en un lote o debajo una razón, el primero aquello aplica:
+El plan lleva `can_create`, `asset_count` (la selección completa), `batches` (`parent_batch_id`,
+`parent_name`, el `name` final y el `asset_count` de cada uno) y `left_out` (`reason` y
+`asset_count`). Cada activo seleccionado está en un lote o bajo un motivo, el primero que aplique:
 
-| `reason` | La ventaja |
+| `reason` | El activo |
 | --- | --- |
-| `not_in_dataset` | es ya no en el dataset, el cual una selección sobre una release puede aguantar |
-| `no_original_batch` | no ha grabado ascenso por un lote |
-| `in_open_batch` | es ya en un lote del proyecto que no es `completed`; correcto lo allí |
+| `not_in_dataset` | ya no está en el dataset, algo que una selección sobre una release puede contener |
+| `no_original_batch` | no tiene registrada una promoción por un lote |
+| `in_open_batch` | ya está en un lote del proyecto que no está en `completed`; corrígelo ahí |
 
-- Una ventaja vista en varias ocurrencias de marco cuenta una vez.
-- Un lote resultante toma el nombre como dado. Muchos cogen ` - ` y el nombre de su padre anexó,
-  cortado al límitede255 caracteres y numerado dónde dos todavía sería igual.
-- Creando juzga todo de este otra vez bajo la tienda es escribe cerradura y escribe cada lote o ninguno, así que
-  dos overlapping envía puede no ambos toman una ventaja.  Contesta el creado `batches` y `left_out`.
-- Cuándo cada ventaja queda fuera, `can_create` es falso y creando está rechazado con 409
-  `NOTHING_TO_CORRECT`. Enviando la misma selección dos veces acaba allí.
-- Un stale o alterado token está rechazado como  es [en todas partes else](analytics.md#evidence-revisions-and-selection-tokens). Ninguna
-  release está escrita.
+- Un activo visto en varias apariciones de fotograma cuenta una vez.
+- Si resulta un solo lote, toma el nombre tal como se dio. Si son varios, se les añade ` - ` y el
+  nombre de su padre, recortado al límite de 255 caracteres y numerado cuando dos seguirían siendo
+  iguales.
+- La creación vuelve a evaluar todo esto bajo el bloqueo de escritura del almacén y escribe todos
+  los lotes o ninguno, de modo que dos envíos superpuestos no pueden tomar ambos un mismo activo.
+  Responde los `batches` creados y `left_out`.
+- Cuando todos los activos quedan fuera, `can_create` es falso y la creación se rechaza con 409
+  `NOTHING_TO_CORRECT`. Enviar dos veces la misma selección termina ahí.
+- Un token obsoleto o alterado se rechaza como en
+  [cualquier otro lugar](analytics.md#evidence-revisions-and-selection-tokens). No se escribe
+  ninguna release.
 
-En el navegador esto es selección Correcta  en el [Analytics view](analytics.md#the-browser-view).
+En el navegador esto es *Correct selection* en la [vista Analytics](analytics.md#the-browser-view).
 
-El récord de decisión es
-[Una selección está corregida por original batch](architecture/decisions/a-selection-is-corrected-per-original-batch.md).
+El registro de la decisión es [Una selección se corrige por lote
+original](architecture/decisions/a-selection-is-corrected-per-original-batch.md).
 
-### Qué los proyectos de tronco: uno puesto por ventaja, nunca uno por redondo
+### Lo que proyecta el trunk: un conjunto por activo, nunca uno por ronda
 
-Afiliación de movimientos del ascenso y nada más, y la sustitución semantics caída fuera de
-aquel más que ser implementado arriba de él:
+La promoción mueve la **membresía** y nada más, y la semántica de reemplazo se desprende de eso en
+vez de implementarse encima:
 
-| Qué pasa en una corrección | Lo que los proyectos de tronco después |
+| Qué pasa en una corrección | Qué proyecta el trunk después |
 | --- | --- |
-| Una caja está editada | la caja editada , y no también el original |
-| Una caja está eliminada | nada  - deletion es expresable |
-| Una caja está añadida | la adición , junto a qué estuvo mantenido |
-| Una ventaja queda sólo | exactamente lo que la ronda de padre dejó |
-| Una ventaja es `skipped` | exactamente lo que la ronda de padre a la izquierda - skipping es ninguna declaración, no eliminar |
+| Se edita una caja | la caja editada, y no también la original |
+| Se elimina una caja | nada: la eliminación es expresable |
+| Se añade una caja | la adición, junto a lo que se conservó |
+| Se deja intacto un activo | exactamente lo que dejó la ronda padre |
+| Un activo está en `skipped` | exactamente lo que dejó la ronda padre: omitir es *no declarar nada*, no *eliminar* |
 
-Dos completó lotes encima una ventaja por tanto no acumula dos rondas;  había sólo
-nunca uno puesto para ellos para escribir a. Qué los controles de tronco es quienquiera  escribió último, en whichever
-orden los lotes están promovidos - comportamiento definido más que una raza.
+Así, dos lotes completados sobre un activo no acumulan dos rondas; siempre hubo un solo conjunto en
+el que podían escribir. Lo que contiene el trunk es lo de quien haya escrito último, en cualquier
+orden en que se promuevan los lotes: un comportamiento definido, no una condición de carrera.
 
-Aquella proyección es viva, y  es la parte  que sorpresas: un editar dentro de un lote abierto
-logra el tronco cuándo  está salvado, no cuando el lote está promovido. La afiliación es qué
-puertas de ascenso , y una ventaja ya en el tronco necesita ninguna segunda admisión para sus label
-para mover. Snapshotting En cambio significaría el tronco que nombra anotaciones así como ventajas,
-el cual es la segunda fuente  de verdad `DatasetMember` existe para rechazar - ver
-[datasets.md](datasets.md).
+**Esa proyección es en vivo**, y es la parte que sorprende: una edición dentro de un lote abierto
+llega al trunk cuando se guarda, no cuando se promueve el lote. Lo que la promoción
+controla es la membresía, y un activo que ya está en el trunk no necesita una segunda admisión para que sus
+etiquetas se muevan. Tomar un snapshot en su lugar significaría que el trunk nombrara anotaciones
+además de activos, que es la segunda fuente de verdad que `DatasetMember` existe para rechazar;
+consulta [datasets.md](datasets.md).
 
-Una Emisión es no afectada cualquier manera. Su manifestar es un congelado blob y su hash es el
-contrato, así que corrigiendo el tronco después no puede lograr atrás a uno aquello era ya
-que incluye publicado a través de `verify`, el cual re-lee y re-hashes más que confiar en la
-fila. Aquello es el immutability la jerarquía que hace su trabajo: las releases son contenido -inmutables,
-`completed` los lotes son workflow-inmutables, el tronco es vivo.
+Una **Release** no se ve afectada en ningún caso. Su manifiesto es un blob congelado y su hash es el
+contrato, así que corregir el trunk después no puede alcanzar retroactivamente una ya publicada, ni
+siquiera a través de `verify`, que vuelve a leer y a calcular el hash en vez de confiar en la fila.
+Esa es la jerarquía de inmutabilidad haciendo su trabajo: las releases son inmutables en contenido,
+los lotes `completed` son inmutables en flujo de trabajo y el trunk está vivo.
 
-Quieto abierto, intencionadamente: una ventaja que sienta en varios lotes normales tiene uno progresa por
-el trabajo y nada les reconcilia (F14). Esta póliza rige qué ascenso escribe, no qué dos
-coordenada de lotes.
+Sigue abierto, a propósito: un activo presente en varios lotes *comunes* tiene un progreso por tarea
+y nada los reconcilia (F14). Esta política rige lo que escribe la promoción, no cómo se coordinan
+dos lotes.
 
-## Qué un lote dice que deja
+## Lo que un lote declara que permite
 
 Cada `BatchOut` lleva `allowed_actions`, derivado en `kernel/domain/capabilities.py` de la misma
- mesa y nombrado pone este servicio aplica con - nunca una segunda copia de ellos:
+tabla y los mismos conjuntos con nombre con los que este servicio hace cumplir las reglas, nunca de
+una segunda copia de ellos:
 
-| Estatal | Declara | De |
+| Estado | Declara | A partir de |
 | --- | --- | --- |
 | `draft` | `approve`, `edit_membership`, `delete` | `BATCH_TRANSITIONS`, `EDITABLE_STATES`, `DELETABLE_STATES` |
 | `approved` | `start`, `repin`, `delete` | `BATCH_TRANSITIONS`, `REPINNABLE_STATES`, `DELETABLE_STATES` |
-| `in_annotation` | `complete` (una vez cada ventaja está resuelta), `repin`, `pre_label`, `delete` | tan encima, plus `PRE_LABELABLE_STATES` y `SETTLED_PROGRESS` sobre la cuenta del lote |
+| `in_annotation` | `complete` (una vez resueltos todos los activos), `repin`, `pre_label`, `delete` | lo anterior, más `PRE_LABELABLE_STATES` y `SETTLED_PROGRESS` sobre el recuento del lote |
 | `completed` | `promote`, `create_correction` | `PROMOTABLE_STATES`, `CORRECTABLE_STATES` |
 
-Leyendo un [pre-label plan](#pre-labeling) no es una acción y cambia nada, así que ninguna fila lo
-declara;  está contestado en cada estado de `PLANNABLE_STATES` - `draft`, `approved` y `in_annotation`.
+Leer un [plan de preetiquetado](#pre-labeling) no es una acción y no cambia nada, así que ninguna
+fila lo declara; se responde en todos los estados de `PLANNABLE_STATES`: `draft`, `approved` e
+`in_annotation`.
 
-Seis de los nueve cambian no estatales en absoluto y así que parece en ninguna fila de `BATCH_TRANSITIONS` - cuál
-es por qué aquellos conjuntos está nombrado más que escrito inline. El ascenso es el más claro:  mueve
-ventajas al tronco y deja el lote exactamente dónde  era. `pre_label` Está declarado del
- lote  estatal solo - si el local runtime es instalado y
-si el clavado schema tiene una clase una detección puede aterrizar encima no es hechos sobre el lote, y
-escondiendo el control en cualquier tierra dejaría sus negativas en ninguna parte para ser asomados. Un `JobOut`
-declara `pre_label` en el mismo precedente, de la transparencia propia del trabajo y el lote es -  es
-el declaration un control que lanchas una carrera lee, desde la carrera es sobre un trabajo.
+Seis de las nueve no cambian ningún estado y por eso no aparecen en ninguna fila de
+`BATCH_TRANSITIONS`, razón por la cual esos conjuntos tienen nombre en vez de escribirse en línea.
+La promoción es el caso más claro: mueve activos al trunk y deja el lote exactamente donde estaba.
+`pre_label` se declara solo a partir del estado del lote: si el entorno de ejecución local está
+instalado y si el esquema fijado tiene una clase en la que pueda caer una detección no son datos del
+lote, y ocultar el control por cualquiera de esos motivos no dejaría dónde mostrar sus rechazos. Un
+`JobOut` declara `pre_label` con el mismo criterio, a partir de que la propia tarea esté abierta y
+de que lo esté el lote: es la declaración que lee un control que lanza una ejecución, ya que la
+ejecución es sobre una tarea.
 
-`delete` Está declarado último, y  es el  acción que fines el lote más que emotivo él
-a lo largo de.  Estuvo retirado en #331, cuándo la regla y `BatchService.delete` era real pero nada
-fuera del SDK les logró: `allowed_actions` es una promesa un cliente está titulado para mantener, así que
-declarando una acción nada puede actuar obliga cada cliente de conformar para ofrecer un control que
-no puede obrar. #376 lo trajo atrás con `DELETE /batches/{id}`, el `delete_batch` MCP herramienta y
-los dos controles de desbordamiento, todos en uno cambian - cuál es lo que  la retirada pidió. La puerta
-es `DELETABLE_STATES` él, referenced de `BATCH_GATES` más que reafirmado, así que el
-declaration y la negativa nunca puede discrepar.
+**`delete` se declara al final, y es la única acción que termina el lote en vez de hacerlo
+avanzar.** Se retiró en #331, cuando la regla y `BatchService.delete` eran reales pero nada fuera
+del SDK llegaba a ellos: `allowed_actions` es una promesa que un cliente tiene derecho a exigir, así
+que declarar una acción que nada puede ejecutar obliga a todo cliente conforme a ofrecer un control
+que no puede funcionar. #376 la recuperó con `DELETE /batches/{id}`, la herramienta MCP
+`delete_batch` y los dos controles de desbordamiento, todo en un solo cambio, que es lo que pedía la
+retirada. El control es el propio `DELETABLE_STATES`, referenciado desde `BATCH_GATES` en vez de
+repetido, así que la declaración y el rechazo nunca pueden discrepar.
 
-`completed` Es por tanto el declara aquello declara ningún `delete`, y ninguno impulsos de bandera él - ver
-`BatchService.delete` abajo.
+Así, `completed` es el único estado que no declara `delete`, y ninguna opción lo levanta; consulta
+`BatchService.delete` más abajo.
 
-`complete` Está declarado sólo mientras cada ventaja en la cuenta de progreso del lote es en
-`SETTLED_PROGRESS` - la afección cada trabajo  propio `complete` aplica - así que cada endpoint aquello
-publica el lote lo declara la misma manera. `complete` Él todavía puede ser rechazado:
-la conclusión está derivada de los trabajos, y `BatchNotComplete` las respuestas hasta cada trabajo ha sido
-movidas a `completed`, el cual la cuenta no dice. `finish` Es el movimiento un declarado `complete`
-siempre admite, corto de una raza:  cierra los trabajos también.
+`complete` se declara solo mientras todos los activos del recuento de progreso del lote estén en
+`SETTLED_PROGRESS` (la condición que aplica el `complete` de cada tarea), así que todos los
+endpoints que publican el lote lo declaran igual. El propio `complete` todavía puede rechazarse: la
+finalización se *deriva* de las tareas, y `BatchNotComplete` responde hasta que cada tarea se haya
+pasado a `completed`, algo que el recuento no dice. `finish` es la acción que un `complete`
+declarado siempre admite, salvo una condición de carrera: también cierra las tareas.
 
-## Pre-Marcaje
+## Preetiquetado
 
-Un trabajo de un lote que es `in_annotation` puede pedir un texto-modelo puntual para etiquetar su untouched
-ventajas - `unannotated`, y llevando ninguna anotación en absoluto. El trabajo es la unidad  una carrera es encima: los marcos de un
-lote son partitioned a trabajos, así que el conjunto de marcos una carrera logra es una cuestión sólo unas
-respuestas de trabajo, y `JobAction.PRE_LABEL` está declarado en un trabajo abierto de un `in_annotation` lote.
-El Modelo selecciona lista las conexiones de quién declaró las ofertas contestan el schema como palabras, como
-la lista de clase propia del modelo, o sin puntual, en una forma el lote está clavado schema controles - un
-modelo que es sólo pedido por un clic no es uno de ellos; la estancia de resto en la lista, inutilizado, cada cual con por qué - no poner arriba,
-rechazado por esta máquina  runtime, o qué  contesta en cambio - y un corrido todavía lee el plan del
- servidor antes de que  lanza.
+Una tarea de un lote que está en `in_annotation` puede pedirle a un modelo de prompts de texto que
+etiquete sus activos **intactos**: `unannotated`, y sin ninguna anotación. La tarea es la unidad
+sobre la que se ejecuta: los fotogramas de un lote se particionan en tareas, así que el conjunto de
+fotogramas que alcanza una ejecución es una pregunta que solo responde una tarea, y
+`JobAction.PRE_LABEL` se declara en una tarea abierta de un lote `in_annotation`. El selector
+**Model** lista las conexiones cuyas ofertas declaradas responden al esquema como palabras, como la
+propia lista de clases del modelo, o sin prompt, en una forma que admite el esquema fijado del lote
+(un modelo al que solo se le pregunta con un clic no es una de ellas). Las demás permanecen en la
+lista, deshabilitadas, cada una con el motivo (sin configurar, rechazada por el entorno de ejecución
+de esta máquina, o lo que responde en su lugar), y una ejecución igualmente lee el plan del servidor
+antes de lanzarse.
 
-Una ventaja ya `pre_labeled` - a no ser que la carrera
-está pedida para reemplazar, abajo - `annotated`, `skipped`, `review_pending` o `accepted` está pasado encima,
-y así que es un `unannotated` un que todavía lleva las cajas de una persona de una ronda más temprana que era
-skipped y entonces restaurado - progresar sólo no prueba untouched, desde aquella secuencia elimina
-nada. Cualquier manera, un corrido nunca escribe encima lo que una persona hizo en este trabajo, y él supersedes las label propias de una
-carrera más temprana sólo dónde  está pedido a - el segundo-párrafo corrido abajo.
+Un activo que ya está `pre_labeled` (salvo que a la ejecución se le pida reemplazar, ver abajo),
+`annotated`, `skipped`, `review_pending` o `accepted` se pasa por alto, y también uno `unannotated`
+que todavía tiene cajas de una persona de una ronda anterior que se omitió y luego se restauró: el
+progreso por sí solo no demuestra que esté intacto, ya que esa secuencia no borra nada. En
+cualquier caso, una ejecución nunca escribe encima de lo que una persona hizo en esta tarea, y solo
+sustituye las etiquetas propias de una ejecución anterior cuando se le pide (ver más abajo el párrafo
+sobre la segunda ejecución).
 
-Una ventaja alguien empieza obrar mientras una carrera todavía está yendo está pasado encima también, no fatal. El
-lote es `in_annotation`, de modo que es el caso normal más que una raza: la carrera skips lo y
-mantiene ir, y el resultado  `assets_skipped` dice cuántos.
+**Un activo que alguien empieza a trabajar mientras una ejecución sigue en curso también se pasa por
+alto, sin que sea fatal.** El lote está `in_annotation`, así que ese es el caso normal y no una
+condición de carrera: la ejecución lo omite y continúa, y `assets_skipped` en el resultado indica
+cuántos fueron.
 
-El lote está clavado schema es el puntual. El modelo está pedido cada clase  el schema declara
-que la respuesta del modelo puede ser escrita tan - una clase que admite una forma los productos de modelo - la misma
-clase nombra un annotator utilizaría. Un texto-respuestas de detector apuntado con el texto descodificado de abarca
-sobre aquel puntual más que una elección de la lista, así que una respuesta que nombra un de las clases,
-caso emparejado-insensitively, está escrito bajo el schema  ortografía propia, y una respuesta que nombra ninguno
-de ellos - un giró que cruzó la frontera entre dos frases, más a menudo - es discarded más que
- adivinado a cualquier medio; el resultado es `regions_discarded` dice cuántos. Un mapped región
-cuya geometría tiene ningún overlap con una ventaja medida es discarded por separado, y
-`regions_out_of_bounds` dice cuántos; unmeasured las ventajas quedan elegibles. Un schema sin tal
-clase está rechazada arriba frente; ve
-[inferencia.md](inference.md#what-a-connection-can-be-asked-for).
+**El esquema fijado del lote es el prompt.** Al modelo se le pide cada clase que declara el esquema
+en la que la respuesta del modelo pueda escribirse (una clase que admite una forma que el modelo
+produce), con los mismos nombres de clase que usaría un anotador. Un detector con prompt de texto
+responde con texto decodificado a partir de tramos sobre ese prompt, en lugar de elegir de la lista,
+así que una respuesta que nombra una de las clases, comparada sin distinguir mayúsculas y
+minúsculas, se escribe con la grafía del propio esquema, y una respuesta que no nombra ninguna de
+ellas (lo más habitual, un tramo que cruzó el límite entre dos frases) se descarta en lugar de
+asignarse por conjetura a alguna de las dos mitades; `regions_discarded` en el resultado indica
+cuántas. Una región asignada cuya geometría no se superpone con un activo medido se descarta por
+separado, y `regions_out_of_bounds` indica cuántas; los activos sin medir siguen siendo elegibles.
+Un esquema sin ninguna clase así se rechaza de entrada; consulta
+[inference.md](inference.md#what-a-connection-can-be-asked-for).
 
-Una clase queda fuera del puntual para cualquier de tres razones, y todos están publicados. No admite
-ninguna forma los productos de modelo (`no_producible_geometry`);  declara un atributo requerido, el cual
-un bare la predicción no lleva ningún valor para (`required_attribute`); o, para un classifier, otro nombre
-de clase lee como la misma palabra puntual (`name_collision`, con `conflicts_with` nombrando el resto).
-Ninguno es visible en los contadores unos informes de carrera - un schema de quién `vehicle` requiere un `color` completa una carrera, etiqueta ningún vehículo, y
-las cuentas dicen nada aproximadamente por qué - así que `GET /batches/{id}/pre-label` respuestas tanto mitades antes de unos
-inicios de carrera: `asked_classes` es el puntual, y `excluded_classes` nombra el resto con cada razón
-que controles contra cada. Cada clase el schema el plan leído declara parece en exactamente uno de las dos
-listas.  Toma la conexión (`?connection_id=`), porque el puntual es una hacienda del schema
-y el modelo — un schema de clases de polígono es askable de un segmenter y rechazados para un
-detector — y respuestas `produces`, las formas la carrera escribirá; el diálogo re-lo lee cuándo los
-cambios de modelo. Un lote de quién schema tiene ningún askable la clase en absoluto está rechazada con el mismo
-`SCHEMA_HAS_NO_DETECTABLE_CLASS` las respuestas lanzadoras, más que informados como un vacíos puntuales.
-El plan es una hacienda  del lote es schema (su alfiler, o para un borrador la versión activa) y el modelo, así que  es igual para cada trabajo del
-lote y el lote de estancias de la ruta-scoped. En una terminal `visionset batch pre-label` escribe las mismas
-dos líneas a stderr una vez, antes de primer pase de delantero del primer trabajo. El MCP herramienta
-`get_pre_label_plan` contesta las mismas dos mitades, y allí sólo el plan también viajes en el
-resultado: `pre_label_job` lo regresa debajo `plan`, y `pre_label_batch` regresa uno `items` entrada
-por trabajo cada cual llevando su propio, así que un agente que pidió nada  esperó nunca necesita una segunda
-llamada.
+**Una clase queda fuera del prompt por cualquiera de tres motivos, y todos se publican.** No admite
+ninguna forma que el modelo produzca (`no_producible_geometry`); declara un atributo obligatorio,
+para el que una predicción simple no trae valor (`required_attribute`); o, para un clasificador,
+otro nombre de clase se lee como la misma palabra del prompt (`name_collision`, con
+`conflicts_with` nombrando las demás). Nada de esto se ve en los contadores que reporta una
+ejecución (un esquema cuya clase `vehicle` requiere un `color` completa una ejecución, no etiqueta
+ningún vehículo, y los conteos no dicen nada sobre el porqué), así que
+`GET /batches/{id}/pre-label` responde ambas mitades antes de que empiece una ejecución:
+`asked_classes` es el prompt, y `excluded_classes` nombra las demás con cada motivo que aplica a
+cada una. Cada clase que declara el esquema que leyó el plan aparece en exactamente una de las dos
+listas. Recibe la conexión (`?connection_id=`), porque el prompt es una propiedad del esquema **y**
+del modelo (a un segmentador se le puede pedir un esquema de clases poligonales, y a un detector se
+le rechaza), y responde `produces`, las formas que escribirá la ejecución; el diálogo lo vuelve a
+leer cuando cambia el modelo. Un lote cuyo esquema no tiene ninguna clase que se pueda pedir se
+rechaza con el mismo `SCHEMA_HAS_NO_DETECTABLE_CLASS` que responde el lanzamiento, en lugar de
+reportarse como un prompt vacío. El plan es una propiedad del esquema del lote (su versión fijada,
+o la versión activa en un borrador) y del modelo, así que es el mismo para todas las tareas del
+lote y la ruta sigue siendo por lote. En la terminal, `visionset batch pre-label` escribe las
+mismas dos líneas en stderr una sola vez, antes del primer pase hacia adelante de la primera tarea.
+La herramienta MCP `get_pre_label_plan` responde las mismas dos mitades, y solo allí el plan también
+viaja *dentro* del resultado: `pre_label_job` lo devuelve en `plan`, y `pre_label_batch` devuelve
+una entrada `items` por tarea, cada una con el suyo, de modo que un agente que no pidió nada de lo
+que esperaba nunca necesita una segunda llamada.
 
-Un plan puede ser leído antes del lote está aprobado; una carrera no puede empezar hasta que  es en anotación.
-El plan es un leído - no escribe ninguna anotación, queues ningún trabajo, clava ningún schema, cambia ningún estado
-de lote y carga ningún modelo - tan  está contestado para un `draft`, `approved` o `in_annotation` lote
-(`PLANNABLE_STATES`), y rechazado para un `completed` uno con 409 `BATCH_NOT_IN_ANNOTATION`. Un
-`approved` o `in_annotation` el lote está planeado contra su alfiler. Un `draft` tiene ningún alfiler todavía, así que su
-plan utiliza el proyecto  activo schema versión (`schema_version` nombres él) y dice
-`schema_pinned: false`; un borrador cuyo proyecto tiene ningún schema es 404 `SCHEMA_NOT_FOUND`. El plan de
-un borrador es provisional: la aprobación clava cualquier versión es activa entonces, las ventajas del borrador pueden todavía
-cambio, y el plan no es cached - publicar un schema la versión y el plan próximo lo lee. Control
-qué clases un modelo sería pedido, entonces aprobar. Un plan no es predicciones: ninguna salida de modelo
-es previewed en un borrador, y pre-el marcaje todavía necesita el lote aprobado y empezado - un borrador o
-lote aprobado  lanzador está rechazado con 409 `BATCH_NOT_IN_ANNOTATION`, y nada unas respuestas de modelo
-está almacenada contra un borrador. El lote y su schema está comprobado antes de la conexión, así que una
-negativa sobre el lote nunca esperas en una descarga de modelo. Planeando todavía pide la conexión qué
- sirve, el cual lo necesita puesto arriba - los pesos de una conexión local descargaron, o 409
-`INFERENCE_CONNECTION_NOT_SET_UP` - pero carga nada; una carrera carga los pesos en el lugareño runtime.
-Un plan no prueba una carrera tendrá éxito. La ruta de REST, `visionset inference plan` y
-`get_pre_label_plan` es una implementación y contestar el mismo plan.
+**Un plan se puede leer antes de aprobar el lote; una ejecución no puede empezar hasta que esté en
+anotación.** El plan es una lectura (no escribe anotaciones, no encola ninguna tarea en segundo
+plano, no fija ningún esquema, no cambia el estado del lote y no carga ningún modelo), así que se
+responde para un lote `draft`, `approved` o `in_annotation` (`PLANNABLE_STATES`), y se rechaza para
+uno `completed` con 409 `BATCH_NOT_IN_ANNOTATION`. Un lote `approved` o `in_annotation` se planifica
+contra su versión fijada. Un `draft` todavía no tiene versión fijada, así que su plan usa la versión
+**activa** del esquema del proyecto (`schema_version` la nombra) y declara `schema_pinned: false`;
+un borrador cuyo proyecto no tiene esquema es 404 `SCHEMA_NOT_FOUND`. El plan de un borrador es
+provisional: la aprobación fija la versión que esté activa en ese momento, los activos del borrador
+todavía pueden cambiar, y el plan no se guarda en caché: publica una versión del esquema y el
+siguiente plan la lee. Comprueba qué clases se le pedirían a un modelo y luego aprueba. Un plan no
+son predicciones: en un borrador no se previsualiza ninguna salida del modelo, y el preetiquetado
+sigue necesitando el lote aprobado e iniciado (el lanzamiento sobre un lote en borrador o aprobado
+se rechaza con 409 `BATCH_NOT_IN_ANNOTATION`, y nada de lo que responde un modelo se guarda contra
+un borrador). El lote y su esquema se comprueban antes que la conexión, así que un rechazo sobre el
+lote nunca espera a la descarga de un modelo. Planificar igualmente le pregunta a la conexión qué
+ofrece, lo que requiere que esté configurada (los pesos de una conexión local descargados, o 409
+`INFERENCE_CONNECTION_NOT_SET_UP`), pero no carga nada; una ejecución carga los pesos en el entorno
+de ejecución local. Un plan no demuestra que una ejecución vaya a tener éxito. La ruta REST,
+`visionset inference plan` y `get_pre_label_plan` son una sola implementación y responden el mismo
+plan.
 
-Qué una carrera escribe es cada forma las palabras de respuestas del modelo en, a no ser que la petición dice qué. Un
-modelo declara sus ofertas (`ConnectionOut.offers`), y una carrera lee las formas de las ofertas pidieron
-con palabras (`text_detect`) - para cada modelo esta build sirve, la misma lista `ConnectionOut.produces`
-espectáculos; un modelo que declara tanto una caja y un polígono contesta uno de cada para cada región  encuentra, y la carrera escribe una anotación por
-emitted región sin emparejamiento entre ellos, así que tal carrera escribe ambas formas para cada detección.
-`geometries` - El campo de petición en ambas lanchas, el `?geometries=` consulta en el plan, el MCP
-parámetro, y un repeatable `--geometry` en un terminal - angosta que a las formas nombraron: una región
-en cualquier otra forma es discarded y contado en `regions_discarded`, y una clase está pedida sólo
-cuándo  admite uno del nombró formas, así que un polígono-la clase única deja el puntual los polígonos
-de momento hacen. Omitido, cada superficie behaves tan  hizo antes del campo existió. La selección es
-por corrido más que por clase,  está comprobado bien después de la conexión en cada superficie, y
- está continuado el queued fila, así que una carrera alegó más tarde ejecuta qué estuvo pedido. Un `keypoints` región cuya
-cuenta de punto no es su clase es keypoint spec es es discarded y contó la misma manera, en una carrera
-y en un conjunto de propuesta, nunca acolchado, truncado o reordered al esqueleto. Nombrando una forma el
-modelo no produce está rechazado antes de que cualquier cosa corre - 422 `GEOMETRY_NOT_PRODUCED`, con las
-formas  contesta en - y una lista vacía es un error de validación ; tampoco acaece un corrido aquello
-escribe nada y éxito de informes. El plan informa el conjunto eficaz: `produces` es la
-selección cuándo allí es uno, y `excluded_classes` mueve cada clase sólo el izquierdo-fuera de las formas
-podrían aguantar debajo `no_producible_geometry`. En el navegador un modelo que escribe varias formas coge una
-ticked checkbox por forma en ambos pre-diálogos de label, el plan re-leído en cada tick; una escritura
-de modelo una forma coge ningún control , y la fila de selector dice lo que cada conexión escribe antes de que
- está escogido.
+**Lo que escribe una ejecución es cada forma en la que el modelo responde a palabras, salvo que la
+solicitud diga cuáles.** Un modelo declara sus ofertas (`ConnectionOut.offers`), y una ejecución
+lee las formas de las ofertas que se piden con palabras (`text_detect`): para todos los modelos que
+sirve esta compilación, la misma lista que muestra `ConnectionOut.produces`; un modelo que declara
+tanto una caja como un polígono responde uno de cada por cada región que encuentra, y la ejecución
+escribe una anotación por región emitida sin emparejarlas entre sí, así que una ejecución así
+escribe ambas formas para cada detección. `geometries` (el campo de la solicitud en ambos
+lanzamientos, el parámetro de consulta `?geometries=` en el plan, el parámetro MCP, y un
+`--geometry` repetible en la terminal) limita eso a las formas nombradas: una región con cualquier
+otra forma se descarta y se cuenta en `regions_discarded`, y una clase solo se pide cuando admite
+una de las formas nombradas, así que una clase solo de polígonos sale del prompt en cuanto salen
+los polígonos. Si se omite, cada interfaz se comporta como antes de que existiera el campo. La
+selección es por ejecución y no por clase, se comprueba justo después de la conexión en todas las
+interfaces, y se conserva en la fila encolada, así que una ejecución reclamada más tarde ejecuta lo
+que se pidió. Una región `keypoints` cuyo número de puntos no es el de la especificación de puntos
+clave de su clase se descarta y se cuenta de la misma manera, en una ejecución y en un conjunto de
+propuestas, y nunca se rellena, trunca ni reordena sobre el esqueleto. Nombrar una forma que el
+modelo no produce se rechaza antes de que se ejecute nada (422 `GEOMETRY_NOT_PRODUCED`, con las
+formas en las que sí responde), y una lista vacía es un error de validación; ninguno de los dos
+casos se convierte en una ejecución que no escribe nada y reporta éxito. El plan reporta el
+conjunto efectivo: `produces` es la selección cuando la hay, y `excluded_classes` mueve a
+`no_producible_geometry` cada clase que solo las formas excluidas podrían contener. En el
+navegador, un modelo que escribe varias formas obtiene una casilla marcada por forma en ambos
+diálogos de preetiquetado, y el plan se vuelve a leer con cada marca; un modelo que escribe una sola
+forma no obtiene ningún control, y la fila del selector dice qué escribe cada conexión antes de que
+se elija.
 
-Qué tierras introduce en `pre_labeled`, nunca `annotated`. Nadie lo juzgó, así que  llega en su
-estado editable propio más que alegar para ser alguien es obra  - ver
-[anotaciones.md](annotations.md#provenance-is-the-models-own-rule-not-the-services). No es
-`review_pending` tampoco: aquel estado es una persona   sumisión, esperando en un reviewer quiénes no lo
-pueden editar mientras tanto, y un detector es unreviewed las suposiciones necesitan corregir lejos más a menudo que
-una persona está acabada obra  necesita una segunda opinión. Una ventaja es una transacción : sus label y su
-movimiento a `pre_labeled` cometer junto, así que un corrido que las parones a mitad de camino tampoco ha tocado no una ventaja
-o plenamente lo introdujo.
+**Lo que llega entra en `pre_labeled`, nunca en `annotated`.** Nadie lo juzgó, así que llega a su
+propio estado editable en lugar de presentarse como trabajo de alguien (consulta
+[annotations.md](annotations.md#provenance-is-the-models-own-rule-not-the-services)). Tampoco es
+`review_pending`: ese estado es el envío de una persona, a la espera de un revisor que mientras
+tanto no puede editarlo, y las conjeturas sin revisar de un detector necesitan corrección mucho más
+a menudo de lo que el trabajo terminado de una persona necesita una segunda opinión. Un activo es
+una transacción: sus etiquetas y su paso a `pre_labeled` se confirman juntos, así que una ejecución
+que se detiene a medias o no tocó un activo o lo ingresó por completo.
 
-Rehusando un pre-la label está eliminándolo.  hay ningún rehusar verbo: eliminando las label del modelo
-toma el marco atrás a `unannotated`, y nada del modelo es logra una release de él. Tal
- marco no es un revisado negativo hasta unas marcas de persona él `annotated`, y una label dibujada a mano
-después es `human` provenance.
+**Rechazar una preetiqueta es borrarla.** No existe un verbo de rechazo: borrar las etiquetas del
+modelo devuelve el fotograma a `unannotated`, y nada del modelo llega a una release desde él. Un
+fotograma así no es un negativo revisado hasta que una persona lo marca como `annotated`, y una
+etiqueta dibujada a mano después tiene procedencia `human`.
 
-Una segunda carrera extiende el primero, y puede ser pedido para  rehacerlo. Una carrera sencilla es una continuación
-y nada más: desde entonces sin la bandera sólo escribe a `unannotated`, corriéndolo otra vez
-después de una carrera parcial, una interrupción, o una persona que maneja algunas ventajas mientras tanto cuesta
-nada en qué ya aterrizó. `replace_model_labels` - El campo de petición, el MCP parámetro,
-y `--replace-model-labels` en un terminal - ensancha aquello logra a cada marco todavía
-`pre_labeled`: las label más tempranas del modelo allí están eliminadas y el nuevo unos aterrizan en la misma
-transacción, uno enmarca a la vez, así que ningún marco es nunca brevemente bare. Un marco cualquiera editó,
-confirmado o skipped en este trabajo está pasado sobre cualquier la bandera dice, y así que es un marco ya
-en el dataset o `annotated`, `review_pending` o `accepted` en cualquier otro lote - completado o
-quieto abierto, promovido o no: sus label estuvieron confirmadas allí, el cual un corrido en otro lote no
-tiene que eliminar - ni las observaciones de pista encima les - así que las hojas de carrera él untouched y cuentas él en
-`assets_protected` más que `assets_considered`. `review_pending` Cuentas porque sólo
-`annotated` lo logra; un marco `skipped` en otro lugar nunca fue confirmado, así que su estancia de label del modelo
-replaceable.
+**Una segunda ejecución amplía la primera, y se le puede pedir que la rehaga.** Una ejecución
+simple es una continuación y nada más: como sin la opción solo escribe sobre `unannotated`, volver
+a ejecutarla después de una ejecución parcial, una interrupción, o de que una persona haya atendido
+algunos activos entretanto no cuesta nada en lo ya escrito. `replace_model_labels` (el campo de la
+solicitud, el parámetro MCP, y `--replace-model-labels` en la terminal) amplía ese alcance a todos
+los fotogramas que sigan `pre_labeled`: las etiquetas anteriores del modelo se borran allí y las
+nuevas llegan en la misma transacción, un fotograma a la vez, así que ningún fotograma queda nunca
+vacío ni por un instante. Un fotograma que alguien editó, confirmó u omitió en esta tarea se pasa
+por alto diga lo que diga la opción, y también un fotograma que ya está en el dataset o
+`annotated`, `review_pending` o `accepted` en **cualquier otro lote**, completado o todavía abierto,
+promovido o no: sus etiquetas se confirmaron allí, y una ejecución sobre otro lote no debe
+borrarlas (ni las observaciones de track sobre ellas), así que la ejecución lo deja intacto y lo
+cuenta en `assets_protected` y no en `assets_considered`. `review_pending` cuenta porque solo
+`annotated` llega a él; un fotograma `skipped` en otro lado nunca se confirmó, así que sus
+etiquetas del modelo siguen siendo reemplazables.
 
-Qué cuentas es una persona   confirmación. Un lote cortado sobre un marco que ya lleva la label de una
-persona abre él `annotated` con nadie habiendo mirado (ve
-[corrections](#corrections-open-on-the-labels-that-are-already-there)); aquello sembró cuentas estatales
-sólo una vez su lote completa, porque completando el lote es alguien  estando detrás lo, como en
-#1211. Mientras aquel lote es abrir el estado sembrado protege nada; una persona que mueve el marco
-allí (un editar, un confirmar, un paso de reseña) , y tan hace un
-[bulk confirmation](jobs.md#confirming-a-jobs-pre-labeled-frames-in-bulk) de un trabajo es pre-labeled
-marcos: alguien escogió estar detrás de aquellas label, ocultos o no. La diferencia está leída del récord del
-trabajo de cuándo alguien último movido el marco (`touched_at`), el cual sembrando nunca escribe. Un marco confirmado en un
-lote abierto antes de aquel récord existido (antes de que 0.0.1b3) por tanto lee tan sembrado hasta su lote
-completa.
+Lo que cuenta es la confirmación de una **persona**. Un lote creado sobre un fotograma que ya tiene
+la etiqueta de una persona lo abre como `annotated` sin que nadie lo haya mirado (consulta las
+[correcciones](#corrections-open-on-the-labels-that-are-already-there)); ese estado sembrado solo
+cuenta una vez que su lote se completa, porque completar el lote es que alguien lo respalde, como
+en #1211. Mientras ese lote está abierto, el estado sembrado no protege nada; que una persona mueva
+el fotograma allí (una edición, una confirmación, un paso de revisión) sí lo protege, y también una
+[confirmación masiva](jobs.md#confirming-a-jobs-pre-labeled-frames-in-bulk) de los fotogramas
+preetiquetados de una tarea: alguien decidió respaldar esas etiquetas, las haya visto o no. La
+diferencia se lee del registro de la tarea sobre cuándo alguien movió por última vez el fotograma
+(`touched_at`), que la siembra nunca escribe. Un fotograma confirmado en un lote abierto antes de
+que existiera ese registro (antes de 0.0.1b3) se lee, por lo tanto, como sembrado hasta que su lote
+se completa.
 
-Un modelo es primero escribir, a un bare marco, está rechazado también cuándo promoviendo otro lote llevaría
- la label del modelo al dataset tan juzgado. Una carrera pasa el marco encima sin pedir el
-modelo y cuentas él en `assets_protected` cuándo otros controles de lote él `annotated`,
-`review_pending` o `accepted` y que el lote es cualquier quieto abierto, por la confirmación de
-una persona, o completado mientras el marco no es en el dataset todavía; allí unas cuentas estatales
-sembradas también. Este trabajo  propio más temprano escribe excusa nada aquí.
+La **primera** escritura de un modelo, sobre un fotograma vacío, también se rechaza cuando promover
+otro lote llevaría la etiqueta del modelo al dataset como juzgada. Una ejecución pasa por alto el
+fotograma sin consultar al modelo y lo cuenta en `assets_protected` cuando otro lote lo tiene
+`annotated`, `review_pending` o `accepted` y ese lote está **todavía abierto**, por confirmación de
+una persona, o **completado** mientras el fotograma **aún no está en el dataset**; ahí también
+cuenta un estado sembrado. Las escrituras anteriores de esta misma tarea no eximen de nada en este
+caso.
 
-Dos casos son aceptó límites, no protegidos:
+Hay dos casos que son límites aceptados, no protegidos:
 
-- Un marco ya en el dataset. Completó los lotes ya no lorechazan, tan una vez sus label están
-  eliminadas una carrera  lo puede etiquetar otra vez, y aquellas label son en el dataset apenas  están escritos.
-  Publicando una release está rechazada mientras este lote es abierto, a no ser que  consientes; completando los
-  impulsos de lote que, incluso si el marco era skipped más que revisado
-  ([qué una release sees](datasets.md#what-a-release-sees-of-the-trunk)). Reseña tales marcos antes de
-  completar el lote.
-- Un marco otro lote abierto sólo sembró `annotated`. Nadie allí lo ha confirmado, así que una carrera
-  lo puede etiquetar una vez  es emptied, y que el lote entonces puede promover la label.
+- **Un fotograma que ya está en el dataset.** Los lotes completados ya no lo rechazan, así que una
+  vez borradas sus etiquetas una ejecución puede etiquetarlo de nuevo, y esas etiquetas están en el
+  dataset en cuanto se escriben. Publicar una release se rechaza mientras este lote esté abierto,
+  salvo que lo consientas; completar el lote levanta esa restricción, incluso si el fotograma se
+  omitió en lugar de revisarse
+  ([lo que ve una release](datasets.md#what-a-release-sees-of-the-trunk)). Revisa esos fotogramas
+  antes de completar el lote.
+- **Un fotograma que otro lote abierto solo sembró como `annotated`.** Allí nadie lo ha confirmado,
+  así que una ejecución puede etiquetarlo una vez vaciado, y ese lote puede entonces promover la
+  etiqueta.
 
-Las razones son en
-[el decision](architecture/decisions/a-model-label-never-enters-a-frame-another-batch-judged.md).
+Las razones están en
+[la decisión](architecture/decisions/a-model-label-never-enters-a-frame-another-batch-judged.md).
 
-Un marco puede sentar en varios lotes abiertos inmediatamente - `create` y `add_assets` no rechaza que,
-y esto se queda tan: tajante overlapping los lotes es normales, y rechazándolo pulsaría la misma
-cuestión a afiliación en cambio. Qué el overlap tener que no  está dejado un lote elimina las label
-la persona de otro lote sólo confirmado, y entonces dejado que el lote promueve etiqueta nadie juzgado
-(#1212). Las cuentas de confirmación del momento  está hecho, no de la conclusión de su lote,
-porque el deletion pasa mientras ambos lotes son abiertos; nada más sobre los dos lotes'
-el progreso está reconciliado. Cada lote' el trabajo mantiene su progreso propio para el marco: marcaje o skipping
-él en uno deja él `unannotated` en el otro, y completando el primero no completa o
-resolver el segundo.
+Un fotograma puede estar en varios lotes abiertos a la vez (`create` y `add_assets` no lo
+rechazan), y así sigue: crear lotes superpuestos es normal, y rechazarlo trasladaría la misma
+pregunta a la membresía. Lo que la superposición no debe hacer es permitir que un lote borre las
+etiquetas que la persona de otro lote acaba de confirmar, y luego permitir que ese lote promueva
+etiquetas que nadie juzgó (#1212). La confirmación cuenta desde el momento en que se hace, no desde
+que se completa su lote, porque el borrado ocurre mientras ambos lotes están abiertos; no se
+concilia nada más sobre el progreso de los dos lotes. La tarea de cada lote conserva su propio
+progreso para el fotograma: etiquetarlo u omitirlo en uno lo deja `unannotated` en el otro, y
+completar el primero no completa ni resuelve el segundo.
 
-Una excepción mantiene un corrido capaz de rehacer su obra propia: el modelo etiqueta la carrera más temprana propia de este trabajo
-escribió estancia replaceable en tal marco (un marco una corrección emptied y este trabajo pre-labeled
-otra vez) - pero sólo cuándo este trabajo les escribió después de que la confirmación de cada otro lote del
-marco. Un lote abre junto a este uno puede confirmar exactamente las label este trabajo escribió, así que "este trabajo
-propio" sólo no es bastante. El orden proviene cuándo cada trabajo último movido el marco: este trabajo
-récord es su último escribir allí, y cada label de modelo en las citas de marco de aquel escribir o
-más tarde, desde una carrera escribe sólo a un bare marco o reemplaza cada label de modelo encima lo. Un marco este
-trabajo nunca escribió, o un lazo, las estancias protegieron. Una confirmación sin récord - un sembrado estatal su
-lote completado resolvió, o uno más viejo que el récord - no es el juicio de una persona de cualquier cosa
-este trabajo escribió, así que no está en la manera de las label más tardías propias de este trabajo. Un
-`pre_labeled` marco la segunda carrera encuentra nada en regresos a `unannotated`. Ambos el resultado
-y `pre_label_run` lleva `annotations_replaced`, la cuenta de modelo más temprano etiqueta la carrera
-superseded, y `assets_protected`. El trabajo es `progress.pre_labeled`, el cual el Pre-diálogo de label
-y el MCP punto de descripciones de la herramienta en, las cuentas protegieron marcos también:  es un superior atado encima lo que
-una carrera de reemplazar logra, y la carrera resuelta es `assets_protected` dice cuántos  pasó encima.
+Una excepción permite que una ejecución siga pudiendo rehacer su propio trabajo: las etiquetas del
+modelo que escribió la ejecución anterior de esta misma tarea siguen siendo reemplazables en un
+fotograma así (un fotograma que una corrección vació y esta tarea volvió a preetiquetar), pero solo
+cuando esta tarea las escribió **después** de la confirmación del fotograma en todos los demás
+lotes. Un lote abierto junto a este puede confirmar exactamente las etiquetas que escribió esta
+tarea, así que "son de esta misma tarea" por sí solo no basta. El orden sale de cuándo cada tarea
+movió por última vez el fotograma: el registro de esta tarea es su última escritura allí, y cada
+etiqueta del modelo en el fotograma data de esa escritura o de una posterior, ya que una ejecución
+solo escribe sobre un fotograma vacío o reemplaza todas sus etiquetas del modelo. Un fotograma en
+el que esta tarea nunca escribió, o un empate, sigue protegido. Una confirmación sin registro (un
+estado sembrado que su lote completado resolvió, o una anterior al registro) no es el juicio de una
+persona sobre nada que haya escrito esta tarea, así que no obstaculiza las etiquetas posteriores de
+la propia tarea. Un fotograma `pre_labeled` en el que la segunda ejecución no encuentra nada vuelve
+a `unannotated`. Tanto el resultado como `pre_label_run` llevan `annotations_replaced`, el conteo
+de etiquetas anteriores del modelo que la ejecución sustituyó, y `assets_protected`. El
+`progress.pre_labeled` de la tarea, al que apuntan el diálogo Pre-label y las descripciones de las
+herramientas MCP, también cuenta los fotogramas protegidos: es una cota superior de lo que alcanza
+una ejecución que reemplaza, y `assets_protected` de la ejecución terminada indica cuántos pasó por
+alto.
 
-`visionset.inference.pre_label` Es el implementación un SDK visita, el API y MCP
-todo corrido - ver [de fondo-trabajos.md](background-jobs.md) Para el `annotation.pre_label` el trabajo escribe
-esto es queued tan encima HTTP, y [mcp.md](mcp.md) Para el síncrono `pre_label_batch` herramienta.
+`visionset.inference.pre_label` es la única implementación que ejecutan quien llama desde el SDK,
+la API y MCP; consulta [background-jobs.md](background-jobs.md) para el tipo de tarea en segundo
+plano `annotation.pre_label` con el que esto se encola por HTTP, y [mcp.md](mcp.md) para la
+herramienta síncrona `pre_label_batch`.
 
-Encima HTTP, el servidor queues `annotation.pre_label` porque  tiene un expedidor. En una terminal,
-y de un MCP herramienta, las mismas carreras de operación inline porque  hay ningún trabajador para alegar un queued
-trabajo. Hojas de interrupción sólo las ventajas enteras introdujeron: los label y estado de progreso de una ventaja cometen
-juntos, y una carrera más tardía considera ventajas únicas todavía untouched - plus, donde  está pedido para
-reemplazar, aquellos todavía `pre_labeled`.
+Por HTTP, el servidor encola `annotation.pre_label` porque tiene un despachador. En la terminal, y
+desde una herramienta MCP, la misma operación se ejecuta en línea porque no hay ningún worker que
+reclame una tarea encolada. Una interrupción solo deja activos ingresados completos: las etiquetas
+y el estado de progreso de un activo se confirman juntos, y una ejecución posterior considera solo
+los activos todavía intactos (más, cuando se le pide reemplazar, los que siguen `pre_labeled`).
 
-Acotado, cancellable y resumable carreras. Un atropellado un trabajo puede ser angostado a una ventana de
-sus ventajas en el trabajo está almacenada orden de afiliación: `asset_range` `{start, count}` encima
-`POST /jobs/{id}/pre-label` y MCP es `pre_label_job`, `--range-start` y `--range-count` encima
-`visionset job pre-label`. Una ventana cubre 1 a 1000 puesto (`MAX_PRE_LABEL_RANGE`) y fines en
-la última ventaja del trabajo; uno empezando pasado lo, o más ancho, está rechazado `INVALID_PRE_LABEL_RANGE` (422)
-antes de que cualquier cosa está escrita. Dentro de la ventana la regla de entrada es sin cambios. Las puesto pertenecen a
-un trabajo, así que el lote y lanchas de proyecto toman ninguna gama y residuos un. La gama es parte  de
-qué una carrera está pedida, así que un vivo atropellado otra gama es un conflicto .
+**Ejecuciones acotadas, cancelables y reanudables.** Una ejecución sobre una tarea se puede limitar
+a una ventana de sus activos en el orden de membresía almacenado de la tarea: `asset_range`
+`{start, count}` en `POST /jobs/{id}/pre-label` y en `pre_label_job` de MCP, `--range-start` y
+`--range-count` en `visionset job pre-label`. Una ventana abarca de 1 a 1000 posiciones
+(`MAX_PRE_LABEL_RANGE`) y termina en el último activo de la tarea; una que empiece después de él, o
+que sea más ancha, se rechaza con `INVALID_PRE_LABEL_RANGE` (422) antes de escribir nada. Dentro de
+la ventana, la regla de entrada no cambia. Las posiciones pertenecen a una sola tarea, así que los
+lanzamientos por lote y por proyecto no aceptan rango y rechazan uno. El rango es parte de lo que
+se le pide a una ejecución, así que una ejecución viva sobre otro rango es un conflicto.
 
-Anulando parones un corridos entre marcos: el marco en vuelo comete o los corros atrás enteros, nada
-está escrito después de la parón está observada, y la fila resuelve `cancelled`, el cual libera el trabajo  un
-vivo-hueco corrida inmediatamente. Resuming No es una operación separada: pidiendo otra vez sobre el mismo trabajo corre
-una fila nueva que recoge sólo qué es todavía untouched, así que un marco nunca es introducido dos veces. Antes de
-su primer delantero pasa cada carrera graba qué  está hecho en contra en su fila propia es `result`, como
-`fingerprint`: el clavado schema versión, la conexión, su modelo y revisión, la carrera-ancho
-y por-pisos de clase, el resolvió tareas, formas y clase puntuales, la póliza de label, si
- reemplaza, la gama, y un digerir de las ventajas en la ventana con su contenido hashes. Un
-fallo lo mantiene encima la fila y tan hace un accidente. La primera label comprometida el cambio graba que
-hecho en la fila en la misma transacción; una carrera sabida para tener escrito nada no aguanta carreras
-más tardías a sus entradas. Más viejo interrumpió filas sin aquella evidencia todavía aguanta sus entradas. Un
-éxitodetrabajo entero resuelve interrupciones más tempranas, y un windowed el éxito resuelve interrupciones
-más tempranas sólo con el mismo fingerprint. Una carreradetrabajo entero irresoluta queda la remisión;
-otherwise la ventana irresoluta más nueva es. Una carrera cuyo fingerprint difiere de aquella carrera es está
-rechazado `PRE_LABEL_INPUTS_STALE` (409) nombrando qué cambiado, en lanzador y otra vez cuándo un re-queued
-inicios de fila, antes de que cualquier cosa está escrita, así que una carrera interrumpida nunca es resumed con entradas mixtas.
-Pide como aquella carrera estuvo pedida para  acabarlo, o pedir con `replace_model_labels`, el cual supersedes su
-unreviewed label y es exime. Nada una persona juzgó está tocado cualquier manera.
+Cancelar detiene una ejecución entre fotogramas: el fotograma en curso se confirma o revierte por
+completo, no se escribe nada después de que se observa la detención, y la fila queda `cancelled`,
+lo que libera de inmediato el único espacio de ejecución viva de la tarea. Reanudar no es una
+operación aparte: volver a pedirla sobre la misma tarea ejecuta una fila nueva que recoge solo lo
+que sigue intacto, así que un fotograma nunca se ingresa dos veces. Antes de su primer pase hacia
+adelante, cada ejecución registra en el `result` de su propia fila, como `fingerprint`, contra qué
+se hace: la versión fijada del esquema, la conexión, su modelo y revisión, los umbrales globales y
+por clase, las tareas resueltas, el tipo de prompt y las formas, la política de etiquetas, si
+reemplaza, el rango, y un digest de los activos de la ventana con sus hashes de contenido. Una
+falla lo conserva en la fila, y una caída del proceso también. El primer cambio de etiquetas
+confirmado registra ese hecho en la fila en la misma transacción; una ejecución que se sabe que no
+escribió nada no obliga a las ejecuciones posteriores a usar sus entradas. Las filas interrumpidas
+más antiguas sin esa evidencia siguen imponiendo sus entradas. Un éxito de tarea completa resuelve
+las interrupciones anteriores, y un éxito por ventana resuelve las interrupciones anteriores solo
+con el mismo fingerprint. Una ejecución de tarea completa sin resolver sigue siendo la referencia;
+de lo contrario, lo es la ventana sin resolver más reciente. Una ejecución cuyo fingerprint difiere
+del de esa ejecución se rechaza con `PRE_LABEL_INPUTS_STALE` (409), indicando qué cambió, al
+lanzarse y de nuevo cuando empieza una fila reencolada, antes de escribir nada, así que una
+ejecución interrumpida nunca se reanuda con entradas mezcladas. Pídela tal como se pidió aquella
+ejecución para terminarla, o pídela con `replace_model_labels`, que sustituye sus etiquetas sin
+revisar y está exenta. En ningún caso se toca nada que una persona haya juzgado.
 
-Uno vive corrido por trabajo, y la selección entera comprobó primero. Todo tres superficies pasan por
-`visionset.inference.prelabel_run`. Una lancha sobre un trabajo, un lote o un proyecto resuelve la
-conexión, las ofertas, cada lote, trabajo y clavó schema, y cualquier carrera viva pidió de manera diferente
-antes de un proveedor está construido o una fila escrita, así que una negativa encima un trabajo rechaza el lanzador y
-cambia nada. Unos controles de trabajo como máximo uno `queued` o `running` carrera, aplicado por un índice único
-(migración 35) más que por un leído, así que  aguanta a través del servidor, el CLI y MCP encima uno
-workspace. Una petición que pide la misma cosa (conexión misma, piso, por-pisos de clase, tarea, puntual, formas,
-póliza de label y `replace_model_labels`) une la carrera viva; uno pidiendo cualquier cosa más está rechazada
-`PRE_LABEL_RUN_CONFLICT` (409) y la carrera queda sólo: espera para él, o
-[anula it](#pre-labeling), entonces pedir otra vez. El resto todavía contesta `202` con uno rema por trabajo
-y `joined` por elemento. Un inline la superficie informa cada trabajo en un seguidor-fuera informe: `completed`,
-`joined`, `failed`, `cancelled` o `skipped`. Un trabajo que falla es una línea en el informe, no una
-excepción que escondrijos el otros; los trabajos antes de que  mantiene qué  introdujeron, así que una lancha sobre
-varios trabajos nunca es atómicos. Ve
-[de fondo-trabajos.md](architecture/backend/jobs.md#one-live-pre-label-run-per-job).
+**Una ejecución viva por tarea, y toda la selección comprobada primero.** Las tres interfaces pasan
+por `visionset.inference.prelabel_run`. Un lanzamiento sobre una tarea, un lote o un proyecto
+resuelve la conexión, las ofertas, cada lote, tarea y esquema fijado, y cualquier ejecución viva
+pedida de otra forma *antes* de que se construya un proveedor o se escriba una fila, así que un
+rechazo en una tarea rechaza el lanzamiento y no cambia nada. Una tarea tiene como máximo una
+ejecución `queued` o `running`, algo que impone un índice único (migración 35) y no una lectura,
+así que se cumple entre el servidor, la CLI y MCP sobre un mismo workspace. Una solicitud que pide
+lo mismo (misma conexión, umbral, umbrales por clase, tarea, prompt, formas, política de etiquetas
+y `replace_model_labels`) **se une** a la ejecución viva; una que pide cualquier otra cosa se
+rechaza con `PRE_LABEL_RUN_CONFLICT` (409) y la ejecución queda como está: espérala, o
+[cancélala](#pre-labeling), y vuelve a pedirla. REST sigue respondiendo `202` con una fila por
+tarea y `joined` por elemento. Una interfaz en línea reporta cada tarea en un reporte de reparto:
+`completed`, `joined`, `failed`, `cancelled` o `skipped`. Que falle una tarea es una línea del
+reporte, no una excepción que oculte las demás; las tareas anteriores conservan lo que ingresaron,
+así que un lanzamiento sobre varias tareas nunca es atómico. Consulta
+[background-jobs.md](architecture/backend/jobs.md#one-live-pre-label-run-per-job).
 
-Una carrera informa qué  escribió, por clase. El resultado  `statistics` listas, por clase de label, las
-anotaciones la carrera cometida, cuántos de cada geometría, y la confianza del modelo en ellos:
-cuántos llevado un (`known`) y cuántos  no (`unknown`), entonces `minimum`, `maximum` y
-`mean` encima los que hicieron. Anotaciones únicas esta carrera escribió cuenta: una región discarded, del
-cuadro o rechazado, un marco pasó encima, protegido o movido por alguien mid-corrido, una label
-de existir, y una label un reemplazando corrido superseded no es, así que las cuentas de clase añaden hasta
-`annotations_written`. La confianza es el modelo   marcador propio, no una probabilidad calibrada; un modelo
-puede informar ninguno, en qué caso el bounds y malo es `null` más que un hecho-arriba valor, y
-nunca es derivado de keypoint visibilidad. Un corrido aquello escribió nada tiene vacío `classes`. Una carrera
-grabada antes de las estadísticas existieron tiene no `statistics` en absoluto, el cual es "inutilizable", no cero.
-Una lancha sobre varias sumas de trabajos les por proyecto, con medios weighted por anotación más que
-averaged por trabajo, y cuenta los trabajos que tiene ninguno como `statistics_unavailable`. La estadística es
-parte  del informe lanzador y el resultado de carrera grabado; `pre_label_run` en `JobOut` y `BatchOut`
-no les lleva.
+**Una ejecución reporta lo que escribió, por clase.** `statistics` en el resultado lista, por clase
+de etiqueta, las anotaciones que confirmó la ejecución, cuántas de cada geometría, y la confianza
+del modelo en ellas: cuántas traían una (`known`) y cuántas no (`unknown`), y luego `minimum`,
+`maximum` y `mean` sobre las que sí. Solo cuentan las anotaciones que escribió esta ejecución: no
+cuentan una región descartada, fuera de la imagen o rechazada, un fotograma pasado por alto,
+protegido o movido por alguien a mitad de la ejecución, una etiqueta existente, ni una etiqueta que
+sustituyó una ejecución que reemplaza, así que los conteos por clase suman `annotations_written`.
+La confianza es la puntuación propia del modelo, no una probabilidad calibrada; un modelo puede no
+reportar ninguna, en cuyo caso los límites y la media son `null` en lugar de un valor inventado, y
+nunca se deriva de la visibilidad de los puntos clave. Una ejecución que no escribió nada tiene
+`classes` vacío. Una ejecución registrada antes de que existieran las estadísticas no tiene
+`statistics` en absoluto, lo que significa "no disponible", no cero. Un lanzamiento sobre varias
+tareas las suma por proyecto, con las medias ponderadas por anotación y no promediadas por tarea, y
+cuenta las tareas que no las tienen como `statistics_unavailable`. Las estadísticas forman parte
+del reporte de lanzamiento y del resultado registrado de la ejecución; `pre_label_run` en `JobOut`
+y `BatchOut` no las incluye.
 
-El trabajo recuerda su carrera propia. `JobService.latest_pre_label_run` Lee el queue para el
-`annotation.pre_label` fila para asomar para este trabajo - vivo o resuelto - y lo proyecta tan
-`PreLabelRun`, en `ConnectionJob`  razonamiento: una carrera outlives la petición que lo lanzó, así que un
-reload, un segundo tabulador o una carrera empezada en una terminal sólo puede ser asomada por el trabajo él diciendo
-tan. Contado en ventajas, la unidad este handler obras en, y llevando el resultado
-`prelabel.py`  `run` regresos una vez el trabajo ha resuelto - `stopped_early`, `assets_labeled`,
-`annotations_replaced`, `assets_protected`, `regions_discarded`, `regions_out_of_bounds` - así que un cliente puede decir un
-anuló corrido de un untouched trabajo. Derivado, nunca almacenado, y publicado en `JobOut` como
-`pre_label_run`, `null` donde ninguno nunca corrió; la fila nombra ambos ids, `annotation_job_id` para el
-trabajo  es encima y `job_id` para el queue fila para encuestar. `BatchOut.pre_label_run` Está escogido
-la misma manera a través de los trabajos del lote, leídos del mismo queue en uno pasa de largo
-`BatchService.pre_label_runs`, y  es lo que  un listado de lote asoma un `pre-labeling…` marca de.
+**La tarea recuerda su propia ejecución.** `JobService.latest_pre_label_run` lee de la cola la fila
+`annotation.pre_label` que corresponde mostrar para esta tarea (viva o terminada) y la proyecta
+como `PreLabelRun`, con el razonamiento de `ConnectionJob`: una ejecución sobrevive a la solicitud
+que la lanzó, así que una recarga, una segunda pestaña o una ejecución iniciada en una terminal
+solo se pueden mostrar si la propia tarea lo declara. Se cuenta en activos, la unidad con la que
+trabaja este manejador, y lleva el resultado que devuelve `run` de `prelabel.py` una vez que la
+tarea terminó (`stopped_early`, `assets_labeled`, `annotations_replaced`, `assets_protected`,
+`regions_discarded`, `regions_out_of_bounds`), de modo que un cliente puede distinguir una
+ejecución cancelada de una tarea intacta. Se deriva, nunca se almacena, y se publica en `JobOut`
+como `pre_label_run`, `null` donde nunca hubo ninguna; la fila nombra ambos ID,
+`annotation_job_id` para la tarea sobre la que trabaja y `job_id` para la fila de la cola que se
+consulta. `BatchOut.pre_label_run` se elige de la misma manera entre las tareas del lote, leída de
+la misma cola en una sola pasada por `BatchService.pre_label_runs`, y es de donde un listado de
+lotes muestra una marca `pre-labeling…`.
 
-La carrera asomada es el más reciente un, con una excepción: cuándo aquella carrera tenida éxito sin
-procesar un marco, porque nada quedó para etiquetar, el más nuevo corrido aquello procesó al menos
-uno enmarca está asomado en cambio, cualquier estado  acabó en. Las label entonces mantienen el resumen del
-corrido aquello les escribió. Si ningún corrido nunca procesó un marco, el vacío uno está asomado. La fila de un corrido
-aquello estuvo pasado encima sigue en el queue, así que encuestando él por su propio id respuestas tan antes.
+La ejecución que se muestra es la más reciente, con una excepción: cuando esa ejecución tuvo éxito
+sin procesar ningún fotograma, porque no quedaba nada por etiquetar, se muestra en su lugar la
+ejecución más reciente que sí procesó al menos un fotograma, sin importar en qué estado terminó.
+Así las etiquetas conservan el resumen de la ejecución que las escribió. Si ninguna ejecución
+procesó nunca un fotograma, se muestra la vacía. La fila de una ejecución que se pasó por alto
+sigue en la cola, así que consultarla por su propio ID responde como antes.
 
-Anulando una carrera. Un pre-carrera de marcaje es el  operación de modelo con algo para anular,
-y cada superficie logra el mismo queue fila. `JobService.cancel_pre_label(job_id)` Encuentra cada
-vivo `annotation.pre_label` fila del trabajo y llama el queue  `request_cancel` en cada: el REST anula
-la fila directamente con `POST /background-jobs/{pre_label_run.job_id}/cancel`, el CLI con
-`visionset job cancel-pre-label JOB`, MCP con `cancel_pre_label`. Cada cual logra un corrido cualquier superficie
-empezó, si el expedidor lo alegó o un terminal o un agente está corriéndolo inline. Lo que sigue
- es el de fondo-trabajo máquina estatal, no un nuevo un:
+**Cancelar una ejecución.** Una ejecución de preetiquetado es la única operación de modelo con algo
+que cancelar, y todas las interfaces llegan a la misma fila de la cola.
+`JobService.cancel_pre_label(job_id)` encuentra cada fila `annotation.pre_label` viva de la tarea y
+llama a `request_cancel` de la cola sobre cada una: REST cancela la fila directamente con
+`POST /background-jobs/{pre_label_run.job_id}/cancel`, la CLI con
+`visionset job cancel-pre-label JOB`, MCP con `cancel_pre_label`. Cada una alcanza una ejecución
+iniciada por cualquier interfaz, tanto si la reclamó el despachador como si una terminal o un
+agente la están ejecutando en línea. Lo que sigue es la máquina de estados de las tareas en segundo
+plano, no una nueva:
 
-| La carrera está | Anulando él |
+| La ejecución está | Al cancelarla |
 | --- | --- |
-| `queued` | lo resuelve `cancelled` inmediatamente; ninguna ventaja está tocada |
-| `running` | conjuntos `cancel_requested`; las parones de carrera en una frontera de ventaja y resuelve `cancelled`. La bandera está leída como máximo dos veces un segundo, así que un modelo rápido puede introducir unos cuantos más marcos primero, y un corridos ya en su última ventaja resuelve `succeeded` |
-| resuelto, o  hay ninguno | cambia nada y contesta el trabajo como  es; un trabajo desconocido es `JOB_NOT_FOUND` |
+| `queued` | la deja `cancelled` de inmediato; no se toca ningún activo |
+| `running` | activa `cancel_requested`; la ejecución se detiene en un límite entre activos y queda `cancelled`. La marca se lee como máximo dos veces por segundo, así que un modelo rápido puede ingresar unos fotogramas más antes, y una ejecución que ya está en su último activo queda `succeeded` |
+| terminada, o no hay ninguna | no cambia nada y responde la tarea tal como está; una tarea desconocida es `JOB_NOT_FOUND` |
 
-Un anuló corrido nunca deja un marco parcial. Las label de cada ventaja y su movimiento a `pre_labeled`
-cometer en una transacción, así que el marco en tierras de vuelo o los corros atrás enteros. Los marcos introdujeron
-más tempranos mantener su `pre_labeled` label, y nada una persona juzgó está tocado. Anulando
-deshace nada: saca o corregir aquellos etiqueta tan habituales, o corridos otra vez a resume. Un inline la carrera
-también para cuándo su visita propia anula: un MCP el cliente que anula el `pre_label_*` petición, el cual
-también empieza no trabajo más lejano de un lote o proyectar corrido. Ctrl-C en la terminal interrumpe la
-orden en cambio: el marco en corros de vuelo atrás y la fila resuelve `failed`. Dos otras
-operaciones toman la respuesta de un modelo y tener nada para anular. Una propuesta
-(`POST .../proposals`, `inference propose`, `propose_annotations`) escribe nada. Una aceptación
-(`.../proposals/accept`, `inference accept`, `accept_proposals`) es una transacción que totalidad
-de tierras o en absoluto.
+Una ejecución cancelada nunca deja un fotograma a medias. Las etiquetas de cada activo y su paso a
+`pre_labeled` se confirman en una sola transacción, así que el fotograma en curso queda escrito o
+se revierte por completo. Los fotogramas ingresados antes conservan sus etiquetas `pre_labeled`, y
+no se toca nada que una persona haya juzgado. Cancelar no deshace nada: elimina o corrige esas
+etiquetas como de costumbre, o vuelve a ejecutar para reanudar. Una ejecución en línea también se
+detiene cuando quien la llamó cancela: un cliente MCP que cancela la solicitud `pre_label_*`, y
+entonces tampoco se inicia ninguna otra tarea de una ejecución por lote o proyecto. En cambio, Ctrl-C en
+la terminal interrumpe el comando: el fotograma en curso se revierte y la fila queda `failed`. Otras
+dos operaciones toman la respuesta de un modelo y no tienen nada que cancelar. Una propuesta
+(`POST .../proposals`, `inference propose`, `propose_annotations`) no escribe nada. Una aceptación
+(`.../proposals/accept`, `inference accept`, `accept_proposals`) es una sola transacción que se
+aplica completa o no se aplica.
 
-Más allá un trabajo, el trabajo es todavía la unidad. `POST /batches/{id}/pre-label` Seguidores un lanzadores fuera
-sobre los trabajos del lote que es todavía abierto, y `POST /projects/{id}/batches/pre-label` seguidores fuera
-sobre los lotes del proyecto que es `in_annotation` - cada uno de ellos, o exactamente el
-`batch_ids`  nombra - y dentro cada cual sobre los trabajos abiertos de aquel lote. Ambos queue, o unir, por trabajo
-el mismo `annotation.pre_label` fila `POST /jobs/{job_id}/pre-label` queues, y ambas respuesta
-`PreLabelFanOutOut`: un elemento por trabajo abierto, nombrando `batch_id`, `batch_name`, `annotation_job_id`,
-el queue fila bajo `job`, y `joined` donde una carrera era ya en vuelo para aquel trabajo. Un
-trabajo acabado está pasado encima, así que un lote cuyo cada trabajo es completo contribuye ningún elemento. Cada fila
-está encuestada, anulado y recordado por trabajo, y `JobOut.pre_label_run` lo lee después
-exactamente como si aquel trabajo había sido lanzado sólo. no hay ningún lote-nivel o proyecto-total de nivel,
-porque tampoco es uno corrido. Una lancha de lote está rechazada en el lote (409 `BATCH_NOT_IN_ANNOTATION`
-para uno aquello no es abrir); la lancha de proyecto está rechazada totalidad , arriba frente, y ninguna negativa crea
-una fila: un lote nombrado fuera del proyecto (404), un lote nombrado que no es abrir o un proyecto sin
- lote abierto (409 `BATCH_NOT_IN_ANNOTATION`; un vacío `batch_ids` nombra nada y está rechazado
-la misma manera), o cualquier lote seleccionado cuyo alfiler no aguanta ninguna clase una forma los productos de modelo pueden ser
-escritos como (409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`, nombrando el lote, así que  puede quedar fuera por
-nombre). Ventajas que sienta en ningún lote no es logrado: las label de un modelo están escritas a través de un trabajo
-abierto, así que la respuesta allí es para cortar un lote primero. `visionset batch pre-label` Y `visionset
-project pre-label`, y el MCP herramientas *`pre_label_batch` y *`pre_label_project`, corridos la misma
-selección inline, un trabajo después de que otro.
+**Más allá de una tarea, la tarea sigue siendo la unidad.** `POST /batches/{id}/pre-label` reparte
+un lanzamiento entre las tareas del lote que siguen abiertas, y
+`POST /projects/{id}/batches/pre-label` lo reparte entre los lotes del proyecto que están
+`in_annotation` (todos, o exactamente los `batch_ids` que nombre) y, dentro de cada uno, entre las
+tareas abiertas de ese lote. Por cada tarea, ambos encolan la misma fila `annotation.pre_label`
+que encola `POST /jobs/{job_id}/pre-label`, o se unen a ella, y ambos responden `PreLabelFanOutOut`: un elemento por
+tarea abierta, con `batch_id`, `batch_name`, `annotation_job_id`, la fila de la cola en `job`, y
+`joined` cuando ya había una ejecución en curso para esa tarea. Una tarea terminada se pasa por
+alto, así que un lote con todas sus tareas completas no aporta ningún elemento. Cada fila se
+consulta, cancela y recuerda por tarea, y `JobOut.pre_label_run` la lee después exactamente como si
+esa tarea se hubiera lanzado sola. No hay un total por lote ni por proyecto, porque ninguno es una
+sola ejecución. Un lanzamiento por lote se rechaza sobre el lote (409 `BATCH_NOT_IN_ANNOTATION`
+para uno que no está abierto); el lanzamiento por proyecto se rechaza entero, de entrada, y ningún
+rechazo crea una fila: un lote nombrado que está fuera del proyecto (404), un lote nombrado que no
+está abierto o un proyecto sin ningún lote abierto (409 `BATCH_NOT_IN_ANNOTATION`; un `batch_ids`
+vacío no nombra nada y se rechaza igual), o cualquier lote seleccionado cuya versión fijada no
+tenga ninguna clase en la que se pueda escribir una forma que el modelo produce (409
+`SCHEMA_HAS_NO_DETECTABLE_CLASS`, nombrando el lote, para que se pueda excluir por nombre). Los
+activos que no están en ningún lote no se alcanzan: las etiquetas de un modelo se escriben a través
+de una tarea abierta, así que en ese caso la respuesta es crear un lote primero.
+`visionset batch pre-label` y `visionset project pre-label`, y las herramientas MCP
+`pre_label_batch` y `pre_label_project`, ejecutan la misma
+selección en línea, una tarea tras otra.
 
-### Escogiendo la tarea y la clase puntual
+### Elegir la tarea y el tipo de prompt
 
-Un modelo puede contestar más de uno cuestiona. Una carrera, su plan y una propuesta toman un opcional
-`task` - un de las tareas las ofertas de modelo, como `detect`, `segment` o `classify` - y un
-opcionales `prompt` nombrando cómo el schema está pedido: `text_detect` envía los nombres de clase como palabras,
-`class_list` les nombra de lista de clase cerrada propia del modelo, y `unprompted` pide nada,
-para un modelo que respuestas sobre la imagen entera. Omitido, una carrera pide exactamente como siempre tiene. El
-plan informa qué estuvo escogido como `prompt` y `tasks`, y `class_geometries` listas cada clase
-pedida con las formas  será escrito en; la carrera utiliza que plan mismo. Una tarea o apuntar el
-modelo no ofrece está rechazado - `UNSUPPORTED_TASK`, `UNSUPPORTED_PROMPT` - antes de que un modelo está
-cargado, y nada es queued. Un `class_list` modelo cuyas clases propias emparejan ninguno del schema es
-está rechazado más tarde, con `UNSUPPORTED_PROMPT` en la primera imagen de la carrera una vez el modelo ha cargado:
-la carrera falla y escribe nada. `point_suggest` No puede ser pedido sobre un schema;  contesta un clic
-a la vez.
+Un modelo puede responder más de una pregunta. Una ejecución, su plan y una propuesta aceptan una
+`task` opcional (una de las tareas que ofrece el modelo, como `detect`, `segment` o `classify`) y
+un `prompt` opcional que indica cómo se pide el esquema: `text_detect` envía los nombres de clase
+como palabras, `class_list` los nombra a partir de la lista cerrada de clases del propio modelo, y
+`unprompted` no pide nada, para un modelo que responde sobre la imagen completa. Si se omiten, una
+ejecución pide exactamente como siempre. El plan reporta lo elegido como `prompt` y `tasks`, y
+`class_geometries` lista cada clase pedida con las formas en las que se escribirá; la ejecución usa
+ese mismo plan. Una tarea o un prompt que el modelo no ofrece se rechaza (`UNSUPPORTED_TASK`,
+`UNSUPPORTED_PROMPT`) antes de cargar un modelo, y no se encola nada. Un modelo `class_list` cuyas
+clases propias no coinciden con ninguna de las del esquema se rechaza más tarde, con
+`UNSUPPORTED_PROMPT` en la primera imagen de la ejecución una vez cargado el modelo: la ejecución
+falla y no escribe nada. `point_suggest` no se puede pedir sobre un esquema; responde un clic a la
+vez.
 
-Una carrera o una propuesta que sólo clasifica también toma `label_policy`: `multi_label`, el default,
-escribe cada clase cuyos marcadores de etiqueta al menos el piso; `single_label` escribe como máximo una etiqueta por
-imagen, la clase quepuntúasuperior. `single_label` Para un corrido que también encuentra las regiones está rechazada con
-`UNSUPPORTED_TASK` antes de un modelo está cargado. Cuándo `minimum_confidence` queda fuera, un corrido que
-sólo clasifica aplica `0.001` más que `0.35`: un cero-marcador de etiqueta disparada es una imagen cruda -semejanza
-de texto, no una probabilidad, y las respuestas derechas sientan lejos bajo el piso de un detector (ve
-[inferencia.md](inference.md#what-a-connection-can-be-asked-for)). La fila de carrera graba el piso
-aplicó. Un modelo que regresos más de la póliza o el piso deja está aguantado a ambos.
+Una ejecución o una propuesta que solo clasifica también acepta `label_policy`: `multi_label`, el
+valor predeterminado, escribe cada clase cuya etiqueta de imagen puntúa al menos el umbral;
+`single_label` escribe como máximo una etiqueta de imagen por imagen, la clase con la puntuación
+más alta. `single_label` en una ejecución que además encuentra regiones se rechaza con
+`UNSUPPORTED_TASK` antes de cargar un modelo. Cuando se omite `minimum_confidence`, una ejecución
+que solo clasifica aplica `0.001` en lugar de `0.35`: la puntuación de una etiqueta zero-shot es
+una similitud cruda entre imagen y texto, no una probabilidad, y las respuestas correctas quedan
+muy por debajo del umbral de un detector (consulta
+[inference.md](inference.md#what-a-connection-can-be-asked-for)). La fila de la ejecución registra
+el umbral aplicado. Un modelo que devuelve más de lo que permiten la política o el umbral queda
+sujeto a ambos.
 
-### Pisos de confianza por clase
+### Umbrales de confianza por clase
 
-Un piso es un corte  en un marcador de modelo y nada más. El marcador es uncalibrated: no es una
-probabilidad, ninguna calibración es disponible, y un piso de 0.6 no significa "60% derecho probable". Un
-piso nunca acepta cualquier cosa tampoco: cualquier cosa aclara  está escrito `pre_labeled` y esperas para una
-persona, como cada pre-etiqueta hace.
+Un umbral es un corte sobre una puntuación del modelo y nada más. La puntuación no está calibrada:
+no es una probabilidad, no hay calibración disponible, y un umbral de 0.6 no significa "60% de
+probabilidad de estar bien". Un umbral tampoco acepta nada nunca: todo lo que lo supera se escribe
+como `pre_labeled` y espera a una persona, como toda preetiqueta.
 
-Una carrera toma un piso para cada clase (`minimum_confidence`) y puede dar nombró clases un piso
-de su propio (`class_minimum_confidence`: nombre de clase a un número en [0, 1]), el cual reemplaza la
-carrera-ancho uno para aquella clase sólo. Una clase el mapa omite mantiene la carrera-piso ancho, así que una petición
-sin el mapa behaves exactamente como  hizo. Un marcador igual a su piso está mantenido, para el por-piso
-de clase en cuanto a la carrera-ancho un. Los nombres son schema nombres de clase, emparejó exactamente, cualquier cosa el
-modelo les llama: los mapas de carrera la respuesta del modelo a una clase primero y cortes él por el piso de
-aquella clase. Un piso nunca logra una clase la carrera no escribiría: un nombre el clavado schema la versión no
-declara está rechazado `LABEL_CLASS_NOT_IN_SCHEMA`, y una clase declarada las hojas de plan fuera
-(ve el plan es excluyó clases) o un valor que no es un número finito en [0, 1] está rechazado
-`INVALID_CONFIDENCE_FLOOR`, ambos antes de cualesquier cargas de modelo. Una lancha sobre varios lotes comprueba cada
-lote está clavado schema, así que un lote que carece de una clase nombrada rechaza la lancha entera. Bajando una
-clase bajo la carrera-obras de piso ancho porque el modelo está pedido en el piso más bajo en juego; los
-cortes encima  está hecho después.
+Una ejecución toma un umbral para todas las clases (`minimum_confidence`) y puede dar a clases
+nombradas un umbral propio (`class_minimum_confidence`: nombre de clase a un número en [0, 1]), que
+reemplaza al global solo para esa clase. Una clase que el mapa omite conserva el umbral global, así
+que una solicitud sin el mapa se comporta exactamente como antes. Una puntuación igual a su umbral
+se conserva, tanto con el umbral por clase como con el global. Los nombres son nombres de clase del
+esquema, comparados exactamente, sin importar cómo las llame el modelo: la ejecución primero asigna
+la respuesta del modelo a una clase y la corta por el umbral de esa clase. Un umbral nunca alcanza
+a una clase que la ejecución no escribiría: un nombre que la versión fijada del esquema no declara
+se rechaza con `LABEL_CLASS_NOT_IN_SCHEMA`, y una clase declarada que el plan deja fuera (consulta
+las clases excluidas del plan) o un valor que no es un número finito en [0, 1] se rechaza con
+`INVALID_CONFIDENCE_FLOOR`, ambos antes de cargar cualquier modelo. Un lanzamiento sobre varios
+lotes comprueba el esquema fijado de cada lote, así que un solo lote sin una clase nombrada rechaza
+todo el lanzamiento. Bajar una clase por debajo del umbral global funciona porque al modelo se le
+pide con el umbral más bajo en juego; los cortes por encima de él se hacen después.
 
-Un pre-labeled la anotación graba el piso  aclaró en `inference.minimum_confidence`: el piso de su
-clase si uno estuvo puesto, la carrera-piso ancho otherwise. `null` Significa no grabado: una label
-escrita antes del campo existió, o por algo otro que un pre-etiquetar corrido o una propuesta
-aceptada. Sin un mapa una carrera
-escribe las mismas label tan antes; su provenance ahora también graba la carrera-piso ancho. Dos carreras que difieren
-sólo en por-pisos de clase son peticiones diferentes : uno es rechazó `PRE_LABEL_RUN_CONFLICT` mientras
-el otro es vivo, y dos idéntico unos unen. La fila de carrera  payload lleva el mapa.
+Una anotación preetiquetada registra el umbral que superó en `inference.minimum_confidence`: el de
+su clase si se definió uno, y si no, el global. `null` significa no registrado: una etiqueta escrita
+antes de que existiera el campo, o por algo distinto de una ejecución de preetiquetado o una
+propuesta aceptada. Sin un mapa, una ejecución escribe las mismas etiquetas que antes; ahora su
+procedencia también registra el umbral global. Dos ejecuciones que solo difieren en los umbrales
+por clase son solicitudes distintas: una se rechaza con `PRE_LABEL_RUN_CONFLICT` mientras la otra
+está viva, y dos idénticas se unen. El payload de la fila de la ejecución lleva el mapa.
 
-`visionset batch pre-label`, `project pre-label` y `job pre-label` tomar
-`--class-minimum-confidence CLASS=FLOOR`, repitió; `pre_label_batch`, `pre_label_project` y
-`pre_label_job` tomar `class_minimum_confidence` como un objeto. Los ente de REST de `POST /batches/{id}/pre-label`,
-`POST /jobs/{id}/pre-label` y `POST /projects/{id}/batches/pre-label` tomar el mismo objeto, comprobado y
-rechazado tan encima y unido o rechazó `PRE_LABEL_RUN_CONFLICT` (409) como cualquier otro campo.
+`visionset batch pre-label`, `project pre-label` y `job pre-label` aceptan
+`--class-minimum-confidence CLASS=FLOOR`, repetido; `pre_label_batch`, `pre_label_project` y
+`pre_label_job` aceptan `class_minimum_confidence` como un objeto. Los cuerpos REST de
+`POST /batches/{id}/pre-label`, `POST /jobs/{id}/pre-label` y
+`POST /projects/{id}/batches/pre-label` aceptan el mismo objeto, comprobado y rechazado como arriba,
+y unido o rechazado con `PRE_LABEL_RUN_CONFLICT` (409) como cualquier otro campo.
 
-Cómo un fuera-de-valor de gama está rechazado depende en la puerta. Encima DESCANSAR un por-piso de clase exterior
-[0, 1] es 422 `INVALID_CONFIDENCE_FLOOR` del corrido él, mientras que un fuera-de-variar corrido-ancho
-`minimum_confidence` es 422 `VALIDATION_ERROR` de validación de petición. Los CLI residuos un por-piso de clase exterior [0, 1] como
-`INVALID_CONFIDENCE_FLOOR`. MCP Rehusa un por-piso de clase exterior [0, 1]
-en su riña schema, antes de la llamada, así que ningún `INVALID_CONFIDENCE_FLOOR` envelope está regresado.
-Una clase declarada la carrera no escribe es `INVALID_CONFIDENCE_FLOOR` en cada puerta.
+La forma de rechazar un valor fuera de rango depende de la puerta de entrada. Por REST, un umbral
+por clase fuera de [0, 1] es 422 `INVALID_CONFIDENCE_FLOOR` de la propia ejecución, mientras que un
+`minimum_confidence` global fuera de rango es 422 `VALIDATION_ERROR` de la validación de la
+solicitud. La CLI rechaza un umbral por clase fuera de [0, 1] como `INVALID_CONFIDENCE_FLOOR`. MCP
+rechaza un umbral por clase fuera de [0, 1] en el esquema de sus argumentos, antes de la llamada,
+así que no se devuelve ningún sobre de error `INVALID_CONFIDENCE_FLOOR`. Una clase declarada que la
+ejecución no escribe es `INVALID_CONFIDENCE_FLOOR` en todas las puertas.
 
-Las propuestas toman los mismos pisos. Un [proposal](#proposing-before-writing) petición (`POST
-/jobs/{job_id}/assets/{asset_id}/proposals`, *`inference propose --class-minimum-confidence
-CLASS=FLOOR`, *`propose_annotations`) toma *`class_minimum_confidence` con el mismo significado,
-frontera, controles y negativas, para un modelo y para una tubería. En una tubería los pisos cortados las cajas del
-detector, reemplazando el piso del detector wherever lo estuvo puesto (la petición
-`minimum_confidence` o el parámetro de la fase de detector); un segmenter  el piso nunca es por clase.
-La propuesta  `origin` graba qué  estuvo cortado en: `class_minimum_confidence`, y
-`minimum_confidence` para un modelo (`null` para una tubería, cuyos récords de fase del detector él). Ambos
-son parte  de cada propuesta  id, así que un origen envió atrás con otro piso es
-`PROPOSAL_MISMATCH`; un origen hecho antes de los pisos estuvieron grabados lleva tampoco y es todavía
-aceptado, sus label que graban ningún piso. Aclarando un piso acepta nada: una propuesta está almacenada
-sólo por una aceptación explícita, y la label entonces graba el piso de su clase, más la carrera-ancho
-un, en `inference.minimum_confidence`. Una petición sin los pisos todavía pide y mantiene qué él
-, pero el origen de un modelo solo ahora lleva su carrera-piso ancho, así que su propuesta ids diferir de
-aquella una versión más temprana derivó; una tubería es es sin cambios.
+**Las propuestas aceptan los mismos umbrales.** Una solicitud de
+[propuesta](#proposing-before-writing) (`POST /jobs/{job_id}/assets/{asset_id}/proposals`,
+`inference propose --class-minimum-confidence CLASS=FLOOR`, `propose_annotations`) acepta
+`class_minimum_confidence` con el mismo significado, límites, comprobaciones y rechazos, para un
+modelo y para una cadena de modelos. En una cadena, los umbrales cortan las cajas del detector y
+reemplazan el umbral del detector dondequiera que se haya definido (el `minimum_confidence` de la
+solicitud o el parámetro de la etapa del detector); el umbral de un segmentador nunca es por clase.
+El `origin` de la propuesta registra con qué se cortó: `class_minimum_confidence`, y
+`minimum_confidence` para un modelo (`null` para una cadena, cuya etapa de detector lo registra).
+Ambos forman parte del ID de cada propuesta, así que un origin reenviado con otro umbral es
+`PROPOSAL_MISMATCH`; un origin creado antes de que se registraran los umbrales no lleva ninguno de
+los dos y se sigue aceptando, y sus etiquetas no registran umbral. Superar un umbral no acepta
+nada: una propuesta se guarda solo mediante una aceptación explícita, y la etiqueta registra
+entonces el umbral de su clase, o si no el global, en `inference.minimum_confidence`. Una solicitud
+sin umbrales sigue pidiendo y conservando lo mismo que antes, pero el origin de un solo modelo ahora
+lleva su umbral global, así que los ID de sus propuestas difieren de los que derivaba una versión
+anterior; los de una cadena no cambian.
 
-### Proponiendo antes de escribir
+### Proponer antes de escribir
 
-Una carrera escribe lo que el modelo encuentra. Una propuesta  no: `POST
-/jobs/{job_id}/assets/{asset_id}/proposals` (*`inference propose`, *`propose_annotations`) pide el
-modelo aproximadamente una ventaja de un trabajo bajo el mismo plan y regresa qué  escribiría - la clase,
-la label propia del modelo, la confianza y la geometría en los píxeles nativos de la ventaja - almacenando
-nada y moviendo ningún progreso. Una etiquetadeimagen entera la ventaja ya lleva, quienquiera lo escribió, no
-es propuesto otra vez, porque aceptándolo sería `DUPLICATE_CLASSIFICATION_TAG`; debajo
-`single_label` una ventaja ya llevando cualquier etiqueta coge ninguna propuesta , así que la etiqueta de una persona nunca es
-cumplido por un compitiendo un. Ambos están contados en `regions_already_tagged`. Una carrera aplica la misma
-regla a un marco tagged desde entonces  empezó, y a una segunda etiqueta de una clase en una contesta;  cuenta
-qué  cae en `regions_discarded`. Un marco una carrera de reemplazar encuentra tagged desde entonces  empezó es
-skipped, manteniendo las label del modelo  habría reemplazado.
+Una ejecución escribe lo que encuentra el modelo. Una propuesta no:
+`POST /jobs/{job_id}/assets/{asset_id}/proposals` (`inference propose`, `propose_annotations`) le
+pregunta al modelo sobre un activo de una tarea bajo el mismo plan y devuelve lo que escribiría (la
+clase, la etiqueta propia del modelo, la confianza y la geometría en los píxeles nativos del
+activo), sin almacenar nada ni mover ningún progreso. Una etiqueta de imagen completa que el activo
+ya tiene, la haya escrito quien la haya escrito, no se vuelve a proponer, porque aceptarla sería
+`DUPLICATE_CLASSIFICATION_TAG`; con `single_label`, un activo que ya tiene cualquier etiqueta de
+imagen no recibe propuesta, así que la etiqueta de una persona nunca se enfrenta con una rival.
+Ambos casos se cuentan en `regions_already_tagged`. Una ejecución aplica la misma regla a un
+fotograma etiquetado desde que empezó, y a una segunda etiqueta de la misma clase en una sola
+respuesta; cuenta lo que descarta en `regions_discarded`. Un fotograma que una ejecución que
+reemplaza encuentra etiquetado desde que empezó se omite, y conserva las etiquetas del modelo que
+habría reemplazado.
 
-Una propuesta que reafirma una label almacenada, como cuando el mismo modelo está pedido otra vez, es todavía regresado
-y su id está listado en el conjunto  `already_labeled`.  Reafirma un cuándo la clase y el tipo
-de forma son igual y el dos overlap por al menos 0.95 (IoU: de cajas, o de los píxeles dos
-polígonos o enmascara ligero); un rotated caja, polyline, pose u otra forma sin tal medida tiene que
-ser igual. La barra es alto de modo que los objetos distintos llenaron juntos es todavía ofrecido como nuevo.
-Nada está rechazado: la aceptación almacena qué  está enviado. Qué hojas el listados unos fuera es el
-default en cada superficie: el navegador es Aceptar todo asomado y `inference accept` sin `--only`
-skip les y decir cuántos, Detecta e inicios de esbozo con ellos dejaron fuera, y un agente está dicho a. Seleccionando un a mano, o nombrando él con
-`--only`, lo almacena.
+Una propuesta que repite una etiqueta almacenada, como cuando se vuelve a preguntar al mismo
+modelo, igualmente se devuelve y su ID aparece en `already_labeled` del conjunto. Repite una cuando
+la clase y el tipo de forma son iguales y ambas se superponen al menos en 0.95 (IoU: de las cajas,
+o de los píxeles que encienden dos polígonos o máscaras); una caja rotada, una polilínea, una pose
+u otra forma sin esa medida debe ser idéntica. El listón es alto para que objetos distintos muy
+juntos se sigan ofreciendo como nuevos. No se rechaza nada: la aceptación guarda lo que se le
+envía. Lo que deja fuera las listadas es el valor predeterminado de cada interfaz:
+*Accept all shown* en el navegador e `inference accept` sin `--only` las omiten e indican cuántas,
+*Detect and outline* empieza con ellas excluidas, y a un agente se le indica que lo haga.
+Seleccionar una a mano, o nombrarla con `--only`, la guarda.
 
-Un `text_detect` la propuesta puede pedir una clase bajo palabras de vuestro propios: `phrases` (`--phrase
-PHRASE=CLASS`) mapas cada frase a una clase del clavado schema, una clase con ninguna está pedida
-bajo su nombre propio, y cada propuesta  `label` es la frase  estuvo encontrado debajo. Ve
-[phrases](visual-prompts.md#phrases-mapped-onto-classes).
+Una propuesta `text_detect` puede pedir una clase con tus propias palabras: `phrases` (`--phrase
+PHRASE=CLASS`) asigna cada frase a una clase del esquema fijado, una clase sin frase se pide con su
+propio nombre, y la `label` de cada propuesta es la frase con la que se encontró. Consulta
+[frases](visual-prompts.md#phrases-mapped-onto-classes).
 
-Una propuesta también puede pedir dos modelos en turno: las cajas de un detector perfilaron por un segmenter, un polígono
-por detección, con ambas fases grabaron. Ve
-[perfilando lo que un detector finds](inference.md#outlining-what-a-detector-finds).
+Una propuesta también puede preguntar a dos modelos, uno tras otro: las cajas de un detector
+delineadas por un segmentador, un polígono por detección, con ambas etapas registradas. Consulta
+[delinear lo que encuentra un detector](inference.md#outlining-what-a-detector-finds).
 
-Aceptando tiendas una selección en una escribe, o ninguno de él: `.../proposals/accept` (`inference
-accept`, *`accept_proposals`) toma el conjunto de propuesta  *`origin` y las propuestas escogidas atrás
-sin cambios. Con `intent: unreviewed`, el default,  introducen un untouched ventaja en
-`pre_labeled`, exactamente como corrido ; `reviewed` dice una persona mirada y les acepta, y la
-ventaja aterriza `annotated`. Cualquier manera  llevan `provenance: model`, el modelo  `model_ref` y
-su `confidence`, y una label almacenada nunca es reemplazó. Cada cual también graba cómo  estuvo hecho, como
-`inference`: el modelo de la conexión y revisión exacta, la tarea cuya oferta produjo su forma,
-la clase puntual y la motor - ver [annotations](annotations.md#provenance-is-the-models-own-rule-not-the-services).
-Un pre-etiquetar corrido escribe el mismo récord. El puntual  los contenidos no son almacenados.
+Aceptar guarda una selección en una sola escritura, o nada de ella: `.../proposals/accept`
+(`inference accept`, `accept_proposals`) recibe de vuelta, sin cambios, el `origin` del conjunto de
+propuestas y las propuestas elegidas. Con `intent: unreviewed`, el valor predeterminado, ingresan a
+un activo intacto como `pre_labeled`, exactamente como lo haría una ejecución; `reviewed` indica
+que una persona las miró y las acepta, y el activo queda `annotated`. De cualquier modo llevan
+`provenance: model`, el `model_ref` del modelo y su `confidence`, y nunca se reemplaza una etiqueta
+almacenada. Cada una también registra cómo se hizo, como `inference`: el modelo de la conexión y su
+revisión exacta, la tarea cuya oferta produjo su forma, el tipo de prompt y el driver
+(consulta [anotaciones](annotations.md#provenance-is-the-models-own-rule-not-the-services)). Una
+ejecución de preetiquetado escribe el mismo registro. El contenido del prompt no se almacena.
 
-Una propuesta no es mantuvo anywhere entre las dos llamadas, así que la aceptación lo comprueba en cambio. Su id está
-derivado de qué  estuvo hecho en contra y qué  dice, y acaece la anotación  id: una
-propuesta editada está rechazada con `PROPOSAL_MISMATCH`, uno hecho contra píxeles, un schema alfiler, una
-revisión de modelo o una motor aquello desde entonces ha cambiado con `PROPOSAL_STALE`, y aceptando la misma propuesta
-dos veces lo almacena una vez y cuentas él en `already_accepted`. Para mantener una versión cambiada, escribirlo como
-una anotación normal. Dos regiones idénticas comparten un id y está propuesto una vez.
+Una propuesta no se conserva en ningún lado entre las dos llamadas, así que la aceptación la
+comprueba. Su ID se deriva de aquello contra lo que se hizo y de lo que dice, y pasa a ser el ID de
+la anotación: una propuesta editada se rechaza con `PROPOSAL_MISMATCH`, una hecha contra píxeles,
+una versión fijada del esquema, una revisión de modelo o un driver que desde entonces cambiaron
+con `PROPOSAL_STALE`, y aceptar la misma propuesta dos veces la guarda una sola vez y la cuenta en
+`already_accepted`. Para conservar una versión modificada, escríbela como una anotación común. Dos
+regiones idénticas comparten un ID y se proponen una sola vez.
 
-Tres bordes siguen de aquellas reglas:
+De esas reglas se desprenden tres casos límite:
 
-- Idempotency Controles sólo mientras la label está almacenada. Aceptando otra vez después de una persona eliminó la
-  label lo escribe atrás.
-- `unreviewed` Necesidades un untouched ventaja que [ningún otro lote protects](#pre-labeling). Después de que propuesta Un estuvo aceptado, aceptando `[A, B]` como
-  `unreviewed` es `ASSET_NOT_WRITABLE` - la ventaja es ya `pre_labeled` - y nada está
-  escrito; acepta B como `reviewed`, o escribirlo como una anotación.
-- Aceptando Un tan `reviewed` después de que  estuvo aceptado como `unreviewed` escribe nada
-  (`already_accepted: 1`) y la ventaja se queda `pre_labeled`. Confirmando el marco es lo que  movimientos
-  él.
+- La idempotencia se mantiene solo mientras la etiqueta está almacenada. Volver a aceptar después
+  de que una persona borró la etiqueta la escribe otra vez.
+- `unreviewed` necesita un activo intacto que [ningún otro lote proteja](#pre-labeling). Después de
+  aceptar la propuesta A, aceptar `[A, B]` como `unreviewed` es `ASSET_NOT_WRITABLE` (el activo ya
+  está `pre_labeled`) y no se escribe nada; acepta B como `reviewed`, o escríbela como anotación.
+- Aceptar A como `reviewed` después de haberla aceptado como `unreviewed` no escribe nada
+  (`already_accepted: 1`) y el activo sigue `pre_labeled`. Confirmar el fotograma es lo que lo
+  mueve.
 
-`reviewed` Es la decisión de una persona. Un guión o un agente lo pasa sólo cuándo aquella persona
-explícitamente aceptó estas propuestas;  escribe nada una anotación normal escribe podría no.
+`reviewed` es la decisión de una persona. Un script o un agente lo pasa solo cuando esa persona
+aceptó explícitamente estas propuestas; no escribe nada que no pudiera escribir una escritura de
+anotación común.
 
-## Qué aprobación y la conclusión anuncian
+## Qué anuncian la aprobación y la finalización
 
-`approve` Y `complete` cada cual publica un [ámbito event](events.md) - `BatchApproved`, llevando
-el alfiler y el trabajo ids, y `BatchCompleted`, el cual es el anuncio  que este lote es ahora
-promotable. `finish` Publica el mismo `BatchCompleted`. Ambos fuego después de la transacción comete, así que un suscriptor nunca ve una partición
-que estuvo rodado atrás y un suscriptor que cria no puede rodar uno atrás. `start` Anuncia
-nada: ninguna obra está congelada o acabado por él.
+`approve` y `complete` publican cada uno un [evento de dominio](events.md): `BatchApproved`, que
+lleva la versión fijada y los ID de las tareas, y `BatchCompleted`, que es el anuncio de que este
+lote ya se puede promover. `finish` publica el mismo `BatchCompleted`. Ambos se disparan *después*
+de que la transacción se confirma, así que un suscriptor nunca ve una partición que se revirtió y
+un suscriptor que lanza una excepción no puede revertirla. `start` no anuncia nada: no congela ni
+termina ningún trabajo.
 
-## Eliminando un lote
+## Eliminar un lote
 
-Guarded Por un parámetro, como cada operación destructiva en el kernel:
+Protegido por un parámetro, como toda operación destructiva del kernel:
 
 ```python
 batches.delete(batch_id)  # ConfirmationRequired
 batches.delete(batch_id, confirm=True)  # gone
 ```
 
-El cascade es la base de datos es: cada tono extranjero al lote subtree es
-`ON DELETE CASCADE`, así que una declaración toma los grupos de tarea, los trabajos, su por-progreso
-de ventaja y las filas de afiliación.
+La cascada es la de la base de datos: toda clave foránea hacia el subárbol del lote es
+`ON DELETE CASCADE`, así que una sola sentencia se lleva los grupos de tareas, las tareas, su
+progreso por activo y las filas de membresía.
 
-Las anotaciones no son tocadas.  Cuelgan de ventajas, no de lotes, así que eliminando la unidad
-de obrar nunca elimina la obra. Tampoco las ventajas ni cualquier blob está tocado tampoco - ver
-[proyectos.md](projects.md) Para por qué blobs nunca es eliminó.
+**Las anotaciones no se tocan.** Dependen de los activos, no de los lotes, así que eliminar la
+unidad de trabajo nunca elimina el trabajo. Tampoco se tocan los activos ni ningún blob; consulta
+[projects.md](projects.md) para saber por qué los blobs nunca se eliminan.
 
-Un `completed` el lote no puede ser eliminado, y ninguno impulsos de bandera él.
+**Un lote `completed` no se puede eliminar, y ninguna opción lo levanta.**
 
 ```python
 batches.delete(finished_batch_id, confirm=True)  # BatchImmutable
 ```
 
-`DELETABLE_STATES` Es todo más. `BATCH_TRANSITIONS` Ya dice un lote completado no tiene ninguna
-salida; un eliminar que emptied uno en todo caso sería una salida a través de la puerta posterior, y  tomaría
-el récord con él - cuál las ventajas eran labeled, contra qué clavados schema versión, y cuál
-era intencionadamente skipped. Ascenso, las releases y cualquier corrección más tardía son todo leído contra
-aquel.
+`DELETABLE_STATES` es todo lo demás. `BATCH_TRANSITIONS` ya declara que un lote completado no tiene
+salida; una eliminación que aun así vaciara uno sería una salida por la puerta trasera, y se
+llevaría consigo el registro: qué activos se etiquetaron, contra qué versión fijada del esquema, y
+cuáles se omitieron deliberadamente. La promoción, las releases y cualquier corrección posterior se
+leen contra eso.
 
-Las carreras de control estatales antes de la confirmación un, así que la negativa nunca nombra `confirm=True`
-como remediar aquello no obraría.
+La comprobación de estado se ejecuta **antes** que la de confirmación, así que el rechazo nunca
+menciona `confirm=True` como un remedio que no funcionaría.
 
-El estado está comprobado otra vez dónde el eliminar está escrito, bajo el escribir cerradura: un lote completado
-después del eliminar leído  cria `BatchImmutable` más que desaparecer, y un `complete` aquello
-encuentra su lote eliminó cria `BatchNotFound` y anuncia nada.
+El estado se comprueba de nuevo donde se escribe la eliminación, bajo el bloqueo de escritura: un
+lote completado después de que la eliminación lo leyó lanza `BatchImmutable` en lugar de
+desaparecer, y un `complete` que encuentra su lote eliminado lanza `BatchNotFound` y no anuncia
+nada.
 
-`ConfirmationRequired` Y `BatchImmutable` es dos errores a propósito, y el segundo no es una
-subclase del primero: una visita que coge " necesitas una bandera" y retrying con la bandera
-otherwise bucle, el cual es la forma  `SchemaChangeWouldOrphan` ya discute para.
+`ConfirmationRequired` y `BatchImmutable` son dos errores a propósito, y el segundo no es una
+subclase del primero: de lo contrario, quien captura "necesitas una opción" y reintenta con la
+opción entraría en un bucle. Es el mismo diseño que ya justifica `SchemaChangeWouldOrphan`.
 
-## En una terminal
+## En la terminal
 
 ```bash
 visionset batch list --project road-signs
@@ -945,42 +1013,43 @@ visionset batch finish "$BATCH" [--promote]
 visionset batch promote "$BATCH"
 ```
 
-Cada cual es una llamada de servicio , y el listado lleva las cuentas de progreso porque el nombre
-y el estado de un lote no dicen si cualquiera ha empezado encima lo. Su mesa asoma `PRE_LABELED` junto a
-`ANNOTATED` y `SETTLED`: un lote un modelo ha labeled lee 0 en ambos de aquellos hasta que alguien
-juzga las label, tan sin él un corrido aquello obró parecido uno aquello  nada. Para mantener las label del
-modelo sin reseña, `visionset job confirm-pre-labeled` resuelve un trabajo  `pre_labeled`
-las ventajas en una llaman (ve
-[trabajos.md](jobs.md#confirming-a-jobs-pre-labeled-frames-in-bulk)). `--start` Y `--promote` es la orden
-próxima hecha en la misma carrera - `approve` entonces `start`, `complete` o `finish` entonces `promote` - y
-`ingest --start` es `approve` (un trabajo) entonces `start` en el lote  llenó. Ninguna transición está
-añadida para ellos: `start` necesidades sólo `approved` y `promote` sólo `completed`, así que la segunda llamada
-es legal siempre que el primer tenido éxito, y cada cual comete en su propio. Un rechazado segundo paso
-deja el estado del primer paso en el sitio y la salida lo nombra. El MCP las herramientas llevan el mismo
-par como `start` y `promote` parámetros, informó atrás tan `started` y `promoted`.
+Cada uno es una llamada al servicio, y el listado incluye los conteos de progreso porque el nombre
+y el estado de un lote no dicen si alguien empezó a trabajarlo. Su tabla muestra `PRE_LABELED`
+junto a `ANNOTATED` y `SETTLED`: un lote que etiquetó un modelo marca 0 en esas dos hasta que
+alguien juzga las etiquetas, así que sin ella una ejecución que funcionó parecería una que no hizo
+nada. Para conservar las etiquetas del modelo sin revisión, `visionset job confirm-pre-labeled`
+resuelve los activos `pre_labeled` de una tarea en una sola llamada (consulta
+[jobs.md](jobs.md#confirming-a-jobs-pre-labeled-frames-in-bulk)). `--start` y `--promote` son el
+siguiente comando hecho en la misma ejecución (`approve` y luego `start`, `complete` o `finish` y
+luego `promote`), e `ingest --start` es `approve` (una tarea) y luego `start` sobre el lote que
+llenó. No se añade ninguna transición para ellos: `start` solo necesita `approved` y `promote` solo
+`completed`, así que la segunda llamada es legal siempre que la primera haya tenido éxito, y cada
+una confirma por su cuenta. Si se rechaza el segundo paso, queda el estado del primero y la salida
+lo nombra. Las herramientas MCP llevan el mismo par como parámetros `start` y `promote`, reportados
+de vuelta como `started` y `promoted`.
 
-`--jobs-of N` Es `BySize`; sin bandera el lote acaece un trabajo . no hay ninguna bandera para
-`BySegments`, y aquello es una decisión  más que una omisión: su contrato propio es que la visita
-ha ya decidió la ruptura, y la visita única que nunca aguanta una partición exacta es un programa  -
-cuál tiene el SDK y el API. Es también el partición que puede ser mal, con cuatro negativas
-distintas, y poniéndolo detrás una concha está citando de tuples de UUIDs es una manera de cumplir todo de ellos.
-Si  es nunca quiso  llega tan `--segments FILE.json`.
+**`--jobs-of N` es `BySize`; sin opción, el lote se convierte en una sola tarea.** No hay ninguna
+opción para `BySegments`, y es una decisión, no una omisión: su propio contrato es que quien llama
+ya decidió la división, y el único cliente que alguna vez tiene una partición exacta es un programa,
+que dispone del SDK y de la API. Además, es la única partición que puede estar *mal*, con cuatro
+rechazos distintos, y ponerla detrás del entrecomillado de tuplas de UUIDs de una shell es una forma
+de toparse con todos. Si alguna vez se necesita, llegará como `--segments FILE.json`.
 
-`--jobs-of` Lleva `min=1` en la capa de Clic, porque `BySize.size` es `gt=0` y un pydantic el error
-no es un `VisionSetError` - lo imprimiría un traceback más que una frase.
+`--jobs-of` lleva `min=1` en la capa de Click, porque `BySize.size` es `gt=0` y un error de pydantic
+no es un `VisionSetError`: imprimiría un traceback en lugar de una frase.
 
-`create`, `add-assets`, `remove-assets`, `repin`, `show` y `delete` es cada cual uno `BatchService`
-llamada, así que un CLI-el usuario único puede reunir, re-alfiler y discard un lote sin un ingest o un
-lote de corrección. `delete` Pide a no ser que `--yes`, y un `completed` el lote está rechazado antes de cualquier
-cuestión está pedida, porque ninguno impulsos de confirmación `BATCH_IMMUTABLE`. Tampoco la afiliación edita elimina
-una ventaja.
+**`create`, `add-assets`, `remove-assets`, `repin`, `show` y `delete` son cada uno una llamada a
+`BatchService`**, así que un usuario que solo usa la CLI puede armar, volver a fijar y descartar un
+lote sin una ingesta ni un lote de corrección. `delete` pregunta salvo que se pase `--yes`, y un
+lote `completed` se rechaza antes de que se haga cualquier pregunta, porque ninguna confirmación
+levanta `BATCH_IMMUTABLE`. Ninguna de las dos ediciones de membresía elimina un activo.
 
-`promote` Es aquí más que bajo un dataset grupo porque `DatasetService.promote` toma un lote
-id y deriva el dataset de él - la misma riña sus marcas de ruta.
+`promote` está aquí y no bajo un grupo de dataset porque `DatasetService.promote` toma un ID de
+*lote* y deriva de él el dataset: el mismo razonamiento que sigue su ruta.
 
-## Encima HTTP
+## Por HTTP
 
-El [API](api.md) es este servicio con el curation la mitad dejó fuera.
+La [API](api.md) es este servicio sin la mitad de curaduría.
 
 ```
 GET  /projects/{id}/batches                          → 200 BatchPage
@@ -1011,76 +1080,82 @@ DELETE /batches/{id}/assets?id=&id=                             → 200 BatchMem
 DELETE /batches/{id}?confirm=true                               → 204
 ```
 
-`progress` Repite por estatal y angosta `total` con él; `sort=confidence` pone el marco cuya
-label de modelo más débil puntúa más baja primero, unscored último, lazos en orden de afiliación. Cada elemento
-lleva `annotation_count`, `min_confidence`, `model_count` (etiqueta un modelo escribió, puntuable o no),
-`unscored_model_count` (aquellos de ellos sin marcador, el cual `min_confidence` no puede asomar, desde entonces
- lee sólo label puntuables), `classes` y `model_classes` (las clases distintas en la ventaja, y entre las label del modelo, ordenados), y junto a `allowed_actions` el `withheld_actions` un
-writable marco residuos quietos ([jobs](jobs.md#what-a-job-and-an-asset-say-they-allow)), y
-`observed`: cada anotación de la ventaja una pista observa, de cualquier fuente, con la clase que
-la pista lo mantiene a ([annotations](annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks)).
+`progress` se repite por estado y acota `total` junto con él; `sort=confidence` pone primero el
+fotograma cuya etiqueta del modelo más débil puntúa más bajo, los sin puntuación al final, y los
+empates en orden de membresía. Cada elemento lleva `annotation_count`, `min_confidence`,
+`model_count` (etiquetas escritas por un modelo, con o sin puntuación), `unscored_model_count` (las
+de ellas sin puntuación, que `min_confidence` no puede mostrar, ya que solo lee etiquetas con
+puntuación), `classes` y `model_classes` (las clases distintas en el activo, y entre las etiquetas
+del modelo, ordenadas), y junto a `allowed_actions` las `withheld_actions` que un fotograma
+escribible todavía rechaza ([tareas](jobs.md#what-a-job-and-an-asset-say-they-allow)), y
+`observed`: cada anotación del activo que observa un track, de cualquier fuente, con la clase a la
+que ese track la limita
+([anotaciones](annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks)).
 
-Un lote nace de un ingest en el caso normal, y aquello no ha cambiado: un ingest la carrera
-pone qué  reunió a un lote (`batch_name` para un nuevo un, `batch_id` para unir un borrador
-de existir - ver [ingest.md](ingest.md)). Qué un cliente de galería necesitado y el API no tuvo comisariaba
-un a mano, así que la creación aterrizada con #312 y la afiliación que edita con #281, y eliminando un
-lote aterrizado con #376 - el último del tres, y el aquello tuvo que esperar para alguien para
- pedirlo.
+**En el caso normal, un lote nace de una ingesta**, y eso no ha cambiado: una ejecución de ingesta
+pone lo que reunió en un lote (`batch_name` para uno nuevo, `batch_id` para unirse a un borrador
+existente; consulta [ingest.md](ingest.md)). Lo que un cliente de galería necesitaba y la API no
+tenía era curar uno a mano, así que la creación llegó con #312 y la edición de membresía con
+#281, y **la eliminación de un lote llegó con #376**: la última de las tres, y la que tuvo que
+esperar a que alguien la pidiera.
 
-`DELETE /batches/{id}` Toma el mismo `?confirm=true` puerta cada otra ruta destructiva toma,
-y contesta 409 `BATCH_IMMUTABLE` para un `completed` lote si o no la bandera es allí. Las
-carreras de control estatales primero, intencionadamente: una negativa que nombra `confirm=true` como el remedio  sería
-nombrar una bandera  que no obra.
+`DELETE /batches/{id}` usa el mismo control `?confirm=true` que todas las demás rutas
+destructivas, y responde 409 `BATCH_IMMUTABLE` para un lote `completed`, esté o no la opción. La
+comprobación de estado se ejecuta primero, deliberadamente: un rechazo que mencionara
+`confirm=true` como remedio estaría mencionando una opción que no funciona.
 
-### Editando afiliación
+### Editar la membresía
 
-Ambas rutas son `draft` sólo, el cual es lo que  `edit_membership` en un lote  `allowed_actions`
-declara - leer el declaration,  no re-derivarlo. Pasado `draft`  contestan 409
-`BATCH_NOT_EDITABLE`, y ninguno impulsos de bandera él: el lote es ya cortado a trabajos contra un clavados
-schema, así que una ventaja añadida pertenecería a ningún trabajo y un sacado uno dejaría un trabajo que describe
-obra que ya no existe. De entonces en el camino para excluir una ventaja es para  marcarlo `skipped`.
+Ambas rutas son solo para `draft`, que es lo que declara `edit_membership` en los `allowed_actions`
+de un lote: lee la declaración, no la vuelvas a derivar. Pasado `draft` responden 409
+`BATCH_NOT_EDITABLE`, y ninguna opción lo levanta: el lote ya está dividido en tareas contra un
+esquema fijado, así que un activo añadido no pertenecería a ninguna tarea y uno quitado dejaría
+una tarea describiendo trabajo que ya no existe. A partir de entonces, la forma de excluir un activo
+es marcarlo como `skipped`.
 
-El ids entrar un ente para añadir y en parámetros de consulta repetida para sacar - la forma
-`DELETE /jobs/{id}/annotations` escogió, porque un ente de petición encima ELIMINA es legal en OpenAPI 3.1
-y desnudado por bastante proxies para ser una cosa mala para requerir. Ambos residuos una lista vacía: un editar
-nombrando ninguna ventaja sería una 200  aquello  nada, el cual una visita lee tan éxito.
+Los ID van en un **cuerpo** para añadir y en **parámetros de consulta repetidos** para quitar: la
+forma que eligió `DELETE /jobs/{id}/annotations`, porque un cuerpo de solicitud en DELETE es legal
+en OpenAPI 3.1 y suficientes proxies lo eliminan como para que sea mala idea exigirlo. Ambos
+rechazan una lista vacía: una edición que no nombra ningún activo sería un 200 que no hizo nada, y
+quien llama lo lee como éxito.
 
-La respuesta es el lote  y `changed` - el ids esta llamada de hecho escribió:
+La respuesta es el lote **y** `changed`, los ID que esta llamada realmente escribió:
 
 ```json
 { "batch": { "asset_count": 47, "…": "…" }, "changed": ["…", "…"] }
 ```
 
-Ambas direcciones son idempotentes, y `changed` es lo que marcas que legible más que disipados:
-añadiendo una ventaja el lote ya controles, o sacando un él  no, es un `200` con
-`"changed": []`. Informando sólo el estado final dejaría "sacado 3" y "3 era ya
-ido" indistinguishable.
+Ambas direcciones son idempotentes, y `changed` es lo que hace que eso sea legible en lugar de
+perder información: añadir un activo que el lote ya contiene, o quitar uno que no contiene, es un
+`200` con `"changed": []`. Reportar solo el estado final dejaría indistinguibles "se quitaron 3" y
+"3 ya no estaban".
 
-Sacando la afiliación no está eliminando una ventaja. Las estancias de ventaja en su proyecto, mantiene sus
-anotaciones y su blob, y estancias en cada otro lote que lo lleva. Eliminando una ventaja de un
-proyecto no es una operación este API ha en absoluto.
+**Quitar la membresía no es eliminar un activo.** El activo permanece en su proyecto, conserva sus
+anotaciones y su blob, y sigue en todos los demás lotes que lo incluyen. Eliminar un activo de un
+proyecto no es una operación que esta API tenga.
 
-El lifecycle es en el cable, porque nada río abajo es reachable sin él - una
-anotación sólo puede ser escrita a un lote que es `in_annotation`. Cada movimiento mantiene la
-negativa este servicio ya marcas: un no-reclutar aprobar y un unapproved el inicio es 409
-`INVALID_TRANSITION`, un lote vacío es 409 `EMPTY_BATCH`, un proyecto sin schema al alfiler es
-404 `SCHEMA_NOT_FOUND`, y un lote con un trabajo inacabado es 409 `BATCH_NOT_COMPLETE` en
-`complete`. `finish` Respuestas 409 `BATCH_NOT_COMPLETE` para un unsettled ventaja y 409
+El ciclo de vida *sí* está en la API pública, porque nada posterior es alcanzable sin él: una
+anotación solo se puede escribir en un lote que está `in_annotation`. Cada paso conserva el rechazo
+que este servicio ya hace: aprobar algo que no es borrador e iniciar algo sin aprobar son 409
+`INVALID_TRANSITION`, un lote vacío es 409 `EMPTY_BATCH`, un proyecto sin esquema que fijar es 404
+`SCHEMA_NOT_FOUND`, y un lote con una tarea sin terminar es 409 `BATCH_NOT_COMPLETE` en
+`complete`. `finish` responde 409 `BATCH_NOT_COMPLETE` para un activo sin resolver y 409
 `INVALID_TRANSITION` fuera de `in_annotation`.
 
-El listado de ventaja era el API  primer paged colección, y un lote de cincuenta mil marcos es por qué; el listado propio del
- tronco es el otro un. `limit` Y `offset` atado la respuesta, nunca el leído: `total` es la medida del lote entero, así que unas
-páginas de cliente hasta que  ha visto `total` elementos más que hasta que los movimientos totales. Cada elemento
-lleva el trabajo que lo aguanta y donde  tiene a, ambos null mientras el lote es un borrador  -
-porque un borrador no tiene ningún trabajo. Aquel par es una proyección  sobre `assets` y `jobs`, no una consulta
-nueva; la partición es exacta, así que cada ventaja parece debajo exactamente un trabajo.
+El **listado de activos fue la primera colección paginada de la API**, y un lote de cincuenta mil
+fotogramas es la razón; el listado propio del trunk es la otra. `limit` y `offset` acotan la
+*respuesta*, nunca la lectura: `total` es el tamaño del lote entero, así que un cliente pagina
+hasta haber visto `total` elementos en lugar de hasta que el total cambie. Cada elemento lleva la
+tarea que lo contiene y el punto al que llegó, ambos null mientras el lote es un borrador, porque un
+borrador no tiene tareas. Ese par es una proyección sobre `assets` y `jobs`, no una consulta nueva;
+la partición es exacta, así que cada activo aparece en exactamente una tarea.
 
 
 ## En el navegador
 
-La mesa de Lotes de la Visión general lista los lotes de un proyecto, y la panel de un lote junto a  ofrece las
-acciones la fila de `BATCH_TRANSITIONS` un lote es encima deja - nunca un revert, porque
- hay ninguno. Un lote asoma no schema alfiler hasta que aprobación, desde aquel es cuándo el alfiler
-pasa. El diálogo
-de aprobación ofrece `single` y `by_size`; `by_segments` es el SDK es y el API es. Ve
+La tabla Batches de Overview lista los lotes de un proyecto, y el panel de un lote junto a ella
+ofrece las acciones que permite la fila de `BATCH_TRANSITIONS` en la que está el lote; nunca una
+reversión, porque no existe. Un lote no muestra versión fijada del esquema hasta la aprobación, ya
+que es entonces cuando se fija. El diálogo de aprobación ofrece `single` y `by_size`;
+`by_segments` es del SDK y de la API. Consulta
 [ui.md](ui.md#batches-and-a-machine-that-only-goes-forwards).

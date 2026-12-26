@@ -1,8 +1,9 @@
-# Anotación schemas
+# Esquemas de anotación
 
-La anotación de un proyecto schema define las clases  puedes etiquetar, las geometrías cada clase
-deja, y los atributos una label puede llevar. Unos inicios de proyecto sin un schema. Uso
-`SchemaService` para publicar versión 1 y cualesquier versiones más tardías. Cada cual la versión publicada es inmutable.
+El esquema de anotación de un proyecto define las clases que puedes etiquetar, las geometrías que
+admite cada clase y los atributos que puede llevar una etiqueta. Un proyecto empieza sin esquema.
+Usa `SchemaService` para publicar la versión 1 y las versiones posteriores. Cada versión publicada
+es inmutable.
 
 ```python
 from visionset.kernel.domain import Attribute, GeometryType, LabelClass
@@ -34,28 +35,28 @@ with WorkspaceService.open("./road-signs") as workspace:
     schemas.allowed_geometries(project.id)  # {BBOX, POLYGON} — the union, not the test
 ```
 
-Encima HTTP: `POST`/`GET /projects/{project_id}/schema/versions`,
-`GET /projects/{project_id}/schema/versions/{version}`, y `GET /projects/{project_id}/schema`
-para la versión en vigor. Angostando necesidades `?allow_destructive=true`, exactamente tan
-`allow_destructive=` hace aquí. `compare` Tiene uno también:
-`GET /projects/{project_id}/schema/compare?from={n}&to={m}` regresos la clasificación abajo,
-el cual es lo que  una historia de versión renders y lo que un cliente lee antes decidiendo si  necesita
-la bandera. `allowed_geometries` Todavía tiene ninguna ruta -  coge un cuándo una superficie lo necesita. Ve
-[api.md](api.md).
+**Por HTTP:** `POST`/`GET /projects/{project_id}/schema/versions`,
+`GET /projects/{project_id}/schema/versions/{version}` y `GET /projects/{project_id}/schema` para la
+versión vigente. Restringir requiere `?allow_destructive=true`, igual que `allow_destructive=` aquí.
+`compare` también tiene una: `GET /projects/{project_id}/schema/compare?from={n}&to={m}` devuelve la
+clasificación de abajo, que es lo que muestra un historial de versiones y lo que un cliente lee
+antes de decidir si necesita la opción. `allowed_geometries` todavía no tiene ruta:
+la tendrá cuando una interfaz la
+necesite. Consulta [api.md](api.md).
 
-Sobre MCP: `get_schema`, `create_schema_version`, `compare_schema_versions` y
-`preview_schema_change`. El segundo-a-último es lo que un agente lee antes de `repin_batch`
-([lotes.md](batches.md)); El último es
-`preview`  primera visita anywhere: plan-antes de que-aplicar asuntos la mayoría de para la superficie que no puede ver
-las consecuencias de un cambio hasta que  ha hecho uno, así que un agente coge el diff antes de que  decide
-si  necesita `allow_destructive`. Ve [mcp.md](mcp.md).
+**Por MCP:** `get_schema`, `create_schema_version`, `compare_schema_versions` y
+`preview_schema_change`. El penúltimo es lo que un agente lee antes de `repin_batch`
+([batches.md](batches.md)); el último es el primer uso de `preview` en cualquier parte: planificar
+antes de aplicar importa sobre todo en la interfaz que no puede ver las consecuencias de un cambio
+hasta haberlo hecho, así que un agente obtiene el diff antes de decidir si necesita
+`allow_destructive`. Consulta [mcp.md](mcp.md).
 
-## Las versiones son 1..N, y ninguno de ellos cambios
+## Las versiones van de 1 a N y ninguna cambia
 
-La versión próxima es una  pasado el más alto almacenado, así que los números no tienen ningún vacío y ninguna reutilización.
-`create_version` Siempre inserta -  hay no `update` y no `delete` en este servicio -
-y los modelos de ámbito están congelados, así que un rehydrated la versión no puede ser editada incluso por
-accidente:
+La siguiente versión es una más que la mayor almacenada, así que los números no tienen huecos ni
+se reutilizan. `create_version` siempre **inserta** (este servicio no tiene `update` ni `delete`)
+y los modelos de dominio están congelados, así que una versión rehidratada no se puede editar ni
+por accidente:
 
 ```python
 schema = schemas.get(project.id, 1)
@@ -63,18 +64,17 @@ schema.version = 2  # ValidationError
 schema.classes[0].name = "x"  # ValidationError
 ```
 
-Aquello es el punto  del diseño entero. Cada `Annotation` récords el `schema_version` lo
-estuvo creado debajo, así que una versión leyó tres hitos de ahora todavía dice exactamente qué
- dijo cuándo la label estuvo hecha. Una versión que podría ser editado haría que récord una
-suposición.
+Ese es el sentido de todo el diseño. Cada `Annotation` registra la `schema_version` con la que se
+creó, así que una versión leída dentro de tres hitos sigue diciendo exactamente lo que decía
+cuando se creó la etiqueta. Una versión editable convertiría ese registro en una suposición.
 
-Schema Las filas están eliminadas sólo tan parte de eliminar su proyecto, a través de la base de datos
-`ON DELETE CASCADE` - ver [proyectos.md](projects.md).
+Las filas de esquema solo se eliminan como parte de la eliminación de su proyecto, por el
+`ON DELETE CASCADE` de la base de datos: consulta [projects.md](projects.md).
 
-## Publicando el contrato ya en vigor escribe nada
+## Publicar el contrato ya vigente no escribe nada
 
-`create_version` Compara las clases  está dado contra la versión activa, y cuándo
- son idénticos  regresa que versión e inserta ninguna fila:
+`create_version` compara las clases que recibe con las de la versión activa y, cuando son
+idénticas, devuelve esa versión y no inserta ninguna fila:
 
 ```python
 first = schemas.create_version(project.id, [SIGN])
@@ -82,238 +82,251 @@ again = schemas.create_version(project.id, [SIGN])
 assert again == first  # one version, not two
 ```
 
-No es una negativa - la llamada tiene éxito, y la versión los controles de visita después es el
- en vigor, el cual es la cosa única   pidió. Encima HTTP la respuesta es `201` cualquier
-manera: el API declara uno 2xx respuesta por operación, y un cliente que branched encima "
-esto tiene éxito" vería ninguna diferencia de todas formas.
+No es un rechazo: la llamada tiene éxito, y la versión que quien llama tiene después es la
+vigente, que es lo único que pidió. Por HTTP la respuesta es `201` en ambos casos: la API declara
+una sola respuesta 2xx por operación, y un cliente que se bifurcara según «¿tuvo éxito?» no vería
+diferencia en ningún caso.
 
-Idéntico significa las clases comparan iguales - nombres, geometrías, colores, atributos y
-orden. Aquello es intencionadamente no la misma cuestión como un vacío diff:
-[aditivo versus destructive](#additive-versus-destructive) clasifica si existiendo
-las anotaciones sobreviven e ignora `color` a propósito, tan gating esto en el diff contestaría
-"salvado" a alguien quién cambió un swatch y entonces echar el swatch fuera. La igualdad implica un
-vacío diff y nunca el revés, así que el diff se queda el definición de cambiado en una manera
-que asuntos.
+**Idénticas significa que las clases resultan iguales al compararlas**: nombres, geometrías,
+colores, atributos y orden. A propósito, *no* es la misma pregunta que un diff vacío:
+[aditivo frente a destructivo](#additive-versus-destructive) clasifica si las anotaciones
+existentes sobreviven e ignora `color` deliberadamente, así que condicionar esto al diff
+respondería «guardado» a alguien que cambió una muestra de color y luego descartaría el color. La
+igualdad implica un diff vacío y nunca al revés, así que el diff sigue siendo la única definición
+de *cambió de una forma que importa*.
 
-Sólo la versión activa está comparada. Re-Editorial las clases de una versión más vieja es un cambio
-real -  es lo que  un revert es - y contestando él con aquella versión vieja dejaría el
-más nuevo uno en vigor.
+Solo se compara la versión **activa**. Volver a publicar las clases de una versión anterior es un
+cambio real (es lo que es una reversión), y responder con esa versión antigua dejaría vigente la
+más nueva.
 
-`description` Y `provenance` no es separar de la comparación, porque no son separar del
- contrato. Un salvar que cambios sólo el cometer el mensaje es un no-op, y el mensaje no es
-grabado: no hay ninguna versión para él para describir.
+`description` y `provenance` no forman parte de la comparación, porque no forman parte del
+contrato. Un guardado que solo cambia el mensaje de commit no hace nada, y el mensaje no se
+registra: no hay versión que describir.
 
-## Una versión dice por qué  existe, y cuando
+## Una versión dice por qué existe y cuándo
 
 ```python
 schemas.create_version(project.id, classes, description="split 'vehicle' into car and truck")
 ```
 
-`description` Es la versión es comete mensaje, y `created_at` está estampado por el
-servicio en publicar. Junto  son lo que  marcas una historia de versión legible como historia
-más que como pila de listas de clase.
+`description` es el **mensaje de commit** de la versión, y el servicio asigna `created_at` al
+publicar. Juntos permiten leer un historial de versiones como una historia y no como un montón de
+listas de clases.
 
-La descripción está escrita una vez y nunca puede ser editado. Aquello no es una característica desaparecida -
- es el immutability regla esta página entera es aproximadamente, aplicado a uno más campo.  hay no
-`update` en `SchemaService`, ningún `PATCH` ruta, y el modelo está congelado, así que las tres puertas
-que tendría que existir todo intencionadamente  no:
+**La descripción se escribe una vez y nunca se puede editar.** No es una función que falte: es la
+regla de inmutabilidad de toda esta página, aplicada a un campo más. No hay `update` en
+`SchemaService`, no hay ruta `PATCH` y el modelo está congelado, así que las tres puertas necesarias
+no existen, a propósito:
 
 ```python
 version = schemas.get(project.id, 1)
 version.description = "second thoughts"  # ValidationError
 ```
 
-Discusión actual , editable sobre una versión es una característica diferente y no pertenece en
-un artefacto congelado. Escribir la descripción la manera  escribirías un cometer mensaje: para
-quienquiera lo lee más tarde, no para tú esta tarde.
+Una discusión continua y editable *sobre* una versión es una función distinta y no corresponde a
+un artefacto congelado. Escribe la descripción como escribirías un mensaje de commit: para quien
+la lea más tarde, no para ti esta tarde.
 
-Una descripción de espacio es legal y almacenada como `None` - un vacío comete el mensaje es una cosa
-normal para publicar , así que esto no es [`normalize_name`](../../src/visionset/kernel/domain/names.py)
-y no rechaza. Qué   toma prestado  de aquella regla es el tidying: NFC-normalizado
-y desnudado, en un validator en el modelo de ámbito, así que ninguna puerta puede escribir un untidied un.
+Una descripción en blanco es válida y se almacena como `None` (un mensaje de commit vacío es algo
+común de publicar), así que esto no es
+[`normalize_name`](../../src/visionset/kernel/domain/names.py) y no rechaza. Lo que *sí* toma de esa
+regla es la limpieza: normalizada con NFC y sin espacios sobrantes, en un validador del modelo de
+dominio, para que ninguna puerta pueda escribir una sin limpiar.
 
-`description` Es `None` cuándo nadie escribió un, y nada inventa uno. `created_at` Está
-estampado por `SchemaService` en publicación, el cual es el momento único  que lo puede contestar
-honestamente - un timestamp tomado anywhere más nombra cuándo alguien corrió algo, no cuando la
-versión estuvo escrita, y un quemiraverosímil incorrecto timestamp es peor que un vacío admitido
-porque nada río abajo puede decir  es mal. `Asset.ingested_at` Hecho igual pedir
-la misma razón.
+**`description` es `None` cuando nadie escribió una, y nada la inventa.** `SchemaService` asigna
+`created_at` en la publicación, el único momento en que puede responderse con honestidad:
+una marca de tiempo tomada en cualquier otro lugar indica cuándo alguien ejecutó algo, no cuándo
+se escribió la versión, y una marca errónea pero verosímil es peor que un vacío reconocido porque
+nada posterior puede saber que está mal. `Asset.ingested_at` tomó la misma decisión por la misma
+razón.
 
-## Una versión también dice qué clase de obrar publicado lo
+## Una versión también dice qué tipo de trabajo la publicó
 
 ```python
 schemas.create_version(project.id, classes, provenance=SchemaProvenance.CURATED)
 ```
 
-`provenance` Es `curated`, `annotation`, o ausente.  Existe porque una historia de versión
-acaece ilegible otherwise: un proyecto anotado para una semana acumula una versión para cada
-clase alguien resultó para necesitar, y aquellos entierran el handful una persona de hecho sentada y
-diseñó. Una superficie que lee la historia colapsa consecutiva `annotation` las versiones a una
-reman y renders cada otra versión individualmente.
+`provenance` es `curated`, `annotation` o está ausente. Existe porque, de lo contrario, un
+historial de versiones se vuelve ilegible: un proyecto anotado durante una semana acumula una
+versión por cada clase que alguien resultó necesitar, y esas sepultan las pocas que una persona
+realmente se sentó a diseñar. Una interfaz que lee el historial colapsa las versiones
+`annotation` consecutivas en una fila y muestra cada una de las demás por separado.
 
-Qué marcas una versión incidental es la superficie  provino, nunca la medida del
-cambio. Un un-la clase salva en el schema el editor es `curated`; un un-la clase salva del
-annotator es añadir-diálogo de clase es `annotation`. Así que cada escritor declara su respuesta propia y el
-kernel tiendas él verbatim:
+**Lo que hace incidental a una versión es la interfaz de la que vino, nunca el tamaño del
+cambio.** Un guardado de una sola clase en el editor de esquemas es `curated`; un guardado de una
+sola clase desde el diálogo de añadir clases del editor de anotaciones es `annotation`. Así que
+cada escritor declara su propia respuesta y el kernel la almacena tal cual:
 
-| Récords | de escritor |
+| Escritor | Registra |
 | --- | --- |
-| la sección de Clases del navegador | `curated` |
-| `visionset schema apply` | `curated`, a no ser que la visita pasa `--provenance` |
-| MCP `create_schema_version` | `curated`, a no ser que la visita pasa `provenance` |
-| El annotator es añadir-diálogo de clase | `annotation` |
-| Un SDK llamada que dice nada | ausente |
+| La sección Classes del navegador | `curated` |
+| `visionset schema apply` | `curated`, salvo que quien llama pase `--provenance` |
+| `create_schema_version` por MCP | `curated`, salvo que quien llama pase `provenance` |
+| El diálogo de añadir clases del editor de anotaciones | `annotation` |
+| Una llamada al SDK que no dice nada | ausente |
 
-Nada lo infiere, porque nada más puede: la cosa única que sabe qué clase de obra está
-pasando es la superficie la persona está utilizando. No es una puerta, no parece en un
-[diff](#additive-versus-destructive), y dos versiones que difieren sólo en provenance es el mismo
- contrato.
+Nada lo infiere, porque nada más puede hacerlo: lo único que sabe qué tipo de trabajo se está
+haciendo es la interfaz que la persona está usando. No es un control, no aparece en un
+[diff](#additive-versus-destructive), y dos versiones que solo difieren en la procedencia son el
+mismo contrato.
 
-Ausente no es un tercer amable -  significa nadie dijo, y unos grupos de lector él con `curated`.
-Cada versión publicada antes de este campo existió es ausente y nada backfills les: ninguna
-build nunca grabó qué superficie publicó una versión, así que la alternativa es una suposición , y una
-historia que los grupos en una suposición es confiadamente mal aproximadamente exactamente los hitos alguien
-lo abrió para encontrar. Asomando una versión que mereció colapsar es el error más pequeño.
+**Ausente no es un tercer tipo: significa que nadie lo dijo**, y quien lee la agrupa con
+`curated`. Toda versión publicada antes de que existiera este campo está ausente y nada las
+completa retroactivamente: ninguna compilación registró jamás qué interfaz publicó una versión,
+así que la alternativa es adivinar, y un historial que agrupa según una suposición se equivoca con
+total confianza justo en los hitos que alguien lo abrió para encontrar. Mostrar una versión que merecía
+colapsarse es el error menor.
 
-> Dos cosas diferentes se apellidan provenance, y  son sobre entidades diferentes.
-> Esto uno es en un schema versión y dice si la versión estuvo diseñada o cayó
-> fuera de marcaje. [`Annotation.provenance`](annotations.md) Es en una label y dice
-> si la caja estuvo dibujada por una persona, producido por un modelo, o importó.  Comparten una
-> palabra y nada más; tampoco es derivable del otro.
+> **Dos cosas distintas se llaman procedencia**, y se refieren a entidades distintas.
+> Esta está en una **versión del esquema** y dice si la *versión* se diseñó o surgió del
+> etiquetado. [`Annotation.provenance`](annotations.md) está en una **etiqueta** y dice si la
+> *caja* la dibujó una persona, la produjo un modelo o se importó. Comparten una palabra y nada
+> más; ninguna se puede derivar de la otra.
 
-## La versión activa está derivada, no almacenado
+## La versión activa se deriva, no se almacena
 
-`get_active` Regresos la versión más alta.  hay no `active` columna, porque los números
-de versión ya llevan aquel hecho y una segunda copia de él es una más cosa para mantener en sync.
-Un proyecto sin schema todavía cria `SchemaNotFound` - aquello es el normal empezando estado,
-no averiar.
+`get_active` devuelve la versión más alta. No hay columna `active`, porque los números de versión
+ya contienen ese dato y una segunda copia sería algo más que mantener sincronizado. Un proyecto
+que aún no tiene esquema lanza `SchemaNotFound`: es el estado inicial normal, no un daño.
 
-## Geometrías una clase puede utilizar
+## Geometrías que puede usar una clase
 
-Una clase acepta un conjunto, no uno. `LabelClass.geometries` Es no-vacío, deduplicated, y
-mantenido en uno orden ordenado; una anotación lleva uno de ellos, y `AnnotationService`
-afiliación de pruebas en el conjunto de aquella clase. Partiendo `car` a `car` y `car_polygon` para etiquetar
-el mismo objeto dos maneras es lo que  este reemplaza - dos clases que malos una cosa, el cual cada
-consumidor río abajo entonces tiene que re-unificar.
+**Una clase acepta un conjunto, no una sola.** `LabelClass.geometries` no está vacío, no tiene
+duplicados y se guarda siempre en el mismo orden; una anotación lleva **una** de ellas, y
+`AnnotationService` comprueba la pertenencia al conjunto de *esa clase*. Esto reemplaza el dividir
+`car` en `car` y `car_polygon` para etiquetar el mismo objeto de dos maneras: dos clases que
+significan una sola cosa, que luego cada consumidor posterior tiene que volver a unificar.
 
-El orden está ordenado más que authored a propósito. `release.canonical_bytes` Vertederos estos
-rectos al documento él hashes, así que un conjunto cuyo orden dependió encima cómo una visita lo escribió
-haría dos idéntico schemas producto dos release diferente hashes. Orden de clase es
-authored y preservó; orden de geometría no lleva ningún significado y nadie puede leer uno a él.
+A propósito, ese orden resulta de ordenar y no lo define el autor. `release.canonical_bytes` vuelca
+las geometrías directamente en el documento cuyo hash calcula, así que un conjunto cuyo orden dependiera de cómo
+lo escribió quien llama haría que dos esquemas idénticos produjeran dos hashes de release
+distintos. El orden de las *clases* lo define el autor y se conserva; el orden de las geometrías
+no tiene significado y nadie puede atribuirle uno.
 
-`GeometryType` Nombres nueve geometrías, y cada uno tiene un modelo en el `Geometry` unión -
-`bbox`, `obb`, `polygon`, `polyline`, `mask`, `keypoints`, `polyline_3d`, `cuboid_3d` y
-`classification_tag`.
-`IMPLEMENTED_GEOMETRIES` Está leído de la unión, así que embarcando una variante ensancha él sin
-segundo editar, y `create_version` residuos una clase que nombra cualquier cosa exterior él con
-`UnsupportedGeometry`. Hoy que el conjunto es todo  de `GeometryType`, así que ninguna clase puede lograr la
-negativa;  se queda para el miembro próximo añadió al enum antes de su modelo une la unión.
+`GeometryType` nombra nueve geometrías, y cada una tiene un modelo en la unión `Geometry`: `bbox`,
+`obb`, `polygon`, `polyline`, `mask`, `keypoints`, `polyline_3d`, `cuboid_3d` y
+`classification_tag`. `IMPLEMENTED_GEOMETRIES` se lee *a partir de* la unión, así que publicar una
+variante la amplía sin una segunda edición, y `create_version` rechaza con `UnsupportedGeometry` una
+clase que nombre algo fuera de ella. Hoy ese conjunto es todo `GeometryType`, así que ninguna clase
+puede llegar al rechazo; se mantiene para el próximo miembro que se añada al enum antes de que su
+modelo se incorpore a la unión.
 
-`GET /geometries` Publica el mismo conjunto, así que un cliente que ofrece las formas lee él más que
-mantener una copia: el schema editor  picker tiene ninguna lista de su propio.
+`GET /geometries` publica el mismo conjunto, así que un cliente que ofrece formas lo lee en vez de
+mantener una copia: el selector del editor de esquemas no tiene una lista propia.
 
-Un documento escrito antes de que esto era olas plurales  el campo `geometry` y singular.
-`LabelClass` Lee uno e impulsos él a un conjunto de uno, el cual es por qué #584 necesitó ninguna
-migración: schema las clases viven en un JSON la columna y la release manifiesta llevar estos
-verbatim, así que cada versión almacenada y cada release publicada cargas quietas. El ente de REST
-intencionadamente no acepta  el viejo clave - un envío de cliente  está dicho tan más que
-silenciosamente reinterpreted.
+Un documento escrito antes de que esto fuera plural escribe el campo como `geometry`, en
+singular. `LabelClass` lee uno y lo convierte en un conjunto de un elemento, por eso #584 **no
+necesitó ninguna migración**: las clases del esquema viven en una columna JSON y los manifiestos
+de release las contienen tal cual, así que cada versión almacenada y cada release publicada sigue
+cargando. El cuerpo REST deliberadamente *no* acepta la clave antigua: al cliente que la envía se
+le informa, en vez de reinterpretarla en silencio.
 
-Declarando una clase cuya geometría no tiene ninguna implementación crearía una clase nadie podría
-nunca label. Rechazando en el schema es mejor que descubriendo él en la primera anotación.
+Declarar una clase cuya geometría no tiene implementación crearía una clase que nadie podría
+etiquetar jamás. Rechazarla en el esquema es mejor que descubrirlo con la primera anotación.
 
-### Un keypoints la clase puede nombrar sus puntos y unirles
+### Una clase de puntos clave puede nombrar sus puntos y unirlos
 
-`keypoints` (#1158) es un conjunto ordenado de puntos de píxel, opcionalmente descritos por un spec. Una clase
-que lo acepta puede llevar `keypoints`, un opcional spec de dos campos:
+**`keypoints` (#1158) es un conjunto ordenado de puntos en píxeles, opcionalmente descrito por una
+especificación.** Una clase que lo acepte puede llevar `keypoints`, una especificación opcional de
+dos campos:
 
 ```json
 { "name": "person", "geometries": ["keypoints"],
   "keypoints": { "names": ["nose", "left_eye", "right_eye"], "skeleton": [[0, 1], [0, 2]] } }
 ```
 
-| Regla | de campo |
+| Campo | Regla |
 | --- | --- |
-| `names` | los puntos en orden; al menos uno; cada cual desnudado y no-espacio; único ignorando caso |
-| `skeleton` | undirected bordes como `[i, j]` pares de índice a `names`; enteros estrictos en gama, ningún self-bucle, ningún par dos veces en cualquier orden.  Dice cómo los puntos están dibujados y apremia ninguna coordenada |
+| `names` | los puntos en orden; al menos uno; cada uno sin espacios sobrantes y no en blanco; únicos sin distinguir mayúsculas |
+| `skeleton` | aristas no dirigidas como pares de índices `[i, j]` sobre `names`; enteros estrictos dentro de rango, sin autoenlaces, sin pares repetidos en ningún orden. Indica cómo se dibujan los puntos y no restringe ninguna coordenada |
 
-Un spec en una clase cuyas geometrías no incluyen `keypoints` está rechazado, y un nulo spec es un
-422 `VALIDATION_ERROR`. Un schema el borrador lleva el spec loosely y lo valida cuándo  está
-publicado.  Está almacenado en el schema versión, así que  está clavado con él, y  está omitido cuándo
-unset, así que un schema o manifestar escrito antes de que  mantiene sus bytes y hash.
+Una especificación en una clase cuyas geometrías no incluyen `keypoints` se rechaza, y una
+especificación no válida es un 422 `VALIDATION_ERROR`. Un borrador del esquema contiene la
+especificación sin exigencias estrictas y la valida al publicarse. Se almacena en la versión del
+esquema, así que queda fijada con ella, y se omite cuando no está definida, de modo que un esquema
+o manifiesto escrito antes de ella conserva sus bytes y su hash.
 
-La regla de cuenta. Con un spec, un keypoints la anotación tiene que llevar exactamente `len(names)` puntos,
-punto `i` ser `names[i]`, o  está rechazado con `KEYPOINT_COUNT_MISMATCH` (422); la puerta de release
-re-controles la cuenta contra el activo schema. Sin un spec cualquier cuenta de al menos uno está aceptado. El annotator sitios y corrige poses sólo contra una clase que
-declara nombres, en aquel orden; una clase sin ellos está rechazada con la razón, y una pose almacenada cuya
-cuenta no es el spec es está asomado cerrado y mantenido como almacenó.
-Ve [annotations](annotations.md#keypoints-are-an-ordered-list-of-named-positions).
+**La regla de cantidad.** Con una especificación, una anotación de puntos clave debe llevar
+exactamente `len(names)` puntos, donde el punto `i` es `names[i]`, o se rechaza con
+`KEYPOINT_COUNT_MISMATCH` (422); el control de release vuelve a comprobar la cantidad contra el
+esquema activo. Sin especificación se acepta cualquier cantidad de al menos uno. El editor de
+anotaciones coloca y corrige poses solo contra una clase que declara nombres, en ese orden; una
+clase sin ellos se rechaza indicando el motivo, y una pose almacenada cuya cantidad no sea la de
+la especificación se muestra bloqueada y se conserva tal como está almacenada.
+Consulta [anotaciones](annotations.md#keypoints-are-an-ordered-list-of-named-positions).
 
-Evolución. La puesto es identidad , así que cambiando lo que una puesto significa es destructivo para la
-clase  keypoints anotaciones y es guarded por el mismo control huérfano como sacando una geometría:
+**Evolución.** La posición es la identidad, así que cambiar lo que significa una posición es
+destructivo para las anotaciones de puntos clave de la clase y está protegido por la misma
+comprobación de huérfanas que eliminar una geometría:
 
-| Cambio a una clase que aceptó `keypoints` | Amable |
+| Cambio en una clase que aceptaba `keypoints` | Tipo |
 | --- | --- |
-| un spec añadido | destructivo |
-| `names` cambiado - rebautizado, añadido, sacado o reordered | destructivo |
-| único `skeleton` aditivo | cambiado |
-| el spec aditivo | sacado |
-| el `keypoints` la geometría añadida junto con un spec | aditivo |
+| se añade una especificación | destructivo |
+| cambia `names`: renombrados, añadidos, eliminados o reordenados | destructivo |
+| solo cambia `skeleton` | aditivo |
+| se elimina la especificación | aditivo |
+| se añade la geometría `keypoints` junto con una especificación | aditivo |
 
-El guardia es la clase  y la geometría, no la cuenta de punto: no pide si una label
-de existir ya lleva tan muchos puntos como el nuevos spec nombres. Así que añadiendo un spec a una clase, o
-rebautizando, añadiendo, sacando o reordering su `names`, está rechazado con `SCHEMA_CHANGE_WOULD_ORPHAN`
-mientras cualquier `keypoints` la label de aquella clase existe, incluso uno cuya cuenta  apta, y
-`allow_destructive`  no impulso él. Una vez ninguno tales restos de label, el cambio es un normal
-angostando que necesidades `allow_destructive` y nada más. Elimina o re-dibujar aquellos etiqueta primero;
-un proyecto con ninguno cambia el spec libremente.
+La protección considera la clase y la geometría, no la cantidad de puntos: no pregunta si una
+etiqueta existente ya lleva tantos puntos como nombra la nueva especificación. Así, añadir una
+especificación a una clase, o renombrar, añadir, eliminar o reordenar sus `names`, se rechaza con
+`SCHEMA_CHANGE_WOULD_ORPHAN` mientras exista **cualquier** etiqueta `keypoints` de esa clase,
+incluso una cuya cantidad encajaría, y `allow_destructive` no lo levanta. Una vez que no queda
+ninguna etiqueta así, el cambio es una restricción normal que solo necesita `allow_destructive`.
+Primero elimina o vuelve a dibujar esas etiquetas; un proyecto sin ninguna cambia la
+especificación libremente.
 
-`mask` (#1162): una carrera-la periodo codificó raster sobre la ventaja entera. Una clase lo
-puede declarar, y `GET /geometries` lo lista, desde entonces  lee la unión; el CLI y MCP tener ningún
-listado de geometría de su propio, pero ambos lo aceptan wherever una clase nombra sus formas. Uno `mask`
-la anotación es un caso  de una clase; ve
-[annotations](annotations.md#a-mask-is-run-length-encoded-pixels-over-the-whole-asset).  Es una 2D
-forma : un escáner lo rechaza, y el annotator pinturas, borra y máscaras de reseñas con su pincel.
+**`mask` (#1162): un raster codificado por longitud de secuencias (RLE) sobre todo el activo.**
+Una clase puede declararla, y `GET /geometries` la lista, ya que lee la unión; la CLI y MCP no
+tienen un listado de geometrías propio, pero ambos la aceptan dondequiera que una clase nombre sus
+formas. Una anotación `mask` es una instancia de una clase; consulta
+[anotaciones](annotations.md#a-mask-is-run-length-encoded-pixels-over-the-whole-asset). Es una
+forma 2D: un escaneo la rechaza, y el editor de anotaciones pinta, borra y revisa máscaras con su
+pincel.
 
-`obb` (#1160) es un rotated caja en píxeles, un centro, dos periodo de lado y un
-ángulo, almacenado en uno ortografía canónica (ve
-[annotations](annotations.md#a-rotated-box-is-a-centre-a-size-and-an-angle)).  Es una 2D forma
-como `bbox`, nunca un 3D un: los sorteos de navegador, movimientos, resizes y rotates lo encima una imagen, y un
-escáner lo rechaza. No es un axial-alineó `bbox` con un campo extra: una clase que declara `bbox`
-no acepta un `obb`, y ninguna superficie gira uno al otro sin decir tan.
+**`obb` (#1160) es una caja rotada en píxeles**, un centro, dos longitudes de lado y un ángulo,
+almacenada en una única forma canónica (consulta
+[anotaciones](annotations.md#a-rotated-box-is-a-centre-a-size-and-an-angle)). Es una forma 2D como
+`bbox`, nunca una 3D: el navegador la dibuja, mueve, redimensiona y rota sobre una imagen, y un
+escaneo la rechaza. No es una `bbox` alineada a los ejes con un campo extra: una clase que declara
+`bbox` no acepta una `obb`, y ninguna interfaz convierte una en la otra sin decirlo.
 
-`polyline_3d` (#1038) y `cuboid_3d` (#1045) está dibujado en escáners sólo. Cada cual es una clase  como cualquier otro al SDK, REST, MCP y el CLI. En un punto-la nube
-escanea los sorteos de navegador, edita y salva ambos (ve
-[el escáner editor](ui/annotator.md#editing-cuboids-and-polylines-on-a-scan)); en una imagen no tiene
-ninguna herramienta para cualquier, y carga un holding de trabajo un y lo salva untouched. El `kitti` y
-`nuscenes` importers escribe `cuboid_3d` label en los escáners  importan, y un proyecto sin
-schema coge sus clases del dataset (ve [importación.md](import.md)). El schema ofertas de editor
-tanto como 3D caja y 3D polyline debajo Dibujado como (ve
-[el schema editor](browser-workflows.md#the-schema-editor-and-the-three-409s)), junto a las formas de imagen: una
-clase puede declarar 2D y 3D geometrías juntas, y cuál de ellos una label puede tomar está decidido
-por ventaja cuándo  está escrito. Ve
-[annotations](annotations.md#a-3d-polyline-is-read-against-a-calibration) y [el cuboid  fields](annotations.md#a-3d-cuboid-is-a-center-a-size-and-a-yaw).
+**`polyline_3d` (#1038) y `cuboid_3d` (#1045) se dibujan solo en escaneos.** Cada una es una clase
+como cualquier otra para el SDK, REST, MCP y la CLI. En un escaneo de nube de puntos el navegador
+dibuja, edita y guarda ambas (consulta [el editor de
+escaneos](ui/annotator.md#editing-cuboids-and-polylines-on-a-scan)); en una imagen no tiene
+herramienta para ninguna, y carga una tarea que contenga una y la guarda intacta. Los importadores
+`kitti` y `nuscenes` escriben etiquetas `cuboid_3d` en los escaneos que importan, y un proyecto sin
+esquema obtiene sus clases del dataset (consulta [import.md](import.md)). El editor de esquemas
+ofrece ambas como **3D box** y **3D polyline** bajo *Drawn as* (consulta [el editor de
+esquemas](browser-workflows.md#the-schema-editor-and-the-three-409s)), junto a las formas de imagen:
+una clase puede declarar geometrías 2D y 3D a la vez, y cuáles puede tomar una etiqueta se decide
+por activo al escribirla. Consulta
+[anotaciones](annotations.md#a-3d-polyline-is-read-against-a-calibration) y [los campos del
+cuboide](annotations.md#a-3d-cuboid-is-a-center-a-size-and-a-yaw).
 
-`polyline` Es fin completo para acabar.  Unió la
-unión en #223 de modo que camino datasets obra — el SDK, el REST API y MCP todos aceptan uno, y
-`visionset.formats.lanes` exportaciones cinco formatos de camino de él — y su herramienta de
-dibujo interactiva seguida en #342, así que un camino está dibujado, golpe-probado y editado en la tela como cualquier otra
-forma. Un polyline la clase es una clase normal  whichever manera  está llenado en: a mano, por un
-guión, o por un agente con una persona que comprueba. Un polyline poder también récord por-visibilidad
-de vértice (#352) - el schema declara nada extra para él; ve
-[annotations](annotations.md#a-polyline-may-say-which-of-its-vertices-are-visible).
+**`polyline` está completa de extremo a extremo.** Se incorporó a la unión en #223 para que
+funcionen los datasets de carriles (el SDK, la API REST y MCP aceptan una, y
+`visionset.formats.lanes` exporta cinco formatos de carriles a partir de ella), y su herramienta de
+dibujo interactivo llegó en #342, así que un carril se dibuja, se selecciona y se edita en el lienzo
+como cualquier otra forma. Una clase de polilínea es una clase común sin importar cómo se complete: a
+mano, con un script o con un agente y una persona que revisa. Una polilínea también puede registrar
+la visibilidad por vértice (#352): el esquema no declara nada adicional para ello; consulta
+[anotaciones](annotations.md#a-polyline-may-say-which-of-its-vertices-are-visible).
 
-`classification_tag` Ahora tiene una ruta de exportación también. Siempre podría ser declarado y etiquetado,
-pero hasta `visionset.formats.classification` existido  había en ninguna parte para él para ir en exportar —
-cada otro formato instalado tiene una rama que gotas una etiqueta francamente, habiendo en ninguna parte para poner una
-label sin ubicación. El nuevo plugin escribe él como multi-etiquetar CSV, una fila por anotación
-de etiqueta, con `classes.txt` nombrando la etiqueta-trozo capaz del schema.
+**`classification_tag` ahora también tiene una vía de exportación.** Siempre se pudo declarar y
+etiquetar, pero hasta que existió `visionset.formats.classification` no tenía adónde ir en la
+exportación: todos los demás formatos instalados tienen una rama que descarta directamente un
+tag de clasificación, al no tener dónde poner una etiqueta sin ubicación. El nuevo
+plugin lo escribe como un
+CSV multietiqueta, una fila por anotación de tag de clasificación, con `classes.txt` que
+nombra la porción del esquema que admite tags de clasificación.
 
 ### Regiones de texto
 
-Una región de texto es un existiendo 2D geometría, y una clase puede decir cuál de sus atributos es el
-texto (#1713). Una clase dibujada sólo tan `bbox`, `obb` o `polygon` puede llevar `text`, un señalamiento
-que nombra atributos la misma clase declara:
+**Una región de texto es una geometría 2D existente, y una clase puede decir cuál de sus
+atributos es el texto (#1713).** Una clase dibujada solo como `bbox`, `obb` o `polygon` puede
+llevar `text`, una designación que nombra atributos que la misma clase declara:
 
 ```json
 { "name": "word", "geometries": ["obb"],
@@ -323,126 +336,135 @@ que nombra atributos la misma clase declara:
   "text": { "transcription": "text", "legibility": "legible", "reading_order": "order" } }
 ```
 
-- `transcription` (Requerido) nombra un `string` atributo. Una serie vacía es una lectura válida .
-- `legibility` (Opcional) nombra un `boolean` atributo: `true` es legible y `false` es un
-  ilegible o ignorar-en-entrenando región, nunca una transcripción vacía. Un `select` no puede decir
-  qué opción significa ilegible, así que un seleccionar legibility está rechazado.
-- `reading_order` (Opcional) nombra un `number` atributo.
-- Los tres nombres son atributos diferentes , y cada cual tiene que existir en la clase con la clase  necesita.
-- Una clase que también acepta `mask`, `keypoints` o cualquiera otra geometría no puede llevar `text`.
+- `transcription` (obligatorio) nombra un atributo `string`. Una cadena vacía es una lectura válida.
+- `legibility` (opcional) nombra un atributo `boolean`: `true` es legible y `false` es una región
+  ilegible o que se ignora en el entrenamiento, nunca una transcripción vacía. Un `select` no
+  puede decir qué opción significa ilegible, así que una legibilidad de tipo select se rechaza.
+- `reading_order` (opcional) nombra un atributo `number`.
+- Los tres nombres son atributos distintos, y cada uno debe existir en la clase con el tipo que
+  requiere.
+- Una clase que también acepta `mask`, `keypoints` o cualquier otra geometría no puede llevar `text`.
 
-Todo de él está rechazado como error de validación cuándo la clase está construida, en el kernel  wording. El
-señalamiento está clavado con el schema versión como cada otro campo de clase, y una clase sin
-uno serializes exactamente tan antes, así que existiendo las versiones y la release manifiesta mantener sus bytes. Una
-release cuyas clases designan el texto es manifiesta versión 18.
+Todo esto se rechaza como error de validación al construir la clase, con la redacción del kernel.
+La designación queda fijada con la versión del esquema como cualquier otro campo de la clase, y una
+clase sin ella se serializa exactamente como antes, así que las versiones y los manifiestos de
+release existentes conservan sus bytes. Una release cuyas clases designan texto usa la versión 18
+del manifiesto.
 
-Cómo el señalamiento está leído. El kernel  `read_text_region` es el leyendo de los atributos de una
-región: una transcripción es `None` cuándo unread y `""` cuándo leído como vacío, una región es
-ilegible sólo cuándo su booleano legibility el atributo es `false`, y una región aguarda una lectura
-cuándo  es unread y no ilegible. Una región marcada ilegible no es forzado para llevar una transcripción a no ser que el
-schema él hace que atributo `required`. Resto, el CLI y MCP leído y escribir todo de él
-a través del normal `attributes` de una anotación, sin operación de su propio, y el editor
-de navegador añade un campo de transcripción, un cambio ilegible y unas Necesidades una marca de transcripción
-([el annotator](ui/annotator.md)).
+**Cómo se lee la designación.** `read_text_region` del kernel es la única lectura de los atributos
+de una región: una transcripción es `None` cuando no se ha leído y `""` cuando se leyó como vacía,
+una región es ilegible solo cuando su atributo booleano de legibilidad es `false`, y una región
+espera una lectura cuando no se ha leído y no es ilegible. Una región marcada como ilegible no
+está obligada a llevar una transcripción, salvo que el propio esquema haga ese atributo
+`required`. REST, la CLI y MCP leen y escriben todo mediante los `attributes` habituales de una
+anotación, sin ninguna operación propia, y el editor del navegador añade un campo de
+transcripción, un interruptor de ilegible y una marca *Needs a transcription*
+([el editor de anotaciones](ui/annotator.md)).
 
-Los exportadores lo leyeron. Un exportador que declara `writes_text` lleva la transcripción, y cada
-otro formato informa `transcription` uncarried y pide consentimiento siempre que una label  escribiría es
-de tal clase ([releases](releases.md#the-icdar-2015-format)); `icdar2015` es el aquello ,
-y  lee uno atrás. Augmentation Residuos las operaciones que falsificaría una transcripción
-([preprocessing](preprocessing.md)), y un texto-carrera de reconocimiento escribe al atributo
-designado ([inference](architecture/backend/inference.md#a-recognizers-texts-are-written-into-a-text-class)), aunque ningún punto de asistencia está admitido para uno, así que ningún modelo sugiere una
-transcripción. Ve
-[una transcripción es un atributo  de un texto region](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md).
+**Los exportadores la leen.** Un exportador que declara `writes_text` lleva la transcripción, y
+todos los demás formatos reportan `transcription` como no incluida y piden consentimiento siempre
+que una etiqueta que escribirían sea de una clase así
+([releases](releases.md#the-icdar-2015-format)); `icdar2015` es el que la lleva, y también la vuelve
+a leer. El aumento de datos rechaza las operaciones que falsearían una transcripción
+([preprocessing](preprocessing.md)), y una ejecución de reconocimiento de texto escribe en el
+atributo designado
+([inference](architecture/backend/inference.md#a-recognizers-texts-are-written-into-a-text-class)),
+aunque no se admite ningún checkpoint para ello, así que ningún modelo sugiere una transcripción.
+Consulta [una transcripción es un atributo de una región de
+texto](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md).
 
-Evolución. Cada cambio a un señalamiento es aditivo: obteniendo un, añadiendo una función, sacando una
-función o moviéndolo a otro atributo. Los atributos mantienen sus valores y nada almacenaron es
-orphaned, así que ningún guardia aplica y los lotes clavaron al avance de versión más temprano como  hacen para cualquier
-cambio aditivo. Eliminando o retyping un atributo designado está rechazado a no ser que el señalamiento está
-cambiado o sacado en la misma versión.
+**Evolución.** Todo cambio a una designación es aditivo: obtener una, añadir un rol, quitarlo o
+moverlo a otro atributo. Los atributos conservan sus valores y nada almacenado queda huérfano, así
+que no se aplica ninguna protección y los lotes fijados a la versión anterior avanzan como con
+cualquier cambio aditivo. Eliminar o cambiar el tipo de un atributo designado se rechaza, salvo que
+la designación cambie o se elimine en la misma versión.
 
-### Las categorías un picker les agrupa por
+### Las categorías con las que un selector las agrupa
 
-La nueve caída a dos familias, y la agrupación es presentación  sólo - el kernel tiene
-ningún concepto de categoría y toma ninguno (#375). "Visión de Ordenador básico" aguanta las geometrías unos
-productos de tarea de imagen normales: `bbox`, `obb`, `polygon`, `mask`, `keypoints` y
-`classification_tag`. "La robótica y EL ANUNCIO" aguanta los que describen una escena el cámara
-sólo no da tú - `polyline` para caminos, `polyline_3d` (#1038) y `cuboid_3d` (#1045).
+Las nueve se dividen en dos familias, y la agrupación es **solo de presentación**: el kernel no
+tiene el concepto de categoría y no recibe ninguno (#375). "Basic Computer Vision" contiene las
+geometrías que produce una tarea de imagen común: `bbox`, `obb`, `polygon`, `mask`, `keypoints` y
+`classification_tag`. "Robotics and AD" contiene las que describen una escena que la cámara por sí
+sola no te da: `polyline` para carriles, `polyline_3d` (#1038) y `cuboid_3d` (#1045).
 
-Las vidas de mapa en `frontend/ui-core/src/data/geometryCategory.ts`, total declarado sobre el
-generado `GeometryType` unión así que un décimo miembro falla el frontend build hasta que alguien
-categorises lo. Nada en el cable lleva una categoría, y la capacidad de un exportador
-declaration nunca nombra uno: `supported_geometries` es por geometría, porque un exportador de camino
-apoya `polyline` y ha dicho nada en absoluto sobre `cuboid_3d`.
+El mapa vive en `frontend/ui-core/src/data/geometryCategory.ts`, declarado total sobre la unión
+`GeometryType` generada, así que un décimo miembro hace fallar la compilación del frontend hasta
+que alguien lo categorice. Nada en la API pública lleva una categoría, y la declaración de
+capacidades de un exportador nunca nombra una: `supported_geometries` es por geometría, porque un
+exportador de carriles admite `polyline` y no ha dicho nada sobre `cuboid_3d`.
 
-`allowed_geometries` Es el lado de dedo, derivó la misma manera: la unión a través de las clases de
-una versión.  Contesta qué puede esto proyecta sorteo? Y  es intencionadamente no la prueba un
-escribir pasa por - una anotación está juzgada contra su clase propia  `geometries`, el cual la
-unión es más ancha que apenas dos clases aceptan formas diferentes. La unión  discriminator
-los valores son `GeometryType` miembros, así que nada traduce en entre.
+`allowed_geometries` es la otra cara, derivada de la misma manera: la **unión** entre las clases de
+una versión. Responde a *¿qué puede dibujar este proyecto?* y deliberadamente **no** es la
+comprobación por la que pasa una escritura: una anotación se juzga contra los `geometries` de su
+propia clase, frente a los cuales la unión es más amplia en cuanto dos clases aceptan formas
+distintas. Los valores discriminadores de la unión *son* miembros de `GeometryType`, así que nada
+traduce entre ellos.
 
-## Editorial coge los lotes abiertos arriba
+## Publicar pone al día los lotes abiertos
 
-Un lote está juzgado contra la versión  clavó en aprobación, y que el alfiler utilizó para mover sólo
-cuándo alguien pidió. Una versión que sólo ensancha el contrato ahora toma cada lote abierto con
-él, en la misma transacción que lo publica (#381), y `create_version` respuestas con los
-lotes  movió así que una superficie puede decir tan más que dejarlo para ser descubierto.
+Un lote se juzga contra la versión que fijó al aprobarse, y esa versión fijada antes solo se movía
+cuando alguien lo pedía. **Ahora una versión que solo amplía el contrato se lleva consigo todos los
+lotes abiertos**, en la misma transacción que la publica (#381), y `create_version` responde con
+los lotes que movió para que una interfaz pueda decirlo en vez de dejar que se descubra.
 
-La riña de seguridad entera es la sección  abajo: aditivo significa cada anotación válida bajo la
-versión vieja es válida bajo el nuevo un, así que un contrato más ancho no puede invalidar cualquier cosa ya
-dibujado. Una versión de estrechamiento mueve nada, `allow_destructive` o no — que la bandera dice
-publicar esto, nunca y arrastrar cada lote abierto a través de él — y cruce uno es
-`BatchService.repin`, juzgado contra las label propias de un lote solo. Ve
-[lotes.md](batches.md).
+Todo el argumento de seguridad es la sección de abajo: aditivo significa que toda anotación válida
+bajo la versión anterior es válida bajo la nueva, así que un contrato más amplio no puede invalidar
+nada ya dibujado. Una versión que **restringe** no mueve nada, con o sin `allow_destructive`: esa
+opción dice *publica esto*, nunca *y arrastra todos los lotes abiertos con ello*, y cruzar una es
+`BatchService.repin`, juzgado contra las etiquetas propias de un solo lote. Consulta
+[batches.md](batches.md).
 
-Publicando el contrato ya en vigor escribe nada y por tanto mueve nada: una
-operación que escribe nada no puede tener un efecto.
+Publicar el contrato ya vigente no escribe nada y, por tanto, no mueve nada: una operación que no
+escribe nada no puede tener efecto.
 
-## Aditivo versus destructivo
+## Aditivo frente a destructivo
 
-Uno cuestiona dibuja la línea, y  es la misma cuestión  el párrafo por encima de restos encima: hace una
-anotación que era válido bajo la estancia de versión anterior válida bajo este un?
+Una sola pregunta traza la línea, y es la misma en la que se apoya el párrafo anterior: **¿una
+anotación que era válida bajo la versión anterior sigue siendo válida bajo esta?**
 
-| Clase | de cambio |
+| Cambio | Tipo |
 | --- | --- |
-| la clase añadió | la |
-| clase aditiva sacó | la |
-| clase destructiva rebautizó | destructiva (un traslado) más una Clase |
-| de adición re-cased (`car` → `Car`) | destructivo — un rebautizar, y el diff dice tan |
-| la geometría añadió a una clase | la |
-| geometría aditiva sacada de una clase | color |
-| de Clase destructiva cambió | no un cambio en absoluto |
-| el atributo Opcional añadió | el |
-| atributo Requerido aditivo añadió | el |
-| atributo destructivo sacó | el |
-| atributo destructivo acaeció requerido | Atributo |
-| destructivo  acaecía clase | de |
-| Atributo aditiva opcional cambió | destructiva |
-| `select` la opción añadió | aditiva |
-| `select` la opción sacó | Atributo |
-| destructivo default Atributos | aditivos |
-| cambiados reordered | no un cambio en absoluto |
+| Clase añadida | aditivo |
+| Clase eliminada | **destructivo** |
+| Clase renombrada | **destructivo** (una eliminación) más una adición |
+| Clase con otras mayúsculas (`car` → `Car`) | **destructivo**: un cambio de nombre, y el diff lo dice |
+| Geometría añadida a una clase | aditivo |
+| Geometría eliminada de una clase | **destructivo** |
+| Color de clase cambiado | no es un cambio en absoluto |
+| Atributo opcional añadido | aditivo |
+| Atributo obligatorio añadido | **destructivo** |
+| Atributo eliminado | **destructivo** |
+| El atributo pasó a ser obligatorio | **destructivo** |
+| El atributo pasó a ser opcional | aditivo |
+| Tipo de atributo cambiado | **destructivo** |
+| Opción de `select` añadida | aditivo |
+| Opción de `select` eliminada | **destructivo** |
+| Valor predeterminado de atributo cambiado | aditivo |
+| Atributos reordenados | no es un cambio en absoluto |
 
-Las clases y los atributos están emparejados por nombre exacto, el cual es por qué un rebautizar lee como
-traslado más una adición. Aquello mira disipado hasta que  recuerdas que `Annotation.label_class`
-está emparejado por serie exacta también: un rebautizar realmente hace huérfano cada anotación bajo el nombre
-viejo. El kernel no puede ver intent, y adivinando en él  sería adivinar con alguien es
-label .
+Las clases y los atributos se emparejan por **nombre exacto**, por eso un cambio de nombre se lee
+como una eliminación más una adición. Parece con pérdida hasta que recuerdas que
+`Annotation.label_class` también se compara como cadena exacta: un cambio de nombre realmente deja
+huérfana cada anotación bajo el nombre antiguo. El kernel no puede ver la intención, y adivinarla
+sería adivinar con las etiquetas de alguien.
 
-Unas necesidades de versión publicadas al menos una clase: un vacío un (normalmente un equivocado `[]`) está rechazado como
-`InvalidSchema`. Un borrador todavía puede ser vacío; sólo publicando está rechazado.
+Una versión publicada necesita al menos una clase: una vacía (normalmente un `[]` por error) se
+rechaza como `InvalidSchema`. Un borrador puede seguir vacío; solo se rechaza la publicación.
 
-Dentro una versión, nombres de clase tienen que ser únicos ignorando caso, para la misma razón: `Car`
-junto a `car` es dos clases que leídos como uno a todo el mundo excepto el código. Aquella regla es también
-lo que marcas un re-casing el rebautiza de quién intent no es una suposición: una versión no puede aguantar ambos,
-tan `car` dejando tan `Car` llega sólo puede ser un rebautizar. El veredicto no mueve — las label
-todavía llevan `car` — pero el cambio  `detail` nombres el re-casing y su coste, así que una superficie
-explica él en vez de informar un traslado nadie hizo. Un re-casing con las label bajo el nombre
-viejo está rechazada como cualquier traslado; re-caso él antes marcaje, o mantener el casing.
+Dentro de una versión, los nombres de clase deben ser únicos sin distinguir mayúsculas, por la
+misma razón: `Car` junto a `car` son dos clases que se leen como una para todos excepto el código.
+Esa regla también es lo que hace que un cambio de mayúsculas sea el único cambio de nombre cuya
+intención no es una suposición: una versión no puede contener ambas, así que `car` saliendo cuando
+llega `Car` solo puede ser un cambio de nombre. El veredicto no cambia (las etiquetas siguen
+llevando `car`), pero el `detail` del cambio nombra el cambio de mayúsculas y su costo, así que una
+interfaz lo explica en vez de reportar una eliminación que nadie hizo. Un cambio de mayúsculas
+con etiquetas bajo el nombre antiguo se rechaza como cualquier eliminación; cambia las mayúsculas
+antes de etiquetar o conserva la forma original.
 
-El classifier vidas en `kernel/domain/schema_diff.py` y es puro - dos secuencias en, un
-veredicto fuera. `preview` Carreras él contra la versión activa sin escribir, y añade el medio el
-classifier no puede saber - cuál de las clases que son caídos ya llevar label - así que una superficie puede
-advertir antes de que  pide:
+El clasificador vive en `kernel/domain/schema_diff.py` y es puro: entran dos secuencias, sale un
+veredicto. `preview` lo ejecuta contra la versión activa sin escribir, y añade la mitad que el
+clasificador no puede saber (qué clases descartadas ya tienen etiquetas), para que una interfaz
+advierta antes de pedirlo:
 
 ```python
 preview = schemas.preview(project.id, proposed)
@@ -452,38 +474,39 @@ preview.is_refused  # False  - and no flag would change that if True
 preview.blockers  # () - or (ClassCount(label_class='lane', ...),)
 ```
 
-`is_destructive` Y `is_refused` es cuestiones diferentes, y conflating les es el bucle
-`SchemaChangeWouldOrphan` sienta fuera de `DestructiveSchemaChange`  jerarquía para impedir: el primero
-está contestado por pasar una bandera, el segundo por nada en absoluto. `blockers` Es la misma estructura
-`SCHEMA_CHANGE_WOULD_ORPHAN` pone en su `detail`, así que uno renderer sirve el aviso y la
-negativa.
+**`is_destructive` e `is_refused` son preguntas distintas**, y confundirlas es el bucle que
+`SchemaChangeWouldOrphan`, al quedar fuera de la jerarquía de `DestructiveSchemaChange`, existe
+para evitar: la primera se responde pasando una opción, la segunda con nada en absoluto.
+`blockers` es la misma estructura que `SCHEMA_CHANGE_WOULD_ORPHAN` pone en su `detail`, así que un
+solo renderizador sirve la advertencia y el rechazo.
 
-El preestreno es aconsejable: nada está cerrado, así que una label escrita entre el preestreno y el publicar
-marcas el publicar residuos, y que la negativa es el autoritario un. Qué  saca es la ronda
-tropieza aquello estuvo condenado antes de que  estuvo enviado.
+La vista previa es orientativa: nada se bloquea, así que una etiqueta escrita entre la vista previa
+y la publicación hace que la publicación rechace, y ese rechazo es el que manda. Lo que elimina es
+la ida y vuelta que estaba condenada antes de enviarse.
 
-`compare(project_id, from_version, to_version)` Hace igual entre dos almacenó versiones,
-en cualquier dirección.
+`compare(project_id, from_version, to_version)` hace lo mismo entre dos versiones almacenadas, en
+cualquier dirección.
 
-## Dos puertas encima angostando el contrato
+## Dos controles para restringir el contrato
 
 ```python
 schemas.create_version(project.id, narrower)  # DestructiveSchemaChange
 schemas.create_version(project.id, narrower, allow_destructive=True)  # → next version
 ```
 
-La bandera es `allow_destructive`, no `confirm`. El dos guardia cosas diferentes y
-no tendría que ser cogido por uno `except`: `confirm` estands delante de destruir dato (ve
-`ProjectService.delete`), y estos estands delante de angostar un contrato, cuyo remedio
-habitual es "escribir una versión más ancha", no "decir sí más duro".
+La opción es `allow_destructive`, **no** `confirm`. Protegen cosas distintas y no deberían
+capturarse con un solo `except`: `confirm` está antes de destruir datos (consulta
+`ProjectService.delete`), y esta está antes de restringir un contrato, cuyo remedio habitual es
+«escribe una versión más amplia», no «di que sí con más fuerza».
 
-Un lote abierto mantiene la versión  clavó, así que una versión destructiva puede ser publicada antes de aquel
-lote escribe otra anotación. Su anotación más tardía es válida bajo el alfiler de aquel lote, no bajo
-el más nuevo activo schema. Si aquel contenido está promovido, publicación de release lo valida en contra el
-activo schema y rechaza la release con cuentas de clase afectada hasta el contenido está reconciliada.
+Un lote abierto conserva la versión que fijó, así que una versión destructiva se puede publicar
+antes de que ese lote escriba otra anotación. Su anotación posterior es válida bajo la versión
+fijada del lote, no bajo el esquema activo más reciente. Si ese contenido se promueve, la
+publicación de la release lo valida contra el esquema activo y rechaza la release con los conteos
+por clase afectada hasta reconciliar el contenido.
 
-La segunda puerta No tiene ninguna bandera en absoluto cuándo el cambio propuesto  anotaciones huérfanas el schema
-coto de mosto de ruta de publicación:
+El segundo control no tiene ninguna opción cuando el cambio propuesto dejaría huérfanas
+anotaciones que la vía de publicación de esquemas debe conservar:
 
 ```python
 # annotations already exist under 'lane'
@@ -491,108 +514,114 @@ schemas.create_version(project.id, without_lane, allow_destructive=True)
 # → SchemaChangeWouldOrphan: annotations already exist under 'lane' (37)
 ```
 
-Emigrando existiendo anotaciones a una versión nueva no existe todavía, y hasta que él  el
-kernel residuos más que dejar las label que señalan en una clase el contrato ya no
-describe. `SchemaChangeWouldOrphan` Es intencionadamente no una subclase de
-`DestructiveSchemaChange`: una visita que cogió la clase de base y retried con la bandera
- bucle para siempre.
+Aún no existe la migración de anotaciones a una versión nueva y, hasta entonces,
+el kernel rechaza en vez de dejar etiquetas apuntando a una clase que el contrato ya no
+describe. `SchemaChangeWouldOrphan` deliberadamente **no** es una subclase de
+`DestructiveSchemaChange`: quien llama, si capturara la clase base y reintentara con la opción,
+entraría en un bucle infinito.
 
-Los asuntos de orden - las label están contadas antes de la bandera desaparecida está informada. Una negativa
-que pide `allow_destructive` nunca es seguido por un seguro `SchemaChangeWouldOrphan`
-una vez la bandera está pasada: cuándo las label ya dependen encima lo que las gotas de cambio, la primera
-negativa es la huérfana  un, y no ofrece ninguna bandera. El guardia dentro del escribir estancias el
-control autoritario, así que una label escrita entre las dos llamadas todavía rechaza el retry.
-Las clases únicas nombraron por un cambio destructivo está comprobado, tan label bajo una clase la
-versión meramente ensanchada nunca bloquear cualquier cosa, y tampoco hacer label en otro proyecto.
+El orden importa: las etiquetas se cuentan antes de reportar la opción faltante. A un rechazo que
+pide `allow_destructive` nunca le sigue un `SchemaChangeWouldOrphan` seguro una vez pasada la
+opción: cuando ya hay etiquetas que dependen de lo que el cambio descarta, el primer rechazo es el
+de huérfanas y no ofrece ninguna opción. La protección dentro de la escritura sigue siendo la
+comprobación que manda, así que una etiqueta escrita entre las dos llamadas igualmente hace que se
+rechace el reintento. Solo se comprueban las clases nombradas por un cambio *destructivo*, así que las
+etiquetas de una clase que la versión solo amplió nunca bloquean nada, ni tampoco las etiquetas
+de otro proyecto.
 
-El control es en el grano propio del cambio, no el nombre de clase. Cada cambio destructivo dice
-exactamente qué anotaciones él  hebra — un `OrphanGuard` en el `SchemaChange` — y
-sólo aquellos lo bloquean, así que una clase que lleva las label se queda editables mientras el editar deja
-aquellos etiqueta válidos:
+**La comprobación tiene la granularidad del propio cambio, no la del nombre de la clase.** Cada
+cambio destructivo dice exactamente qué anotaciones dejaría varadas (un `OrphanGuard` en el
+`SchemaChange`) y solo esas lo bloquean, así que una clase con etiquetas sigue siendo editable
+mientras la edición deje válidas esas etiquetas:
 
-| Anotaciones de | cambio destructivo que bloque él |
+| Cambio destructivo | Anotaciones que lo bloquean |
 | --- | --- |
-| la clase sacó | cada anotación de la Geometría |
-| de clase sacada de una clase | las anotaciones de la clase dibujados como aquella forma |
-| el atributo Requerido añadió | cada anotación de la clase — ninguno podría llevar un clave la versión  estuvo escrito debajo no declaró |
-| el atributo sacó, o su clase cambió | las anotaciones que puestos el Atributo |
-| de atributo acaeció requerido | las anotaciones  que no lo puso |
-| `select` la opción sacó | las anotaciones cuyo valor del atributo es que opción |
+| Clase eliminada | todas las anotaciones de la clase |
+| Geometría eliminada de una clase | las anotaciones de la clase dibujadas con esa forma |
+| Atributo obligatorio añadido | todas las anotaciones de la clase: ninguna podría llevar una clave que la versión bajo la que se escribió no declaraba |
+| Atributo eliminado, o cambio de su tipo | las anotaciones que asignaron el atributo |
+| El atributo pasó a ser obligatorio | las anotaciones que **no** lo asignaron |
+| Opción de `select` eliminada | las anotaciones cuyo valor del atributo es esa opción |
 
-Sacando un atributo opcional nadie nunca puesto, o una opción nadie nunca escogió, es por tanto un
-estrechamiento normal:  necesita la bandera y nada más. El guarded `INSERT` evalúa el mismo
-predicado en SQL que las cuentas evalúan en Python, así que la negativa y su cuenta son respuestas a
-una cuestión.
+Eliminar un atributo opcional que nadie asignó, o una opción que nadie eligió, es por tanto una
+restricción normal: necesita la opción destructiva y nada más. El `INSERT` protegido evalúa en SQL el mismo
+predicado que los conteos evalúan en Python, así que el rechazo y su conteo responden a una sola
+pregunta.
 
-Contando aquellas label anda las ventajas del proyecto y lee cada cual uno es anotaciones , porque
-el puerto de persistencia no tiene ninguna cruz-consulta de mesa: `Repository.list` toma un solo `parent_id`,
-y el padre de una anotación es su ventaja. Aquello es N + 1 lee, e intencionadamente tan en la
-escala estas carreras en — cuándo  empieza para costar, el fijar es un método en el puerto, nunca un
-SQLAlchemy importación en un servicio.
+Contar esas etiquetas recorre los activos del proyecto y lee las anotaciones de cada uno, porque el
+puerto de persistencia no tiene consultas entre tablas: `Repository.list` toma un solo `parent_id`,
+y el padre de una anotación es su activo. Son N + 1 lecturas, y es deliberado a la escala en que
+esto se ejecuta; cuando empiece a costar, la solución es un método en el puerto, nunca una
+importación de SQLAlchemy en un servicio.
 
 ## Atributos
 
-Un atributo es `string`, `number`, `boolean` o `select` (el roadmap a veces llama el
-último un "enum"). `required` Dice una anotación tiene que llevar un valor; `default` dice cuáles
-valoran una superficie tendría que ofrecer cuándo él  no.  Son independientes - un atributo requerido
-con un default es una cosanormal, útil.
+Un atributo es `string`, `number`, `boolean` o `select` (la hoja de ruta a veces llama «enum» al
+último). `required` indica que una anotación debe llevar un valor; `default` indica qué valor debe
+ofrecer una interfaz cuando no lo lleva. Son independientes: un atributo obligatorio con un valor
+predeterminado es algo común y útil.
 
-Por-validez de valor es el modelo  es, aplicado en `kernel/domain/schema.py`, así que un malformed
-el atributo no puede ser construido en absoluto y nunca logra un servicio:
+La validez de cada valor es del modelo, aplicada en `kernel/domain/schema.py`, así que un atributo
+mal formado no se puede construir y nunca llega a un servicio:
 
-- Un `select` necesidades al menos una opción, sin repite; nada más puede llevar opciones;
-- un `default` el mosto empareja su clase propia, y un `select` default tiene que ser uno de sus opciones;
-- los nombres están desnudados y nunca espacio, y una clase no puede llevar dos atributos cuyos nombres
-  difieren sólo por caso.
+- un `select` necesita al menos una opción, sin repeticiones; nada más puede llevar opciones;
+- un `default` debe coincidir con su propio tipo, y el valor predeterminado de un `select` debe ser
+  una de sus opciones;
+- los nombres van sin espacios sobrantes y nunca en blanco, y una clase no puede tener dos atributos
+  cuyos nombres solo difieran en mayúsculas.
 
-Reglas que necesidad la versión entera - nombres de clase duplicada, un unimplemented geometría -
-es `SchemaService` es, y ambos crian `InvalidSchema` (`UnsupportedGeometry` es una subclase,
-así que uno `except` portadas cada manera una versión puede ser malformed).
+Las reglas que necesitan la versión *entera* (nombres de clase duplicados, una geometría sin
+implementar) son de `SchemaService`, y ambas lanzan `InvalidSchema` (`UnsupportedGeometry` es una
+subclase, así que un solo `except` cubre todas las formas en que una versión puede estar mal
+formada).
 
-Una clase `color` es un hex valor - `#rgb`, `#rgba`, `#rrggbb` o `#rrggbbaa` - o ausente.  Está
-comprobado por `SchemaService` cuándo una versión está publicada, no por `LabelClass`, y un color
-una clase ya lleva en la versión activa pasa sin cambios - así que una versión almacenada antes de
-la regla cargas quietas y todavía puede ser ensanchado. La exención es keyed en el par de nombre de clase
-y color, así que rebautizando una clase comprueba su color otra vez. Cualquiera otro color está rechazado con
-`InvalidSchema`.
+El `color` de una clase es un valor hexadecimal (`#rgb`, `#rgba`, `#rrggbb` o `#rrggbbaa`) o está
+ausente. `SchemaService` lo comprueba al publicar una versión, no `LabelClass`, y un color que una
+clase ya tiene en la versión activa pasa sin cambios: así, una versión almacenada antes de la regla
+sigue cargando y todavía se puede ampliar. La exención depende del par formado por el nombre de la
+clase y el color, así que renombrar una clase vuelve a comprobar su color. Cualquier otro color se
+rechaza con `InvalidSchema`.
 
-Qué está validado aquí es definiciones de atributo. Valores de atributo están validados
-a algún lugar más y en un tiempo diferente: en la anotación escribe tiempo, por `AnnotationService`,
-contra la versión el lote de la anotación clavado en aprobación - no contra la versión activa del
- proyecto. El juicio él está compartido más que reimplemented: `Attribute.rejects`
-es el método que las respuestas "hace este atributo toma este valor", y ambos un default y
-una label lo pasa por. Ve [anotaciones.md](annotations.md).
+Lo que se valida aquí son las **definiciones** de atributos. Los **valores** de atributos se validan
+en otro lugar y en otro momento: al escribir la anotación, por `AnnotationService`, contra la versión
+que el lote de la anotación fijó al aprobarse, no contra la versión activa del proyecto. El criterio
+en sí se comparte en vez de reimplementarse: `Attribute.rejects` es el único método que responde
+«¿este atributo admite este valor?», y tanto un valor predeterminado como una etiqueta pasan por
+él. Consulta [annotations.md](annotations.md).
 
-## En una terminal
+## En la terminal
 
 ```bash
 visionset schema apply schema.json --project road-signs
 visionset schema list --project road-signs
 ```
 
-Para las clases sencillas allí es un inline forma, sin archivo. Repite `--class NAME[:GEOMETRY[,GEOMETRY]]`:
+Para clases simples hay una forma en línea, sin archivo. Repite `--class NAME[:GEOMETRY[,GEOMETRY]]`:
 
 ```bash
 visionset schema apply --project traffic --class car --class truck:bbox --class pedestrian:bbox
 visionset schema apply --project traffic --class "vehicle:bbox,obb" --class "traffic light:polygon"
 ```
 
-- Una clase sin `:GEOMETRY` es un `bbox`; `car` y `car:bbox` es la misma clase.
-- Las geometrías venidas después del último colon, coma-separado, y es el lowercase nombres los usos
-  de archivo (`bbox`, `obb`, `polygon`, ...). Un nombre que contiene `:` necesidades la forma de archivo.
-- Whitespace Alrededor del nombre y cada geometría está ignorado; whitespace dentro de un nombre está mantenido, así que
-  cita él para la concha.
-- Un malformed spec (ningún nombre, una geometría vacía, una geometría desconocida) sale 2 y publica
-  nada; un nombre duplicado (caso-insensible) es la misma negativa de ámbito la archivo coge, salida 1.
-- Dar una archivo o `--class`, nunca ambos; dando tampoco sale 2.
-- Colores, atributos, keypoint specs y señalamientos de texto no pueden ser escritos inline y nunca es
-  inventó: un `keypoints` la clase aplicó de este modo tiene no keypoint spec. Uso la archivo para aquellos.
+- Una clase sin `:GEOMETRY` es una `bbox`; `car` y `car:bbox` son la misma clase.
+- Las geometrías van después de los **últimos** dos puntos, separadas por comas, y son los nombres en
+  minúsculas que usa el archivo (`bbox`, `obb`, `polygon`, ...). Un nombre que contiene `:` necesita
+  la forma de archivo.
+- Se ignoran los espacios alrededor del nombre y de cada geometría; los espacios dentro de un nombre
+  se conservan, así que ponlo entre comillas para el shell.
+- Una especificación mal formada (sin nombre, una geometría vacía, una geometría desconocida) sale
+  con 2 y no publica nada; un nombre duplicado (sin distinguir mayúsculas) es el mismo rechazo de
+  dominio que recibe el archivo, salida 1.
+- Indica un archivo **o** `--class`, nunca ambos; no indicar ninguno sale con 2.
+- Los colores, atributos, especificaciones de puntos clave y designaciones de texto no se pueden
+  escribir en línea y nunca se inventan: una clase `keypoints` aplicada así no tiene especificación
+  de puntos clave. Usa el archivo para eso.
 
-Todo más está compartido con la forma de archivo: la misma validación, idempotente re-aplicación,
-`--description`, `--provenance`, `--allow-destructive`, y la negativa a anotaciones huérfanas.
+Todo lo demás se comparte con la forma de archivo: la misma validación, la reaplicación idempotente,
+`--description`, `--provenance`, `--allow-destructive` y el rechazo a dejar anotaciones huérfanas.
 
-La archivo es JSON, y  es byte -para-byte el mismo documento
-`POST /projects/{id}/schema/versions` toma:
+El archivo es **JSON**, y es byte por byte el mismo documento que acepta
+`POST /projects/{id}/schema/versions`:
 
 ```json
 {
@@ -609,199 +638,210 @@ La archivo es JSON, y  es byte -para-byte el mismo documento
 }
 ```
 
-Aquello es una reclamación probada  más que una promesa: `tests/cli/test_json_contract.py` afirma que
-`visionset.wire`  `label_class` y `attribute` proyecciones haber exactamente `LabelClassBody` es y
-`AttributeBody`  campos, y `tests/cli/test_schema_commands.py::test_the_same_document_is_a_valid_request_body` valida un schema documento (el ejemplo sin su `required` campo) como ente de petición.
+Esa es una afirmación probada y no una promesa: `tests/cli/test_json_contract.py` verifica que las
+proyecciones `label_class` y `attribute` de `visionset.wire` tienen exactamente los campos de
+`LabelClassBody` y `AttributeBody`, y
+`tests/cli/test_schema_commands.py::test_the_same_document_is_a_valid_request_body` valida un
+documento de esquema (el ejemplo sin su campo `required`) como cuerpo de solicitud.
 
-JSON Y no YAML. Un segundo formato significa un runtime dependencia en cada rueda, un segundo parser
-para mantener sincero, y dos formas que puede discrepar - mientras la superficie un schema la archivo tiene que
-interoperate con habla JSON ya. `yq . schema.yaml | visionset schema apply /dev/stdin` Es uno
-canaliza fuera para quienquiera quiere uno.
+**JSON y no YAML.** Un segundo formato significa una dependencia de ejecución en cada wheel, un
+segundo analizador que mantener honesto y dos formas que pueden discrepar, mientras que la interfaz
+con la que un archivo de esquema tiene que interoperar ya habla JSON.
+`yq . schema.yaml | visionset schema apply /dev/stdin` está a una tubería de distancia para quien lo
+quiera.
 
-El documento parses a través de los modelos de ámbito ellos, tan `LabelClass` es y `Attribute`
-propio validators hacer el rechazando y ninguna regla aquí está reafirmada en el CLI. Aquellas negativas son salida
-2, no 1: un pydantic `ValidationError` no es un `VisionSetError`, y un malformed la archivo es un error
-de uso  en el mismo sentido un malformed ente de petición es un 422 . El mensaje lleva las
-palabras propias del ámbito y la ruta al campo de ofender (`classes.0.name`).
+**El documento se analiza mediante los propios modelos de dominio**, así que los validadores de
+`LabelClass` y `Attribute` hacen el rechazo y la CLI no repite ninguna regla. Esos rechazos son
+**salida 2**, no 1: un `ValidationError` de pydantic no es un `VisionSetError`, y un archivo mal
+formado es un error de uso en el mismo sentido en que un cuerpo de solicitud mal formado es un 422.
+El mensaje lleva las palabras del propio dominio y la ruta al campo problemático
+(`classes.0.name`).
 
-`--allow-destructive` Es la bandera para el primer de las dos puertas encima. El segundo - un cambio que
- anotaciones huérfanas - tiene ninguna bandera, aquí tan en todas partes.
+`--allow-destructive` es la opción para el primero de los dos controles de arriba. El segundo (un
+cambio que dejaría anotaciones huérfanas) no tiene opción, ni aquí ni en ningún lado.
 
-## Concurrency
+## Concurrencia
 
-El número de versión próximo está computado de las versiones ya almacenadas, así que dos escritores pueden
-acordar encima lo. El índice único en `(project_id, version)` residuos el segundo, y el servicio
-traduce que a `SchemaVersionConflict`. El remedio es a retry, el cual re-lee el
-máximo y tierras en la versión después de que.
+El siguiente número de versión se calcula a partir de las versiones ya almacenadas, así que dos
+escritores pueden coincidir en él. El índice único en `(project_id, version)` rechaza al segundo, y
+el servicio lo traduce a `SchemaVersionConflict`. El remedio es reintentar, lo que vuelve a leer el
+máximo y llega a la versión siguiente.
 
-La traducción pasa fuera de el `unit_of_work` bloque: una vulneración de constreñimiento acaba
-su transacción, así que no puede ser cogido y recuperado de interior un. Cualquiera otros viajes
-de constreñimiento en sin cambios - no es este servicio es a reinterpret. Ve
-[persistencia.md](persistence.md).
+La traducción ocurre **fuera** del bloque `unit_of_work`: una violación de restricción termina su
+transacción, así que no se puede capturar ni recuperar desde dentro de una. Cualquier otra
+restricción se propaga sin cambios: no le corresponde a este servicio reinterpretarla. Consulta
+[persistence.md](persistence.md).
 
-Aquello es el concurrency historia para una versión - dos escritores que corren para publicar. Unas razas
-de borrador de manera diferente, porque nada aproximadamente  es anexar-único: ve
-[Drafts](#drafts) abajo, y su propio `STALE_WRITE`.
+Esa es la historia de concurrencia de una **versión**: dos escritores que compiten por publicar. Un
+**borrador** compite de otra manera, porque nada en él es de solo anexado: consulta
+[Borradores](#drafts) abajo, y su propio `STALE_WRITE`.
 
 ## En el navegador
 
-`@visionset/ui-core`  schema el editor es la superficie  encima todo encima, y las
-dos reglas  existe al honor es el dos  en esta página: una versión es inmutable,
-así que los borradores de editor y publica N+1 más que salvar en sitio; y las dos
-negativas son ambas 409  con únicos uno override entre ellos, así que él ramas en el
-`code` y los espectáculos "Salvan en todo caso" para `DESTRUCTIVE_SCHEMA_CHANGE` y nada pero
-"Cerrar" para `SCHEMA_CHANGE_WOULD_ORPHAN`.
+El editor de esquemas de `@visionset/ui-core` es la interfaz sobre todo lo anterior, y las dos reglas
+que existe para respetar son las dos de esta página: una versión es **inmutable**, así que el editor
+hace borradores y publica N+1 en vez de guardar en el sitio; y los dos rechazos son **ambos 409**
+con un solo modo de anulación entre ellos, así que se bifurca según el `code` y muestra «Save
+anyway» para `DESTRUCTIVE_SCHEMA_CHANGE` y solo «Close» para `SCHEMA_CHANGE_WOULD_ORPHAN`.
 
-La sección de Clases es una mesa , una fila por clase en hotkey orden - su color, nombre, las formas
- puede ser dibujado con, sus atributos, cuánto ha sido dibujado con él, en cuántas imágenes, y su
-hotkey - y una fila abre que una clase en una capa en el borde de la página, puso fuera como un inspector: una
-fila por hacienda, y cada cual atribuye un grupo que abre a sus filas propias. La capa edita una copia
-y lo escribe al borrador una vez, encima Salvar; Anula deja el borrador como  era. Los tonos de flecha (y
-J/K) movimiento entre filas. La puesto de una clase es su hotkey, elegido en la capa como su atajo, así que un
-movimiento es un unsaved cambio como cualquier otro. Una vez el borrador difiere de la versión en vigor, un
-cometer aumentos de barra como una isla sobre el pie de la mesa con qué ahorro publicaría, Discard
-y Salvar. Historia en la banda de la sección abre cada versión publicada, más nuevo primero,
-uno tacha cada cual en un graph de caminos - el contrato curated en el camino principal, un corrido de las versiones
-publicaron mientras anotando en una rama de su propio. Prensado uno lo abre leído-único en la misma
-mesa, marcado contra la versión antes de que lo: cada nuevo, clase cambiada o sacada dice tan junto a
-su nombre (un sacado uno mantiene su sitio, atacado a través de), las celdas que espectáculo movido qué estuvo
-añadido y sacado, y una clase la comparación dice angosta el contrato lleva un aviso. Sus
-filas abren a la clase en lleno - sus formas y sus atributos - con nada para editar. La jefa de la
-versión tiene la manera atrás al borrador, un explorador a las versiones más viejas y más nuevas (y
-cada versión, searchable), y una manera de restaurarlo. Un restaurar marcas el borrador que las clases de la versión y
-publica nada hasta que Salva, como la versión próxima: la historia nunca es reescrita. Ninguno de aquel es parte del contrato: el borrador, el preestreno y el publicar abajo ver
-la misma clase lista cualquier cosa lo presenta. Ve [ui.md](browser-workflows.md#the-schema-editor-and-the-three-409s).
+La sección Classes es una tabla, una fila por clase en orden de atajo de teclado (su color, nombre,
+las formas con las que se puede dibujar, sus atributos, cuánto se ha dibujado con ella, en cuántas
+imágenes y su atajo), y una fila abre esa única clase en una hoja en el borde de la página,
+dispuesta como un inspector: una fila por propiedad, y cada atributo un grupo que se abre en sus
+propias filas. La hoja edita una copia y la escribe en el borrador una vez, con Save; Cancel deja el
+borrador como estaba. Las teclas de flecha (y J/K) se mueven entre filas. La posición de una clase
+es su atajo, elegido en la hoja como su tecla rápida, así que un movimiento es un cambio sin guardar
+como cualquier otro. Cuando el borrador difiere de la versión vigente, una barra de confirmación se
+eleva como una isla sobre el pie de la tabla con lo que publicaría guardar, Discard y Save.
+**History**, en la franja de la sección, abre todas las versiones publicadas, de la más nueva a la
+más antigua, una línea cada una sobre un grafo de carriles: el contrato curado en el carril
+principal, y una serie de versiones publicadas al anotar en una rama propia. Al pulsar una se abre
+en solo lectura en la misma tabla, marcada respecto de la versión anterior: cada clase nueva,
+cambiada o eliminada lo indica junto a su nombre (una eliminada conserva su lugar, tachada), las
+celdas que se movieron muestran lo añadido y lo eliminado, y una clase que la comparación dice que
+restringe el contrato lleva una advertencia. Sus filas se abren a la clase completa (sus formas y
+sus atributos), sin nada que editar. El encabezado de la versión tiene el camino de vuelta al
+borrador, un control para pasar a las versiones más antiguas y más nuevas (y a todas las versiones,
+con búsqueda) y una forma de restaurarla. Una restauración convierte las clases de esa versión en el
+borrador y no publica nada hasta Save, como la siguiente versión: el historial nunca se reescribe.
+Nada de eso es parte del contrato: el borrador, la vista previa y la publicación de abajo ven la
+misma lista de clases sin importar qué la presente. Consulta
+[ui.md](browser-workflows.md#the-schema-editor-and-the-three-409s).
 
-`POST /projects/{id}/schema/preview` Rutas `SchemaService.preview`, así que un cliente puede pedir
-ambas cuestiones sobre un borrador antes de que  publica; el cometer la reseña de la barra lista los cambios del
- preestreno en el kernel  palabras propias, y `compare` restos la cuestión aproximadamente dos publicó
-versiones, el cual es lo que  una versión abierta de la historia pide de la versión antes de que él - las celdas de la
-mesa asoman qué movidos, y `compare` sólo dice si cualquiera de él angosta.
-`POST /projects/{id}/schema/blocking-assets` Rutas `SchemaService.blocking_assets`, el cual es el
-listado  detrás de las cuentas.  Emerge tan "marcos en la manera", en el diálogo una negativa
-abre - logrado de la placa el cometer espectáculos de barra una vez el preestreno rechaza el borrador, de un Salvar los
-residuos de preestreno, y de un traslado de clase  rechaza - más que como sección de la página.
-Cada enlaces de fila a cada lote que aguanta su marco - una anotación no nombra ningún lote, tan  hay no
-solo uno para enviar cualquiera a - y el diálogo asoma el primer doce y declara el total. Ambas
-lecturas andan el proyecto una vez, la misma manera, así que la cuenta y las filas nunca discrepan. Ve
-[ui.md](browser-workflows.md#frames-in-the-way),
-[api.md](api.md#asking-before-you-are-refused) Y
-[api.md](api.md#reaching-what-is-in-the-way).
+`POST /projects/{id}/schema/preview` dirige a `SchemaService.preview`, así que un cliente puede
+hacer ambas preguntas sobre un *borrador* antes de publicarlo; el Review de la barra de confirmación
+lista los cambios de la vista previa con las propias palabras del kernel, y `compare` sigue siendo
+la pregunta sobre dos versiones *publicadas*, que es lo que una versión abierta desde History
+pregunta sobre la versión anterior: las celdas de la tabla muestran qué se movió, y solo `compare`
+dice si algo de eso restringe. `POST /projects/{id}/schema/blocking-assets` dirige a
+`SchemaService.blocking_assets`, que es el listado detrás de los conteos. Aparece como **«frames in
+the way»**, en el único diálogo que abre un rechazo (se llega desde la insignia que muestra la barra
+de confirmación cuando la vista previa rechaza el borrador, desde un Save que la vista previa
+rechaza y desde una eliminación de clase que rechaza), en vez de como una sección de la página. Cada
+fila enlaza a todos los lotes que contienen su fotograma (una anotación no nombra ningún lote, así
+que no hay uno solo al que enviar a alguien), y el diálogo muestra los primeros doce e indica el
+total. Ambas lecturas recorren el proyecto una vez, de la misma manera, así que conteo y filas nunca
+discrepan. Consulta [ui.md](browser-workflows.md#frames-in-the-way),
+[api.md](api.md#asking-before-you-are-refused) y [api.md](api.md#reaching-what-is-in-the-way).
 
 ## Borradores
 
-`SchemaEditor.tsx`  `draft` encima y `AddClassDialog`  `session` es ambos local estatal -
- mueren en un reload, en navigating fuera, y en la máquina  estuvieron escritos encima.
-`SchemaDraftService` Es el servidor-entidad de lado que sobrevive todo tres, y  es intencionadamente
-no un método añadió a `SchemaService`: aquel servicio declara tan doctrina que  tiene no `update`
-y no `delete`, y un borrador necesita ambos.
+El `draft` de `SchemaEditor.tsx` de arriba y la `session` de `AddClassDialog` son ambos estado
+**local**: mueren con una recarga, al navegar a otra página y en la máquina donde se escribieron.
+`SchemaDraftService` es la entidad del lado del servidor que sobrevive a las tres cosas, y a
+propósito no es un método de `SchemaService`: ese servicio declara como doctrina que no tiene
+`update` ni `delete`, y un borrador necesita ambos.
 
-Uno recluta por proyecto por `kind`, y nada más concreto. `kind` Es un `SchemaProvenance`
-- `curated` para la sección de Clases, `annotation` para el annotator es añadir-un-diálogo de clase - y unos
-controles de proyecto como máximo uno recluta de cada, un singleton la tienda aplica con un índice único en
-`(project_id, kind)`. no hay ningún nombre, ninguna historia y ninguna idea de quién escribió uno.
+**Un borrador por proyecto por `kind`, y nada más específico.** `kind` es un `SchemaProvenance`:
+`curated` para la sección Classes, `annotation` para el diálogo de añadir clases del editor de
+anotaciones. Un proyecto tiene como máximo un borrador de cada uno, un singleton que el almacén
+garantiza con un índice único en `(project_id, kind)`. No hay nombre, ni historial, ni noción de
+quién escribió uno.
 
-Compartido, sin autor, porque el workspace tiene ninguna identidad. `Token` Es un nombró
-credential más que una persona, y nada más aquí alega para ser uno. Un borrador por tanto
-pertenece al proyecto y a todo el mundo aguantando un credential a él - no a quienquiera escribió
-último - cuál es también por qué dos personas que editan la misma clase de borradora es el caso normal este
-diseño tiene que respuesta para, no un caso de borde.
+**Compartido, sin autor, porque el workspace no tiene identidades.** `Token` es una credencial con
+nombre y no una persona, y nada más aquí pretende serlo. Por lo tanto, un borrador pertenece al
+proyecto y a todos los que tengan una credencial para él, no a quien escribió por última vez; por
+eso también que dos personas editen el mismo tipo de borrador es el caso común que este diseño tiene
+que resolver, no un caso límite.
 
-El almacenamiento es permissive; editorial es donde  está validado. `DraftLabelClass` Espejos
-`LabelClass` con cada campo opcional y ninguna cruz-regla de campo comprobada - una clase sin nombrar
-todavía, un seleccionar sin opciones todavía, un atributo nadie ha escrito una clase para. La validación no es
-debilitada por aquel;  mueve al momento puede de hecho corrido. `publish` Convierte cada clase
-de borrador a la cosa real y llama `create_version` exactamente como cualquier otra visita , así que cada
-negativa una versión puede dar - `InvalidSchema`, `UnsupportedGeometry`, `DestructiveSchemaChange`,
-`SchemaChangeWouldOrphan` - un borrador todavía puede dar, en la versión  está a punto de acaecido. Una clase
-que no convertirá está rechazado como `InvalidSchema`, nombrado por su puesto (`classes.3`), el mismo
- locator un malformed la clase coge a través de cada otra puerta.
+**El almacenamiento es permisivo; la publicación es donde se valida.** `DraftLabelClass` refleja
+`LabelClass` con todos los campos opcionales y sin comprobar ninguna regla entre campos: una clase
+todavía sin nombre, un select todavía sin opciones, un atributo cuyo tipo nadie ha escrito. La
+validación no se debilita por eso; se traslada al único momento en que realmente puede ejecutarse.
+`publish` convierte cada clase del borrador en la real y llama a `create_version` exactamente como
+lo haría cualquier otro cliente, así que todo rechazo que puede dar una versión (`InvalidSchema`,
+`UnsupportedGeometry`, `DestructiveSchemaChange`, `SchemaChangeWouldOrphan`) todavía lo puede dar un
+borrador, sobre la versión en la que está por convertirse. Una clase que no se puede convertir se
+rechaza como `InvalidSchema`, identificada por su posición (`classes.3`), el localizador de una
+clase mal formada en cualquier otra puerta.
 
-`revision` Las cuentas escribe, y un escribir decidido contra un stale uno está rechazado, no fusionado.
-Cada escribir a un borrador de existir nombra la revisión  leyó; omitiendo la revisión pide para
-crear, el cual está rechazado si un borrador ya existe - un escritor que nunca leído el borrador tiene,
-por definición, no visto qué  está a punto de overwrite. Un escribir nombrando una revisión el borrador desde entonces
-ha movido el pasado cria `StaleWrite`: alguien más es escribir aterrizado primero, y aplicando este uno
-arriba  silenciosamente discard lo. `publish` Carreras el control idéntico contra su propio
-`expected_revision`, así que un borrador no puede ser publicado fuera de bajo la persona aproximadamente para  salvarlo
-tampoco.  hay intencionadamente ninguna bandera que escribe o publica en todo caso - re-leyendo y decidiendo
-otra vez es la manera única pasada lo, la misma regla [Concurrency](#concurrency) por encima de estados para la raza propia de una
-versión. Cada superficie requiere que revisión para publicar: el ente del REST, MCP
-`publish_schema_draft` y `visionset schema draft publish --revision N` igualmente.
+**`revision` cuenta escrituras, y una escritura decidida contra una obsoleta se rechaza, no se
+fusiona.** Cada escritura en un borrador existente nombra la revisión que leyó; omitir la revisión
+pide *crear*, lo que se rechaza si ya existe un borrador: un escritor que nunca leyó el borrador, por
+definición, no ha visto lo que está por sobrescribir. Una escritura que nombra una revisión que el
+borrador ya superó lanza `StaleWrite`: la escritura de otra persona llegó primero, y aplicar esta
+encima la descartaría en silencio. `publish` ejecuta la misma comprobación contra su propia
+`expected_revision`, así que tampoco se puede publicar un borrador sin que se entere la persona que
+está por guardarlo. A propósito, ninguna opción escribe o publica de todos modos:
+volver a leer y decidir de nuevo es la única forma de superarlo, la misma regla que
+[Concurrencia](#concurrency) declara arriba para la carrera propia de una versión. Todas las
+interfaces requieren esa revisión para publicar: el cuerpo de REST, `publish_schema_draft` de MCP y
+`visionset schema draft publish --revision N` por igual.
 
-`based_on` Sobrevive un escribir aquello no lo menciona.  Es la versión  el borrador estuvo sembrado
-de, y un borrador cuyo `based_on` es detrás de la versión activa estuvo escrita contra un contrato
-aquello ha desde entonces movió. Las clases y la nota están reemplazadas totalidad  en cada escribir, pero un omitido
-`based_on` mantiene el valor almacenado - el REST está omitido campo , MCP `set_schema_draft` está omitido
-el parámetro y el CLI es omitió `--based-on` igualmente - así que un reescribe puede no silenciosamente borrar aquella
-señal. Aclarando  es explícito: `null` en el ente de REST, `clear_based_on` en MCP,
-`--clear-based-on` en el CLI.
+**`based_on` sobrevive a una escritura que no lo menciona.** Es la versión a partir de la cual se
+inicializó el borrador, y un borrador cuyo `based_on` está por detrás de la versión activa se escribió
+contra un contrato que ya cambió. Las clases y la nota se reemplazan enteras en cada escritura, pero
+un `based_on` omitido conserva el valor almacenado (el campo omitido de REST, el parámetro omitido de
+`set_schema_draft` de MCP y el `--based-on` omitido de la CLI por igual), así que una reescritura no
+puede borrar en silencio esa señal. Borrarlo es explícito: `null` en el cuerpo REST, `clear_based_on`
+en MCP, `--clear-based-on` en la CLI.
 
-Editorial pasa el borrador. Un exitoso `publish` discards la fila si o no una versión
-nueva era de hecho escrita - un borrador que propuso el contrato ya en vigor tiene nada
-dejó para decir una vez que la cuestión está contestada. `get` Después encuentra ninguno, y el próximo `save`
-inicios un borrador fresco en revisión 1, sembrado de cualquier es ahora activo. Editorial no es una
-transacción con el discard aquello lo sigue: `create_version` abre su propio, así que un accidente entre
-el dos puede dejar un borrador pasado cuyo `based_on` es detrás de la versión él sólo ayudado crea.
-Aquello no es un modo de fallo nuevo - cada superficie aquí ya anuncia un borrador que mueve debajo
-un lector, y esto es el mismo estatal logrado por una puerta diferente.
+**Publicar consume el borrador.** Un `publish` exitoso descarta la fila tanto si realmente se
+escribió una versión nueva como si no: un borrador que proponía el contrato ya vigente no tiene nada
+más que decir una vez respondida esa pregunta. Después, `get` no encuentra ninguno, y el siguiente
+`save` inicia un borrador nuevo en la revisión 1, inicializado con lo que ahora esté activo. Publicar
+no es una sola transacción con el descarte que le sigue: `create_version` abre la suya propia, así
+que un fallo entre ambas puede dejar un borrador consumido cuyo `based_on` está por detrás de la
+versión que acaba de ayudar a crear. No es un modo de fallo nuevo: cada interfaz aquí ya anuncia que
+un borrador se mueve debajo de un lector, y este es el mismo estado por otra puerta.
 
-## El flujo de rescate, cuándo una clase ya existe
+## El flujo de rescate, cuando una clase ya existe
 
-Creando una clase cuyo nombre la versión publicada ya declara no es contestado con
-un error.  Está contestado con una oferta: el annotator es añadir-un-diálogo de clase dice lo que aquella
-clase acepta hoy y qué publicando añadiría a él, y su botón primario lee
-`Add polygon to "sign"`. Alguien escribiendo un nombre que existe casi siempre quiere dibujar aquella
-clase como forma él  no haber todavía, y el producto puede sencillamente  que.
+Crear una clase cuyo nombre ya declara la versión publicada **no** se responde con un error. Se
+responde con una oferta: el diálogo de añadir clases del editor de anotaciones dice qué acepta hoy
+esa clase y qué le añadiría publicar, y su botón principal dice `Add polygon to "sign"`. Quien escribe
+un nombre que existe casi siempre quiere dibujar esa clase como una forma que todavía no tiene, y el
+producto simplemente puede hacerlo.
 
-El ensanchando lleva el color y los atributos de la clase de existir, no la forma es: el
-diálogo estuvo abierto para hacer una clase nueva, así que publicando su color de espacio tranquilamente secaría lo que
-la clase ya declaró. Sólo el movimiento de geometrías.  Sale a través del normal
-`create_version` ruta, así que  es un normal schema cambio - aditivo, necesitando ninguna bandera, y
-produciendo la versión próxima como cualquier otro.
+La ampliación lleva el color y los atributos de la clase **existente**, no los del formulario: el
+diálogo se abrió para crear una clase nueva, así que publicar su color en blanco borraría en silencio
+lo que la clase ya declaraba. Solo se mueven las geometrías. Sale por la vía ordinaria de
+`create_version`, así que es un cambio de esquema ordinario: aditivo, sin necesidad de ninguna
+opción, y produce la siguiente versión como cualquier otro.
 
-Dos colisiones, y sólo uno de ellos es una oferta. Un nombre escribió dos veces en uno sentando estancias
-una negativa: ambas entradas están siendo escritas ahora, así que fusionándoles  sería adivinar cuál del
-dos estuvo significado.
+Dos colisiones, y solo una es una oferta. Un nombre escrito dos veces en **una sola sesión** sigue
+siendo un rechazo: ambas entradas se están escribiendo ahora, así que fusionarlas sería adivinar a
+cuál de las dos se refería.
 
-Nombres de clase son todavía únicos dentro de una versión, ignorando caso. Qué cambiado es lo que la
-interfaz hace aproximadamente lo.
+Los nombres de clase siguen siendo únicos dentro de una versión, sin distinguir mayúsculas. Lo que
+cambió es lo que hace la interfaz al respecto.
 
-## Tomando una geometría fuera pide sobre la forma, no la clase
+## Quitar una geometría pregunta por la forma, no por la clase
 
-Sacando un de las geometrías de una clase es destructivas — el contrato angosta — tan  necesita
-`allow_destructive`. Si  está rechazado francamente es una cuestión separada, y  está pedido en
-el grano una anotación de hecho tiene: una anotación lleva una clase y una forma, de modo que
-el par es qué lo decide.
+Eliminar una de las geometrías de una clase es destructivo (el contrato se restringe), así que
+necesita `allow_destructive`. Si se *rechaza de plano* es otra cuestión, y se pregunta con la
+granularidad que una anotación realmente tiene: una anotación lleva una clase **y una forma**, así
+que ese par es lo que lo decide.
 
-Un `car` aceptando `bbox · polygon` cuyas label son todas las  cajas  pierde nada cuando `polygon` va,
-y el publicar pasa por. El mismo cambio está rechazado, por la negativa ninguna bandera overrides, el
-momento un `car` el polígono existe — y la cuenta en aquella negativa es el número de anotaciones
-que de hecho sería orphaned, no el número los controles de clase.
+Un `car` que acepta `bbox · polygon` cuyas etiquetas son todas cajas no pierde nada cuando se va
+`polygon`, y la publicación se realiza. El mismo cambio se rechaza, con el rechazo que ninguna
+opción anula, en el momento en que existe un polígono `car`; y el conteo de ese rechazo es el
+número de anotaciones que realmente quedarían huérfanas, no el de las que tiene la clase.
 
-Tres clases de angostar, y  difieren sólo en cuánto de una clase  condenan:
+Hay tres tipos de restricción, y solo difieren en cuánto de una clase condenan:
 
-| El cambiar | Qué  puede huérfano |
+| El cambio | Qué puede dejar huérfano |
 | --- | --- |
-| una geometría sacada de unas anotaciones | de clase de aquella clase que lleva que forma |
-| la clase sacó | cada anotación de él, cualquier forma |
-| un atributo añadió tan requerido, sacado, o angostó | cada anotación de él, cualquier forma |
+| una geometría eliminada de una clase | las anotaciones de esa clase que llevan **esa forma** |
+| la clase eliminada | todas sus anotaciones, cualquiera que sea la forma |
+| un atributo añadido como obligatorio, eliminado o restringido | todas sus anotaciones, cualquiera que sea la forma |
 
-El últimos dos enumeran cada forma la clase utilizó para declarar, el cual es completo porque una
-anotación estuvo validada contra aquel declaration cuándo  estuvo escrito.
+Los dos últimos enumeran todas las formas que la clase *declaraba*, lo cual es completo porque una
+anotación se validó contra esa declaración cuando se escribió.
 
-`preview` Respuestas con el mismo puestos el publica emparejará encima, así que el advirtiendo unos espectáculos de cliente
-antes de que  pide y la negativa  puede volver no puede discrepar.
+`preview` responde con el mismo conjunto con el que coincidirá la publicación, así que la
+advertencia que un cliente muestra antes de pedirlo y el rechazo que puede recibir no pueden
+discrepar.
 
-## La exportación es sin cambios
+## La exportación no cambia
 
-Un formato declara qué geometrías  puede llevar y cuál  lleva reducido, y cada
-ramas de exportador en la geometría unos controles de anotación - nunca en su clase. Así que una clase
-que acepta dos formas necesita ningún cambio de exportador: YOLO escribe su totalidad de cajas y escribe sus
-polígonos como bounding cajas, COCO lleva ambos, y el pre-informe de exportación nombra todo de él
-antes de que cualquier cosa está escrita. Ve [releases.md](releases.md).
+Un formato declara qué geometrías puede llevar y cuáles lleva reducidas, y cada exportador se
+bifurca según la geometría que tiene **una anotación**, nunca según su clase. Así que una clase que
+acepta dos formas no requiere ningún cambio en los exportadores: YOLO escribe sus cajas completas y
+escribe sus polígonos como cajas delimitadoras, COCO lleva ambas, y el reporte previo a la
+exportación nombra todo antes de escribir nada. Consulta [releases.md](releases.md).
 
-El cosa que hizo el movimiento es el informe   forma. Es ahora uno rema por `(class, geometry)`
-más que por clase, porque una clase que aguanta las cajas y los polígonos es dos respuestas  bajo unas
-cajas-el formato único y una fila sola sólo podrían llevar uno de ellos - describiendo a medias su salida
-propia erróneamente whichever lo eligió.
+Lo único que sí cambió es la forma del reporte. Ahora es una fila por `(class, geometry)` en vez de
+por clase, porque una clase que contiene cajas y polígonos son *dos* respuestas bajo un formato que
+solo admite cajas, y una sola fila solo podía llevar una de ellas, describiendo mal la mitad de su
+propia salida, fuera cual fuera la que eligiera.

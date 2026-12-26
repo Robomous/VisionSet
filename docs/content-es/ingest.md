@@ -1,29 +1,30 @@
-# Ingest
+# Ingesta
 
-Ingest Trae medios de comunicación crudos a un proyecto como ventajas para anotación. Directorio de uso ingest para
-punto o imágenes quietos-escáners de nube. Para traer en medios de comunicación con existir label, uso
-[labeled dataset import](import.md).
+La ingesta incorpora archivos multimedia sin procesar a un proyecto como activos para anotar. Usa la
+ingesta de directorios para imágenes fijas o escaneos de nubes de puntos. Para traer archivos con
+etiquetas existentes, usa la [importación de datasets etiquetados](import.md).
 
-`IngestService` Lee un registrado [directorio source](sources.md), almacena cada archivo por contentar
-hash, y récords metadata del descodificador. Una carrera puede crear un borrador [batch](batches.md)
-o añadir ventajas a un borrador de existir.
+`IngestService` lee una [fuente de directorio](sources.md) registrada, guarda cada archivo por hash
+de contenido y registra los metadatos del decodificador. Una ejecución puede crear un
+[lote](batches.md) en borrador o añadir activos a un borrador existente.
 
-Un vídeo entra uno de dos maneras, y ambos fin en el mismo
-[importación de vídeo session](#a-video-import-is-a-session-not-a-run). En el navegador, el uso Añade imágenes:
-el navegador descodifica el clip localmente y necesita no otro programa. En cada superficie, un
-[servidor-vídeo de lado ingest](#server-side-video-ingest) descodifica el clip con el FFmpeg instalado
-en la máquina que carreras VisionSet. El [superficie guide](surfaces.md) lista los puntos de entrada.
+Un video entra de una de dos formas, y ambas terminan en la misma
+[sesión de importación de video](#a-video-import-is-a-session-not-a-run). En el navegador, usa
+**Add images**: el navegador decodifica el clip localmente y no necesita otro programa. En todas las
+interfaces, una [ingesta de video en el servidor](#server-side-video-ingest) decodifica el clip con
+el FFmpeg instalado en la máquina que ejecuta VisionSet. La [guía de interfaces](surfaces.md)
+enumera los puntos de entrada.
 
-Para entrenar en un clip con pliegues sinceros, ingest lo cualquier manera - cada marco mantiene su fuente,
-puesto y timestamp - entonces publicar con
-`visionset release publish --split 0.7,0.15,0.15 --group-by sequence --block-size N`, el cual mantiene
-cada bloque de N los marcos vecinos en uno pliegan (ve
-[releases.md](releases.md#keeping-a-sequences-neighbours-apart)). Los marcos extrajeron fuera de
-VisionSet y ingested tan stills llevar ninguna puesto: ingest cada tramo del clip bajo su propio
-`--group-label` y publicar con `--group-by group_label` en cambio.
+Para entrenar sobre un clip con particiones honestas, impórtalo de cualquiera de las dos formas
+(cada fotograma conserva su fuente, posición y marca de tiempo) y luego publica con
+`visionset release publish --split 0.7,0.15,0.15 --group-by sequence --block-size N`, que mantiene
+cada bloque de N fotogramas vecinos en una misma partición (consulta
+[releases.md](releases.md#keeping-a-sequences-neighbours-apart)). Los fotogramas extraídos fuera de
+VisionSet e importados como imágenes fijas no llevan posición: importa cada tramo del clip con su
+propio `--group-label` y publica, en cambio, con `--group-by group_label`.
 
-El [runnable ingest example](../../examples/ingest_end_to_end.py) demuestra inscripción
-de directorio, deduplication, y por-archiva informar.
+El [ejemplo de ingesta ejecutable](../../examples/ingest_end_to_end.py) muestra el registro de un
+directorio, la deduplicación y el reporte por archivo.
 
 ```python
 source = sources.register_images(project.id, Path("~/dashcam/monday").expanduser())
@@ -35,117 +36,128 @@ result.failures  # entries with a reported issue
 result.failed  # entries that produced no asset
 ```
 
-## `IngestService` No sabe lo que un vídeo es
+## `IngestService` no sabe qué es un video
 
- Lee un origen este proceso puede abrir - un directorio de stills, y nada más. Un `VIDEO`
-la fuente es un recibo  para marcos un cliente ya materializado, y señalado en uno este servicio tiene
-nada para leer;  hay no `SourceKind` rama aquí en absoluto, y ningún `register_video` junto a
-`register_images` para él a despacho entre - ver [fuentes.md](sources.md) Para por qué aquel segundo
-método de inscripción está ido más que meramente unused. Un servidor-clip de lado está leído por
-`VideoIngestService`, un cliente del vídeo-sesión de importación; ve
-[Servidor-vídeo de lado ingest](#server-side-video-ingest).
+Lee un origen que *este proceso puede abrir*: un directorio de imágenes fijas, y nada más. Una
+fuente `VIDEO` es un comprobante de fotogramas que un cliente ya materializó, y si se le apunta a
+una, este servicio no tiene nada que leer; aquí no hay ninguna bifurcación por `SourceKind`, ni un
+`register_video` junto a `register_images` entre los cuales despachar (consulta
+[sources.md](sources.md) para saber por qué ese segundo método de registro desapareció en vez de
+quedar simplemente sin uso). Un clip del lado del servidor lo lee `VideoIngestService`, un cliente
+de la sesión de importación de video; consulta
+[Ingesta de video en el servidor](#server-side-video-ingest).
 
-## La identidad es contenido ; el origen es provenance
+## La identidad es el contenido; el origen es la procedencia
 
-Una ventaja es sus bytes : `content_hash` es el SHA-256 de la archivo, y los mismos bytes ingested
-dos veces es una ventaja encima uno blob. `uq_asset_project_content_hash` Es el índice bajo aquella regla.
-Por proyecto, no global - dos proyectos ingesting una fotografía es dos ventajas  compartiendo un blob,
-el cual es exactamente lo que marcas `project_id` el padre de la ventaja.
+Un activo **es** sus bytes: `content_hash` es el SHA-256 del archivo, y los mismos bytes importados
+dos veces son un solo activo sobre un solo blob. `uq_asset_project_content_hash` es el índice que
+sostiene esa regla. Es por proyecto, no global: dos proyectos que importan una misma fotografía son
+dos activos que comparten un blob, y eso es justo lo que hace de `project_id` el padre del activo.
 
-`source_id`, `frame_index`, `frame_timestamp` y `group_label` es una clase diferente de hecho.
- Graban donde los bytes eran primero vistos, y un segundo avistamiento nunca les reescribe - la regla
-`Source.registered_at` ya sigue. Una imagen en dos registró las carpetas mantiene la ruta de la primera
-carpeta en su `uri` y la primera fuente  id en su origen, porque la alternativa es una
-ventaja  de quién origen grabado depende en qué ingest pasado para correr último.
+`source_id`, `frame_index`, `frame_timestamp` y `group_label` son otro tipo de dato. Registran dónde
+se vieron los bytes por **primera** vez, y un segundo avistamiento nunca los reescribe: la regla que
+`Source.registered_at` ya sigue. Una imagen en dos carpetas registradas conserva la ruta de la
+primera carpeta en su `uri` y el ID de la primera fuente en su origen, porque la alternativa es un
+activo cuyo origen registrado depende de cuál ingesta se ejecutó al final.
 
-La consecuencia deliberada: una ventaja graba un origen, y un duplicado a través de dos fuentes
-pierde el segundo. Una importación de vídeo es la excepción  que mantiene cada puesto: cada marco comprometido
-escribe un `FrameOccurrence` - `(source_id, position, timestamp, asset_id)`, único en
-`(source_id, position)` - tan dos verja coloca aquello descodifica a los mismos bytes son dos ocurrencias
-de una ventaja, y una segunda importación de un clip es una segunda fuente con ocurrencias de su propios. Vacíos
-y unselected las gamas son puesto ausentes . Estancias de afiliación del lote por ventaja.
+La consecuencia deliberada: un activo registra **un** origen, y un duplicado entre dos fuentes
+pierde el segundo. La importación de video es la excepción que conserva cada posición: cada
+fotograma confirmado escribe un `FrameOccurrence`, `(source_id, position, timestamp, asset_id)`,
+único en `(source_id, position)`; así, dos posiciones de la cuadrícula que decodifican a los mismos
+bytes son dos apariciones de un solo activo, y una segunda importación de un clip es una segunda
+fuente con sus propias apariciones. Los huecos y los rangos no seleccionados son posiciones
+ausentes. La membresía a un lote sigue siendo por activo.
 
-Una ventaja  `calibration` es tampoco identidad ni provenance:  es un opcional override del cámara de su
-fuente, declarado después del hecho y replaceable, o clearable, hasta una 3D label está dibujada
-en contra lo.  Es la manera única  una calibración logra una ventaja importada, el cual tiene no `source_id` -
-ver [fuentes.md](sources.md#camera-calibration).
+El `calibration` de un activo no es identidad ni procedencia: es una sustitución opcional de la
+cámara de su fuente, declarada a posteriori y reemplazable, o eliminable, hasta que se dibuje una
+etiqueta 3D con ella. Es la única forma en que una calibración llega a un activo importado, que no
+tiene `source_id`; consulta [sources.md](sources.md#camera-calibration).
 
-Re-Corriendo un ingest es por tanto no un error y no un no-op el valor que evita:  crea nada,
-informa cada elemento como deduplicated, y es cómo una carpeta que creció por tres archivos está cogida arriba. Una
-carrera cuya cada ventaja ya sienta en un lote no crea ningún lote - un segundo borrador sobre las mismas
-ventajas es obra nadie pedido - a no ser que la visita nombrada o apuntó uno; un corrido aquello lee nada
-nunca crea uno. Su trabajo completa con `batch_id` null. Una ventaja en ningún lote - nuevo, o almacenado por
-una carrera interrumpida antes de que  logró su lote - coge uno, tan re-corriendo se cura que carrera.
+Volver a ejecutar una ingesta, por lo tanto, no es un error ni una operación nula que convenga
+evitar: no crea nada, reporta cada elemento como deduplicado, y es la forma de poner al día una
+carpeta que creció en tres archivos. Una ejecución cuyos activos ya están todos en algún lote **no
+crea ningún lote** (un segundo borrador sobre los mismos activos es trabajo que nadie pidió), a
+menos que quien llama haya nombrado o señalado uno; una ejecución que no leyó nada nunca crea uno.
+Su tarea se completa con `batch_id` nulo. Un activo que no está en ningún lote (nuevo, o guardado
+por una ejecución interrumpida antes de llegar a su lote) sí recibe uno, así que volver a ejecutar
+repara esa ejecución.
 
-## Qué una imagen-directorio ingest hace
+## Qué hace la ingesta de un directorio de imágenes
 
-Cada archivo en el nivel superior está leída, en filename orden, descodificado por `ImageProcessor.stills` -
-cualquier cosa la almohada lee, normalizado a JPEG/PNG. `uri` Es la ruta absoluta de la archivo, o
-`/path/anim.gif#frame=3` para un marco de animación descompuesto, el cual es también el caso donde
-`frame_index`/`frame_timestamp` está puesto para un todavía ingest. El daño es uno  informa línea por archivo,
-la archivo entera rechazó, y la carrera lleva encima. Una línea de informe  `kind` es `unsupported` (no una
-imagen; los puntos de razón de un vídeo en la importación de navegador o el vídeodelima sola ingest), `corrupt` (una imagen que no descodificará),
-`unreadable` (el sistema operativo no abriría él) o `skipped` (no una archivo regular). Un
-directorio este proceso no puede listar o la búsqueda falla el corrido en cambio. Una archivo cuyos bytes repiten uno
-ya leído en la carrera es una ventaja , contado como deduplicated.
+Se lee cada archivo del **nivel superior**, en orden de nombre de archivo, decodificado por
+`ImageProcessor.stills`: todo lo que Pillow lee, normalizado a JPEG/PNG. `uri` es la ruta absoluta
+del archivo, o `/path/anim.gif#frame=3` para un fotograma de animación descompuesta, que es además
+el único caso en que `frame_index`/`frame_timestamp` se definen en una ingesta de imágenes fijas.
+Un daño genera una línea de reporte por archivo: el archivo se rechaza completo y la ejecución
+continúa.
+El `kind` de una línea de reporte es `unsupported` (no es una imagen; el motivo de un video remite a
+la importación en el navegador o a la ingesta de video de un solo archivo), `corrupt` (una imagen
+que no se decodifica), `unreadable` (el sistema operativo no quiso abrirlo) o `skipped` (no es un
+archivo regular). En cambio, un directorio que este proceso no puede listar ni recorrer hace fallar
+la ejecución. Un archivo cuyos bytes repiten los de otro ya leído en la ejecución es un solo activo,
+contado como deduplicado.
 
-Un enlace simbólico cuyas mentiras de objetivo fuera del directorio que es leído es `skipped` unread, así que un enlace
-no puede estirar en una archivo de en otro lugar en la máquina; un directorio hizo sólo de tales enlaces ingests
-nada. Un enlace que las estancias dentro del directorio está leída tan antes.
+Un enlace simbólico cuyo destino queda fuera del directorio que se está leyendo se marca `skipped`
+sin leerlo, así que un enlace no puede traer un archivo de otra parte de la máquina; un directorio
+compuesto solo de esos enlaces no importa nada. Un enlace que permanece dentro del directorio se lee
+como antes.
 
-Los subdirectorios están dados un paso encima e informados como `skipped`. La recursión no es un por-opción corrida pero una
-cuestión aproximadamente lo que la fuente es - "la misma fuente cede las mismas ventajas" - tan  pertenece a
-un futuro `register_images(..., recursive=True)` más que aquí, donde lo silenciosamente cambiaría
-lo que una fuenteyaregistrada significa.  Hay ningún filtro de sufijo tampoco: un `notes.txt` está
-informado tan unsupported más que skipped, porque adivinando cuál archiva un operador significó a
-la oferta es una póliza  el kernel  sería inventar.
+Los subdirectorios se pasan por alto y se reportan como `skipped`. La recursión no es una opción por
+ejecución, sino una pregunta sobre *qué es la fuente* ("la misma fuente produce los mismos
+activos"), así que corresponde a un futuro `register_images(..., recursive=True)` y no a este lugar,
+donde cambiaría en silencio lo que significa una fuente ya registrada. Tampoco hay filtro por
+sufijo: un `notes.txt` se reporta como no admitido en vez de omitirse, porque adivinar qué archivos
+quería ofrecer un operador es una política que el kernel estaría inventando.
 
-## Qué un punto-nube-directorio ingest hace
+## Qué hace la ingesta de un directorio de nubes de puntos
 
-El mismo paseo sobre el mismo nivel superior, en filename orden, con cada archivo leída por
-`PointCloudProcessor` en cambio (ve [medios de comunicación.md](media.md#point-cloud-scans)): Uno PCD o escáner de CHAPA es
-uno  `point_cloud` ventaja, cuyo `uri` es su ruta y cuyo `point_cloud` lleva lo que la sonda
-encontró. El escáner está descodificado totalidad  antes de sus bytes están almacenados, así que una archivo rechazada deja no blob y
-ninguna ventaja. Un quieto en el directorio está informado `unsupported`, como un `notes.txt`; un escáner cuyo
-dato está truncado, o cuyo cada punto es no-finito, es `corrupt`. El preestreno está dibujado de arriba
- en el marco la fuente declara.
+El mismo recorrido sobre el mismo nivel superior, en orden de nombre de archivo, pero cada archivo
+lo lee `PointCloudProcessor` (consulta [media.md](media.md#point-cloud-scans)): un escaneo PCD o PLY
+es un activo `point_cloud`, cuyo `uri` es su ruta y cuyo `point_cloud` contiene lo que halló el
+sondeo. El escaneo se decodifica completo antes de guardar sus bytes, así que un archivo rechazado
+no deja blob ni activo. Una imagen fija en el directorio se reporta como `unsupported`, igual que un
+`notes.txt`; un escaneo con datos truncados, o en el que ningún punto es finito, es
+`corrupt`. La vista previa se dibuja desde arriba en el sistema de coordenadas que declara la
+fuente.
 
-El navegador registra tal fuente por cargar: `.pcd` y `.ply` las archivos cayeron en el ingest
-la pantalla va a `POST /projects/{id}/sources/point-clouds` con el marco la persona escogió, y el
-corrido aquello sigue es esto un - ver [En el browser](#in-the-browser).
+El navegador registra una fuente así mediante carga: los archivos `.pcd` y `.ply` soltados en la
+pantalla de ingesta van a `POST /projects/{id}/sources/point-clouds` con el sistema de coordenadas
+que eligió la persona, y la ejecución que sigue es esta; consulta
+[En el navegador](#in-the-browser).
 
-## Pidiendo una carrera y haciendo  es dos llamadas
+## Pedir una ejecución y realizarla son dos llamadas
 
 ```python
 job = ingest.enqueue(source.id, batch_name="monday")  # refuses now, reads nothing
 result = ingest.resume(job.id)  # does the work
 ```
 
-`ingest(...)` Es aquellos dos compuso, y aquello es todo   es. La ruptura existe porque una visita
-que no puede esperar - el [REST API](api.md), y un día un queue - necesidades la fila antes de la
-obra: el id  entrega atrás tiene que nombrar algo la petición próxima puede encontrar. Cada negativa
-`enqueue` puede hacer  hace antes del insertar, así que un lanzador aquello falla deja ningún trabajo en absoluto y
-un lanzador aquello tiene éxito deja uno aquello es ya pollable.
+`ingest(...)` es la composición de esas dos, y nada más. La división existe porque quien no puede
+esperar (la [API REST](api.md), y algún día una cola) necesita la **fila antes del trabajo**: el ID
+que devuelve tiene que nombrar algo que la siguiente solicitud pueda encontrar. Todo rechazo que
+`enqueue` puede emitir lo emite antes de la inserción, así que un lanzamiento que falla no deja
+ninguna tarea y uno que tiene éxito deja una que ya se puede sondear.
 
-`resume` Es qué elige un `pending` trabajo arriba, el cual es por qué `pending → running` era en la
-mesa de transición del inicio. `resumable(job_id)` Es el mismo amistoso pre-control sin la
-obra, para una visita que carreras el segundo medios en otro lugar y necesita la negativa en su hilo propio -
-un lanzador aquello contestó "aceptado" y sólo descubierto en un trabajador que el trabajo era ya
-`completed` daría nadie una manera de decir un rehacer de un no-op.
+`resume` es lo que retoma una tarea `pending`, y por eso `pending → running` estuvo en la tabla de
+transiciones desde el principio. `resumable(job_id)` es la misma verificación previa amable sin el
+trabajo, para quien ejecuta la segunda mitad en otra parte y necesita el rechazo en su propio hilo:
+un lanzamiento que respondiera «aceptado» y solo descubriera en un worker que la tarea ya estaba
+`completed` no daría a nadie forma de distinguir una repetición de una operación nula.
 
-Nada aquí decide cuándo las segundas carreras medias. Aquello es intencionadamente no el kernel
-negocio: el API queues la obra en el embedded ejecutor (`docs/content/background-jobs.md`), las CLI
-llamadas justas `ingest`, y tampoco el arreglo es visible en este módulo.
+Nada aquí decide *cuándo* se ejecuta la segunda mitad. Eso deliberadamente no es asunto del kernel:
+la API encola el trabajo en el ejecutor integrado (`docs/content/background-jobs.md`), la CLI
+simplemente llama a `ingest`, y ninguno de los dos arreglos es visible en este módulo.
 
-Un ingest por tanto tiene dos filas: el `ingest_job` este documento es aproximadamente, el cual es el
-récord de ámbito  y lo que unas urnas de cliente, y un genéricos `job` que récords la ejecución. La
-duplicación es transitional y que colapsa sabido les es una migración con su cable
-propio-discusión de contrato, y hasta entonces progreso para un ingest estancias aquí.
+**Por lo tanto, una ingesta tiene dos filas**: la `ingest_job` de la que trata este documento, que
+es el registro de dominio y lo que un cliente sondea, y una `job` genérica que registra la
+*ejecución*. La duplicación es transitoria y conocida: unificarlas es una migración con su propia
+discusión sobre el contrato de la API pública, y hasta entonces el progreso de una ingesta se queda
+aquí.
 
-## La carrera tiene un lifecycle, y  es una mesa
+## La ejecución tiene un ciclo de vida, y es una tabla
 
-`INGEST_TRANSITIONS` En `domain/ingest.py` es la totalidad de qué es legal. `IngestService`
-Consulta él a través de `require_move`; nada lo reafirma.
+`INGEST_TRANSITIONS` en `domain/ingest.py` es la totalidad de lo que es legal. `IngestService` la
+consulta a través de `require_move`; nada la repite.
 
 ```
 pending ──▶ running ──▶ completed
@@ -153,284 +165,303 @@ pending ──▶ running ──▶ completed
    └────────▶ failed ──▶ running        (resume)
 ```
 
-Un trabajo está creado `pending` y movido a `running` por quienquiera elige la obra arriba. A través de
-`ingest(...)` aquellos son la misma llamada  y el estado es encima en microsegundos; a través de
-`enqueue` + `resume` no son, y un `pending` la fila es un corrido alguien pidió aquello no ha
-empezado. Aquello es por qué el estado estuvo deletreado fuera antes de que cualquier cosa dejó uno que añade detrás lo más tarde
-habría significado cambiando lo que una fila almacenada significa.
+Una tarea se crea `pending` y quien toma el trabajo la pasa a `running`. A través de `ingest(...)`
+ambas cosas son la misma llamada y el estado termina en microsegundos; a través de `enqueue` +
+`resume` no lo son, y una fila `pending` es una ejecución que alguien pidió y que no ha comenzado.
+Por eso el estado se definió antes de que algo dejara uno atrás: añadirlo después habría implicado
+cambiar lo que significa una fila guardada.
 
-`failed → running` Es el único backward borde en este kernel, y la riña en contra
-reabriendo un [batch](batches.md) no lleva encima. Un lote clava un schema versión en la aprobación
-y sus trabajos son ya cortado contra aquel alfiler, tan un-helado uno invalidaría la obra ya
-hecha. Nada está clavado contra un ingest carrera.  Es un récord  de obra, no un artefacto con
-dependents - tan resuming es la misma unidad de obra continuar, en la misma fila. Una segunda fila por
-intento se bifurcaría `batch_id` y girar `IngestService.list` a una lista de retries.
+**`failed → running` es la única arista hacia atrás en este kernel**, y el argumento contra reabrir
+un [lote](batches.md) no se traslada aquí. Un lote fija una versión del esquema al aprobarse y sus
+tareas ya están cortadas contra esa versión fijada, así que descongelarlo invalidaría trabajo ya
+hecho. Nada queda fijado contra una ejecución de ingesta. Es un registro de trabajo, no un artefacto
+con dependientes; por eso reanudar es la misma unidad de trabajo que continúa, en la misma fila. Una
+segunda fila por intento bifurcaría `batch_id` y convertiría `IngestService.list` en una lista de
+reintentos.
 
-`running → running` Intencionadamente está perdiendo, así que una carrera enganchada en `running` no puede ser resumed.
-Aquel estado es un proceso  que muerto sin informar cualquier cosa (un matar, un corte de poder), no un fallo
-cualquiera puede leer. El remedio ya existe - ingest la fuente otra vez, el cual crea nada - y
- deja la fila enganchada como la evidencia única el accidente dejó.
+**`running → running` falta a propósito**, así que una ejecución atascada en `running` no se puede
+reanudar. Ese estado corresponde a un proceso que murió sin reportar nada (un kill, un corte de
+energía), no a un fallo que alguien pueda leer. El remedio ya existe (volver a importar la fuente,
+lo cual no crea nada) y deja la fila atascada como la única evidencia que dejó la caída.
 
-Una interrupción el proceso sobrevive es el otro caso: Ctrl-C (`KeyboardInterrupt`) o un
-`SystemExit` unwinding a través de una carrera. La carrera se graba `failed` antes de las hojas de excepción,
-contadores donde  paró, tan `resume` lo toma. Los CLI controles más allá Ctrl-Cs fuera hasta que aquello escribe
-está hecho, el cual es qué mantiene un repetido interrumpe de dejar una fila en `running`.
+Una **interrupción a la que el proceso sobrevive** es el otro caso: Ctrl-C (`KeyboardInterrupt`) o
+un `SystemExit` que se propaga a través de una ejecución. La ejecución se registra como `failed`
+antes de que salga la excepción, con los contadores donde se detuvo, así que `resume` la retoma. La
+CLI retiene los Ctrl-C adicionales hasta que termina esa escritura, lo que evita que una
+interrupción repetida deje una fila en `running`.
 
-## Progreso una visita puede encuestar
+## Progreso que quien llama puede sondear
 
-`processed` Y `total` está escrito a la fila como la carrera va, tan
-`IngestService.get(job_id)` las respuestas "dónde es ahora" más que "donde   acaba". Aquello es
-lo que  `GET /ingest-jobs/{id}` regresos y lo que el [Añade imágenes dialog](#in-the-browser) urnas; nada
-aproximadamente  es concreto a ser en el mismo proceso.
+`processed` y `total` se escriben en la fila **mientras avanza la ejecución**, así que
+`IngestService.get(job_id)` responde «dónde está ahora» y no «dónde terminó». Eso es lo que devuelve
+`GET /ingest-jobs/{id}` y lo que sondea el [diálogo Add images](#in-the-browser); nada de ello
+depende de estar en el mismo proceso.
 
-| | Qué  significa |
+| | qué significa |
 | --- | --- |
-| `processed` | los elementos tratados - descodificados y almacenados, o informados como ilegibles |
-| `total` | elementos el directorio ofreció |
+| `processed` | elementos atendidos: decodificados y guardados, o reportados como ilegibles |
+| `total` | elementos que ofreció el directorio |
 
-Un directorio puede ser listado, tan `total` está declarado antes de la primera archivo - un vacío uno graba
-`0 of 0` más que nada.  Es brevemente `NULL` en el momento una carrera (o un resume) inicios,
-antes del listado ha pasado; nada fuera de este servicio observa que instante. El progreso de una importación
-de vídeo es un par diferente en una fila diferente - `expected_frame_count` y
-`received_frame_count` en el `VideoImport` él, desde entonces  hay ningún listado para tomar una cuenta
-de - ver ["Una importación de vídeo es una sesión , no una carrera"](#a-video-import-is-a-session-not-a-run).
+Un directorio se puede listar, así que `total` se declara antes del primer archivo: uno vacío
+registra `0 of 0` en lugar de nada. Es brevemente `NULL` en el momento en que comienza una ejecución
+(o una reanudación), antes de que ocurra el listado; nada fuera de este servicio observa ese
+instante. El progreso de una importación de video es otro par en otra fila (`expected_frame_count` y
+`received_frame_count` en el propio `VideoImport`, ya que no hay listado del cual tomar un conteo);
+consulta ["Una importación de video es una sesión, no una
+ejecución"](#a-video-import-is-a-session-not-a-run).
 
-El contador está escrito una vez por elemento, no en una cadencia. Un intervalo que trajes cinco archivos
-y uno aquello adapta cincuenta mil es números diferentes, y este servicio no puede saber cuál
- está mirando en; el coste de no escogiendo es uno pequeño cometer junto a un descodificar y un hash aquello
-cuesta un orden de magnitud más.
+El contador se escribe **una vez por elemento**, no con una cadencia. Un intervalo adecuado para
+cinco archivos y uno adecuado para cincuenta mil son números distintos, y este servicio no puede
+saber cuál tiene delante; el costo de no elegir es una confirmación pequeña junto a una
+decodificación y un hash que cuestan un orden de magnitud más.
 
-## Resuming Una carrera fallada
+## Reanudar una ejecución fallida
 
-`IngestService.resume(job_id)` re-Carreras un trabajo fallado en su fila propia, al lote el primer
-intento estuvo encabezado para. Qué capacita es cualquier cosa la mesa dice puede lograr `running` - `failed`,
-y también `pending`, el cual una carrera síncrona nunca deja detrás pero un queued uno . Un
-`completed` o `running` el trabajo está rechazado con un normal `InvalidTransition` más que un error
-de su propio.
+`IngestService.resume(job_id)` vuelve a ejecutar una tarea fallida en su propia fila, hacia el lote
+al que iba dirigido el primer intento. Califica lo que la tabla diga que puede llegar a `running`:
+`failed`, y también `pending`, que una ejecución síncrona nunca deja atrás pero una encolada sí.
+Una tarea `completed` o `running` se rechaza con un `InvalidTransition` ordinario y no con un error
+propio.
 
- Es un rehacer, no un skip.  hay no por-récord de archivo de qué el intento anterior dirigió,
-y allí no necesita para ser: blobs es contenido-dirigido y las ventajas son deduplicated por
-contenido, tan re-leyendo la fuente entera crea nada  creó antes de que. El coste es
-re-hashing qué es ya almacenó; qué  compra es que resume tiene ninguna segunda ruta de código para coger
-incorrecto.
+Es una **repetición, no una omisión**. No hay registro por archivo de lo que logró el intento
+anterior, y no hace falta: los blobs se direccionan por contenido y los activos se deduplican por
+contenido, así que releer toda la fuente no crea nada que ya hubiera creado. El costo es volver a
+calcular el hash de lo ya guardado; lo que se obtiene es que reanudar no tiene un segundo camino de
+código en el que equivocarse.
 
-Los contadores, el por-informe de archivo y el fatal `error` es reinicialización cuándo los inicios de intento, así que
- describen el corridos alguien está mirando más que el aquello falló. Un corrido que fallado
-les mantiene exactamente dónde  pararon, el cual es la primera cosa  cualquiera leyendo un fallo quiere.
+Los contadores, el reporte por archivo y el `error` fatal se reinician al comenzar el intento, así
+que describen la ejecución que alguien está observando y no la que falló. Una ejecución que *falló*
+los conserva exactamente donde se detuvieron, que es lo primero que quiere quien lee un fallo.
 
-`batch_name` Es una columna por esta razón sólo: un corrido que muerto durante el descodificar logrado ningún
-lote, tan sin él un resumed la carrera caería atrás a nombrar el lote después de la carpeta de fuente
-y tranquilamente perder el nombre la visita pidió.
+`batch_name` es una columna solo por esta razón: una ejecución que murió durante la decodificación
+no llegó a ningún lote, así que sin ella una ejecución reanudada recurriría a nombrar el lote según
+la carpeta de origen y perdería en silencio el nombre que pidió quien llamó.
 
-## Cuatro transacciones, y el medio de la carrera es en ninguno de ellos
+## Cuatro transacciones, y la parte media de la ejecución no está en ninguna
 
-1. Resolver la fuente, decidir el lote de objetivo, e insertar el `IngestJob` como `running`.
-2. Ninguna transacción. Descodifica, hash y `BlobStore.put` cada elemento.
-3. Escribir las filas de ventaja, reusing cualquier cosa contenta el proyecto ya controles.
-4. Puesto les en el lote (a través de `BatchService`), entonces marcar el trabajo `completed`.
+1. Resolver la fuente, decidir el lote de destino e insertar el `IngestJob` como `running`.
+2. **Sin transacción.** Decodificar, calcular el hash y hacer `BlobStore.put` de cada elemento.
+3. Escribir las filas de activos, reutilizando el contenido que el proyecto ya tenga.
+4. Ponerlos en el lote (mediante `BatchService`) y marcar la tarea como `completed`.
 
-Entonces, y sólo después del último bloque ha salido, `IngestCompleted` continúa en el autobús - la regla cada
-emitter en este kernel sigue.
+Luego, y solo después de que el último bloque ha terminado, `IngestCompleted` va al bus: la regla
+que sigue todo emisor de este kernel.
 
-Paso 2 es fuera de una transacción porque descodificando es un pase de Almohada sobre miles de archivos, y
-aguantando un escribir la transacción abre a través de  es cómo un solo-escritor SQLite la tienda empieza hacer
-cada otra espera de escritor fuera de su `busy_timeout` y fallar con `WorkspaceBusy`. El blob escribe es
-allí también, antes de cualquier
-fila existe: `BlobStore.put` no es transaccional y un rollback puede no unwrite él - pero un blob
-nada señala en es harmless (contenido-dirigido, compartido, nunca eliminado), mientras una fila que nombra bytes
-que nunca fue almacenado no es.
+El paso 2 está fuera de una transacción porque decodificar es una pasada de Pillow sobre miles de
+archivos, y mantener abierta una transacción de escritura durante ella es la forma en que un almacén
+SQLite de un solo escritor empieza a hacer que todos los demás escritores agoten su `busy_timeout` y
+fallen con `WorkspaceBusy`. Las escrituras de blobs también quedan fuera, antes de que exista
+ninguna fila: `BlobStore.put` no es transaccional y un rollback no puede deshacerlo; pero un blob al
+que nada apunta es inofensivo (direccionado por contenido, compartido, nunca se elimina), mientras
+que una fila que nombra bytes que nunca se guardaron no lo es.
 
-El progreso escribe aquello pasa entre los elementos no son una contradicción. Cada cual es uno  `UPDATE`
-aquello abre y comete mientras nada está siendo descodificó; qué el avisodeescritor solo es aproximadamente
-es una transacción aguantada a través de el descodificar, no la existencia de escribe durante aquella fase.
+Las escrituras de progreso que ocurren *entre* elementos no son una contradicción. Cada una es un
+`UPDATE` que se abre y se confirma mientras no se está decodificando nada; la advertencia sobre el
+escritor único se refiere a una transacción mantenida **durante** la decodificación, no a la
+existencia de escrituras en esa fase.
 
-La consecuencia sincera, declarado más que escondido: un proceso matado entre las transacciones pueden dejar
-ventajas en el proyecto sin lote y un trabajo enganchado en `running` (un interrumpir el proceso puede
-ver, como Ctrl-C, resuelve la fila `failed` en cambio). Encontrando  es lo que  el récord
-de trabajo es para, y ingesting la fuente otra vez es qué fija él - ver el lifecycle encima para por qué
-aquello es el remedio  más que un resume.
+La consecuencia honesta, dicha y no oculta: un proceso terminado a la fuerza entre transacciones puede
+dejar activos en el proyecto sin lote y una tarea atascada en `running` (una interrupción que el proceso
+puede ver, como Ctrl-C, deja la fila en `failed`). Para encontrarlo está el registro de la tarea, y
+volver a importar la fuente es lo que lo arregla; consulta arriba el ciclo de vida para saber por
+qué ese es el remedio y no una reanudación.
 
-Dentro de una carrera, cada archivo es probed antes de que  está almacenado, así que una archivo que va a ser rechazado
-nunca deja un blob detrás.
+Dentro de una ejecución, cada archivo se **sondea antes de guardarse**, así que un archivo que va a
+ser rechazado nunca deja un blob.
 
-### Qué un corrido aquello falla partway hojas
+### Qué deja una ejecución que falla a la mitad
 
-Un por-negativa de archivo nunca falla la carrera: el trabajo acaba `completed`, sus controles de lote exactamente las
-archivos que descodificados, y cada archivo rechazada es una  tacha en `failures` con su clase. Sólo un
-fallo que no es aproximadamente uno archiva - la máquina, la tienda, el directorio de fuente - falla el
-trabajo, y qué  deja depende en el paso  interrumpe. Los contadores y el por-estancia de
-informe de la archivo donde la carrera parada en cada caso.
+Un rechazo por archivo nunca hace fallar la ejecución: la tarea termina `completed`, su lote
+contiene exactamente los archivos que se decodificaron, y cada archivo rechazado es una línea en
+`failures` con su tipo. Solo un fallo que no sea de un archivo (la máquina, el almacén, el
+directorio de origen) hace fallar la tarea, y lo que deja depende del paso que interrumpe. Los
+contadores y el reporte por archivo quedan donde se detuvo la ejecución en todos los casos.
 
-| Interrumpido en | Rezagado | Lo que un resume o un re-corrido  |
+| Interrumpida en | Qué queda | Qué hace una reanudación o repetición |
 | --- | --- | --- |
-| paso 2, el descodificar | blobs para las archivos leídas tan lejos, el cual ninguno nombres de fila; ninguna fila de ventaja, ningún lote | lee la fuente entera otra vez, escribe cada ventaja una vez y lotes les; aquellos blobs es entonces nombrado |
-| entre pasos 3 y 4 | filas de ventaja en ningún lote | les pone en un lote, porque una ventaja en ningún lote hace una carrera crea uno |
-| da un paso 4, después del lote está escrito | las ventajas  en su lote, y un `failed` trabajo cuyo `batch_id` es NULL | completa el trabajo sin señalar él en aquel lote; una carrera dada un `batch_name` crea un segundo lote de borrador de aquel nombre sobre las mismas ventajas |
+| paso 2, la decodificación | blobs de los archivos leídos hasta entonces, que ninguna fila nombra; ninguna fila de activo, ningún lote | vuelve a leer toda la fuente, escribe cada activo una vez y los agrupa en el lote; esos blobs quedan entonces nombrados |
+| entre los pasos 3 y 4 | filas de activos sin lote | los pone en un lote, porque un activo sin lote hace que la ejecución cree uno |
+| paso 4, después de escribir el lote | los activos en su lote y una tarea `failed` cuyo `batch_id` es NULL | completa la tarea sin apuntarla a ese lote; una ejecución con un `batch_name` crea un segundo lote en borrador con ese nombre sobre los mismos activos |
 
-Ninguna fila nunca nombra bytes que no fue almacenado, y ninguna carrera fallada deja una ventaja que un resume
-o un re-corrido de la misma fuente  no puesta en un lote.
+Ninguna fila nombra jamás bytes que no se guardaron, y ninguna ejecución fallida deja un activo que
+una reanudación o repetición de la misma fuente no ponga en un lote.
 
-## Rupturas de fallo por remedio, no por severidad
+## El fallo se divide por remedio, no por gravedad
 
-Una archivo que no es una imagen, o uno cuyos bytes no descodificarán, está informado: uno
-`IngestFailure` llevando el nombre del elemento, la razón, y cuál del dos  era. La carrera lleva
-encima, porque un operador con cinco mil archivos necesita el otro cuatro mil novecientos. El
-nombre y la razón están mantenidos aparte así que un informe renders como mesa más que como lista de
-frases, y `IngestFailureKind` existe tan  puede ser agrupado - pérdida de dato real no tiene que ser
-enterrada bajo ruido de operador normal.
+Un archivo que no es una imagen, o cuyos bytes no se decodifican, se *reporta*: un `IngestFailure`
+con el nombre del elemento, el motivo y cuál de los dos casos fue. La ejecución continúa, porque un
+operador con cinco mil archivos necesita los otros cuatro mil novecientos. El nombre y el motivo se
+mantienen separados para que un reporte se muestre como tabla y no como lista de oraciones, e
+`IngestFailureKind` existe para que se pueda **agrupar**: la pérdida real de datos no debe quedar
+enterrada bajo el ruido habitual del operador.
 
-El informe es en la fila así como en el valor de regreso, escrito como la carrera va más que al final
- : un informe que sólo parecido una vez la carrera acabó sería invisible para exactamente mientras
-   está interesando.
+El reporte está en la fila además de en el valor de retorno, escrito mientras avanza la ejecución y
+no al final: un reporte que solo apareciera al terminar la ejecución sería invisible exactamente
+mientras es de interés.
 
-Allí utilizado para ser un tercer fallo - `partial`, para un clip cuya cola corrió fuera de mid-extracción, mantenido
-junto a `frames_produced` y `frames_expected_estimate` - y  está estado de acuerdo el
-servidor -descodificador de lado que lo produjo. `IngestFailureKind` Tiene dos miembros ahora, tanto una pérdida total
-para el archiva  nombran, porque ningún descodificar carreras dentro de este servicio. Un clip que parones
-partway es un vídeo-sesión de importación que está abortado, no un fallo de esta mesa: ver la sección
-próxima.
+Antes había un tercer fallo (`partial`, para un clip cuya cola se agotaba a mitad de la extracción,
+guardado junto con `frames_produced` y `frames_expected_estimate`), y desapareció junto con el
+decodificador del lado del servidor que lo producía. `IngestFailureKind` tiene ahora dos miembros,
+ambos una pérdida total del único archivo que nombran, porque dentro de este servicio no se ejecuta
+ninguna decodificación. Un clip que se detiene *a la mitad* es una sesión de importación de video
+abortada, no un fallo de esta tabla: consulta la siguiente sección.
 
-## Una importación de vídeo que las parones hasta la mitad deja una sesión, no un lote parcial
+## Una importación de video detenida a la mitad deja una sesión, no un lote parcial
 
-El `#452` problema esta página utilizó para describir - qué para informar cuándo un clip es sólo medio-descodificado -
-no logra `IngestService` más, porque nada aquí descodifica un clip.  Emerge en cambio
-como un incompleto `VideoImportService` sesión: un cliente que cierra su tabulador, un navegador que
-accidentes mid-materialización, un descodificar que un `VideoRefusal` parado temprano. (Un servidor-lado ingest
-aborta su sesión propia en cualquier fallo, así que nunca deja uno.) Ninguno de él pone una
-ventaja anywhere. `commit` Residuos con `VIDEO_IMPORT_INCOMPLETE` hasta cada ordinal esperado ha
-llegado, así que el estado sincero de una importación interrumpida es una sesión sentando en `open`, aguantando
-aun así muchos lo enmarca dirigidos y exactamente cero ventajas - no ocho imágenes en un lote y uno
-informan línea explicando el otro doce. Ve ["Una importación de vídeo es una sesión , no una
-carrera"](#a-video-import-is-a-session-not-a-run).
+El problema `#452` que esta página describía (qué reportar cuando un clip solo se decodifica a
+medias) ya no llega a `IngestService`, porque nada aquí decodifica un clip. Aparece en cambio como
+una sesión incompleta de `VideoImportService`: un cliente que cierra su pestaña, un navegador que se
+cae a mitad de la materialización, una decodificación que un `VideoRefusal` detuvo antes de tiempo.
+(Una ingesta del lado del servidor aborta su propia sesión ante cualquier fallo, así que nunca deja
+una.) Nada de eso pone un activo en ningún sitio. `commit` rechaza con `VIDEO_IMPORT_INCOMPLETE`
+hasta que hayan llegado todos los ordinales esperados, así que el estado honesto de una importación
+interrumpida es una sesión en `open`, que contiene los fotogramas que haya logrado y exactamente
+cero activos: no ocho imágenes en un lote y una línea de reporte que explique las otras doce.
+Consulta ["Una importación de video es una sesión, no una
+ejecución"](#a-video-import-is-a-session-not-a-run).
 
-## Un preestreno por ventaja, y  está dejado para fallar
+## Una vista previa por activo, y puede fallar
 
-Cada elemento también coge un thumbnail, contenido almacenado-dirigido junto a su contenido y nombrado por
-`asset.thumbnail_hash`. El M5 la galería es la razón : dibujando una verja de centenares de azulejos por
-descodificar imágenesderesolución llena en tiempos de petición es la forma incorrecta, y el coste es naturalmente
-amortizado aquí, donde los bytes son ya abiertos y ya descodificados una vez.
+Cada elemento recibe además una miniatura, direccionada por contenido junto a él y nombrada por
+`asset.thumbnail_hash`. La galería de M5 es la razón: dibujar una cuadrícula de cientos de mosaicos
+decodificando imágenes a resolución completa en cada solicitud es el diseño equivocado, y aquí el
+costo se amortiza naturalmente, donde los bytes ya están abiertos y decodificados una vez.
 
-Un thumbnail hash es un cache tono, no una identidad.  Es ausente de cada release manifiesta,
-`ReleaseService.verify` nunca recomputes lo, y dos máquinas legítimamente pueden aguantar bytes
-de preestreno diferente para una imagen - [medios de comunicación.md](media.md) Tiene la riña de determinismo. Perdiendo cada
-thumbnail blob pierde sólo el tiempo a render les otra vez.
+**Un hash de miniatura es una clave de caché, no una identidad.** No está en ningún manifiesto de
+release, `ReleaseService.verify` nunca lo recalcula, y dos máquinas pueden tener legítimamente
+bytes de vista previa distintos para una misma imagen;
+[media.md](media.md) explica el argumento de determinismo. Perder todos los blobs de miniaturas solo
+cuesta el tiempo de volver a generarlas.
 
-Todo más sigue de aquella frase.
+Todo lo demás se desprende de esa frase.
 
-Un preestreno que  no render no es un `IngestFailure`. Aquel error significa "esta archivo no acaeció
- una ventaja, así que fija la archivo"; aquí la ventaja existe, sus bytes están almacenados y nada estuvo
-perdido. Así que el hash estancias NULL y la carrera lleva encima sin entrada en el informe. Poniéndolo allí
-diría un operador que el dato estuvo perdido cuándo él no fue, y enterraría pérdida real debajo lo. El
-NULL es el récord, el cual es por qué nada es logged: es exactamente lo que el backfill busca.
+**Una vista previa que no se puede generar no es un `IngestFailure`.** Ese error significa «este
+archivo no llegó a ser un activo, así que corrige el archivo»; aquí el activo existe, sus bytes
+están guardados y no se perdió nada. Así que el hash queda en NULL y la ejecución continúa sin
+ninguna entrada en el reporte. Ponerlo allí le diría a un operador que se perdieron datos cuando no
+fue así, y enterraría la pérdida real debajo. El NULL *es* el registro, y por eso no se escribe nada
+en los logs: es exactamente lo que busca el relleno retroactivo.
 
-Los marcos cogen preestrenos también, sólo no de ahí. `VideoImportService` renders Su propio thumbnail
-para cada marco como  lo escenifica, a través del mismo `ImageProcessor.thumbnail` y al mismo
-`asset.thumbnail_hash` esta sección describe - ver su propio docstring.  Es un segundo sitio de llamada
-para la regla idéntica más que una rama dentro de este un: una galería con azulejos para stills y
-los espacios para marcos serían el resultado peor, whichever el servicio puesto la ventaja allí.
+**Los fotogramas también reciben vistas previas, solo que no desde aquí.** `VideoImportService`
+genera su propia miniatura para cada fotograma al prepararlo, con el mismo
+`ImageProcessor.thumbnail` y en el mismo `asset.thumbnail_hash` que describe esta sección; consulta
+su propio docstring. Es un segundo punto de llamada para la regla idéntica y no una bifurcación
+dentro de este: una galería con mosaicos para imágenes fijas y huecos para fotogramas sería el peor
+resultado, sin importar qué servicio haya puesto el activo allí.
 
-Un borde, uno cache. `DEFAULT_THUMBNAIL_MAX_EDGE` Está clavado en el portuario y no es un
-parámetro en ingest o en el backfill. Un por-borde de llamada se bifurcaría el cache a variantes
-nada puede decir aparte de un hash, y la columna aguanta un puntero.
+**Un solo lado máximo, una sola caché.** `DEFAULT_THUMBNAIL_MAX_EDGE` está fijado en el puerto y no
+es un parámetro de la ingesta ni del relleno retroactivo. Un lado máximo por llamada bifurcaría la
+caché en variantes que nada puede distinguir a partir de un hash, y la columna contiene un solo puntero.
 
-Un deduplicated la ventaja tiene su NULL llenado, y un valor nunca es reemplazó. Campos de origen graban
-el primer avistamiento y nunca es reescrito; un preestreno no es provenance, así que llenando un vacío uno
-de quienquiera primero aguantó los bytes no es un reescribir. Aquello es lo que  marcas re-ingesting una fuente
-bastante para dar las ventajas escritas antes del cache existidos sus preestrenos.
+**A un activo deduplicado se le rellena su NULL, y un valor nunca se reemplaza.** Los campos de
+origen registran el primer avistamiento y nunca se reescriben; una vista previa no es procedencia,
+así que rellenar una vacía a partir de quien primero tuvo los bytes no es una reescritura. Eso es lo
+que hace que volver a importar una fuente baste para dar vistas previas a los activos escritos antes
+de que existiera la caché.
 
-### El backfill
+### El relleno retroactivo
 
-`IngestService.backfill_thumbnails(project_id)` renders Un preestreno para cada ventaja en un proyecto
-que tiene ninguno - el remedio para todo tres cosas un NULL puede significar, e idempotente, así que un segundo pase
-sobre un proyecto sano examina nada.  Lee ventajas por proyecto, no por fuente, así que un marco una
-importación de vídeo comprometida está cogido arriba encima exactamente el mismo pase como quieto un ingest traído en.
+`IngestService.backfill_thumbnails(project_id)` genera una vista previa para cada activo de un
+proyecto que no la tenga: el remedio para las tres cosas que un NULL puede significar, e
+idempotente, así que una segunda pasada sobre un proyecto sano no examina nada. Lee los activos por
+proyecto, no por fuente, así que un fotograma confirmado por una importación de video se pone al día
+exactamente en la misma pasada que una imagen fija traída por una ingesta.
 
- Lee el blob, nunca `asset.uri`: aquella ruta puede ser ida, rebautizado, o en otra máquina,
-mientras `blob_store.get(asset.content_hash)` es lo que el workspace de hecho controles.
+Lee el **blob**, nunca `asset.uri`: esa ruta puede haber desaparecido, cambiado de nombre o estar en
+otra máquina, mientras que `blob_store.get(asset.content_hash)` es lo que el workspace realmente
+contiene.
 
-Tres fases, y el rendering es en ninguno de ellos - la misma regla como corrido. La primera
-transacción recoge ids y hashes, el rendering pasa fuera de cualquier transacción, y el último
-re-lee cada ventaja antes de escribir así que un ingest aquello llenó un preestreno entretanto no es clobbered.
+Tres fases, y la generación no está en ninguna de ellas: la misma regla que en una ejecución. La
+primera transacción recopila ID y hashes, la generación ocurre fuera de cualquier transacción, y la
+última vuelve a leer cada activo antes de escribir para no pisar una vista previa que una ingesta
+haya rellenado mientras tanto.
 
- Informa más que cria, en `ReleaseService.verify`  plazos: alguien reparando un averiado
-workspace necesidades la lista, y una ventaja nadie puede render no tiene que abandonar el otro cinco mil
-. `ThumbnailBackfill` Mantiene `missing` (el contenido blob está ido - averiar un pase de preestreno
-no puede reparar) aparte de `unreadable` (los bytes son allí y no descodificará). Las segundas
-reutilizaciones `IngestFailure` porque el `UNSUPPORTED`/`CORRUPT` la ruptura dice exactamente la cosa derecha
-aproximadamente almacenó bytes; el primero  no, porque `IngestFailureKind` respuestas "qué es mal con
-esta archivo" y un blob aquello no es  no hay una archivo.
+Reporta en lugar de lanzar excepciones, en los términos de `ReleaseService.verify`: quien repara un
+workspace dañado necesita la lista, y un activo cuya vista previa nadie puede generar no debe hacer
+que se abandonen los otros cinco mil. `ThumbnailBackfill` separa `missing` (el blob
+de contenido desapareció: un daño que una
+pasada de vistas previas no puede reparar) de `unreadable` (los bytes están ahí y no se
+decodifican). El segundo reutiliza `IngestFailure` porque la división `UNSUPPORTED`/`CORRUPT` dice
+exactamente lo correcto sobre bytes guardados; el primero no, porque `IngestFailureKind` responde
+«qué tiene este archivo» y un blob que no está no es un archivo.
 
-Un backfill tiene no `IngestJob` fila. El SDK, CLI y MCP las llamadas corren el pase inline y regresar el
-informe cuándo  acaba. Encima REST, `POST /projects/{id}/thumbnail-backfill-jobs` queues lo como un
-`assets.backfill_thumbnails` [de fondo job](background-jobs.md) cuyo estado puede ser encuestado y
-cuyo resultado es el mismo informe . El trabajo cuenta nada mientras  corre, así que no asoma ningún progreso
-a través de las ventajas.
+Un relleno retroactivo no tiene fila `IngestJob`. Las llamadas del SDK, la CLI y MCP ejecutan la
+pasada en línea y devuelven el reporte al terminar. Por REST,
+`POST /projects/{id}/thumbnail-backfill-jobs` lo encola como una
+[tarea en segundo plano](background-jobs.md) `assets.backfill_thumbnails`, cuyo estado se puede
+sondear y cuyo resultado es el mismo reporte. La tarea no cuenta nada mientras se ejecuta, así que
+no muestra progreso sobre los activos.
 
-En un terminal esto es `visionset backfill-thumbnails --project P`; su informe es el
-`ThumbnailBackfill` encima, imprimido como cuentas en stderr con las archivos ilegibles en una mesa.
+En la terminal es `visionset backfill-thumbnails --project P`; su reporte es el `ThumbnailBackfill`
+anterior, impreso como conteos en stderr con los archivos ilegibles en una tabla.
 
-## El lote de objetivo
+## El lote de destino
 
-Sin `batch_id`, la carrera crea un borrador nombró `batch_name` o, fallando que, después de la carpeta propia de la
-fuente. Con uno, aquel lote todavía tiene que ser un borrador - comprobado antes de que cualquier cosa está
-descodificada, porque descubriendo después  significaría descubrir después de la obra.
+Sin `batch_id`, la ejecución crea un borrador con el nombre `batch_name` o, en su defecto, según la
+propia carpeta de la fuente. Con él, ese lote debe seguir siendo un borrador; esto se verifica
+**antes** de decodificar nada, porque descubrirlo después significaría descubrirlo tras el trabajo.
 
-La afiliación es todo  la carrera ingested, deduplicated las ventajas incluidas: un duplicado no es dato
-nuevo, pero  es parte  de qué la carrera estuvo pedida para reunir. El orden es ingest orden, el cual para un
-directorio es filename orden. El lote de una importación de vídeo es una historia separada - construyó una vez, en
-`commit`, en marco-orden ordinal - y  es `VideoImportService.commit` aquello crea o reutilizaciones
-él, nunca este servicio; ve abajo.  Toma el mismo par, `batch_id` o `batch_name`, bajo la misma
- regla, y les comprueba en `start` para la misma razón este servicio les comprueba en `enqueue`.
+La membresía abarca todo lo que la ejecución importó, incluidos los activos deduplicados: un
+duplicado no es un dato nuevo, pero es parte de lo que se le pidió reunir a la ejecución. El orden
+es el de la ingesta, que para un directorio es el de los nombres de archivo. El lote de una
+importación de video es otra historia (se construye una vez, en `commit`, en orden ordinal de
+fotograma), y es `VideoImportService.commit` quien lo crea o reutiliza, nunca este servicio;
+consulta más adelante. Acepta el mismo par, `batch_id` o `batch_name`, con la misma regla, y los
+verifica en `start` por la misma razón por la que este servicio los verifica en `enqueue`.
 
-`group_label` Declara la carrera un grupo de captura y está escrito en cada ventaja la carrera crea;
-una ventaja el proyecto ya aguantado mantiene su propio.  Está rechazado en `enqueue` cuándo no es un nombre
-válido, y almacenado en el trabajo junto a `batch_name`, así que un resumed la carrera escribe la misma label. Ve
-[fuentes.md](sources.md#declaring-a-capture-group).
+`group_label` declara la ejecución como un solo grupo de captura y se escribe en cada activo que la
+ejecución crea; un activo que el proyecto ya tenía conserva el suyo. Se rechaza en `enqueue` cuando
+no es un nombre válido, y se guarda en la tarea junto a `batch_name`, así que una ejecución
+reanudada escribe la misma etiqueta. Consulta
+[sources.md](sources.md#declaring-a-capture-group).
 
-## En una terminal
+## En la terminal
 
 ```bash
 BATCH=$(visionset ingest ./incoming --project road-signs --batch-name day-one)
 ```
 
-`visionset ingest` Toma un directorio de stills, o de point-cloud scans con `--point-clouds`, o
-uno archivo de vídeo regular, el cual  descodifica con FFmpeg; ve
-[Servidor-vídeo de lado ingest](#server-side-video-ingest). Señalado en cualquier cosa más - una ruta desaparecida,
-un URL, un FIFO -  rechaza más que adivinar. Un vídeo encontrado dentro de un directorio no es
-descodificado allí;  está informado como `unsupported`, y la razón dice a ingest el clip por él.
+`visionset ingest` acepta un directorio de imágenes fijas, o de escaneos de nubes de puntos con
+`--point-clouds`, o un archivo de video regular, que decodifica con FFmpeg; consulta
+[Ingesta de video en el servidor](#server-side-video-ingest). Si se le apunta a cualquier otra cosa
+(una ruta inexistente, una URL, un FIFO), rechaza en lugar de adivinar. Un video encontrado *dentro*
+de un directorio no se decodifica allí; se reporta como `unsupported`, y el motivo indica importar
+el clip por separado.
 
-Aquellas negativas son errores de uso  (salida 2) y fuego antes de que cualquier cosa está registrada.
+Esos rechazos son errores de uso (salida 2) y se producen antes de registrar nada.
 
-`--point-clouds FRAME` Lee el directorio como point-cloud scans en cambio, registrando él con
-`register_point_clouds` y declarando el marco - `lidar_flu`, `camera_rdf` o `lidar_rfu`:
+`--point-clouds FRAME` lee en cambio el directorio como escaneos de nubes de puntos, lo registra con
+`register_point_clouds` y declara el sistema de coordenadas: `lidar_flu`, `camera_rdf` o
+`lidar_rfu`:
 
 ```bash
 BATCH=$(visionset ingest ./sweeps --project road-signs --point-clouds lidar_flu)
 ```
 
- Es la orden única  en el CLI aquello es dos SDK llamadas (`register_images` entonces `ingest`), y su
-módulo dice tan. Ambos son seguros de repetir: `register_images` es idempotente en el directorio, y
-el contenido que dirige significa una segunda carrera crea nada el primer ya hizo.
+Es el único comando de la CLI que consiste en dos llamadas al SDK (`register_images` y luego
+`ingest`), y su módulo lo dice. Ambas se pueden repetir sin riesgo: `register_images` es idempotente
+sobre el directorio, y el direccionamiento por contenido hace que una segunda ejecución no cree nada
+que la primera ya haya creado.
 
-El lote id va a stdout sólo, tan `BATCH=$(visionset ingest …)` es el modismo entero. El por-informe
-de archivo va a stderr, una línea por archivo rechazada, así que un redirigido stdout estancias un solos id.
+El ID del lote va solo a stdout, así que `BATCH=$(visionset ingest …)` es todo el modismo. El
+reporte por archivo va a stderr, una línea por archivo rechazado, de modo que un stdout redirigido
+sigue siendo un solo ID.
 
-La carrera es síncrona, y el CLI nunca llama `enqueue`. Un queued el trabajo necesita un trabajador para elegirlo
- arriba, y un CLI proceso tiene ninguno - un detached trabajo  sencillamente nunca corrido. Encuestando es lo que el
-servidor es para: `visionset server`, entonces `GET /ingest-jobs/{id}`.
+**La ejecución es síncrona, y la CLI nunca llama a `enqueue`.** Una tarea encolada necesita un
+worker que la tome, y un proceso de CLI no tiene ninguno: una tarea desacoplada simplemente nunca se
+ejecutaría. Para sondear está el servidor: `visionset server` y luego `GET /ingest-jobs/{id}`.
 
-Interrumpiendo una carpeta corrida con Ctrl-C récords el trabajo `failed`, y  hay no `--resume`. El
-primer Ctrl-C unwinds el leído y el kernel resuelve la fila; más allá unos están aguantados fuera hasta que
- tiene, y la orden sale 1. El remedio necesita no vocabulario nuevo: corrido la misma línea otra vez.
-La inscripción encuentra la misma fuente, `enqueue` no consulta otros trabajos, y el contenido que dirige
-significa la carrera nueva crea nada el viejo uno ya creó. El `failed` estancias de fila, y
-`POST /ingest-jobs/{id}/resume` en un servidor lo toma demasiado. Sólo un proceso asesinado deja una fila en
-`running`, el cual nada resumes.
+**Interrumpir con Ctrl-C la ejecución de una carpeta registra la tarea como `failed`, y no existe
+`--resume`.** El primer Ctrl-C interrumpe la lectura y el kernel cierra la fila; los siguientes se
+retienen hasta que lo haya hecho, y el comando sale con 1. El remedio no necesita vocabulario nuevo:
+vuelve a ejecutar la misma línea. El registro encuentra la misma fuente, `enqueue` no consulta otras
+tareas y el direccionamiento por contenido hace que la nueva ejecución no cree nada que la anterior
+ya haya creado. La fila `failed` permanece, y `POST /ingest-jobs/{id}/resume` en un servidor también
+la retoma. Solo un proceso terminado a la fuerza deja una fila en `running`, que nada reanuda.
 
-## Encima HTTP
+## Por HTTP
 
-La mitad de directorio del [API](api.md) es `enqueue` y `resume` con un trabajador entre
-ellos:
+La parte de la [API](api.md) para directorios es `enqueue` y `resume` con un worker entre ambos:
 
 ```
 POST /projects/{id}/sources/images        multipart: the files + an optional name → 201 SourceOut
@@ -440,232 +471,254 @@ GET  /ingest-jobs/{id}                                                          
 GET  /batches/{id}/assets                                                         → 200 the assets
 ```
 
-Las llamadas lanzadoras `enqueue` en el hilo de petición y entrega el `pending` trabajo a un trabajador
-de fondo solo - un, de modo que carreras serialize contra una tiendadeescritor solo más que
-correr cada otro. Qué aquello compra el lector es qué [#80  concurrency posture](workspaces.md)
-era para: un cliente que encuesta mientras el trabajador aguanta un escribir la transacción lee a través de WAL en vez de
- esperar encima lo.
+El lanzamiento llama a `enqueue` en el hilo de la solicitud y entrega la tarea `pending` a un
+**único worker en segundo plano**: uno solo, para que las ejecuciones se serialicen contra un
+almacén de un solo escritor en vez de competir entre sí. Lo que eso le da a quien *lee* es aquello
+para lo que existe [la postura de concurrencia de #80](workspaces.md): un cliente que sondea
+mientras el worker mantiene una transacción de escritura lee a través de WAL en lugar de esperarla.
 
-Dónde una negativa parece depende encima cuándo  puede ser sabido. Una fuente desconocida o un nombre de
-lote del espacio está rechazado synchronously, con un 404 o un 422 - el lanzador nunca regresa 202 señalando en un
-trabajo rema nadie escribió. Todo después de que aquello es en el trabajo: `state` acaece `failed` y `error`
-lleva la causa, mientras los elementos ilegibles individuales sientan en `failures` y no falla el corrido
-en absoluto. Aquella ruptura es igual una este servicio ya marcas; HTTP cambios justos donde  lo
-leíste.
+**Dónde aparece un rechazo depende de cuándo se puede saber.** Una fuente desconocida o un nombre de
+lote en blanco se rechazan de forma síncrona, con un 404 o un 422: el lanzamiento nunca devuelve 202
+apuntando a una fila de tarea que nadie escribió. Todo lo posterior está en la tarea: `state` pasa a
+`failed` y `error` lleva la causa, mientras que los elementos ilegibles individuales quedan en
+`failures` y no hacen fallar la ejecución. Es la misma división que este servicio ya hace; HTTP solo
+cambia dónde la lees.
 
-Inscripción encima HTTP es cargar-único, y los bytes están escenificados contenido -dirigidos - ver
-[fuentes.md](sources.md).  Hay ninguna ruta de vídeo aquí - `POST
-/projects/{id}/sources/video` está ido, y un *`VIDEO` la fuente está abierta por un enteramente diferente
-router, `video-imports`, o por `POST /projects/{id}/video-ingests` para un clip el servidor descodifica
-- ver [Servidor-vídeo de lado ingest](#server-side-video-ingest), la sección próxima y [api.md](api.md).
+El registro por HTTP es **solo mediante carga**, y los bytes se preparan direccionados por
+contenido; consulta [sources.md](sources.md). Aquí no hay ruta de video:
+`POST /projects/{id}/sources/video` desapareció, y una fuente `VIDEO` la abre un router
+completamente distinto, `video-imports`, o `POST /projects/{id}/video-ingests` para un clip que
+decodifica el servidor; consulta [Ingesta de video en el servidor](#server-side-video-ingest), la
+siguiente sección y [api.md](api.md).
 
-`batch_id` En el ente lanzador es cómo una segunda fuente une el el lote de primer un, y  esperó
-para lotes para tener endpoints. La objeción nunca fue la característica:  era que una negativa no
-tiene que dejar una visita que aguanta un 202 que señala en un trabajo rema nadie escribió. Él  no - `enqueue`
-resuelve el lote en la misma transacción que inserta el trabajo, así que un lote desconocido es un 404
-y uno pasado `draft` es un 409 `BATCH_NOT_EDITABLE`, ambos contestado en la petición que les
- pidió. Ve [lotes.md](batches.md).
+`batch_id` en el cuerpo del lanzamiento es la forma en que una segunda fuente se une al lote de la
+primera, y tuvo que esperar a que los lotes tuvieran endpoints. La objeción nunca fue la función:
+era que un rechazo no debe dejar a quien llama con un 202 que apunta a una fila de tarea que nadie
+escribió. No ocurre: `enqueue` resuelve el lote en la misma transacción que inserta la tarea, así
+que un lote desconocido es un **404** y uno que ya pasó de `draft` es un
+**409 `BATCH_NOT_EDITABLE`**, ambos respondidos en la solicitud que los pidió. Consulta
+[batches.md](batches.md).
 
-## Qué es intencionadamente no aquí todavía
+## Lo que deliberadamente todavía no está aquí
 
-- No scheduler. `enqueue` Y `resume` es dos llamadas; nada en el kernel decide cuándo las
-  segundas una carreras. El API suministra uno trabajador de fondo, los CLI suministros el hilo de llamar,
-  y un queue sería un tercer arreglo tampoco de ellos notarían.
-- Ninguna cruz-historia de intento. El informe y los contadores describen el intento actual. Un
-  resumed carrera overwrites les, y un registro de cada intento sería su mesa propia.
+- **Sin planificador.** `enqueue` y `resume` son dos llamadas; nada en el kernel decide cuándo se
+  ejecuta la segunda. La API aporta un worker en segundo plano, la CLI aporta el hilo que llama, y
+  una cola sería un tercer arreglo que ninguna de las dos notaría.
+- **Sin historial entre intentos.** El reporte y los contadores describen el intento actual. Una
+  ejecución reanudada los sobrescribe, y un registro de cada intento sería su propia tabla.
 
-## Servidor-vídeo de lado ingest
+## Ingesta de video en el servidor
 
-Un clip puede ser descodificado en la máquina que carreras VisionSet, del CLI, MCP, REST o el SDK. El
-descodificador es el sistema   propio FFmpeg, corrido como programa separado; la regla y sus razones son en
-[un descodificador de servidor es un sistema opcional  program](architecture/decisions/a-server-decoder-is-an-optional-system-program.md).
+Un clip se puede decodificar en la máquina que ejecuta VisionSet, desde la CLI, MCP, REST o el SDK.
+El decodificador es el FFmpeg del propio sistema, ejecutado como un programa aparte; la regla y sus
+razones están en
+[un decodificador en el servidor es un programa opcional del sistema](architecture/decisions/a-server-decoder-is-an-optional-system-program.md).
 
-Navegador o servidor. La importación de navegador por encima de estancias un completos, apoyados workflow y necesita no
-FFmpeg: el clip nunca deja la máquina de la persona. Uso el servidor ingest cuándo ningún navegador es en
-el bucle (un guión, un agente, un headless máquina) o cuándo el clip ya sienta en el servidor.
+**Navegador o servidor.** La importación en el navegador descrita arriba sigue siendo un flujo de
+trabajo completo y compatible, y no necesita FFmpeg: el clip nunca sale de la máquina de la persona. Usa la
+ingesta en el servidor cuando no haya un navegador en el proceso (un script, un agente, una máquina
+sin interfaz gráfica) o cuando el clip ya esté en el servidor.
 
-FFmpeg 6.1 o más nuevo está requerido, y opcional. VisionSet Nunca bundles o lo instala.  Está
-encontrado en `PATH`, o en las rutas en `VISIONSET_FFMPEG` y `VISIONSET_FFPROBE`. Cuándo  falta
-o demasiado viejo el ingest está rechazado con `VIDEO_DECODER_UNAVAILABLE` (HTTP 500) antes de que cualquier cosa está
-escrita, y el mensaje nombra qué falta, cómo para  instalarlo y las dos variables. Una archivo FFmpeg
-puede no leído como el clip es `VIDEO_NOT_DECODABLE` (422). Un descodificar aquello falla partway, o corre pasado
-su tiempo ató, es `VIDEO_DECODE_FAILED` (422) y la importación está abortada.
+**Se requiere FFmpeg 6.1 o posterior, y es opcional.** VisionSet nunca lo incluye ni lo instala. Se
+busca en `PATH` o en las rutas de `VISIONSET_FFMPEG` y `VISIONSET_FFPROBE`. Cuando falta o es
+demasiado antiguo, la ingesta se rechaza con `VIDEO_DECODER_UNAVAILABLE` (HTTP 500) antes de
+escribir nada, y el mensaje nombra lo que falta, cómo instalarlo y las dos variables. Un archivo que
+FFmpeg no puede leer como clip es `VIDEO_NOT_DECODABLE` (422). Una decodificación que falla a la
+mitad, o que excede su límite de tiempo, es `VIDEO_DECODE_FAILED` (422) y la importación se aborta.
 
-La misma sesión como el navegador. Cada superficie empieza un [vídeo-importar
-session](#a-video-import-is-a-session-not-a-run), anexa los marcos y comete, bajo los mismos
-límites y la misma verja: marco `k` es el último marco presentado en o antes de `k / fps` segundos
-después del primer marco. Cualquier fallo o la anulación aborta la sesión, así que nada logra el
-proyecto. La serie de build del descodificador está grabada como la fuente  `materializer`, por ejemplo
+**La misma sesión que el navegador.** Todas las interfaces inician una [sesión de importación de
+video](#a-video-import-is-a-session-not-a-run), añaden los fotogramas y confirman, con los mismos
+límites y la misma cuadrícula: el fotograma `k` es el último fotograma presentado hasta `k / fps`
+segundos después del primero. Cualquier fallo o cancelación aborta la sesión, así
+que nada llega al proyecto. La cadena de compilación del decodificador se registra como el
+`materializer` de la fuente, por ejemplo
 `ffmpeg/<version>;select=fps-up;scale=bicubic;qscale=2;threads=1;pix=yuvj420p;bitexact`.
 
-### Compartió marcos con fuentes más tempranas
+### Fotogramas compartidos con fuentes anteriores
 
-Importando un clip otra vez, o en otra tasa, crea una fuente nueva cada vez; bytes de marco idéntico
-son todavía almacenados una vez por proyecto, así que el punto de ocurrencias del marco de la fuente nueva en algunas ventajas una
-fuente más temprana ya controles. Después de un exitoso cometer el resultado dice tan en `overlap`:
+Importar un clip otra vez, o a otra frecuencia, crea una fuente nueva cada vez; los bytes de
+fotogramas idénticos siguen guardándose una sola vez por proyecto, así que las apariciones de
+fotogramas de la nueva fuente apuntan a algunos activos que una fuente anterior ya contiene. Tras
+una confirmación exitosa, el resultado lo indica en `overlap`:
 
-| Significado | de campo |
+| Campo | Significado |
 | --- | --- |
-| `occurrences` | Puesto estos controles de fuente. |
-| `distinct_assets` | Las imágenes distintas aquellas puesto descodificaron a. Un estático disparó aquello descodifica a una imagen diez tiempo es una ventaja , tan `occurrences - distinct_assets` (`repeated_within_source`) es repetición dentro de la fuente, no overlap. |
-| `already_in_project` | Ventajas distintas una fuente más temprana de cualquier clase almacenó primero, las imágenes quietas incluidas. |
-| `shared_assets` | Ventajas distintas que al menos uno otra fuente de secuencia del mismo proyecto también aguanta una puesto de. |
+| `occurrences` | Posiciones que contiene esta fuente. |
+| `distinct_assets` | Las imágenes distintas a las que se decodificaron esas posiciones. Una toma estática que se decodifica diez veces a una imagen es un activo, así que `occurrences - distinct_assets` (`repeated_within_source`) es repetición dentro de la fuente, no solapamiento. |
+| `already_in_project` | Activos distintos que una fuente anterior de cualquier tipo guardó primero, incluidas las imágenes fijas. |
+| `shared_assets` | Activos distintos de los que al menos otra **fuente de secuencia** del mismo proyecto también contiene una posición. |
 | `shared_fraction` | `shared_assets / distinct_assets`. |
-| `source_count`, `sources`, `omitted_sources` | El overlapping fuentes: como máximo cinco está nombrado (`source_id`, `name`, `shared_assets`), más compartido primero, y el resto es sólo contó. |
+| `source_count`, `sources`, `omitted_sources` | Las fuentes que se solapan: se nombran como máximo cinco (`source_id`, `name`, `shared_assets`), las que más comparten primero, y el resto solo se cuenta. |
 
-Esto es un leído de las ocurrencias el cometer sólo escribió, así que el clip está descodificado una vez y un repetido
-comete contesta el mismo informe.  Es symmetric: cuándo una importación más tardía overlaps una fuente más temprana,
-el más temprano uno informa el mismo compartiendo de entonces encima.  Mira sólo dentro del proyecto, así que los bytes idénticos de otro
-proyecto son ventajas diferentes y ningún nombre de otro proyecto parece.
+Esto es una lectura de las apariciones que la confirmación acaba de escribir, así que el clip se
+decodifica una vez y una confirmación repetida responde con el mismo reporte. Es simétrico: cuando una
+importación posterior se solapa con una fuente anterior, la anterior reporta lo mismo compartido a
+partir de entonces. Solo mira dentro del proyecto, así que los bytes idénticos de otro proyecto son
+activos distintos y no aparece ningún nombre de otro proyecto.
 
-Un marco compartido no es una reclamación que dos clips son el mismo vídeo . Dos extracciones de un clip pueden
-compartir unos cuantos marcos o ninguno, y dos clips diferentes pueden compartir unos cuantos. Nada está fusionado, reused,
-renumbered o sacado, y los lotes más tempranos se quedan tan  son; las extracciones diferentes de un
-vídeo son un legítimos workflow, así que el informe es información , no una negativa. La razón  vale
-leer es la ruptura de release: los bytes idénticos que abarcan dos secuencia bloquea puesta aquellos bloques en uno
-pliegan, los cuales pueden mover los pliegues fuera del pidió fracciones. Ve [Manteniendo los vecinos de
-una secuencia apart](releases.md#keeping-a-sequences-neighbours-apart) y preestreno el resultado con
-[`release split-preview`](releases.md#previewing-a-split) antes de editorial.
+Un fotograma compartido no afirma que dos clips sean el mismo video. Dos extracciones de un clip
+pueden compartir unos pocos fotogramas o ninguno, y dos clips distintos pueden compartir unos pocos.
+Nada se fusiona, reutiliza, renumera ni elimina, y los lotes anteriores quedan como están; distintas
+extracciones de un mismo video son un flujo de trabajo legítimo, así que el reporte es información,
+no un rechazo. La razón por la que vale la pena leerlo es la partición de la release: bytes
+idénticos que abarcan dos bloques de secuencia ponen esos bloques en una misma partición, lo que
+puede alejar las particiones de las fracciones pedidas. Consulta [Evitar que los vecinos de una
+secuencia queden en particiones distintas](releases.md#keeping-a-sequences-neighbours-apart) y previsualiza el resultado con
+[`release split-preview`](releases.md#previewing-a-split) antes de publicar.
 
-Una importación anulada o fallada comete nada y lleva ningún informe (`overlap` es `null` cuándo
-`cancelled`). El vídeo del navegador-pantalla de importación comete a través de `POST
-/video-imports/{import_id}/commit`, el cual contesta el lote tan antes y tiene no *`overlap` campo;
-el informe para su fuente es disponible a través del SDK como `SourceService.overlap(source_id)`.
+Una importación cancelada o fallida no confirma nada y no lleva reporte (`overlap` es `null` cuando
+está `cancelled`). La pantalla de importación de video del navegador confirma mediante
+`POST /video-imports/{import_id}/commit`, que responde con el lote como antes y no tiene campo
+`overlap`; el reporte de su fuente está disponible a través del SDK como
+`SourceService.overlap(source_id)`.
 
 ### Opciones
 
-El significado es el mismo en todas partes; la ortografía no es.
+El significado es el mismo en todas partes; la forma de escribirlo, no.
 
-| | Cli | MCP `ingest` | REST | SDK |
+| | CLI | MCP `ingest` | REST | SDK |
 | --- | --- | --- | --- | --- |
-| Clip | una ruta de archivo regular | una archivo de vídeo ruta | `file` parte de un multipart cargar | unos Marcos |
-| de ruta por segundo (default 1.0) | `--fps` | `fps` | `fps` | `extraction_fps` |
-| inicio de Ventana, secunda | `--start-seconds` | `start_seconds` | `start_seconds` | `start_seconds` |
-| fin de Ventana, segundos (default: el fin del clip) | `--end-seconds` | `end_seconds` | `end_seconds` | `end_seconds` |
-| Gamas, segundos (muchos; en vez de una ventana) | `--range START:END`, repeatable | `ranges` | `ranges` | `ranges` |
-| cuenta Exacta en una gama | `--range START:END@N` | `ranges[].count` | `ranges[].count` | `CountedRange` |
-| cuenta Exacta sobre el clip entero | `--count N` | `sample_count` | `sample_count` | `sample_count` |
-| Escala, porcentaje 1-100 (default 100) | `--scale` | `scale` | `scale` | `scale_percent` |
-| nombre de Lote y label de grupo | `--batch-name`, `--group-label` | `batch_name`, `group_label` | `batch_name`, `group_label` | `batch_name`, `group_label` |
+| Clip | la ruta de un archivo regular | la ruta de un archivo de video | parte `file` de una carga multipart | una ruta |
+| Fotogramas por segundo (predeterminado 1.0) | `--fps` | `fps` | `fps` | `extraction_fps` |
+| Inicio de la ventana, segundos | `--start-seconds` | `start_seconds` | `start_seconds` | `start_seconds` |
+| Fin de la ventana, segundos (predeterminado: el final del clip) | `--end-seconds` | `end_seconds` | `end_seconds` | `end_seconds` |
+| Rangos, segundos (varios; en lugar de una ventana) | `--range START:END`, repetible | `ranges` | `ranges` | `ranges` |
+| Cantidad exacta en un rango | `--range START:END@N` | `ranges[].count` | `ranges[].count` | `CountedRange` |
+| Cantidad exacta en todo el clip | `--count N` | `sample_count` | `sample_count` | `sample_count` |
+| Escala, porcentaje 1-100 (predeterminado 100) | `--scale` | `scale` | `scale` | `scale_percent` |
+| Nombre de lote y etiqueta de grupo | `--batch-name`, `--group-label` | `batch_name`, `group_label` | `batch_name`, `group_label` | `batch_name`, `group_label` |
 
-`--start` En el CLI es la bandera más vieja  que aprueba y empieza el lote, el cual es por qué la ventana
-es `--start-seconds` y `--end-seconds`. Cada respuestas de superficie con `import_id`, `source_id`,
+`--start` en la CLI es la opción más antigua que aprueba e inicia el lote, y por eso la ventana es
+`--start-seconds` y `--end-seconds`. Todas las interfaces responden con `import_id`, `source_id`,
 `batch_id`, `frame_count`, `materializer`, `cancelled` y `overlap`.
 
 ```bash
 visionset ingest ./drive.mp4 -p road-signs --fps 2 --start-seconds 10 --end-seconds 70 --scale 50
 ```
 
-### Varias gamas, o cuentas exactas
+### Varios rangos, o cantidades exactas
 
-Ambas selecciones viven en uno importa sesión y un lote.
+Ambas selecciones viven en una sesión de importación y un lote.
 
-Gamas en una tasa. `--fps 1 --range 0:20 --range 30:40` Muestras 0-19 s y 30-39 s encima el
-`k / fps` verja, y nada entre. Las gamas son en segundos y medios-abiertos (el inicio es sampled, el
-fin no es). Un fin desaparecido (`30:`) carreras al fin del clip y un inicio desaparecido (`:20`) empieza en 0.
- Son canonicalized como el navegador es es: clamped al clip, ordenado, y overlapping o
-las gamas adyacentes fusionaron, así que un punto de verja nunca es dibujado dos veces. Una gama que es vacío, revocado,
-no finito o enteramente fuera del clip está rechazado. Una ventana (`--start-seconds`, `--end-seconds`)
-y `--range` no puede ser combinado. Uno ingest nombres como máximo 1000 gamas, en cualquier modo.
+**Rangos a una frecuencia.** `--fps 1 --range 0:20 --range 30:40` muestrea 0-19 s y 30-39 s sobre la
+única cuadrícula `k / fps`, y nada en medio. Los rangos están en segundos y son semiabiertos (se
+muestrea el inicio, no el final). Si falta el final (`30:`), llega hasta el final del clip, y si
+falta el inicio (`:20`), comienza en 0. Se canonizan como los del navegador: se recortan al clip, se
+ordenan y los rangos solapados o adyacentes se fusionan, así que un punto de la cuadrícula nunca se
+extrae dos veces. Un rango vacío, invertido, no finito o totalmente fuera del clip se rechaza. Una
+ventana (`--start-seconds`, `--end-seconds`) y `--range` no se pueden combinar. Una ingesta nombra
+como máximo 1000 rangos, en cualquiera de los dos modos.
 
-Cuentas exactas. `--range 0:20@20 --range 30:40@5` Sorteos 20 muestras de `[0, 20)` y 5 de
-`[30, 40)`: 25 ocurrencias de marco. `--count N` Hace igual sobre el clip entero. Muestra `i` de `n` en
-`[a, b)` está pedido en `a + i * (b - a) / n`, computó exactamente, y `b` nunca es pidió. Las
-reglas, cada rechazados con un error de validación más que ajustó:
+**Cantidades exactas.** `--range 0:20@20 --range 30:40@5` extrae 20 muestras de `[0, 20)` y 5 de
+`[30, 40)`: 25 apariciones de fotogramas. `--count N` hace lo mismo sobre todo el clip. La muestra
+`i` de `n` en `[a, b)` se pide en `a + i * (b - a) / n`, calculado de forma exacta, y `b` nunca se
+pide. Las reglas, cuyo incumplimiento se rechaza con un error de validación en lugar de
+ajustarse:
 
-- Cada gama lleva `@N` o ninguno , y `--fps` no es dado con cuentas;
-- `--count` no es combinado con `--range` o `--fps`;
-- contó las gamas son disjuntas (adyacentes está dejado), mentira dentro del clip, y no es clamped o
-  fusionado, porque aquello cambiaría la cuenta pidió;
-- una cuenta es un número entero  de al menos 1, y los totales respetan los mismos límites de marco como cualquier
-  sesión, comprobado antes de descodificar.
+- todos los rangos llevan `@N` o ninguno, y `--fps` no se indica junto con cantidades;
+- `--count` no se combina con `--range` ni con `--fps`;
+- los rangos con cantidad son disjuntos (se permite que sean adyacentes), están dentro del clip y no
+  se recortan ni fusionan, porque eso cambiaría la cantidad pedida;
+- una cantidad es un número entero de al menos 1, y los totales respetan los mismos límites de
+  fotogramas que cualquier sesión, verificados antes de decodificar.
 
-Como en el fps verja, los sorteos descodificadores el último marco presentado en o antes de cada tiempo pedido.
-Cada marco mantiene ambos tiempo: `requested_timestamp` es el pedido-para tiempo y `source_timestamp` el
-tiempo de presentación del marco dibujado, los cuales difieren en un variables-marco-clip de tasa. Dos peticiones que
-tierra en el mismo marco, o una cuenta el clip no puede suministrar con marcos distintos, fallar el ingest con
-`VIDEO_DECODE_FAILED` y abortar la sesión; ningún marco está repetido para lograr una cuenta. Los
-píxeles idénticos en marcos diferentes son una ventaja con una ocurrencia por petición, tan las cuentas son ocurrencias
-de marco , no ventajas únicas. Las puesto nunca son compactó: un vacío entre hojas de gamas
-coloca unused, y orden de puesto es orden de tiempo . Una fuente de cuenta ha `extraction_fps` de `null`
-y `sample_counts` en su provenance; la versión de póliza del muestreo es sin cambios. La misma identidad
-descodificadora y la petición dan los mismos marcos; nada está prometido a través de descodificadores o versiones.
+Como en la cuadrícula de fps, el decodificador extrae el último fotograma presentado en cada momento
+pedido o antes. Cada fotograma conserva ambos tiempos: `requested_timestamp` es el momento pedido y
+`source_timestamp` el tiempo de presentación del fotograma extraído, que difieren en un clip de
+frecuencia de fotogramas variable. Dos solicitudes que caen en el mismo fotograma, o una cantidad
+que el clip no puede suministrar con fotogramas distintos, hacen fallar la ingesta con
+`VIDEO_DECODE_FAILED` y abortan la sesión; no se repite ningún fotograma para alcanzar una cantidad.
+Píxeles idénticos en fotogramas distintos son un activo con una aparición por solicitud, así que las
+cantidades son apariciones de fotogramas, no activos únicos. Las posiciones nunca se compactan: un
+hueco entre rangos deja posiciones sin usar, y el orden de las posiciones es el orden temporal. Una
+fuente por cantidad tiene `extraction_fps` en `null` y `sample_counts` en su procedencia; la versión
+de la política de muestreo no cambia. La misma identidad de decodificador y la misma solicitud dan
+los mismos fotogramas; no se promete nada entre decodificadores o versiones.
 
-Con `group_by: "sequence"`, `block_size` en una fuente de cuenta es un número  de puesto en aquella
-gama  propio espaciando, no de segundos. Los bloques mantienen cada bloque en uno pliega pero no saca temporal
-escape: los marcos adyacentes todavía pueden caer cualquier lado de una frontera de bloque. Ve
-[releases](releases.md#keeping-a-sequences-neighbours-apart).
+Con `group_by: "sequence"`, `block_size` en una fuente por cantidad es un número de posiciones con
+el espaciado propio de ese rango, no de segundos. Los bloques mantienen cada bloque en una misma
+partición, pero no eliminan la fuga temporal: fotogramas adyacentes aún pueden caer a ambos lados de
+un límite de bloque. Consulta [releases](releases.md#keeping-a-sequences-neighbours-apart).
 
-El navegador  timeline ofertas varias gamas en una tasa común y no cuentas exactas; las cuentas exactas son
-un servidor -ingest capacidad y el navegador UI para ellos no es proporcionados.
+La línea de tiempo del navegador ofrece varios rangos a una frecuencia común y ninguna cantidad
+exacta; las cantidades exactas son una capacidad de la ingesta en el servidor y no se ofrece una UI
+de navegador para ellas.
 
-Las CLI huellas la cuenta de marco, el lote y la build descodificadora en stderr y el lote id sólo en
-stdout. El SDK la llamada es
-`VideoIngestService(workspace, decoder).ingest(project_id, path, extraction_fps=..., ...)` (gamas y cuentas a través de `ranges=` y `counts=`) con
-`decoder = visionset.video.default_decoder()`; `check(path, ...)` carreras el pre-controles sin
-escritura cualquier cosa.
+La CLI imprime la cantidad de fotogramas, el lote y la compilación del decodificador en stderr, y
+solo el ID del lote en stdout. La llamada del SDK es
+`VideoIngestService(workspace, decoder).ingest(project_id, path, extraction_fps=..., ...)` (rangos y
+cantidades mediante `ranges=` y `counts=`) con `decoder = visionset.video.default_decoder()`;
+`check(path, ...)` ejecuta las verificaciones previas sin escribir nada.
 
-El resto es `POST /projects/{project_id}/video-ingests`, carga sólo:  hay ninguna ruta de servidor y no URL
-parámetro. Las negativas hicieron antes de un trabajo existe es 404 `PROJECT_NOT_FOUND`, 500
-`VIDEO_DECODER_UNAVAILABLE`, 422 `VIDEO_NOT_DECODABLE`, 422 `VALIDATION_ERROR` (una ventana mala, gama, cuenta, tasa
-o escala) y 413 `UPLOAD_TOO_LARGE` (una parte encima 4 GiB o un ente encima 16 GiB). Otherwise La
-respuesta es 202 con un trabajo de fondo de escribir `video.ingest` y `Location: /background-jobs/{id}`;
-lo encuesta hasta que `succeeded`, y `result` controles los seis campos. `processed` Y `total` marcos de cuenta.
-Un nombre de lote del espacio, un corte sobre los límites de importación o demasiadas importaciones abiertas falla el trabajo con el
-emparejando `error_code`. El clip cargado está escenificado bajo el workspace  `uploads/.video-<id>/` y
-eliminó aun así la petición o fines de trabajo. Uno cuyo trabajo nunca corrió - anulado mientras queued, o
-fallado después de un accidente - está sacado en el vídeo próximo-ingest cargar o inicio de servidor, una vez ningún queued
-o corriendo el trabajo lo nombra y  ha sido idle para diez minutos. Sólo los marcos están mantenidos.
+REST es `POST /projects/{project_id}/video-ingests`, solo mediante carga: no hay ruta del servidor
+ni parámetro URL. Los rechazos anteriores a que exista una tarea son 404 `PROJECT_NOT_FOUND`, 500
+`VIDEO_DECODER_UNAVAILABLE`, 422 `VIDEO_NOT_DECODABLE`, 422 `VALIDATION_ERROR` (una ventana, rango,
+cantidad, frecuencia o escala incorrectos) y 413 `UPLOAD_TOO_LARGE` (una parte de más de 4 GiB o un
+cuerpo de más de 16 GiB). De lo contrario, la respuesta es 202 con una tarea en segundo plano de
+tipo `video.ingest` y `Location: /background-jobs/{id}`; sondéala hasta `succeeded`, y `result`
+contiene los seis campos. `processed` y `total` cuentan fotogramas. Un nombre de lote en blanco, un
+corte que excede los límites de importación o demasiadas importaciones abiertas hacen fallar la
+tarea con el `error_code` correspondiente. El clip cargado se prepara en `uploads/.video-<id>/` del
+workspace y se elimina termine como termine la solicitud o la tarea. Uno cuya tarea nunca se ejecutó
+(cancelada en la cola, o fallida tras una caída) se quita en la siguiente carga de ingesta de video
+o arranque del servidor, una vez que ninguna tarea encolada o en ejecución lo nombra y ha estado
+inactivo diez minutos. Solo se conservan los fotogramas.
 
 ### Autorización
 
-- Cli: la ruta la persona escribió. Un URL u ortografía de protocolo (`http:`, `pipe:`, `concat:`,
-  `file:`) o un FIFO o el aparato es un error de uso  (salida 2).
-- MCP: Una riña de ruta explícita que resuelve, symlinks incluido, a una archivo regular legible.
-  URLs, ortografías de protocolo, FIFOs y los aparatos están rechazados con `VALIDATION_ERROR` antes de que cualquier cosa
-  corre; un directorio es la carpeta  ingest, tan antes.
-- Resto: carga sólo, así que un token el titular no puede hacer el servidor leído una archivo arbitraria.
+- **CLI:** la ruta que escribió la persona. Una URL o una forma de protocolo (`http:`, `pipe:`,
+  `concat:`, `file:`), o un FIFO o dispositivo, es un error de uso (salida 2).
+- **MCP:** un argumento de ruta explícito que se resuelva, incluidos los enlaces simbólicos, a un
+  archivo regular legible. Las URL, formas de protocolo, FIFO y dispositivos se rechazan con
+  `VALIDATION_ERROR` antes de ejecutar nada; un directorio es la ingesta de carpeta, como antes.
+- **REST:** solo carga, así que el titular de un token no puede hacer que el servidor lea un archivo
+  arbitrario.
 
 ### Límites
 
-Los límites propios de la sesión (marcos por importación, píxeles por marco, importaciones abiertas por proyecto) está
-comprobado antes de descodificar. Los marcos son streamed en chunks de 16. La descodificación es acotada a 2 plus de minutos
-10 segundos por segundo del clip descodificó; pasado que FFmpeg es asesinado y el ingest falla con
-`VIDEO_DECODE_FAILED`.
+Los límites propios de la sesión (fotogramas por importación, píxeles por fotograma, importaciones
+abiertas por proyecto) se verifican antes de decodificar. Los fotogramas se transmiten en bloques de
+16. La decodificación está limitada a 2 minutos más 10 segundos por segundo de clip decodificado; si
+se supera, FFmpeg se termina y la ingesta falla con `VIDEO_DECODE_FAILED`.
 
-### Anulando
+### Cancelación
 
-- Cli: Ctrl-C parones el descodificar en el marco próximo, aborta la importación y sale 1 con
-  `Cancelled: ...`. Un segundo Ctrl-C interrumpe inmediatamente; la importación es todavía abortó.
-- MCP: Anulando la llamada de la clienta hace igual, y un `progressToken` recibe progreso
-  de marco. El tiempo del adaptador ató clientes de portadas que no puede anular.
-- Resto: `POST /background-jobs/{id}/cancel` parones en el marco próximo y aborta la importación. Un
-  anular aquello llega después del último marco, mientras la importación comete, puede encontrar el lote ya
-  hizo: el trabajo lee `cancelled`, pero su `result` ha `cancelled: false` y el `batch_id`.
+- **CLI:** Ctrl-C detiene la decodificación en el siguiente fotograma, aborta la importación y sale
+  con 1 con `Cancelled: ...`. Un segundo Ctrl-C interrumpe de inmediato; la importación se aborta
+  igualmente.
+- **MCP:** cancelar la llamada desde el cliente hace lo mismo, y un `progressToken` recibe el
+  progreso de fotogramas. El límite de tiempo del adaptador cubre a los clientes que no pueden
+  cancelar.
+- **REST:** `POST /background-jobs/{id}/cancel` se detiene en el siguiente fotograma y aborta la
+  importación. Una cancelación que llega después del último fotograma, mientras la importación se
+  confirma, puede encontrar el lote ya creado: la tarea queda `cancelled`, pero su `result` tiene
+  `cancelled: false` y el `batch_id`.
 
 ### Determinismo
 
-La misma identidad descodificadora (build y encuadres fijos) y las mismas opciones dan los mismos marcos y
-hashes. Los bytes no son prometidos idénticos a través de FFmpeg builds o versiones, ni contra el descodificador del
-navegador; el `materializer` en el provenance dice cuál les produjo.
+La misma identidad de decodificador (compilación y ajustes fijos) y las mismas opciones dan los
+mismos fotogramas y hashes. **No** se promete que los bytes sean idénticos entre compilaciones o
+versiones de FFmpeg, ni frente al decodificador del navegador; el `materializer` de la procedencia
+indica cuál los produjo.
 
-### Si FFmpeg falta
+### Si falta FFmpeg
 
-Instala él de la gerente de envase del sistema operativo (`sudo apt install ffmpeg`,
-`brew install ffmpeg`, `winget install ffmpeg`) y control que `ffmpeg -version` informes 6.1 o
-más nuevos. Para una copia fuera de `PATH`, puesto `VISIONSET_FFMPEG` y `VISIONSET_FFPROBE` a las rutas llenas
-de los dos programas. O importar el clip en el navegador, el cual necesita ninguno de este.
+Instálalo desde el gestor de paquetes del sistema operativo (`sudo apt install ffmpeg`,
+`brew install ffmpeg`, `winget install ffmpeg`) y comprueba que `ffmpeg -version` reporte 6.1 o
+posterior. Para una copia fuera de `PATH`, define `VISIONSET_FFMPEG` y `VISIONSET_FFPROBE` con las
+rutas completas de los dos programas. O importa el clip en el navegador, que no necesita nada de
+esto.
 
-## Una importación de vídeo es una sesión , no una carrera
+## Una importación de video es una sesión, no una ejecución
 
-`IngestService.ingest` Es uno llama porque un directorio puede ser listado y leído a la conclusión en
-una procesa, uno pase bloqueador. Un vídeo no puede ser, para una razón que tiene nada para hacer con
-actuación: en un navegador importa el servidor nunca recibe el clip. El navegador demuxes y
-lo descodifica localmente, uno JPEG marco a la vez, y postes cada marco a través de aun así muchos pide aquello toma - cuál
-significa la obra ahora tiene un medio, un tramo arbitrario de tiempo entre "aquí es qué I estoy a punto de
- enviar" y "aquello era todo  de él", y una llamada síncrona sola ha en ninguna parte para poner aquello. Tan
-`VideoImportService` es un servicio de su propio más que una segunda rama en `IngestService`, con
-su propio lifecycle:
+`IngestService.ingest` es una sola llamada porque un directorio se puede listar y leer por completo
+en un proceso, en una pasada bloqueante. Un video no, por una razón que no tiene nada que ver con el
+rendimiento: **en una importación en el navegador el servidor nunca recibe el clip.** El navegador
+lo demultiplexa y decodifica localmente, un fotograma JPEG a la vez, y envía cada fotograma en
+cuantas solicitudes haga falta, lo que significa que el trabajo ahora tiene una *parte media*, un
+lapso arbitrario entre «esto es lo que voy a enviar» y «eso fue todo», y una sola llamada síncrona
+no tiene dónde ponerlo. Por eso `VideoImportService` es un servicio propio y no una segunda
+bifurcación en `IngestService`, con su propio ciclo de vida:
 
 ```
 POST   /projects/{project_id}/video-imports    declare the clip, open the session   → VideoImportOut
@@ -674,109 +727,124 @@ POST   /video-imports/{import_id}/commit       every expected frame has arrived 
 DELETE /video-imports/{import_id}              throw the session away               → 204
 ```
 
-`start` Es un declaration: `metadata` es lo que el descodificador propio del cliente leído del envase,
-tomado tan provenance más que probed, porque  hay nada aquí a sonda él en contra. Su
-`fps` es la tasa el clip estuvo disparado en y es `null` para un variable-valorar uno, el cual tiene no
-tasa sola; la tasa  está siendo cortado en es `extraction_fps`, y nunca es puesto en el otro es
-sitio. Qué no
-es la confianza apechugada con es `expected_frame_count` - las gamas y valorar la visita declaró es
-canonicalized y servidor contado-lado, el mismo `expected_frames` aritmética
-[fuentes.md](sources.md) Describe, así que "cada marco llegado" en cometer es un hecho esto procesa
-computado más que la reclamación de un cliente.
+`start` es una **declaración**: `metadata` es lo que el propio decodificador del cliente leyó del
+contenedor, tomado como procedencia en vez de sondeado, porque aquí no hay nada contra qué
+sondearlo. Su `fps` es la frecuencia a la que se *filmó* el clip y es `null` en uno de frecuencia
+variable, que no tiene una frecuencia única; la frecuencia a la que se corta es `extraction_fps`, y
+nunca se pone una en el lugar de la otra. Lo que **no** se acepta de buena fe es
+`expected_frame_count`: los rangos y la frecuencia que declaró quien llama se canonizan y cuentan en
+el servidor, con la misma aritmética de `expected_frames` que describe [sources.md](sources.md), así
+que «llegaron todos los fotogramas» al confirmar es un hecho que este proceso calculó y no una
+afirmación del cliente.
 
-`append_frames` Descodifica qué  está entregado, a través del mismo `ImageProcessor` una imagen-directorio
-ingest usos - ver [medios de comunicación.md](media.md) - Así que un marco que no es un JPEG está rechazado en la algo
-más que almacenado y descubrió más tarde. Qué  está comprobado en contra es la sesión  propio
-declaration: un marco tiene que descodificar al ancho y la cota del clip después de `scale_percent`, el mismo
-`scaled_dimension` aritmética el materializer carreras. Comparando un marco sólo con su descriptor
-propio sería circular, ambas mitades siendo la clienta  es, y dejaría una sesión declara una
-geometría y ventajas de control de otro. Aquellos son dimensiones de exposición , así que un clip el envase rotates
-necesidades nada de particular, y una parte está rechazada de su peso antes de que cualquiera de aquel: el techo es
-que geometría  propio raster, el cual ningún sincero codificando de  supera, y  está leído del mango
-más que después de que un descodificar. Las partes son streamed, nunca leídos enteros - `FRAMES_PER_REQUEST` bounds cuántos
- llegar y nunca qué grande uno es, y el multipart parser lo aplica, así que el pasado de parte el
-tapón está rechazado antes de que  es spooled. Es también idempotente  por contenido: el mismo ordinal llevando los mismos
-bytes es un normales retry y escribe nada; el mismo ordinal llevando los bytes diferentes es
-`FRAME_CONTENT_CONFLICT`, el cual una sesión no puede resolver en su propio y tiene que ser abortado y
-retomado - y que controles de adjudicación debajo dos sinceramente concurrentes anexa en uno ordinal,
-donde el índice único rechaza el perdedor es insertar y el re-leído lo resuelve.
+`append_frames` decodifica lo que se le entrega, con el mismo `ImageProcessor` que usa la ingesta de
+un directorio de imágenes (consulta [media.md](media.md)), así que un fotograma que no es un JPEG se
+rechaza en el acto en lugar de guardarse y descubrirse después. *Contra* lo que se verifica es la
+declaración de la propia sesión: un fotograma debe decodificarse al ancho y alto del clip después de
+`scale_percent`, la misma aritmética de `scaled_dimension` que ejecuta el materializador. Comparar
+un fotograma solo con su propio descriptor sería circular, pues ambas mitades son del cliente, y
+permitiría que una sesión declarara una geometría y contuviera activos de otra. Esas son dimensiones
+de visualización, así que un clip que el contenedor rota no necesita nada especial, y una parte se
+rechaza por su **peso** antes de todo eso: el techo es el ráster de esa misma geometría, que ninguna
+codificación honesta de ella excede, y el peso se lee del manejador, no tras una
+decodificación. Las partes se transmiten en flujo, nunca se leen completas (`FRAMES_PER_REQUEST`
+limita cuántas llegan y nunca cuán grande es una), y el analizador multipart lo hace cumplir, así
+que la parte que excede el tope se rechaza antes de volcarse a disco. También es **idempotente por
+contenido**: el mismo ordinal con los mismos bytes es un reintento ordinario y no escribe nada; el
+mismo ordinal con bytes distintos es `FRAME_CONTENT_CONFLICT`, que una sesión no puede resolver por
+sí sola y que obliga a abortarla y reiniciarla; y esa adjudicación se mantiene ante dos adiciones
+realmente concurrentes en un mismo ordinal, donde el índice único rechaza la inserción del perdedor
+y la relectura lo resuelve.
 
-Un marco  timestamps está derivado de su ordinal, no leído de su descriptor. Un ordinal es
-un índice de verja , así que el momento  nombra es `ordinal / extraction_fps` - una reparto el servidor hace
-fuera de la sesión  propio provenance - y un `requested_timestamp` aquello no es que el número
-contradice el ordinal  llegó junto a. `source_timestamp`, cuándo el cliente informa uno, es el
-tiempo de presentación de la muestra de hecho dibujada para aquel punto de verja, el cual es la última muestra  en o
-antes de que lo, así que uno después de el punto de verja no podría haber provenido que muestreo en absoluto. Cualquier
-contradicción es `FRAME_TIMESTAMP_OFF_GRID` - rechazado más que silenciosamente corregido, porque
-escribiendo el número derivado sobre el enviado uno grabaría un provenance nadie produjo.
+**Las marcas de tiempo de un fotograma se derivan de su ordinal, no se leen de su descriptor.** Un
+ordinal es un índice de cuadrícula, así que el momento que nombra es `ordinal / extraction_fps` (una
+división que el servidor hace a partir de la procedencia de la propia sesión), y un
+`requested_timestamp` que no sea ese número contradice el ordinal junto al que llegó.
+`source_timestamp`, cuando el cliente lo reporta, es el tiempo de presentación de la muestra
+realmente extraída para ese punto de la cuadrícula, que es la última muestra en ese momento o antes,
+así que una *posterior* al punto de la cuadrícula no podría haber salido de ese muestreo. Cualquiera
+de las dos contradicciones es `FRAME_TIMESTAMP_OFF_GRID`: se rechaza en lugar de corregirse en
+silencio, porque escribir el número derivado encima del enviado registraría una procedencia que
+nadie produjo.
 
-El invariable la sesión entera existe para proteger: nada escenificó es un proyecto `Asset` antes de
-`commit`. Entre `start` y `commit`, los marcos sientan en el blob tienda y en `video_import_frame`
-filas que ningún listado, lote o dataset control de afiliación puede ver. Un tabulador cerrado, un descodificador chocado,
-una sesión abortada - cada uno de ellos añade ninguna ventaja y ningún lote al proyecto, el cual es la
-hacienda  un `IngestJob` nunca tuvo que prometer, porque un normal ingest la carrera es un
-proceso   un pase y cualquiera completa o deja un trabajo enganchado en `running` con cualquier lo ya
-había escrito. `commit` Es el momento solo que cambios:  rechaza con
-`VIDEO_IMPORT_INCOMPLETE` mientras cualquier ordinal esperado todavía está perdiendo, y otherwise turnos cada
-marco escenificado a una ventaja, escribe uno enmarca ocurrencia por marco escenificado (incluyendo un marco cuyos
-bytes deduplicated a una ventaja de existir), adosa las ventajas a un lote, y marca la sesión
-`committed` - todo en una transacción, e idempotente, así que un retried comete contesta el lote el primer un hecho más que
- hacer un segundo. El lote es el borrador  `start` estuvo dado como `batch_id`, o uno creó aquí
-nombrado por `batch_name` y fallando que después de que el clip; un objetivo que estuvo aprobado o eliminado mientras
-el clip descodificó está rechazado - `BATCH_NOT_EDITABLE`, `BATCH_NOT_FOUND` - más que reemplazado con
-un lote nadie escogió. El escenificó las filas van en cometer, exactamente como  van en abortar:  son ventajas
-ahora, y los marcos de una sesión terminal son rema nada leerá otra vez.
+**El invariante que toda la sesión existe para proteger: nada de lo preparado es un `Asset` del
+proyecto antes de `commit`.** Entre `start` y `commit`, los fotogramas están en el blob store y en
+filas `video_import_frame` que ningún listado, lote ni verificación de membresía al dataset puede
+ver. Una pestaña cerrada, un decodificador caído, una sesión abortada: ninguno añade ningún activo
+ni lote al proyecto, que es la propiedad que un `IngestJob` nunca tuvo que prometer, porque una
+ejecución de ingesta ordinaria es una sola pasada de un proceso y o se completa o deja una tarea
+atascada en `running` con lo que ya había escrito. `commit` es el único momento en que eso cambia:
+rechaza con `VIDEO_IMPORT_INCOMPLETE` mientras falte algún ordinal esperado y, en caso contrario,
+convierte cada fotograma preparado en un activo, escribe una aparición de fotograma por cada uno
+(incluido un fotograma cuyos bytes se deduplicaron en un activo existente), adjunta los activos a un
+lote y marca la sesión como `committed`; todo en una transacción, y de forma idempotente, así que
+una confirmación reintentada responde con el lote que hizo la primera en vez de crear un segundo. El
+lote es el borrador que se dio a `start` como `batch_id`, o uno creado aquí con el nombre
+`batch_name` y, en su defecto, según el clip; un destino que se aprobó o eliminó mientras se
+decodificaba el clip se rechaza (`BATCH_NOT_EDITABLE`, `BATCH_NOT_FOUND`) en lugar de reemplazarse
+por un lote que nadie eligió. Las filas preparadas se van al confirmar, igual que al abortar: ahora
+son activos, y los fotogramas de una sesión terminada son filas que nada volverá a leer.
 
-`abort` Echa una sesión fuera: sus filas de marco van con él, su blobs  no (contenido-dirigido, y
-un huérfano uno es unreachable más que incorrecto, la misma póliza un ingest que residuos una archivo después de
-almacenar parte de él ya vidas con), y el `VIDEO` fuente  declaró estancias de momento,
-porque abortando  no un-declarar que alguien ofreció este clip.
+`abort` descarta una sesión: sus filas de fotogramas se van con ella, sus blobs no (direccionados
+por contenido, y uno huérfano es inalcanzable más que erróneo, la misma política con la que ya
+convive una ingesta que rechaza un archivo después de guardar parte de él), y la fuente `VIDEO` que
+declaró permanece por ahora, porque abortar no deshace la declaración de que alguien ofreció este
+clip.
 
-Una sesión es una fila  alguien puede pedir, así que dos bounds sentar en `start`. Un proyecto puede aguantar sólo
-tantas sesiones `open` inmediatamente - `TOO_MANY_OPEN_VIDEO_IMPORTS` pasado que, resuelto por cometer
-o abortando un - y un declaration de quién corte seleccionado aguanta más los marcos que una sesión pueden
-escenificar es `VIDEO_IMPORT_TOO_LARGE`, el cual es cómo una duración y una tasa que es cada cual individualmente
-en bounds está cogido.  Es la cuenta  sobre las gamas canónicas y nunca la verja propia del clip, así que
-un registro largo con selección a escasa es una importación normal y estrechamiento uno sinceramente impulsos
-la negativa. Una geometría de marco declarada ningún descodificador aquí podría abrir está rechazado también, el cual es también
-qué mantiene el por-techo de peso de la parte un número más que cualquier una visita declaró. La misma llamada barre qué era sinceramente abandonado: una sesión tampoco
-cometida ni tocado para un día está eliminado a través de su fuente, el cual cascades la sesión y
-cada marco escenificaron debajo él fuera junto. Eliminando la sesión sólo dejaría uno `VIDEO`
-fuente por intento abandonado detrás para siempre, el cual es el mismo unbounded crecimiento uno somete encima. Una
-sesión comprometida nunca es barrida - su fuente es el provenance de ventajas alguien está anotando.
+**Una sesión es una fila que alguien puede pedir, así que `start` tiene dos límites.** Un proyecto
+solo puede tener cierto número de sesiones en `open` a la vez (pasado ese número,
+`TOO_MANY_OPEN_VIDEO_IMPORTS`, que se resuelve confirmando o abortando una), y una declaración cuyo
+*corte seleccionado* contiene más fotogramas de los que una sesión puede preparar es
+`VIDEO_IMPORT_TOO_LARGE`, que es como se detectan una duración y una frecuencia que individualmente
+están dentro de los límites. Es el conteo sobre los rangos canónicos y nunca la cuadrícula del clip,
+así que una grabación larga con una selección corta es una importación ordinaria, y reducir la
+selección de verdad levanta el rechazo. También se rechaza una geometría de fotograma declarada que
+ningún decodificador de aquí podría abrir, que es además lo que mantiene el techo de peso por parte
+como un número y no como lo que declare quien llama. La misma llamada barre lo realmente abandonado:
+una sesión que no se ha confirmado ni tocado en un día se elimina *a través de su fuente*, lo que
+elimina en cascada la sesión y todos los fotogramas preparados bajo ella. Eliminar solo la sesión
+dejaría para siempre una fuente `VIDEO` por cada intento abandonado, el mismo crecimiento ilimitado
+una tabla más allá. Una sesión confirmada nunca se barre: su fuente es la procedencia de activos que
+alguien está anotando.
 
 ## En el navegador
 
-Abierto Añadir imágenes del proyecto para cargar stills, point-cloud scans, o un clip de vídeo.
-El directorio carga uso `useIngestRun`. Importaciones de vídeo utilizan `useClipImport` para inspeccionar el clip,
-puesto sus gamas, tasa, y escala, entonces descodificar y cargar sus marcos. El navegador utiliza
-`@visionset/media` para inspeccionar el clip antes de enviar cualesquier marcos.
+Abre **Add images** desde el proyecto para cargar imágenes fijas, escaneos de nubes de puntos o un
+clip de video. Las cargas de directorios usan `useIngestRun`. Las importaciones de video usan
+`useClipImport` para inspeccionar el clip, definir sus rangos, frecuencia y escala, y luego
+decodificar y cargar sus fotogramas. El navegador usa `@visionset/media` para inspeccionar el clip
+antes de enviar ningún fotograma.
 
-point-cloud scans toman la ruta de directorio también. Las rutas de diálogo un pasar por prórroga de archivo,
-caso-insensitively: cuándo cada archivo es `.pcd` o `.ply`  es un escáner  carga, y una gota que escáners
-de mezclas con otras archivos está rechazado en el diálogo, pidiendo los escáners para ser añadidos por separado,
-porque una fuente aguanta uno amable. Un escáner carga necesita un marco - `lidar_flu`, `camera_rdf` o
-`lidar_rfu` - y ninguno es preselected: no puede ser leído de las archivos, así que Carga N los escáners
-se queda inutilizados hasta que uno está escogido. Si cada archivo realmente es un escáner no es
-juzgado aquí; su encabezamiento está leído en ingest, y una archivo que no es uno está informado en el corrido como
-cualquier otro elemento ilegible es. Registrando y el lanzamiento es las mismas dos imágenes de llamadas  marca, y
-la carrera está asomada la misma manera . Una inscripción los residuos de servidor todavía deja
-el cargados archiva escenificado bajo `<workspace>/uploads/` - aquello es la postura de escenificar  cada cargar
-tiene, no una filtración; ve [api.md](api.md#conventions) Y [fuentes.md](sources.md#over-http-a-directory-is-an-upload-a-clip-is-never-one).
+Los escaneos de nubes de puntos también siguen el camino de directorio. El diálogo dirige lo que se
+suelta según la extensión de archivo, sin distinguir mayúsculas: cuando todos los archivos son
+`.pcd` o `.ply` es una carga de escaneos, y si se mezclan escaneos con otros archivos, el diálogo lo
+rechaza y pide añadir los escaneos por separado, porque una fuente contiene un solo tipo. Una carga
+de escaneos necesita un **sistema de coordenadas** (`lidar_flu`, `camera_rdf` o `lidar_rfu`) y no
+hay ninguno preseleccionado: no se puede leer de los archivos, así que **Upload N scans** permanece
+deshabilitado hasta que se elija uno. Aquí no se juzga si cada archivo es realmente un escaneo; su
+encabezado se lee en la ingesta, y un archivo que no lo sea se reporta en la ejecución como
+cualquier otro elemento ilegible. Registrar y lanzar son las mismas dos llamadas que hacen las
+imágenes, y la ejecución se muestra igual. Un registro que el servidor rechaza aún deja los archivos
+cargados preparados en `<workspace>/uploads/`: esa es la postura de preparación de toda carga, no
+una fuga; consulta [api.md](api.md#conventions) y
+[sources.md](sources.md#over-http-a-directory-is-an-upload-a-clip-is-never-one).
 
-Un clip `@visionset/media` puede abrir coge un jugador de preestreno y un timeline: arrastrando encima  selecciona
-uno o más gamas de clip, tramosa mediasabiertos la importación leerá. La selección está almacenada
-canónicamente — clamped al clip, ordenado, overlapping y tocando las gamas fusionaron, una portada llena
-que colapsa a la selección vacía — encima exactamente la aritmética `sources.md` describe, ported así que una
-cuenta de marco computó aquí empareja lo que el servidor derivaría de las mismas gamas. Un clip los residuos descodificadores del
-navegador - ninguna pista de vídeo, un envase  puede no parse, un codec `VideoDecoder`
-no tocará, o un navegador que pierde WebCodecs enteramente - superficies un de `VideoRefusal` está
-cerrado conjunto de razones más que un fallo genérico, y empieza ninguna importación en absoluto.
+Un clip que `@visionset/media` puede abrir obtiene un reproductor de vista previa y una línea de
+tiempo: al arrastrar sobre ella se seleccionan uno o más **rangos de clip**, tramos semiabiertos que
+la importación leerá. La selección se guarda de forma canónica (recortada al clip, ordenada, con los
+rangos solapados y contiguos fusionados, y una cobertura total reducida a la selección vacía) con
+exactamente la aritmética que describe `sources.md`, portada para que la cantidad de fotogramas
+calculada aquí coincida con la que el servidor derivaría de los mismos rangos. Un clip que el
+decodificador del navegador rechaza (sin pista de video, un contenedor que no puede analizar, un
+códec que `VideoDecoder` no toca o un navegador sin WebCodecs) muestra uno de los motivos del
+conjunto cerrado de `VideoRefusal` en lugar de un fallo genérico, y no inicia ninguna importación.
 
-Directorio ingest espectáculos la cuenta de progreso y asuntos de grupos por `IngestFailureKind`.  Ofrece
-Resume cuándo una carrera ha fallado. Ve [el Añadir imágenes dialog](browser-workflows.md#the-add-images-dialog-and-the-order-the-domain-forces).
+La ingesta de directorios muestra el conteo de progreso y agrupa los problemas por
+`IngestFailureKind`. Ofrece **Resume** cuando una ejecución falló. Consulta
+[el diálogo Add images](browser-workflows.md#the-add-images-dialog-and-the-order-the-domain-forces).
 
-Importación de vídeo asoma cuántos marcos la sesión ha recibido y comete automáticamente después del
-último marco está cargado. El uso Anula importación para parar un en-importación de progreso antes del cometer.
-A retry una importación parada, anularlo y empezar una sesión nueva. Después de una importación exitosa, el
-diálogo te puede tomar a aprobación de lote o abrir el lote resultante.
+La importación de video muestra cuántos fotogramas ha recibido la sesión y confirma automáticamente
+cuando se carga el último fotograma. Usa **Cancel import** para detener una importación en curso
+antes de la confirmación. Para reintentar una importación estancada, cancélala e inicia una sesión
+nueva. Tras una importación exitosa, el diálogo puede llevarte a la aprobación del lote o abrir el
+lote resultante.

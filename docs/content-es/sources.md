@@ -1,14 +1,16 @@
 # Fuentes
 
-Unos récords de fuente donde las ventajas de un proyecto provinieron. Registro una imagen o punto-directorio
-de nube antes de que [ingesting](ingest.md) sus archivos. Una importación de vídeo graba el clip
-metadata y encuadres de extracción informaron por el cliente, entonces carga el descodificó marcos; un
-servidor-vídeo de lado ingest hace igual con metadata lo probed y un descodificador se corrió.
-[Labeled dataset imports](import.md) Puede también el récord ordenó secuencias para pistas.
+Una fuente registra de dónde vinieron los activos de un proyecto. Registra un directorio de
+imágenes o de nubes de puntos antes de [importar](ingest.md) sus archivos. Una importación de
+video registra los metadatos del clip y los parámetros de extracción que reporta el cliente, y
+luego carga los fotogramas decodificados; una ingesta de video en el servidor hace lo mismo con
+metadatos que sondeó y un decodificador que ejecutó por sí mismo.
+Las [importaciones de datasets etiquetados](import.md) también pueden registrar secuencias
+ordenadas para los tracks.
 
-## Dos puertas, uno por amable
+## Dos puertas de entrada, una por tipo
 
-Uso `SourceService.register_images` para registrar un `IMAGE_DIRECTORY` fuente.
+Usa `SourceService.register_images` para registrar una fuente `IMAGE_DIRECTORY`.
 
 ```python
 sources = SourceService(workspace)
@@ -16,373 +18,408 @@ sources = SourceService(workspace)
 stills = sources.register_images(project.id, Path("~/captures/2026-07").expanduser())
 ```
 
-`VideoImportService.start` Crea un `VIDEO` fuente y abre la sesión para cargar sus
-marcos. Uso `SourceService.get`, `.list`, y `require_source` para leer cualquier clase de fuente. Ve
-[importación de vídeo sessions](ingest.md#a-video-import-is-a-session-not-a-run).
+`VideoImportService.start` crea una fuente `VIDEO` y abre la sesión para cargar sus fotogramas.
+Usa `SourceService.get`, `.list` y `require_source` para leer cualquier tipo de fuente. Consulta
+[sesiones de importación de video](ingest.md#a-video-import-is-a-session-not-a-run).
 
-`register_point_clouds(project.id, directory, frame=ScanFrame.LIDAR_FLU)` Es la puerta a un
-`POINT_CLOUD_DIRECTORY` fuente - ver
-[Punto-directorios de nube y su frame](#point-cloud-directories-and-their-frame).
+`register_point_clouds(project.id, directory, frame=ScanFrame.LIDAR_FLU)` es la puerta de entrada
+a una fuente `POINT_CLOUD_DIRECTORY`; consulta
+[Directorios de nubes de puntos y su sistema de coordenadas](#point-cloud-directories-and-their-frame).
 
-Un `IMAGE_SEQUENCE` la fuente no tiene ninguna inscripción en absoluto. Un [import](import.md) cuyo dataset
-órdenes stills, como un OpenLane segmento, un MOTChallenge secuencia o un CVAT tarea de vídeo, escribe uno por secuencia dentro de su transacción propia
-a través de `SourceService.add_image_sequence_in`, con las ocurrencias de marco de la secuencia, tan las pistas
-les pueden observar. Como una importación de vídeo, cada carrera escribe un nuevo un, bajo un fresco
-`image-sequence-import:<uuid4>` locator que nombres ninguna ruta, y nada ingests de él.
+Una fuente `IMAGE_SEQUENCE` no tiene registro en absoluto. Una [importación](import.md) cuyo
+dataset ordena imágenes fijas, como un segmento de OpenLane, una secuencia de MOTChallenge o una
+tarea de video de CVAT, escribe una por secuencia dentro de su propia transacción mediante
+`SourceService.add_image_sequence_in`, con las apariciones en fotogramas de la secuencia, para
+que los tracks puedan observarlas. Como una importación de video, cada ejecución escribe una
+nueva, bajo un locator nuevo `image-sequence-import:<uuid4>` que no nombra ninguna ruta, y nada
+importa desde ella.
 
-Un `POINT_CLOUD_SEQUENCE` la fuente es igual para escáners: una importación cuyo dataset órdenes sus escáners,
-como un nuScenes escena, escribe uno por secuencia a través de `SourceService.add_point_cloud_sequence_in`,
-bajo un `point-cloud-sequence-import:<uuid4>` locator.  Declara no `frame` y toma ninguna
-calibración (`CALIBRATION_NOT_APPLICABLE`): cada escáner se queda una ventaja del punto-directorio de nube
-en la raíz de importación, de quién declaró enmarcar sus label están leídas en.
+Una fuente `POINT_CLOUD_SEQUENCE` es lo mismo para escaneos: una importación cuyo dataset ordena
+sus escaneos, como una escena de nuScenes, escribe una por secuencia mediante
+`SourceService.add_point_cloud_sequence_in`, bajo un locator
+`point-cloud-sequence-import:<uuid4>`. No declara `frame` y no admite calibración
+(`CALIBRATION_NOT_APPLICABLE`): cada escaneo sigue siendo un activo del directorio de nubes de
+puntos en la raíz de la importación, en cuyo sistema de coordenadas declarado se leen sus
+etiquetas.
 
-`register_images` Controles que el directorio existe y es un directorio, y parones allí. Qué es
-en  está leído en ingest, porque una cuenta tomada en la inscripción sería stale por el tiempo
-cualquier cosa lo utilizó.
+`register_images` comprueba que el directorio exista y que sea un directorio, y ahí se detiene.
+Lo que hay *dentro* se lee al importar, porque un conteo tomado al registrar ya estaría obsoleto
+cuando algo lo usara.
 
-## Qué unos récords de fuente
+## Qué registra una fuente
 
-| Significado | de campo |
+| Campo | Significado |
 | --- | --- |
-| `kind` | `image_directory`, `point_cloud_directory`, `video`, `image_sequence` o `point_cloud_sequence` - un `SourceKind` |
-| `locator` | identifica el origen; sólo las dos clases de directorio prometen que es una ruta este proceso puede abrir |
-| `display_name` | qué alguien pidió esta fuente para ser llamada, o `None` para nadie dijo |
-| `registered_at` | timezone-UTC consciente, la primera inscripción |
-| `capture_params` | operador opaco-suministró provenance; nada ramas encima él |
-| `video` | un `VideoProvenance`, presente exactamente cuándo `kind` es `video` |
-| `calibration` | el cámara detrás de sus marcos, o `None` - ver [Cámara calibration](#camera-calibration). Nunca en un punto-directorio de nube o secuencia |
-| `frame` | la convención axial un punto-los escáners de directorio de nube están escritos en, presente exactamente cuándo `kind` es `point_cloud_directory` |
+| `kind` | `image_directory`, `point_cloud_directory`, `video`, `image_sequence` o `point_cloud_sequence`: un `SourceKind` |
+| `locator` | identifica el origen; solo los dos tipos de directorio prometen que es una ruta que este proceso puede abrir |
+| `display_name` | cómo alguien pidió que se *llamara* esta fuente, o `None` si nadie lo dijo |
+| `registered_at` | UTC con zona horaria, el **primer** registro |
+| `capture_params` | procedencia opaca provista por el operador; nada se ramifica según ella |
+| `video` | un `VideoProvenance`, presente exactamente cuando `kind` es `video` |
+| `calibration` | la cámara detrás de sus fotogramas, o `None`; consulta [Calibración de cámara](#camera-calibration). Nunca en un directorio o una secuencia de nubes de puntos |
+| `frame` | la convención de ejes en que están escritos los escaneos de un directorio de nubes de puntos, presente exactamente cuando `kind` es `point_cloud_directory` |
 
-`locator` Es el nombre del ámbito para qué utilizado para ser incondicionalmente `path`, y el rebautizar es el
-punto: un directorio  locator es un canónico filesystem ruta, `canonical_path`-normalizado, y este
-proceso lo puede abrir. Un `VIDEO` fuente  locator es `video-import:<uuid4>` - un token nombrando que
-importación y nada más, opaco a cada lector pero `VideoImportService` él, y único por
-importar tan dos clientes que declaran "el mismo" clip es todavía dos fuentes más que uno rema correr
-para ser primero. Nada río abajo está titulado para tratar él como ruta; la columna de base de datos subyacente
-es todavía nombrada `path` y sin cambios, porque el rebautizar es un ámbito-promesa de nivel, no un schema
-migración.
+`locator` es el nombre de dominio de lo que antes era incondicionalmente `path`, y el cambio de
+nombre es justamente la idea: el locator de un directorio es una ruta canónica del sistema de
+archivos, normalizada con `canonical_path`, y este proceso puede abrirla. El locator de una fuente
+`VIDEO` es `video-import:<uuid4>`: un token que nombra esa importación y nada más, opaco para
+todo lector salvo el propio `VideoImportService`, y único por importación, de modo que dos
+clientes que declaran "el mismo" clip siguen siendo dos fuentes y no una sola fila compitiendo
+por llegar primero. Nada posterior tiene derecho a tratarlo como una ruta; la columna subyacente
+de la base de datos todavía se llama `path` y no cambió, porque el cambio de nombre es una promesa
+del dominio, no una migración de esquema.
 
-`display_name` Existe porque no cada locator tiene un último segmento legible: un HTTP carga de
-stills está escenificado bajo un contenido-directorio dirigido, así que su basename es un 64-el carácter digiere,
-y una importación de vídeo  locator es un bare token sin segmento una persona reconocería en absoluto -
-mientras un directorio nombrado en una terminal, o un clip alguien titulado antes de empezar la importación,
-lleva algo una persona escogió. Gusta `capture_params`  es fuera del tono de identidad —
-que rebautiza no se tiene que bifurcar un origen a dos — y diferente `registered_at` un valor declarado
-refresh el almacenado uno, porque una label es curation más que provenance. `Source.name` Es el
- deletreando de la resolución: el nombre declarado, más el locator  último segmento, y  es lo que
-ambas proyecciones de cable publican.
+`display_name` existe porque no todo locator tiene un último segmento legible: una carga por HTTP
+de imágenes fijas se prepara en un directorio direccionado por contenido, así que su nombre base es
+un digest de 64 caracteres, y el locator de una importación de video es un token puro sin ningún
+segmento que una persona reconocería, mientras que un directorio nombrado en la terminal, o un
+clip que alguien tituló antes de iniciar la importación, lleva algo que una persona eligió. Como
+`capture_params`, queda fuera de la clave de identidad (renombrar no debe bifurcar un origen en
+dos) y, a diferencia de `registered_at`, un valor declarado *sí* actualiza el guardado, porque una
+etiqueta es curaduría y no procedencia. `Source.name` es la única forma de esa resolución: el
+nombre declarado y, si no lo hay, el último segmento del locator, y es lo que publican ambas
+proyecciones de la respuesta HTTP.
 
-`VideoProvenance` Es lo que un cliente  descodificador leído del envase - ancho, cota, la
-fuente fps, duración, codec - más el cortado una descomposición correrá en: `extraction_fps`, el
-clip `ranges` la extracción lee (vacío significando el clip entero), y `scale_percent`, el porcentaje de
-los marcos de medida nativos está almacenado en (100 significando unscaled). Las gamas están almacenadas canónicamente —
-clamped al clip, ordenado, overlaps y los tactos fusionaron, una portada llena que colapsa a la
-selección vacía — así que dos ortografías de una selección no se puede bifurcar una fuente. El declarado metadata está
-mantenido totalidad más que re-campo deletreado por campo, porque `metadata.fps` es la tasa la archivo estuvo
-disparada en y `extraction_fps` es la tasa  escogimos cortar  él en, y re-declarando el primer
-junto al segundo es cómo el dos venido para ser confundido. `metadata.fps` Es `null` para un
-variable-marco-clip de tasa, el cual tiene no tasa sola  estuvo disparado en; la tasa de extracción nunca es puesta
-allí para llenar el vacío.
+`VideoProvenance` es lo que el decodificador de un cliente leyó del contenedor (ancho, alto, los
+fps *de origen*, duración, códec) más el corte al que se ejecutará una descomposición:
+`extraction_fps`, los `ranges` del clip que lee la extracción (vacío significa el clip entero) y
+`scale_percent`, el porcentaje del tamaño nativo al que se guardan los fotogramas (100 significa
+sin escalar). Los rangos se guardan en forma canónica (acotados al clip, ordenados, con
+superposiciones y contactos fusionados, y una cobertura completa colapsada en la selección vacía),
+para que dos formas de escribir una misma selección no puedan bifurcar una fuente. Los metadatos
+declarados se conservan íntegros en lugar de reescribirse campo por campo, porque `metadata.fps`
+es la tasa a la que se *filmó* el archivo y `extraction_fps` es la tasa a la que elegimos
+*cortarlo*, y volver a declarar la primera junto a la segunda es como se terminan confundiendo.
+`metadata.fps` es `null` en un clip de tasa de fotogramas variable, que no tiene una tasa única a
+la que se haya filmado; la tasa de extracción nunca se pone ahí para llenar el hueco.
 
-Un cortedecuenta exacta (servidor ingest único) almacena `extraction_fps` como `null` y `sample_counts`, una
-cuenta por gama, en cambio. Sus gamas son mantuvo ordenado y disjunto pero nunca clamped o fusionado, y
-sus puesto están numeradas en cada gama  propio espaciando con los vacíos dejaron en sitio; ve
+Un corte de **conteo exacto** (solo en la ingesta en el servidor) guarda `extraction_fps` como
+`null` y, en su lugar, `sample_counts`, un conteo por rango. Sus rangos se mantienen ordenados y
+disjuntos, pero nunca se acotan ni se fusionan, y sus posiciones se numeran con el espaciado propio
+de cada rango, dejando los huecos en su lugar; consulta
 [ingest.md](ingest.md#several-ranges-or-exact-counts).
 
-Dos más paseo de campos junto a aquel corte, y  son sobre la descomposición más que el clip:
-`policy_version` nombres qué ortografía del muestreo gobierna — la verja, la rotación que maneja, la
-escala que redondea — producido estos marcos, y `materializer` nombres qué de hecho les descodificó (una
-serie como `"mediabunny/1.56.1"`, o `None` para una fuente registrada antes de cualquier campo existido).
-Bytes de marco no son reproducibles a través de descodificadores la manera un JPEG  los bytes son reproducibles a través de
-máquinas - dos navegadores pueden discrepar encima un envase - tan tampoco el campo promete que un clip descodificará
- la misma manera dos veces; dicen que qué póliza estuvo vigente y qué dibujó los marcos, así que un
-cambio futuro a cualquiera es legible en el dato en vez de una diferencia inexplicada entre dos
-lotes.
+Otros dos campos acompañan a ese corte, y tratan de la descomposición y no del clip:
+`policy_version` nombra qué versión de las reglas de muestreo (la grilla, el manejo de la
+rotación, el redondeo de la escala) produjo estos fotogramas, y `materializer` nombra qué los
+decodificó en realidad (una cadena como `"mediabunny/1.56.1"`, o `None` en una fuente registrada
+antes de que existiera cualquiera de los dos campos). Los bytes de los fotogramas no son
+reproducibles entre decodificadores como los bytes de un JPEG lo son entre máquinas (dos
+navegadores pueden discrepar sobre un mismo contenedor), así que ninguno de los dos campos promete
+que un clip se decodificará igual dos veces; indican qué política estaba vigente y qué dibujó los
+fotogramas, para que un cambio futuro en cualquiera de ellos sea legible en los datos y no una
+diferencia sin explicación entre dos lotes.
 
-El `video`/`kind` el emparejamiento es una invariante , aplicó encima construcción y encima tarea -
-`Source` es el modelo único en el ámbito con `validate_assignment` encima, porque un
-`model_validator`  no re-corrido cuándo  asignas a un campo. Leyendo  pasa por
-`source.require_video()`, el cual cria `WorkspaceCorrupt` más que entregar atrás un `None` que
-cada visita tendría que afirmar fuera.
+El emparejamiento `video`/`kind` es un invariante, que se hace cumplir al construir **y** al
+asignar: `Source` es el único modelo del dominio con `validate_assignment` activado, porque un
+`model_validator` no vuelve a ejecutarse cuando asignas un campo. Se lee mediante
+`source.require_video()`, que lanza `WorkspaceCorrupt` en lugar de devolver un `None` que cada
+llamador tendría que descartar con una aserción.
 
-## Parámetros de descomposición se mantienen la fuente, no en el trabajo
+## Los parámetros de descomposición viven en la fuente, no en la tarea
 
-Una fuente puede ser ingested más de una vez, y la promesa es que la misma fuente cede las mismas
-ventajas. Aquella promesa sólo significa algo si los parámetros son parte  de qué "la misma fuente"
-es - puesto les encima el ingest trabajo y dos carreras de una fuente legítimamente podría discrepar, dejando
-idempotency con nada para ser medido en contra.
+Una fuente puede importarse más de una vez, y la promesa es que la misma fuente produce los
+mismos activos. Esa promesa solo significa algo si los parámetros forman parte de lo que *es* "la
+misma fuente": si se ponen en la tarea de ingesta, dos ejecuciones de una fuente podrían discrepar
+legítimamente y la idempotencia no tendría contra qué medirse.
 
-La consecuencia es deliberada: un clip registrado en 1 fps y otra vez en 5 fps — o en 100%
-y otra vez en 50% — es dos fuentes encima una archivo, no una fuente con una historia.
+La consecuencia es deliberada: **un clip registrado a 1 fps y luego a 5 fps (o al 100% y luego al
+50%) son dos fuentes sobre un archivo**, no una fuente con historial.
 
-## Almacenando marcos en una medida más pequeña
+## Guardar fotogramas a un tamaño menor
 
-Una importación de vídeo declara un opcional `scale_percent` cuándo  empieza, y el cliente  propio
-materializer es qué lo aplica: cada marco él los postes ya sale en
-`max(1, (native * percent + 50) // 100)` por dimensión - `scaledDimension` en `@visionset/media`,
-la misma fórmula de entero `VideoProvenance.stored_width`/`stored_height` computar del récord.
-El servidor  no resize cualquier cosa; sólo comprueba que un marco escenificado está declarado medida , descodificado,
-empareja lo que la fuente dice cada marco de esta importación tendría que ser. Directorios de imagen siempre
-almacenan stills en su medida descodificada — unas resoluciones de mezclas de lote de imagen, y la exportación es donde una
-medida uniforme está hecha.
+Una importación de video declara un `scale_percent` opcional al iniciar, y el materializador del
+propio cliente es quien lo aplica: cada fotograma que envía ya sale a
+`max(1, (native * percent + 50) // 100)` por dimensión (`scaledDimension` en `@visionset/media`,
+la misma fórmula entera que `VideoProvenance.stored_width`/`stored_height` calculan a partir del
+registro). El servidor no redimensiona nada; solo comprueba que el tamaño declarado de un
+fotograma preparado, una vez decodificado, coincida con el que la fuente indica que debe tener
+cada fotograma de esta importación. Los directorios de imágenes siempre guardan las imágenes
+fijas a su tamaño decodificado: un lote de imágenes mezcla resoluciones, y la exportación es
+donde se crea un tamaño uniforme.
 
-Esto no es la exportación-cronometrar resize: [pre-procesando recipes](preprocessing.md) traer cada
-imagen exportada a una entrada de modelo medida en exportación. La importación-escala de tiempo existe para cortar cargar
-y el almacenamiento costado para clips nadie necesita en resolución nativa, y  es permanente — las ventajas
-son los píxeles más pequeños . Empezando otra importación del mismo clip en una escala diferente es una
-segunda fuente.
+Esto no es el redimensionamiento al exportar: las
+[recetas de preprocesamiento](preprocessing.md) llevan cada imagen exportada a un único tamaño de
+entrada del modelo al exportar. La escala al importar existe para reducir el costo de carga y
+almacenamiento de clips que nadie necesita a resolución nativa, y es permanente: los activos
+*son* los píxeles más pequeños. Iniciar otra importación del mismo clip con una escala distinta
+crea una segunda fuente.
 
-## Imagen-inscripción de directorio es idempotente; una importación de vídeo nunca fusiona
+## El registro de directorios de imágenes es idempotente; una importación de video nunca fusiona
 
-`register_images`  tono de partido es `(kind, locator)` dentro de un proyecto: registrando el mismo
-directorio dos veces regresa igual `Source` más que un segundo un, de modo que una vez ingest da
-`asset.source_id` un objetivo, "el cual fuente  esta ventaja provenida?" Tiene uno contesta.
-`capture_params` Es intencionadamente dejado fuera de aquel clave — fragmenting un directorio a dos
-fuentes porque un operador escribió una nota de lente diferente derrotaría el punto — y difiriendo
-params está escrito a la fuente emparejada en cambio.
+La clave de coincidencia de `register_images` es `(kind, locator)` dentro de un proyecto:
+registrar dos veces el mismo directorio devuelve el mismo `Source` en lugar de un segundo, de modo
+que, una vez que la ingesta le da un destino a `asset.source_id`, la pregunta "¿de qué fuente vino
+este activo?" tiene una sola respuesta. `capture_params` se deja deliberadamente fuera de esa
+clave (fragmentar un directorio en dos fuentes porque un operador escribió una nota distinta sobre
+el lente anularía el propósito) y, en cambio, los parámetros que difieran se escriben en la fuente
+coincidente.
 
-Una importación de vídeo tiene no equivalente fusiona, a propósito. `VideoImportService.start` Siempre crea una
-fuente nueva, porque su locator es un fresco `video-import:<uuid4>` cada vez -  hay ningún
-"clipyasabido" para emparejar en contra, desde una importación nunca es emparejada en los bytes del clip. Dos
-importaciones de qué una persona considera la misma archivo es dos fuentes , exactamente como dos inscripciones
-de un clip en gamas o tasas diferentes ya eran antes de este cambio; ventaja-contenido de nivel
-que dirige es qué de hecho deduplicates marcos idénticos, y él  que a toda costa de cuánto
- punto de fuentes en ellos.
+Una importación de video no tiene una fusión equivalente, a propósito.
+`VideoImportService.start` siempre crea una fuente nueva, porque su locator es un
+`video-import:<uuid4>` nuevo cada vez: no hay ningún "clip ya conocido" con el cual coincidir,
+porque una importación nunca se compara según los bytes del clip. **Dos importaciones de lo que
+una persona considera el mismo archivo son dos fuentes**, exactamente como ya lo eran, antes de
+este cambio, dos registros de un clip con tasas o rangos distintos; el direccionamiento por
+contenido a nivel de activo es lo que realmente deduplica fotogramas idénticos, y lo hace sin
+importar cuántas fuentes apunten a ellos.
 
-Aquello compartiendo está informado, no resuelto: un clip ingested mientras otra fuente aguanta algunos de sus
-marcos dice qué fuentes  son y cuántos marcos distintos están compartidos (ve [Compartido enmarca con
-más temprano sources](ingest.md#shared-frames-with-earlier-sources)). Las ocurrencias de cada estancia
-de fuente como  eran, y una fuente nunca es adosada a un más temprano uno con una extracción diferente.
+Ese uso compartido se reporta, no se resuelve: un clip importado mientras otra fuente contiene
+algunos de sus fotogramas indica qué fuentes son y cuántos fotogramas distintos se comparten
+(consulta [Fotogramas compartidos con fuentes
+anteriores](ingest.md#shared-frames-with-earlier-sources)). Las apariciones de cada fuente
+quedan como estaban, y una fuente nunca se vincula a una anterior con una extracción distinta.
 
-El índice único debajo `register_images` todavía lleva las columnas viejas del vídeo -
+El índice único debajo de `register_images` todavía lleva las antiguas columnas de video,
 `uq_source_project_kind_path_fps_ranges_scale`, sobre `(project_id, kind, path,
 coalesce(json_extract(video, '$.extraction_fps'), 0), coalesce(json_extract(video, '$.ranges'),
-''), coalesce(json_extract(video, '$.scale_percent'), 0))` - porque el almacenados rema todavía llevarles
- y cayendo una columna es una migración  nadie ha pedido. Para un `image_directory` fila
-aquellos plazos son siempre los mismos tres ceros, así que el índice  qué siempre hizo:  es el
-backstop debajo dos inscripciones concurrentes de una carpeta, el cual el módulo docstring para
-`SourceService` llamadas peso muerto para el el escritor dejó allí. Para un `video` fila cada locator
-es ya único, así que el mismo índice puede nunca fuego para uno - la garantía  existió para dar
-fuentes de vídeo es ahora dadas structurally, por el locator él, más que por este constreñimiento.
+''), coalesce(json_extract(video, '$.scale_percent'), 0))`, porque las filas guardadas aún las
+contienen y eliminar una columna es una migración que nadie ha pedido. En una fila
+`image_directory` esos términos son siempre los mismos tres ceros, así que el índice hace lo que
+siempre hizo: es el respaldo ante dos registros concurrentes de una carpeta, que el docstring del
+módulo de `SourceService` llama peso muerto para el único escritor que queda ahí. En una fila
+`video` cada locator ya es único, así que el mismo índice nunca puede activarse para una: la
+garantía que existía para dar a las fuentes de video ahora la da estructuralmente el propio
+locator, en lugar de esta restricción.
 
-### El vacío esto dejó, y cómo  estuvo cerrado
+### El hueco que esto dejó y cómo se cerró
 
-El idempotency el control encima embarcado sin un backstop, el cual `docs/content/persistence.md`
-llama un deseo: dos inscripciones concurrentes de una carpeta podrían ambos pasan el pre-el control y ambos
-insertan.  Era tolerable sólo porque nada referenced una fuente, así que un duplicado era inerte - y
-[ingest](ingest.md) acabado que, por dar `asset.source_id` un objetivo y dejando el ganador de una
-raza decide una ventaja está grabada origen . El índice encima entró con él, `coalesce`d más que
-izquierdo de comparar NULLs, porque SQLite trata NULLs en un índice único como distinto - un directorio
-de imagen, cuyo `video` es NULL,  otherwise nunca collide con él, el cual es la mayoría  de
-qué el índice es para.
+La comprobación de idempotencia anterior se publicó sin respaldo, algo que
+`docs/content/persistence.md` llama un deseo: dos registros concurrentes de una carpeta podían
+pasar ambos la comprobación previa y ambos insertar. Era tolerable solo porque nada hacía
+referencia a una fuente, así que un duplicado era inerte, y la [ingesta](ingest.md) terminó con
+eso al darle un destino a `asset.source_id` y dejar que el ganador de una condición de carrera
+decidiera el origen registrado de un activo. El índice de arriba entró con ella, con `coalesce` en
+lugar de dejar que comparara valores NULL, porque SQLite trata los NULL de un índice único como
+**distintos**: un directorio de imágenes, cuyo `video` es NULL, de otro modo nunca colisionaría
+consigo mismo, que es en gran parte para lo que sirve el índice.
 
-Las dos capas hacen qué ellos  en todas partes más en esta tienda. El pre-el control es lo que  productos una
-respuesta amistosa; el índice es la garantía . Una visita que pierde la raza ve un crudo
-`ConstraintViolated`, y el remedio es para llamar el mismo método otra vez, el cual encuentra la fila del
- ganador y lo regresa. Una visita que en cambio esperas fuera de la tienda  `busy_timeout` ve
-`WorkspaceBusy`, y el remedio es igual.
+Las dos capas hacen lo mismo que en el resto de este almacén. La comprobación previa es la que
+produce una respuesta amable; el índice es la garantía. Quien pierde la carrera ve un
+`ConstraintViolated` sin procesar, y el remedio es volver a llamar al mismo método, que encuentra
+la fila del ganador y la devuelve. Quien, en cambio, agota el `busy_timeout` del almacén ve
+`WorkspaceBusy`, y el remedio es el mismo.
 
-## Las rutas son canonicalized una vez, y sólo para un directorio
+## Las rutas se canonizan una sola vez, y solo para un directorio
 
-`canonical_path` Es `str(Path.resolve(strict=True))`: absoluto, symlinks seguido, tan `./data`,
-`../project/data` y `/abs/data` es una fuente.  Aplica a `register_images` solo - una
-importación de vídeo  locator es un opaco token el servidor minted él, nunca una ruta cualquiera suministró,
-tan  hay nada para resolver. Dos cosas `canonical_path`  no :
+`canonical_path` es `str(Path.resolve(strict=True))`: absoluta, siguiendo enlaces simbólicos, así
+que `./data`, `../project/data` y `/abs/data` son una sola fuente. Se aplica solo a
+`register_images`: el locator de una importación de video es un token opaco que el propio servidor
+generó, nunca una ruta que alguien haya suministrado, así que no hay nada que resolver. Hay dos
+cosas que `canonical_path` no hace:
 
-- No normaliza caso. En un caso-insensible filesystem - macOS por default, Ventanas
-  siempre - `/Data` y `/data` es un directorio y registraría como dos fuentes. Más bajo-casing
-  sería incorrecto encima Linux, donde  son sinceramente dos.
-- No mira en el contenido. Dos enlaces duros a uno inode leído como dos orígenes. Qué los
-  bytes son está pedido en ingest, donde la respuesta es un contenido  hash.
+- **No normaliza mayúsculas y minúsculas.** En un sistema de archivos que no las distingue (macOS
+  por defecto, Windows siempre), `/Data` y `/data` son un solo directorio y se registrarían como
+  dos fuentes. Convertir a minúsculas sería incorrecto en Linux, donde realmente son dos.
+- **No mira el contenido.** Dos enlaces duros a un mismo inodo se leen como dos orígenes. Lo que
+  los bytes *son* se pregunta en la ingesta, donde la respuesta es un hash de contenido.
 
-`strict=True` Significa un origen que no es encima el disco es un `FileNotFoundError`, y una archivo ofrecida
-dónde un directorio estuvo querido es un `NotADirectoryError`. Ambos son sobre la máquina más que
-el workspace, así que ambas estancia fuera del `VisionSetError` árbol.
+`strict=True` significa que un origen que no está en disco es un `FileNotFoundError`, y que un
+archivo ofrecido donde se esperaba un directorio es un `NotADirectoryError`. Ambos tratan de la
+máquina y no del workspace, así que ambos quedan fuera del árbol de `VisionSetError`.
 
-## Encima HTTP, un directorio es un cargar; un clip nunca es uno
+## Por HTTP, un directorio es una carga; un clip nunca lo es
 
-`SourceService` Registros un directorio por ruta, y un cliente de HTTP tiene bytes más que una ruta.
-Así que el [REST API](api.md)  `POST /projects/{id}/sources/images` toma multipart - un `files`
-parte por imagen más un opcional `name` - escribe las partes bajo `<workspace>/uploads/`, y
-registra qué  escribió. no hay ninguna ruta que acepta un servidor-ruta de lado:  entregaría
-cada token titular un arbitrario-el directorio leído, y las dos superficies que legítimamente aguantar rutas
-reales, el CLI y MCP, llamada el SDK en-proceso y nunca pasar por HTTP.
+`SourceService` registra un directorio por su ruta, y un cliente HTTP tiene bytes y no una ruta.
+Por eso `POST /projects/{id}/sources/images` de la [API REST](api.md) recibe multipart (una parte
+`files` por imagen más un `name` opcional), escribe las partes en `<workspace>/uploads/` y registra
+lo que escribió. **Ningún endpoint acepta una ruta del servidor**: aceptarla daría a todo
+poseedor de un token una lectura de directorios arbitrarios, y las dos interfaces que
+legítimamente tienen rutas reales, la CLI y MCP, llaman al SDK dentro del mismo proceso y nunca
+pasan por HTTP.
 
-El directorio de escenificar está nombrado por un digerir del conjunto de parte entero - sha-256 sobre el ordenado
-`name:sha256` líneas - cuál es lo que  marcas `register_images`  idempotency sobrevivir el viaje. Las mismas
- archivos bajo la misma fase de nombres a la misma ruta, así que un repetido carga regresa el mismo
-`Source` en vez de un segundo un sobre una segunda copia encima disco. Bytes diferentes, o los mismos bytes
-bajo un diferentes filename, es una oferta diferente y fase aparte.
+El directorio de preparación se nombra con un **digest del conjunto completo de partes** (sha-256
+sobre las líneas `name:sha256` ordenadas), que es lo que permite que la idempotencia de
+`register_images` sobreviva al viaje. Los mismos archivos con los mismos nombres se preparan en la
+misma ruta, así que una carga repetida devuelve el *mismo* `Source` en lugar de un segundo sobre
+una segunda copia en disco. Bytes distintos, o los mismos bytes con un nombre de archivo distinto,
+son una oferta distinta y se preparan aparte.
 
-Aquello carga-la elección única tiene un dividendo tranquilo: porque el servidor sólo escribió la archivo, el
-`FileNotFoundError` y `NotADirectoryError` encima es unreachable de HTTP. Tampoco es un
-`VisionSetError`, tan tampoco tiene una entrada en el API  mesa de error - y tampoco necesita uno.
+Esa decisión de admitir solo cargas tiene un beneficio discreto: como el servidor acaba de
+escribir el archivo, los `FileNotFoundError` y `NotADirectoryError` anteriores son inalcanzables
+desde HTTP. Ninguno es un `VisionSetError`, así que ninguno tiene una entrada en la tabla de
+errores de la API, y ninguno la necesita.
 
-Un cliente nunca ve `locator`. `SourceOut` Publica el nombre de la fuente y nada sobre la
-máquina - cuál para un `VIDEO` la fuente es doblemente cierta, desde entonces  nunca hubo una ruta de máquina para
-empezar con. Una fuente de vídeo nunca es registrada a través de `sources.py` en absoluto:  viene a ser
-por `POST /projects/{id}/video-imports`, un JSON ente de declarado metadata y ningún byte, o por
-`POST /projects/{id}/video-ingests`, el cual toma un clip cargado y descodifica él como trabajo
-de fondo; ambos están documentados en [ingest.md](ingest.md).
+Un cliente nunca ve `locator`. `SourceOut` publica el nombre de la fuente y nada sobre la máquina,
+lo que en una fuente `VIDEO` es doblemente cierto, ya que nunca hubo una ruta de máquina para
+empezar. Una fuente de video nunca se registra mediante `sources.py`: nace con
+`POST /projects/{id}/video-imports`, un cuerpo JSON de metadatos declarados y sin bytes, o con
+`POST /projects/{id}/video-ingests`, que recibe un clip cargado y lo decodifica como una tarea en
+segundo plano; ambos están documentados en [ingest.md](ingest.md).
 
-## Declarando una fuente no está validándolo
+## Declarar una fuente no es validarla
 
-Aquello era cierto de `register_video`  sonda, y es todavía cierto de qué reemplazado lo. Un clip cuya
-cola ha sido truncada todavía tiene un encabezamiento legible, así que la sonda propia de un cliente informa una duración
-verosímil y `VideoImportService.start` récords él sin queja - el servidor tiene ninguna manera de
-saber otherwise, desde entonces nunca ve los bytes. El daño, si  hay cualquiera, emerge más tarde y
-por marco: cada cual uno está descodificado por `ImageProcessor` como  está escenificado, y un marco que no descodificará
-, o aquello descodifica a algo otro que su medida declarada propia, está rechazado allí. Cualquier cosa
-aquello trata un exitoso `start` como prueba un clip plenamente materializará es mal, en los mismos
-plazos el aviso de inscripción viejo lo declaró.
+Eso era cierto para el sondeo de `register_video`, y sigue siendo cierto para lo que lo
+reemplazó. Un clip con la cola truncada todavía tiene un encabezado legible, así que el sondeo del
+propio cliente reporta una duración plausible y `VideoImportService.start` la registra sin
+objeciones: el servidor no tiene forma de saberlo, porque nunca ve los bytes. El daño, si lo hay,
+aparece después y fotograma por fotograma: `ImageProcessor` decodifica cada uno a medida que se
+prepara, y un fotograma que no se decodifica, o que al decodificarse tiene un tamaño distinto del
+que declaró, se rechaza ahí. Cualquier cosa que trate un `start` exitoso como prueba de que un
+clip se materializará por completo está equivocada, en los mismos términos en que lo decía la
+antigua advertencia del registro.
 
 ## Calibración de cámara
 
-Una 3D label está leída contra el cámara que tomó su imagen, así que una fuente puede llevar un
-`Calibration` y una ventaja puede override él - la regla es
-[las label Tridimensionales están calibradas imagen  labels](architecture/decisions/three-dimensional-labels-are-calibrated-image-labels.md).
-Un `polyline_3d` o `cuboid_3d` label (ve
-[annotations](annotations.md#a-3d-polyline-is-read-against-a-calibration)) está rechazado en una ventaja
-sin calibración eficaz.
+Una etiqueta 3D se lee contra la cámara que tomó su imagen, así que una fuente puede llevar una
+`Calibration` y un activo puede sustituirla; la regla es
+[Las etiquetas tridimensionales son etiquetas de imagen calibrada](architecture/decisions/three-dimensional-labels-are-calibrated-image-labels.md).
+Una etiqueta `polyline_3d` o `cuboid_3d` (consulta
+[anotaciones](annotations.md#a-3d-polyline-is-read-against-a-calibration)) se rechaza en un activo
+sin calibración efectiva.
 
-| Significado | de parte |
+| Parte | Significado |
 | --- | --- |
-| `intrinsics` | `fx`, `fy`, `cx`, `cy`, `skew` (default 0) en píxeles, y el `width` x `height`  estuvieron medidos en |
-| `extrinsics` | requirió: una fila-importante 3x3 `rotation` y un `translation` en metros, tomando el marco de sensor al aparejo es: `p_rig = R p_sensor + t`. La rotación tiene que ser apropiada - ortonormal con determinante +1, a 1e-4 |
-| `distortion` | opcional: `plumb_bob`, OpenCV  radial-tangencial `k1`, `k2`, `p1`, `p2`, `k3` (default 0) |
+| `intrinsics` | `fx`, `fy`, `cx`, `cy`, `skew` (0 por defecto) en píxeles, y el `width` x `height` con el que se midieron |
+| `extrinsics` | obligatorio: una `rotation` 3x3 ordenada por filas y una `translation` en metros, que llevan el sistema del sensor al del conjunto de sensores (rig): `p_rig = R p_sensor + t`. La rotación debe ser propia (ortonormal con determinante +1, con tolerancia de 1e-4) |
+| `distortion` | opcional: `plumb_bob`, la distorsión radial-tangencial de OpenCV `k1`, `k2`, `p1`, `p2`, `k3` (0 por defecto) |
 
-El marco de sensor es OpenCV es: x derecho, y abajo, z adelante a lo largo del eje óptico, en metros.
+**El sistema de coordenadas del sensor es el de OpenCV**: x a la derecha, y hacia abajo, z hacia
+adelante a lo largo del eje óptico, en metros.
 
-La calibración eficaz de una ventaja es su propio override, más su fuente es, más ninguno. El
-override existe porque una ventaja importada tiene no `source_id`, así que  es la manera única  una calibración
-logra uno;  es curation más que provenance, y replaceable hasta una 3D label está dibujada
-en contra lo.
+**La calibración efectiva de un activo es su propia sustitución; si no, la de su fuente; si no,
+ninguna.** La sustitución existe porque un activo importado no tiene `source_id`, así que es la
+única forma de que una calibración le llegue; es curaduría y no procedencia, y se puede reemplazar
+hasta que se dibuje una etiqueta 3D contra ella.
 
-La calibración no es identidad.  Es fuera del índice de origen como `capture_params`, y
-`register_images` toma ninguno: registrando el mismo directorio otra vez regresa la misma fuente con
-su calibración untouched, así que un re-la inscripción puede no re-interpretar las label ya dibujadas en contra
-lo. `CalibrationService` Es el escritor, y REST, el CLI y MCP cada cual logra él a través de puesto,
-coge y claro.
+**La calibración no es identidad.** Queda fuera del índice de origen como `capture_params`, y
+`register_images` no recibe ninguna: registrar otra vez el mismo directorio devuelve la misma
+fuente con su calibración intacta, así que un nuevo registro no puede reinterpretar etiquetas ya
+dibujadas contra ella. `CalibrationService` es el único escritor, y REST, la CLI y MCP llegan a él
+mediante set, get y clear.
 
-| Negativa | Cuando |
+| Rechazo | Cuándo |
 | --- | --- |
-| `CALIBRATION_RESOLUTION_MISMATCH` (422) | el intrinsics estuvo medido en una medida otro que una ventaja  aplicarían a - para una fuente, cualquiera de sus ventajas sin override de su propios, o un clip está almacenado medida de marco ; para aclarar una ventaja  override, la calibración de fuente  caería atrás a. Una ventaja de medida desconocida toma cualquier |
-| `CALIBRATION_IN_USE` (409) | un cambio  re-leer las3 D label de una ventaja contra otra calibración, o dejarles con ninguno. Aclarando: una fuente es, mientras una ventaja de heredar les aguanta, o una ventaja  override cuándo su fuente tiene ninguno para caer atrás a, o un diferente un. Reemplazando con una calibración diferente está rechazada la misma manera , porque aquellas label estuvieron dibujadas contra el almacenados uno: una fuente es, mientras una ventaja que lo hereda (uno sin override de su propio) aguanta 3D label, y una ventaja  override - comparado con la calibración en efecto para él, su override o más su fuente es - mientras aquella ventaja les aguanta, así que un primer override otro que la calibración heredada está rechazada también. Poniendo la calibración idéntica otra vez no es una sustitución y cambia nada; una primera calibración donde ninguno aplicó, un override igual al heredado uno, y un cambio ninguna 3D label depende encima está aceptado |
+| `CALIBRATION_RESOLUTION_MISMATCH` (422) | los intrínsecos se midieron con un tamaño distinto al de un activo al que se aplicarían: para una fuente, cualquiera de sus activos sin sustitución propia, o el tamaño de fotograma guardado de un clip; al borrar la sustitución de un activo, la calibración de la fuente a la que volvería. Un activo de tamaño desconocido acepta cualquiera |
+| `CALIBRATION_IN_USE` (409) | un cambio haría releer las etiquetas 3D de un activo contra otra calibración, o las dejaría sin ninguna. Borrar: la de una fuente, mientras un activo que la hereda las contiene, o la sustitución de un activo cuando su fuente no tiene ninguna a la que volver, o tiene una distinta. Reemplazar por una calibración distinta se rechaza de la misma forma, porque esas etiquetas se dibujaron contra la guardada: la de una fuente, mientras un activo que la hereda (uno sin sustitución propia) contiene etiquetas 3D, y la sustitución de un activo (comparada con la calibración vigente para él: su sustitución o, si no, la de su fuente) mientras ese activo las contiene, así que también se rechaza una primera sustitución distinta de la calibración heredada. Volver a definir la calibración idéntica no es un reemplazo y no cambia nada; se aceptan una primera calibración donde no se aplicaba ninguna, una sustitución igual a la heredada y un cambio del que no depende ninguna etiqueta 3D |
 
-Una ventaja ingested después de su fuente estuvo calibrada no es medido en contra él en ingest. Las carreras
-de control cuándo una calibración está declarada, y otra vez wherever una 3D label está leída en contra un - un escribir,
-una importación, un publicar - así que una ventaja que unió una fuente calibrada en otra medida rechaza su
-primera 3D label con `CALIBRATION_RESOLUTION_MISMATCH` más que ser leído con las periodo
-focales incorrectas.
+Un activo importado después de que su fuente se calibró no se mide contra ella en la ingesta. La
+comprobación se ejecuta cuando se declara una calibración, y de nuevo cada vez que una etiqueta 3D
+se lee contra una (una escritura, una importación, una publicación), así que un activo que se unió
+a una fuente calibrada con otro tamaño rechaza su primera etiqueta 3D con
+`CALIBRATION_RESOLUTION_MISMATCH` en lugar de leerse con las distancias focales equivocadas.
 
-## Punto-directorios de nube y su marco
+## Directorios de nubes de puntos y su sistema de coordenadas
 
-Un punto-directorio de nube aguanta solo PCD o escáners de CHAPA, cada ingested como uno `point_cloud` ventaja
-(ve [medios de comunicación.md](media.md#point-cloud-scans)). Un escáner tiene no intrinsics, así que sus label están leídas
-contra el marco su fuente declara, no una calibración - la regla es el mismo
-[decisión record](architecture/decisions/three-dimensional-labels-are-calibrated-image-labels.md).
-Nada está normalizado en ingest: una coordenada está almacenada en exactamente las hachas el sensor escribió.
+Un directorio de nubes de puntos contiene escaneos PCD o PLY individuales, cada uno importado como
+un activo `point_cloud` (consulta [media.md](media.md#point-cloud-scans)). Un escaneo no tiene
+intrínsecos, así que sus etiquetas se leen contra el **sistema de coordenadas que declara su
+fuente**, no contra una calibración; la regla es el mismo
+[registro de decisión](architecture/decisions/three-dimensional-labels-are-calibrated-image-labels.md).
+Nada se normaliza en la ingesta: una coordenada se guarda exactamente en los ejes en que el sensor
+la escribió.
 
-| `ScanFrame` | Hachas | Arriba |
+| `ScanFrame` | Ejes | Arriba |
 | --- | --- | --- |
-| `lidar_flu` | x delantero, y a la izquierda, z arriba de | +z |
-| `camera_rdf` | x derecho, y abajo, z delantero (el marco óptico de un cámara de profundidad) | -y |
-| `lidar_rfu` | x derecho, y adelante, z arriba (nuScenes' LIDAR_COPA) | +z |
+| `lidar_flu` | x hacia adelante, y a la izquierda, z hacia arriba | +z |
+| `camera_rdf` | x a la derecha, y hacia abajo, z hacia adelante (el sistema óptico de una cámara de profundidad) | -y |
+| `lidar_rfu` | x a la derecha, y hacia adelante, z hacia arriba (LIDAR_TOP de nuScenes) | +z |
 
-Un `cuboid_3d` en un escáner es un centro  y una medida en las unidades propias del marco y un `yaw` sobre su
-arriba de axiales, contador-en el sentido de las agujas del reloj visto de arriba. El thumbnail está dibujado de arriba a lo largo del mismo
-eje, adelante arriba del cuadro.
+Un `cuboid_3d` sobre un escaneo es un centro y un tamaño en las unidades propias del sistema de
+coordenadas y un `yaw` alrededor de su eje **vertical** (hacia arriba), en sentido antihorario
+visto desde arriba. La miniatura se dibuja vista desde arriba a lo largo del mismo eje, con la
+dirección hacia adelante apuntando hacia arriba en la imagen.
 
-La inscripción es idempotente en el directorio, como `register_images`, y un punto-directorio de nube
-es una fuente diferente  de un directorio de imagen en la misma ruta. Registrándolo otra vez con
-otro marco reemplaza el declaration, a no ser que uno de sus escáners aguanta una 3D label: entonces  está
-rechazado con `CALIBRATION_IN_USE` (409), porque la label sería re-leído en otras hachas. Las
-carreras de control bajo la tienda es escribe cerradura, el cada label escribe toma antes de que  comprueba el
-marco, así que un cuboid no puede aterrizar entre el control y el cambio. La misma transacción cae los
-preestrenos de los escáners de la fuente, el cual estuvo dibujado en el marco viejo, y el próximo thumbnail backfill
-les dibuja en el nuevo un; hasta entonces un escáner  thumbnail es `THUMBNAIL_NOT_CACHED`. Un escáner
-thumbnail está servido para revalidation más que tan inmutable, así que un navegador elige arriba del redrawn
-uno en el mismo URL.
-Un [import](import.md) de escáners, como `kitti` o `nuscenes`, escribe o reutilizaciones el punto-fuente de nube en su
-directorio en el dataset  marco, y nunca re-declara uno: una fuente allí en otro marco
-rechaza la importación con `CALIBRATION_IN_USE`, incluso mientras ninguno de sus escáners aguanta una label - diferente
-registrando el directorio otra vez, el cual reemplaza el marco en aquel caso.
-Declarando una calibración de cámara para un punto-directorio de nube, o para un escáner, está rechazado con
-`CALIBRATION_NOT_APPLICABLE` (409).
+El registro es idempotente respecto del directorio, como `register_images`, y un directorio de
+nubes de puntos es una fuente distinta de un directorio de imágenes en la misma ruta. Registrarlo
+de nuevo con otro sistema de coordenadas reemplaza la declaración, salvo que uno de sus escaneos
+contenga una etiqueta 3D: entonces se rechaza con `CALIBRATION_IN_USE` (409), porque la etiqueta se
+releería en otros ejes. La comprobación se ejecuta bajo el bloqueo de escritura del almacén, el
+mismo que toda escritura de etiquetas toma antes de comprobar el sistema de coordenadas, así que un
+cuboide no puede colarse entre la comprobación y el cambio. La misma transacción descarta las
+vistas previas de los escaneos de la fuente, que se dibujaron en el sistema anterior, y el
+siguiente relleno de miniaturas las dibuja en el nuevo; hasta entonces, la miniatura de un escaneo
+es `THUMBNAIL_NOT_CACHED`. La miniatura de un escaneo se sirve con revalidación y no como
+inmutable, así que un navegador obtiene la redibujada en la misma URL.
+Una [importación](import.md) de escaneos, como `kitti` o `nuscenes`, escribe o reutiliza la fuente
+de nubes de puntos en su directorio con el sistema de coordenadas del dataset, y nunca vuelve a
+declarar una: una fuente que esté ahí con otro sistema hace que se rechace la importación con
+`CALIBRATION_IN_USE`, incluso mientras ninguno de sus escaneos contenga una etiqueta, a diferencia
+de registrar el directorio de nuevo, que en ese caso reemplaza el sistema.
+Declarar una calibración de cámara para un directorio de nubes de puntos, o para un escaneo, se
+rechaza con `CALIBRATION_NOT_APPLICABLE` (409).
 
-Cada superficie registra uno. El SDK y `visionset ingest DIR --point-clouds FRAME` tomar un
-directorio en esta máquina, y tan hace el MCP `ingest` la herramienta dada un `frame`. El resto toma los escáners
-como un cargar, `POST /projects/{project_id}/sources/point-clouds` con un requerido `frame` campo
-de forma, y les escenifica la manera  escenifica imágenes, así que cargando las mismas archivos otra vez regresa la misma
- fuente. Un desaparecido o desconocido `frame` es `VALIDATION_ERROR` (422). El navegador  ingest
-la pantalla utiliza la misma ruta para `.pcd` y `.ply` archivos - ver [ingest.md](ingest.md#in-the-browser).
+Todas las interfaces pueden registrar uno. El SDK y `visionset ingest DIR --point-clouds FRAME`
+reciben un directorio de esta máquina, igual que la herramienta MCP `ingest` cuando se le da un
+`frame`. REST recibe los escaneos como una carga,
+`POST /projects/{project_id}/sources/point-clouds` con un campo de formulario `frame`
+obligatorio, y los prepara como prepara las imágenes, así que volver a cargar los mismos archivos
+devuelve la misma fuente. Un `frame` ausente o desconocido es `VALIDATION_ERROR` (422). La
+pantalla de ingesta del navegador usa la misma ruta para los archivos `.pcd` y `.ply`; consulta
+[ingest.md](ingest.md#in-the-browser).
 
-## Declarando un grupo de captura
+## Declarar un grupo de captura
 
-Marcos de un clip, una escena o uno captan la sesión es correlativa: ruptura una ventaja a la vez,
-la validación acaba aguantar cercana-copias de entrenar marcos. Una receta de ruptura con `group_by` mantiene
-cada ventaja que comparte un `group_label` en uno pliega - ver
-[releases.md](releases.md#keeping-a-group-in-one-fold) - Y un ingest es donde dices que qué
-ventajas pertenecen juntos. Uno ingest la llamada es una  capta grupo: puesto cada clip, escena o sesión
-en su directorio propio y ingest cada cual con su label propia.
+Los fotogramas de un clip, una escena o una sesión de captura están correlacionados: si se
+particionan activo por activo, la validación termina conteniendo casi copias de fotogramas de
+entrenamiento. Una receta de partición con `group_by` mantiene en una misma partición todos los
+activos que comparten un `group_label` (consulta
+[releases.md](releases.md#keeping-a-group-in-one-fold)), y una ingesta es donde indicas qué
+activos van juntos. **Una llamada de ingesta es un grupo de captura**: pon cada clip, escena o
+sesión en su propio directorio e importa cada uno con su propia etiqueta.
 
 ```python
 ingest.ingest(clip_a.id, group_label="drive-2026-07-01-a")
 ingest.ingest(clip_b.id, group_label="drive-2026-07-01-b")
 ```
 
-| Superficie | Qué |
+| Interfaz | Cómo |
 | --- | --- |
 | SDK | `IngestService.ingest(source_id, group_label=...)`, o `enqueue(..., group_label=...)` |
 | CLI | `visionset ingest DIR --project P --group-label NAME` |
-| MCP | el `ingest` herramienta  `group_label` REST |
-| de riña | `group_label` en el ente de `POST /sources/{source_id}/ingest-jobs` |
-| importación de Clip (SDK, REST) | `VideoImportService.start(..., group_label=...)`, o `group_label` en el ente de `POST /projects/{project_id}/video-imports`; cada marco el cometer crea lo toma, con el mismo primer-label-gana regla. La pantalla de clip del navegador tiene ningún campo para él todavía |
+| MCP | el argumento `group_label` de la herramienta `ingest` |
+| REST | `group_label` en el cuerpo de `POST /sources/{source_id}/ingest-jobs` |
+| Importación de clips (SDK, REST) | `VideoImportService.start(..., group_label=...)`, o `group_label` en el cuerpo de `POST /projects/{project_id}/video-imports`; cada fotograma que crea la confirmación la recibe, con la misma regla de que gana la primera etiqueta. La pantalla de clips del navegador todavía no tiene un campo para ella |
 
-La label está normalizada la manera  un nombre es: circundante whitespace está desnudado, y uno aquello es
-espacio , más largo que 255 caracteres o aguantando un carácter de control o pausa de línea está rechazado con
-`INVALID_NAME` (422) antes de la fila de trabajo de la carrera existe; encima REST, uno más largo que 255 caracteres es
-`VALIDATION_ERROR` (422).  Está almacenado en el ingest trabajo también, así que un
-queued carrera, o un fallado uno resumed, escribe la label la visita pidió. Ventajas, el ingest el trabajo
-y cada listado de ventaja llevan `group_label`, null para ninguno. También aplica a un punto-directorio
-de nube, cuyos escáners lotoman la misma manera.
+La etiqueta se normaliza como un nombre: se quitan los espacios de los extremos, y una que quede
+en blanco, supere los 255 caracteres o contenga un carácter de control o un salto de línea se
+rechaza con `INVALID_NAME` (422) antes de que exista la fila de la tarea de la ejecución; por REST,
+una de más de 255 caracteres es `VALIDATION_ERROR` (422). También se guarda en la tarea de
+ingesta, así que una ejecución en cola, o una fallida que se reanuda, escribe la etiqueta que pidió
+quien llama. Los activos, la tarea de ingesta y todos los listados de activos llevan
+`group_label`, null si no hay ninguna. También se aplica a un directorio de nubes de puntos, cuyos
+escaneos la reciben de la misma forma.
 
-La primera label gana. Una label es provenance, como `source_id`:  está escrito en una ventaja cuándo
-la carrera lo crea y nunca reescrito. Una ventaja el proyecto ya aguantado - los mismos bytes
-ingested antes, bajo otra label o debajo ninguno - mantiene qué  llegó con y todavía une
-el lote de esta carrera. La carrera informa cuántas tales ventajas mantienen una label otro que el
- declaró, como `kept_other_label` del CLI  `--json`, el MCP herramienta y `IngestResult`; el trabajo
-de REST no les cuenta. Una archivo repetida dentro de la carrera es una ventaja  y toma la label de la carrera.
+**Gana la primera etiqueta.** Una etiqueta es procedencia, como `source_id`: se escribe en un
+activo cuando la ejecución lo *crea* y nunca se reescribe. Un activo que el proyecto ya contenía
+(los mismos bytes importados antes, con otra etiqueta o sin ninguna) conserva lo que traía y aun
+así se une al lote de esta ejecución. La ejecución reporta cuántos de esos activos conservan una
+etiqueta distinta de la que declaró, como `kept_other_label` desde el `--json` de la CLI, la
+herramienta MCP e `IngestResult`; la tarea de REST no los cuenta. Un archivo repetido dentro de la
+ejecución es un solo activo y recibe la etiqueta de la ejecución.
 
-Qué el sistema no puede inferir para ti:
+Lo que el sistema no puede inferir por ti:
 
-- Marcos correlativos que nadie etiquetó. Una ventaja ingested sin la label es una unidad  de su propio
-  en una ruptura agrupada, tan marcos de un clip ingested sin `group_label` puede aterrizar en cada pliegue.
-  El informe de ruptura  `partial_group_labels` y `no_group_labels` los avisos dicen que
-  cuántas ventajas estuvieron cortadas sólo.
-- Cercano-duplicados. Un resized o re-copia codificada, o una explosión de casi marcos idénticos, tiene
-  bytes diferentes y es una ventaja diferente. Los bytes exactos únicos están reconocidos como la misma ventaja.
-- Dos label para una escena. Dos directorios de uno colocan es uno agrupa sólo si  llevan uno
-  etiqueta.
+- **Fotogramas correlacionados que nadie etiquetó.** Un activo importado sin etiqueta es una unidad
+  por sí mismo en una partición agrupada, así que los fotogramas de un clip importados sin
+  `group_label` pueden caer en todas las particiones. Las advertencias `partial_group_labels` y
+  `no_group_labels` del reporte de partición indican cuántos activos se repartieron solos.
+- **Casi duplicados.** Una copia redimensionada o recodificada, o una ráfaga de fotogramas casi
+  idénticos, tiene bytes distintos y es un activo distinto. Solo los bytes exactos se reconocen
+  como el mismo activo.
+- **Dos etiquetas para una escena.** Dos directorios de un mismo lugar son un solo grupo solo si
+  llevan una misma etiqueta.
 
-Una label no puede ser cambiada después de ingest:  hay no relabel o regroup operación todavía, y
-ingesting los mismos bytes otra vez bajo otra label no les mueve. A regroup existiendo
-ventajas, ingest les a un proyecto fresco con las label  quieres. Una importación de vídeo del navegador y un
-labeled dataset la importación no toma una label declarada; una importación puede llevar el sus nombres
-de formato - ver [importación.md](import.md#formats).
+Una etiqueta no se puede cambiar después de la ingesta: todavía no hay una operación para
+reetiquetar ni reagrupar, e importar de nuevo los mismos bytes con otra etiqueta no los mueve. Para
+reagrupar activos existentes, impórtalos en un proyecto nuevo con las etiquetas que quieras. Una
+importación de video desde el navegador y una importación de un dataset etiquetado no admiten una
+etiqueta declarada; una importación puede llevar la que nombra su formato; consulta
+[import.md](import.md#formats).
 
-## Qué es intencionadamente no aquí todavía
+## Lo que deliberadamente todavía no está
 
-- Ningún eliminar. Una fuente desaparece con su proyecto  cascade y apenas. La cuestión ingest
-  criado ahora tiene una respuesta, aun así: una ventaja outlives el recibo  provino. Eliminando
-  una fuente no tiene que tomar la ventaja, sus anotaciones, su dataset afiliación o las releases que lo
-  nombran, así que un futuros `SourceService.delete` aclara `asset.source_id` más que cascading a través de él
- - y  tiene que  que él, porque aquella columna es intencionadamente no un tono extranjero (ve
-  `adapters/_tables.py` para por qué, y qué  cuesta).
-- Ningún caso. Registrando una fuente anuncia nada. `IngestCompleted` Es el caso esta área
-  emits, y [el ingest pipeline](ingest.md) lo posee.
-- No editar un grupo de captura. `group_label` Está escrito una vez, en la primera llegada de una ventaja -
-  ver [Declarando una captura group](#declaring-a-capture-group).
-- No clases remotas. `SourceKind` Es un cerró puesto aquello crece por un deliberado kernel cambio con
-  un método de servicio detrás él - ver el enum  propio docstring para por qué  es un enum donde
-  `DatasetChange.operation` es un sencillo `str`.
+- **No hay eliminación.** Una fuente desaparece con la cascada de su proyecto y no antes. La
+  pregunta que planteó la ingesta, sin embargo, ahora tiene respuesta: un activo **sobrevive** al
+  comprobante del que vino. Eliminar una fuente no debe llevarse el activo, sus anotaciones, su
+  membresía al dataset ni las releases que lo nombran, así que un futuro `SourceService.delete`
+  borra `asset.source_id` en lugar de propagarse en cascada a través de él, y tiene que hacerlo
+  él mismo, porque esa columna deliberadamente no es una clave foránea (consulta
+  `adapters/_tables.py` para saber por qué y cuánto cuesta).
+- **No hay evento.** Registrar una fuente no anuncia nada. `IngestCompleted` es el evento que
+  emite esta área, y le pertenece al [pipeline de ingesta](ingest.md).
+- **No se puede editar un grupo de captura.** `group_label` se escribe una sola vez, en la primera
+  llegada de un activo; consulta [Declarar un grupo de captura](#declaring-a-capture-group).
+- **No hay tipos remotos.** `SourceKind` es un conjunto cerrado que crece mediante un cambio
+  deliberado del kernel respaldado por un método de servicio; consulta el docstring del propio
+  enum para saber por qué es un enum mientras que `DatasetChange.operation` es un `str` simple.
