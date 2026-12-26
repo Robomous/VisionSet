@@ -147,8 +147,7 @@ async function launched(page: Page, tracks: TrackWorld): Promise<Request[]> {
   await page.getByTestId("object-track-0").click();
   await expect(page.getByTestId("tracks-popover")).toBeVisible();
   await page.getByTestId("propagation-toggle").click();
-  await page.getByTestId("propagation-seed-occ-1").getByRole("checkbox").check();
-  await page.getByTestId("propagation-direction-forward").click();
+  await expect(page.getByTestId("propagation-seed-occ-1").getByRole("checkbox")).toBeChecked();
   await page.getByTestId("propagation-fit").click();
   await page.getByTestId("propagation-launch").click();
   await expect(page.getByTestId("propagation-review")).toBeVisible();

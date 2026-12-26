@@ -421,6 +421,8 @@ function Harness({
   history = false,
   historyWithheld = null,
   scope = HERE,
+  jobAssets = JOB_ASSETS,
+  jobAssetsComplete = true,
 }: {
   readonly initial?: TrackRunSession;
   readonly propagationWithheld?: string | null;
@@ -430,6 +432,8 @@ function Harness({
   readonly history?: boolean;
   readonly historyWithheld?: string | null;
   readonly scope?: HistoryScope;
+  readonly jobAssets?: ReadonlyMap<string, TimelineAsset>;
+  readonly jobAssetsComplete?: boolean;
 }): JSX.Element {
   const [session, setSession] = useState<TrackRunSession>(initial);
   const [visit, setVisit] = useState(0);
@@ -456,7 +460,8 @@ function Harness({
       track={TRACK}
       label={(one) => `${one.label_class} #1`}
       currentPosition={onSelection ? 5 : 1}
-      jobAssets={JOB_ASSETS}
+      jobAssets={jobAssets}
+      jobAssetsComplete={jobAssetsComplete}
       openAsset={openAsset}
       onFocus={() => {}}
       session={session}
@@ -494,9 +499,12 @@ async function openPanel(): Promise<void> {
   await screen.findByTestId("propagation-panel");
 }
 
+const seedBox = (occurrence: string): HTMLElement => within(screen.getByTestId(`propagation-seed-${occurrence}`)).getByRole("checkbox");
+const field = (name: "start" | "end"): string => (screen.getByTestId(`propagation-${name}`) as HTMLInputElement).value;
+
 async function chooseRun(): Promise<void> {
   await openPanel();
-  await userEvent.click(within(screen.getByTestId("propagation-seed-occ-1")).getByRole("checkbox"));
+  expect(seedBox("occ-1").getAttribute("aria-checked")).toBe("true");
   await userEvent.click(screen.getByTestId("propagation-direction-forward"));
   await userEvent.click(screen.getByTestId("propagation-fit"));
 }
@@ -544,14 +552,78 @@ describe("the sequence timeline", () => {
 });
 
 describe("launching a propagation", () => {
-  it("holds the launch back until a keyframe, a direction and a valid range are chosen, saying why", async () => {
+  it("opens ready to run: the only usable keyframe, forward, over the frames after it", async () => {
     renderWithData(<Harness />);
     await openPanel();
-    expect(launchReason()).toBe("Choose a reviewed keyframe to start from.");
-    await userEvent.click(within(screen.getByTestId("propagation-seed-occ-1")).getByRole("checkbox"));
-    expect(launchReason()).toBe("Choose a direction.");
+    expect(seedBox("occ-1").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("propagation-direction-forward").getAttribute("data-state")).toBe("on");
+    expect([field("start"), field("end")]).toEqual(["1", "5"]);
+    await waitFor(() => expect(launchReason()).toBeNull());
+    await userEvent.click(screen.getByTestId("propagation-launch"));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]!.body).toMatchObject({ start: 1, end: 5, direction: "forward", seeds: [{ occurrence_id: "occ-1" }] });
+  });
+
+  it("follows the direction with its range until the range is edited, and never brings back a keyframe unticked by hand", async () => {
+    renderWithData(<Harness />);
+    await openPanel();
     await userEvent.click(screen.getByTestId("propagation-direction-backward"));
+    expect([field("start"), field("end")]).toEqual(["0", "1"]);
+    await userEvent.click(screen.getByTestId("propagation-direction-backward"));
+    expect(screen.getByTestId("propagation-direction-backward").getAttribute("data-state")).toBe("on");
+    fireEvent.change(screen.getByTestId("propagation-end"), { target: { value: "3" } });
+    await userEvent.click(screen.getByTestId("propagation-direction-forward"));
+    expect([field("start"), field("end")]).toEqual(["0", "3"]);
+    await userEvent.click(seedBox("occ-1"));
+    await userEvent.click(screen.getByTestId("propagation-toggle"));
+    await openPanel();
+    expect(seedBox("occ-1").getAttribute("aria-checked")).toBe("false");
+    expect([field("start"), field("end")]).toEqual(["0", "3"]);
+  });
+
+  it("withholds a run no frame can take, saying at once and beside the button what blocks the frames", async () => {
+    const blocked = new Map([...JOB_ASSETS].map(([id, one]) => [id, id === "a1" ? one : { ...one, progress: "pre_labeled", annotations: 1 }]));
+    renderWithData(<Harness jobAssets={blocked} />);
+    await openPanel();
+    const reason = "No frame reached can take a proposal: 4 frames still have unreviewed model labels. Confirm or clear those labels first.";
+    const check = screen.getByTestId("propagation-check");
+    expect(check.textContent).toBe(reason);
+    await waitFor(() => expect(launchReason()).toBe(reason));
+    const launch = screen.getByTestId("propagation-launch");
+    expect(launch.getAttribute("aria-disabled")).toBe("true");
+    expect(launch.getAttribute("aria-describedby")).toBe(check.id);
+    await userEvent.click(launch);
+    expect(writes()).toEqual([]);
+  });
+
+  it("leaves a range of frames it never loaded to the server, and blocks the same range once the whole job is read", async () => {
+    const read = new Map([...JOB_ASSETS].filter(([id]) => id === "a1"));
+    const { unmount } = renderWithData(<Harness jobAssets={read} jobAssetsComplete={false} />);
+    await openPanel();
+    expect(seedBox("occ-1").getAttribute("aria-checked")).toBe("true");
+    expect([field("start"), field("end")]).toEqual(["1", "5"]);
+    expect(screen.getByTestId("propagation-check").textContent).toBe("5 frames in range · 4 frames not loaded here, for the server to check.");
+    await waitFor(() => expect(launchReason()).toBeNull());
+    await userEvent.click(screen.getByTestId("propagation-launch"));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    unmount();
+    renderWithData(<Harness jobAssets={read} />);
+    await openPanel();
+    await waitFor(() =>
+      expect(launchReason()).toBe("No frame reached can take a proposal: 4 frames are outside this job. Choose another range or direction."),
+    );
+  });
+
+  it("holds the launch back until a keyframe and a valid range are chosen, saying why", async () => {
+    renderWithData(<Harness />);
+    await openPanel();
+    await userEvent.click(seedBox("occ-1"));
+    await waitFor(() => expect(launchReason()).toBe("Choose a reviewed keyframe to start from."));
+    await userEvent.click(seedBox("occ-1"));
+    await userEvent.click(screen.getByTestId("propagation-direction-backward"));
+    await userEvent.clear(screen.getByTestId("propagation-start"));
     await userEvent.type(screen.getByTestId("propagation-start"), "1");
+    await userEvent.clear(screen.getByTestId("propagation-end"));
     await userEvent.type(screen.getByTestId("propagation-end"), "9");
     expect(launchReason()).toBe("Source frame 9 is not a position of this sequence.");
     await userEvent.clear(screen.getByTestId("propagation-end"));
@@ -622,15 +694,13 @@ describe("launching a propagation", () => {
   it("keeps the selected object chosen as a seed after stepping to another frame", async () => {
     renderWithData(<Harness selecting />);
     await openPanel();
-    await userEvent.click(within(screen.getByTestId("propagation-seed-occ-5")).getByRole("checkbox"));
+    expect(seedBox("occ-5").getAttribute("aria-checked")).toBe("true");
     await userEvent.click(screen.getByTestId("harness-step"));
     expect(within(screen.getByTestId("propagation-seed-occ-5")).getByRole("checkbox").getAttribute("aria-checked")).toBe("true");
-    await userEvent.click(screen.getByTestId("propagation-direction-backward"));
-    await userEvent.click(screen.getByTestId("propagation-fit"));
     await waitFor(() => expect(launchReason()).toBeNull());
     await userEvent.click(screen.getByTestId("propagation-launch"));
     await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0]!.body).toMatchObject({ seeds: [{ occurrence_id: "occ-5", annotation_id: "ann-5" }] });
+    expect(writes()[0]!.body).toMatchObject({ direction: "backward", start: 2, end: 5, seeds: [{ occurrence_id: "occ-5", annotation_id: "ann-5" }] });
   });
 
   it("withholds the launch on the job's own declaration, not the frame's", async () => {
@@ -641,8 +711,8 @@ describe("launching a propagation", () => {
     expect(writes()).toEqual([]);
   });
 
-  it("says nothing about the range until it is edited or a launch is pressed, and then politely", async () => {
-    renderWithData(<Harness />);
+  it("says nothing about an empty form until a launch is pressed, and then politely", async () => {
+    renderWithData(<Harness jobAssets={new Map([...JOB_ASSETS].map(([id, one]) => [id, { ...one, progress: "pre_labeled" }]))} />);
     await openPanel();
     const check = screen.getByTestId("propagation-check");
     expect(check.getAttribute("role")).toBe("status");
@@ -703,6 +773,19 @@ async function reviewing(queryClient: QueryClient = harnessQueryClient()): Promi
 }
 
 describe("reviewing what a propagation proposed", () => {
+  it("offers nothing to accept or reject when the run proposed nothing, only to dismiss it", async () => {
+    world.run = sequenceRun("succeeded", { done: 1, total: 1, outcome: "completed", proposals: proposalSet([]) });
+    renderWithData(<Harness initial={{ ...LAUNCHED, propagation: { ...LAUNCHED.propagation, open: true } }} />);
+    expect((await screen.findByTestId("propagation-none")).textContent).toBe("The run proposed nothing over these frames.");
+    expect(screen.getByTestId("propagation-status").textContent).toBe("Done — the run proposed nothing. Nothing was written.");
+    expect(screen.queryByTestId("propagation-accept")).toBeNull();
+    expect(screen.queryByTestId("propagation-reject-selected")).toBeNull();
+    const dismiss = screen.getByTestId("propagation-discard");
+    expect(dismiss.textContent).toBe("Dismiss");
+    await userEvent.click(dismiss);
+    expect(screen.queryByTestId("propagation-review")).toBeNull();
+  });
+
   it("marks each proposal on its own cell, and a reached frame with none as a gap", async () => {
     await reviewing();
     await waitFor(() => expect(screen.getByTestId("track-cell-occ-2").dataset["mark"]).toBe("pending"));

@@ -83,9 +83,7 @@ const NOTHING_TO_INVERT = "Invert selection needs a pending proposal — none is
 
 export function PropagationReview(props: PropagationReviewProps): JSX.Element {
   const { set, statuses, session, onSession, accepting } = props;
-  const { origin } = set;
   const indexOf = (assetId: string): number | undefined => props.jobAssets.get(assetId)?.index;
-  const seedName = new Map(origin.seeds.map((one) => [one.occurrence_id, frameNameIn(one.position, indexOf(one.asset_id))]));
   const preview = acceptancePreview({
     proposals: set.proposals,
     selected: session.selected,
@@ -93,14 +91,10 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
     jobAssets: props.jobAssets,
     read: props.reviewRead,
   });
-  const acceptReason = props.withheld ?? (accepting ? "Accepting…" : acceptWithheld(preview));
   const pending = pendingPerPicture(set.proposals, statuses);
-  const selectedPending = [...session.selected].filter((id) => statuses.get(id) === "pending").length;
-  const lastRejected = [...session.lastRejected].filter((id) => session.rejected.has(id)).length;
-  const counts = countOf(statuses);
   const low = lowForRun(set.proposals);
+  const empty = set.proposals.length === 0;
   const [said, setSaid] = useState("");
-  const rejectButton = useRef<HTMLButtonElement>(null);
   // Every review action replaces the last notice and outcome, so neither outlives the state it described.
   const act: Dispatch<SetStateAction<PropagationSession>> = (update) => {
     setSaid("");
@@ -109,22 +103,7 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
 
   return (
     <section className="flex flex-col gap-2" aria-label="Proposed by propagation" data-testid="propagation-review">
-      <div className="flex flex-col gap-0.5 rounded-md border border-border px-2 py-1.5 text-xs" data-testid="propagation-provenance">
-        <Origin origin={origin} indexOf={indexOf} />
-        <span className="break-words text-muted-foreground">{originWords(origin)}</span>
-        <span className="text-muted-foreground" data-testid="propagation-spread">
-          {spreadWords(set.proposals)} · {plural(set.frames_run, "frame", "frames")} asked · {plural(set.skipped.length, "frame", "frames")} skipped
-          {set.discarded > 0 ? ` · ${set.discarded} answers discarded` : ""}
-        </span>
-        {set.proposals.length > new Set(set.proposals.map((one) => one.occurrence_id)).size && (
-          <span className="text-muted-foreground" data-testid="propagation-one-per-keyframe">
-            {ONE_PER_KEYFRAME}
-          </span>
-        )}
-        <span className="text-muted-foreground" data-testid="propagation-counts">
-          Proposals: {(["pending", "accepted", "stale", "rejected"] as const).map((status) => `${counts[status]} ${status}`).join(" · ")}
-        </span>
-      </div>
+      <Provenance set={set} statuses={statuses} indexOf={indexOf} />
 
       {props.correction}
 
@@ -134,7 +113,7 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
         </Alert>
       )}
 
-      {set.proposals.length === 0 ? (
+      {empty ? (
         <p className="text-xs text-muted-foreground" data-testid="propagation-none">
           The run proposed nothing over these frames.
         </p>
@@ -151,28 +130,18 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
             pending={pending}
             indexOf={indexOf}
           />
-          <ul className="flex flex-col gap-0.5" data-testid="propagation-list">
-            {set.proposals.map((proposal) => (
-              <ProposalRow
-                key={proposal.id}
-                proposal={proposal}
-                status={statuses.get(proposal.id) ?? "pending"}
-                name={frameName(proposal.position, indexOf(proposal.asset_id))}
-                seedName={seedName.get(proposal.seed_occurrence_id) ?? null}
-                stale={staleReason(proposal, set.proposals, statuses, props.reasons?.get(proposal.id))}
-                low={low.has(proposal.id)}
-                selected={session.selected.has(proposal.id)}
-                accepting={accepting}
-                onToggle={() => act((now) => toggledProposal(now, proposal.id))}
-                onReject={() => act((now) => rejectedProposal(now, proposal.id))}
-                onRestore={() => act((now) => restoredProposal(now, proposal.id))}
-                onOpen={props.openOccurrence === null ? null : () => props.openOccurrence?.(proposal.occurrence_id)}
-                pointed={session.pointed === proposal.id}
-                focused={session.focused === proposal.id}
-                onAttention={(by, on) => onSession((now) => proposalAttention(now, by, proposal.id, on))}
-              />
-            ))}
-          </ul>
+          <ProposalList
+            set={set}
+            statuses={statuses}
+            reasons={props.reasons}
+            low={low}
+            session={session}
+            onSession={onSession}
+            act={act}
+            accepting={accepting}
+            indexOf={indexOf}
+            openOccurrence={props.openOccurrence}
+          />
           <Preview preview={preview} nameAt={frameNamer(set.proposals, props.jobAssets)} />
         </>
       )}
@@ -181,74 +150,189 @@ export function PropagationReview(props: PropagationReviewProps): JSX.Element {
         className="sticky bottom-0 z-10 flex flex-wrap items-center gap-1 border-t border-border bg-popover py-1.5"
         data-testid="propagation-actions"
       >
-        <Withheld reason={acceptReason}>
-          <Button
-            size="sm"
-            className={BUTTON}
-            data-testid="propagation-accept"
-            onClick={() => {
-              if (acceptReason !== null) return;
-              setSaid("");
-              props.onAccept(preview.sending);
-            }}
-          >
-            Accept {preview.sending.length === 0 ? "" : preview.sending.length} selected
-          </Button>
-        </Withheld>
-        <Withheld reason={accepting ? "Accepting…" : selectedPending === 0 ? "Select pending proposals to reject" : null}>
-          <Button
-            variant="outline"
-            size="sm"
-            className={BUTTON}
-            ref={rejectButton}
-            data-testid="propagation-reject-selected"
-            onClick={() => {
-              if (accepting || selectedPending === 0) return;
-              act((now) => rejectedSelection(now, statuses));
-              setSaid(`Rejected ${plural(selectedPending, "proposal", "proposals")} — never stored. Undo reject takes it back.`);
-            }}
-          >
-            <X className="size-3.5" aria-hidden="true" />
-            Reject {selectedPending === 0 ? "" : selectedPending} selected
-          </Button>
-        </Withheld>
-        {lastRejected > 0 && (
-          <Withheld reason={accepting ? "Accepting…" : null}>
-            <Button
-              variant="ghost"
-              size="sm"
-              className={BUTTON}
-              data-testid="propagation-undo-reject"
-              onClick={() => {
-                if (accepting) return;
-                const next = undoneRejection(session, set.proposals, statuses);
-                const again = [...next.selected].filter((id) => !session.selected.has(id)).length;
-                act(() => next);
-                setSaid(undoWords(again, lastRejected - again));
-                // The button unmounts with nothing left to undo; focus goes to the control beside it.
-                rejectButton.current?.focus();
-              }}
-            >
-              <Undo2 className="size-3.5" aria-hidden="true" />
-              Undo reject ({lastRejected})
-            </Button>
-          </Withheld>
+        {!empty && (
+          <AcceptControls
+            set={set}
+            statuses={statuses}
+            session={session}
+            onSession={act}
+            onSaid={setSaid}
+            withheld={props.withheld}
+            accepting={accepting}
+            preview={preview}
+            onAccept={props.onAccept}
+          />
         )}
         <Button variant="ghost" size="sm" className={BUTTON} data-testid="propagation-discard" disabled={accepting} onClick={() => act(propagationDiscarded)}>
-          Discard all
+          {empty ? "Dismiss" : "Discard all"}
         </Button>
       </div>
       <p className={cn("text-xs text-foreground", said === "" && "sr-only")} role="status" aria-live="polite" data-testid="propagation-said">
         {said}
       </p>
-      <p className="text-xs text-muted-foreground">
-        A score is the model's raw score from 0 to 1, not a probability.{" "}
-        {low.size > 0 && "“Low for this run” compares a score with the rest of this run only. "}
-        Accepted labels are stored at once; Undo accept removes exactly those again, and refuses if one was edited since. A
-        rejection stays on this screen and is never stored; discarding the run forgets it. A stale proposal says why;
-        repropagate the affected frames for it.
-      </p>
+      {!empty && (
+        <p className="text-xs text-muted-foreground">
+          A score is the model's raw score from 0 to 1, not a probability.{" "}
+          {low.size > 0 && "“Low for this run” compares a score with the rest of this run only. "}
+          Accepted labels are stored at once; Undo accept removes exactly those again, and refuses if one was edited since. A
+          rejection stays on this screen and is never stored; discarding the run forgets it. A stale proposal says why;
+          repropagate the affected frames for it.
+        </p>
+      )}
     </section>
+  );
+}
+
+function Provenance({
+  set,
+  statuses,
+  indexOf,
+}: {
+  readonly set: PropagationProposalSet;
+  readonly statuses: ReadonlyMap<string, ProposalStatus>;
+  readonly indexOf: (assetId: string) => number | undefined;
+}): JSX.Element {
+  const { origin } = set;
+  const counts = countOf(statuses);
+  return (
+    <div className="flex flex-col gap-0.5 rounded-md border border-border px-2 py-1.5 text-xs" data-testid="propagation-provenance">
+      <Origin origin={origin} indexOf={indexOf} />
+      <span className="break-words text-muted-foreground">{originWords(origin)}</span>
+      <span className="text-muted-foreground" data-testid="propagation-spread">
+        {spreadWords(set.proposals)} · {plural(set.frames_run, "frame", "frames")} asked · {plural(set.skipped.length, "frame", "frames")} skipped
+        {set.discarded > 0 ? ` · ${set.discarded} answers discarded` : ""}
+      </span>
+      {set.proposals.length > new Set(set.proposals.map((one) => one.occurrence_id)).size && (
+        <span className="text-muted-foreground" data-testid="propagation-one-per-keyframe">
+          {ONE_PER_KEYFRAME}
+        </span>
+      )}
+      <span className="text-muted-foreground" data-testid="propagation-counts">
+        Proposals: {(["pending", "accepted", "stale", "rejected"] as const).map((status) => `${counts[status]} ${status}`).join(" · ")}
+      </span>
+    </div>
+  );
+}
+
+function ProposalList({
+  set,
+  statuses,
+  reasons,
+  low,
+  session,
+  onSession,
+  act,
+  accepting,
+  indexOf,
+  openOccurrence,
+}: Pick<PropagationReviewProps, "set" | "statuses" | "reasons" | "session" | "onSession" | "accepting" | "openOccurrence"> & {
+  readonly low: ReadonlySet<string>;
+  /** `onSession`, letting go of the last notice and outcome. */
+  readonly act: Dispatch<SetStateAction<PropagationSession>>;
+  readonly indexOf: (assetId: string) => number | undefined;
+}): JSX.Element {
+  const seedName = new Map(set.origin.seeds.map((one) => [one.occurrence_id, frameNameIn(one.position, indexOf(one.asset_id))]));
+  return (
+    <ul className="flex flex-col gap-0.5" data-testid="propagation-list">
+      {set.proposals.map((proposal) => (
+        <ProposalRow
+          key={proposal.id}
+          proposal={proposal}
+          status={statuses.get(proposal.id) ?? "pending"}
+          name={frameName(proposal.position, indexOf(proposal.asset_id))}
+          seedName={seedName.get(proposal.seed_occurrence_id) ?? null}
+          stale={staleReason(proposal, set.proposals, statuses, reasons?.get(proposal.id))}
+          low={low.has(proposal.id)}
+          selected={session.selected.has(proposal.id)}
+          accepting={accepting}
+          onToggle={() => act((now) => toggledProposal(now, proposal.id))}
+          onReject={() => act((now) => rejectedProposal(now, proposal.id))}
+          onRestore={() => act((now) => restoredProposal(now, proposal.id))}
+          onOpen={openOccurrence === null ? null : () => openOccurrence?.(proposal.occurrence_id)}
+          pointed={session.pointed === proposal.id}
+          focused={session.focused === proposal.id}
+          onAttention={(by, on) => onSession((now) => proposalAttention(now, by, proposal.id, on))}
+        />
+      ))}
+    </ul>
+  );
+}
+
+/** Accept, reject and undo the reject, over the selection. */
+function AcceptControls({
+  set,
+  statuses,
+  session,
+  onSession,
+  onSaid,
+  withheld,
+  accepting,
+  preview,
+  onAccept,
+}: Pick<PropagationReviewProps, "set" | "statuses" | "session" | "onSession" | "withheld" | "accepting" | "onAccept"> & {
+  readonly onSaid: (said: string) => void;
+  readonly preview: AcceptancePreview;
+}): JSX.Element {
+  const acceptReason = withheld ?? (accepting ? "Accepting…" : acceptWithheld(preview));
+  const selectedPending = [...session.selected].filter((id) => statuses.get(id) === "pending").length;
+  const lastRejected = [...session.lastRejected].filter((id) => session.rejected.has(id)).length;
+  const rejectButton = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <Withheld reason={acceptReason}>
+        <Button
+          size="sm"
+          className={BUTTON}
+          data-testid="propagation-accept"
+          onClick={() => {
+            if (acceptReason !== null) return;
+            onSaid("");
+            onAccept(preview.sending);
+          }}
+        >
+          Accept {preview.sending.length === 0 ? "" : preview.sending.length} selected
+        </Button>
+      </Withheld>
+      <Withheld reason={accepting ? "Accepting…" : selectedPending === 0 ? "Select pending proposals to reject" : null}>
+        <Button
+          variant="outline"
+          size="sm"
+          className={BUTTON}
+          ref={rejectButton}
+          data-testid="propagation-reject-selected"
+          onClick={() => {
+            if (accepting || selectedPending === 0) return;
+            onSession((now) => rejectedSelection(now, statuses));
+            onSaid(`Rejected ${plural(selectedPending, "proposal", "proposals")} — never stored. Undo reject takes it back.`);
+          }}
+        >
+          <X className="size-3.5" aria-hidden="true" />
+          Reject {selectedPending === 0 ? "" : selectedPending} selected
+        </Button>
+      </Withheld>
+      {lastRejected > 0 && (
+        <Withheld reason={accepting ? "Accepting…" : null}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className={BUTTON}
+            data-testid="propagation-undo-reject"
+            onClick={() => {
+              if (accepting) return;
+              const next = undoneRejection(session, set.proposals, statuses);
+              const again = [...next.selected].filter((id) => !session.selected.has(id)).length;
+              onSession(() => next);
+              onSaid(undoWords(again, lastRejected - again));
+              // The button unmounts with nothing left to undo; focus goes to the control beside it.
+              rejectButton.current?.focus();
+            }}
+          >
+            <Undo2 className="size-3.5" aria-hidden="true" />
+            Undo reject ({lastRejected})
+          </Button>
+        </Withheld>
+      )}
+    </>
   );
 }
 

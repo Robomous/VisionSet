@@ -232,6 +232,7 @@ function Harness({ initial = IDLE_TRACK_RUN, track = TRACK }: { readonly initial
         label={(one) => `${one.label_class} #1`}
         currentPosition={3}
         jobAssets={JOB_ASSETS}
+        jobAssetsComplete
         openAsset={openAsset}
         onFocus={() => {}}
         session={session}

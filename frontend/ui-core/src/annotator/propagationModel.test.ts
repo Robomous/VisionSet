@@ -4,13 +4,19 @@ import type { Connection } from "../data/inferenceQueries";
 import {
   DEFAULT_PROPAGATION_FORM,
   NO_LONGER_OFFERED,
+  NOT_LOADED,
   checkPropagation,
   checkWords,
   IDLE_PROPAGATION,
   acceptWithheld,
   acceptancePreview,
   previewSummary,
+  defaultSeed,
   fitRange,
+  resolvedForm,
+  toggledPanel,
+  toggledSeed,
+  withDefaultSeed,
   frameRange,
   invertedSelection,
   pendingFromKeyframe,
@@ -166,6 +172,88 @@ describe("fitting a range", () => {
   });
 });
 
+describe("the defaults of the form", () => {
+  const FREE = new Map<string, TimelineAsset>(OCCURRENCES.map((one, index) => [one.asset_id, asset(index, "annotated")]));
+  const seedsAt = (...positions: number[]) => seedCandidates({ ...TRACK, observations: positions.map(observation) }, null, FREE);
+  const opened = { ...IDLE_PROPAGATION, open: true };
+  const filled = (session: typeof opened, candidates: readonly SeedCandidate[], position: number | null, assets = FREE) =>
+    withDefaultSeed(session, OCCURRENCES, candidates, assets, position);
+  const positions = (session: typeof opened): number[] => [...session.form.seeds.values()].map((one) => one.position);
+  const resolved = (patch: Partial<PropagationForm>, candidates: readonly SeedCandidate[]) => {
+    const { direction, start, end } = resolvedForm(form(patch), OCCURRENCES, candidates);
+    return [direction, start, end];
+  };
+
+  it("starts from the open frame when it is a usable keyframe, else from the only usable one, else from none", () => {
+    expect(defaultSeed(SEEDS, 3)?.position).toBe(3);
+    expect(defaultSeed(SEEDS, 4)).toBeNull();
+    expect(defaultSeed(SEEDS.filter((one) => one.position !== 3), 4)?.position).toBe(1);
+    const selected = { occurrence: OCCURRENCES[3]!, annotationId: "other", labelClass: "bus", geometry: "bbox" };
+    expect(defaultSeed(seedCandidates(TRACK, selected, JOB_ASSETS), 3)?.annotationId).toBe("other");
+  });
+
+  it("fills in once the frames are read, keeps the default while stepping, and lets go of one no longer offered", () => {
+    expect(filled(opened, [], 3)).toBe(opened);
+    expect(filled(IDLE_PROPAGATION, seedsAt(3), 3)).toBe(IDLE_PROPAGATION);
+    const late = filled(opened, seedsAt(1, 3), 3);
+    expect(positions(late)).toEqual([3]);
+    expect(filled(late, seedsAt(1, 3), 1)).toBe(late);
+    expect(positions(filled(late, seedsAt(0), 1))).toEqual([0]);
+    expect(positions(filled(late, [], 1))).toEqual([]);
+  });
+
+  it("follows another object selected on the same frame, and never a sequence's keyframe onto another sequence", () => {
+    const pick = (annotationId: string) => seedCandidates(null, { occurrence: OCCURRENCES[2]!, annotationId, labelClass: "car", geometry: "bbox" }, FREE);
+    const first = filled(opened, pick("one"), 2);
+    expect(filled(first, [], 2)).toBe(first);
+    expect([...filled(first, pick("two"), 2).form.seeds.values()].map((one) => one.annotationId)).toEqual(["two"]);
+    expect(positions(withDefaultSeed(first, [], [], FREE, null))).toEqual([]);
+  });
+
+  it("never replaces a keyframe a person ticked or unticked, and picks the default afresh on opening again", () => {
+    const candidates = seedsAt(1, 3);
+    const late = filled(opened, candidates, 3);
+    const none = toggledSeed(late, candidates[1]!);
+    expect(filled(none, candidates, 3)).toBe(none);
+    const again = (session: typeof opened, keep = false) => filled(toggledPanel(toggledPanel(session, keep), keep), candidates, 1);
+    expect(positions(again(none))).toEqual([]);
+    expect(positions(again(late))).toEqual([1]);
+    expect(positions(again(late, true))).toEqual([3]);
+  });
+
+  it("covers forward up to the object's next keyframe or the end, and follows the keyframes and the direction", () => {
+    const seeds = seedsAt(0, 3, 6);
+    expect(resolved({}, seeds)).toEqual(["forward", "", ""]);
+    expect(resolved({ seeds: chosen(seeds[1]!) }, seeds)).toEqual(["forward", "3", "5"]);
+    expect(resolved({ seeds: chosen(seeds[1]!), direction: "backward" }, seeds)).toEqual(["backward", "1", "3"]);
+    expect(resolved({ seeds: chosen(seeds[1]!), direction: "bidirectional" }, seeds)).toEqual(["bidirectional", "1", "5"]);
+    expect(resolved({ seeds: chosen(seeds[1]!, seeds[2]!) }, seeds)).toEqual(["forward", "3", "7"]);
+    expect(resolved({ seeds: chosen(seeds[1]!), start: "2", end: "4", touched: true }, seeds)).toEqual(["forward", "2", "4"]);
+  });
+
+  it("stops before a keyframe on a frame it never loaded, without offering it as the default", () => {
+    const read = new Map([...FREE].filter(([id]) => id !== "a4"));
+    const track = { ...TRACK, observations: [observation(2), observation(4)] };
+    const partial = seedCandidates(track, null, read, false);
+    expect(partial.map((one) => one.unusable)).toEqual([null, NOT_LOADED]);
+    expect(defaultSeed(partial, 4)?.position).toBe(2);
+    expect(resolved({ seeds: chosen(partial[0]!) }, partial)).toEqual(["forward", "2", "3"]);
+    const whole = seedCandidates(track, null, read);
+    expect(whole[1]!.unusable).toBe("Another job holds this frame.");
+    expect(resolved({ seeds: chosen(whole[0]!) }, whole)).toEqual(["forward", "2", "7"]);
+  });
+
+  it("goes backward by default from the last frame of the sequence, and says why forward cannot run there", () => {
+    const seeds = seedsAt(7);
+    expect(resolved({ seeds: chosen(seeds[0]!) }, seeds)).toEqual(["backward", "0", "7"]);
+    const forward = resolvedForm(form({ seeds: chosen(seeds[0]!), direction: "forward" }), OCCURRENCES, seeds);
+    expect(checkPropagation(OCCURRENCES, forward, seeds, FREE)).toEqual({
+      ok: false,
+      reason: "No frame comes after frame 8 · source 7, the last of the sequence — change direction.",
+    });
+  });
+});
+
 describe("checking a run", () => {
   const ok = form({ seeds: chosen(SEEDS[0]!), direction: "forward", start: "0", end: "7" });
 
@@ -207,6 +295,47 @@ describe("checking a run", () => {
     const check = checkPropagation(OCCURRENCES, ok, SEEDS, JOB_ASSETS);
     expect(check).toMatchObject({ ok: true, range: { start: 0, end: 7 }, count: 8, targets: 1, proposals: 1, skipped: 2 });
     if (check.ok) expect(checkWords(check)).toBe("8 frames in range · 1 frame to propagate into · 2 frames skipped: submitted, accepted, unjudged or another job's.");
+  });
+
+  it("refuses a range no frame of which takes a proposal, naming each state that blocks it", () => {
+    const seeds = [SEEDS[0]!];
+    const reasonWith = (states: readonly (string | null)[]): string => {
+      const assets = new Map<string, TimelineAsset>([["a1", asset(1, "annotated")]]);
+      states.forEach((progress, index) => {
+        if (progress !== null) assets.set(`a${index + 2}`, asset(index + 2, progress));
+      });
+      const check = checkPropagation(OCCURRENCES, { ...ok, seeds: chosen(...seeds), end: "4" }, seeds, assets);
+      return check.ok ? "ok" : check.reason;
+    };
+    expect(reasonWith(["pre_labeled", "pre_labeled", "pre_labeled"])).toBe(
+      "No frame reached can take a proposal: 3 frames still have unreviewed model labels. Confirm or clear those labels first.",
+    );
+    expect(reasonWith(["accepted", "accepted", "accepted"])).toBe("No frame reached can take a proposal: 3 frames are accepted. Choose another range or direction.");
+    expect(reasonWith([null, "review_pending", "skipped"])).toBe(
+      "No frame reached can take a proposal: 1 frame is in review, 1 is marked skipped and 1 is outside this job. Choose another range or direction.",
+    );
+    expect(reasonWith(["accepted", "pre_labeled", "accepted"])).toBe(
+      "No frame reached can take a proposal: 1 frame still has unreviewed model labels and 2 are accepted. Confirm or clear those labels first.",
+    );
+    expect(reasonWith(["accepted", "unannotated", "pre_labeled"])).toBe("ok");
+  });
+
+  it("refuses only when every frame reached is known, and never says why an unloaded one would be skipped", () => {
+    const run = { ...ok, end: "4" };
+    const checked = (known: readonly (readonly [string, string])[], complete: boolean) => {
+      const assets = new Map([["a1", asset(1, "annotated")], ...known.map(([id, progress], index) => [id, asset(index + 2, progress)] as const)]);
+      const check = checkPropagation(OCCURRENCES, run, [SEEDS[0]!], assets, complete);
+      return check.ok ? checkWords(check) : check.reason;
+    };
+    const blocked = [["a2", "accepted"], ["a3", "pre_labeled"]] as const;
+    expect(checked(blocked, false)).toBe(
+      "5 frames in range · 2 frames skipped: submitted, accepted, unjudged or another job's · 1 frame not loaded here, for the server to check.",
+    );
+    expect(checked([["a2", "unannotated"]], false)).toBe("5 frames in range · 1 frame to propagate into · 2 frames not loaded here, for the server to check.");
+    expect(checked(blocked, true)).toBe(
+      "No frame reached can take a proposal: 1 frame still has unreviewed model labels, 1 is accepted and 1 is outside this job. Confirm or clear those labels first.",
+    );
+    expect(checked([...blocked, ["a4", "skipped"]], false)).toContain("No frame reached can take a proposal");
   });
 
   it("says a frame between two keyframes walked both ways gets one proposal from each, so the counts agree with the run", () => {
