@@ -15,7 +15,7 @@ Esto es el tercer seam de la misma clase, e intencionadamente la misma forma com
 `useBrowserInferenceRuntime()` Respuestas `null` cuándo ningún anfitrión suministró un runtime, y nunca
 echa. Aquello sigue la regla ya corriendo la navegación callbacks y los medios de comunicación runtime:
 un anfitrión que puede no honor un control pasa nada y coge ningún control, más que un muerto
-un. Una complexión sin navegador runtime renders ningún objetivo local, la misma manera una pantalla sin
+un. Una build sin navegador runtime renders ningún objetivo local, la misma manera una pantalla sin
 `onOpenProject` renders ningún enlace.
 
 `useApiClient()` Echa encima ausencia porque cada pantalla en el envase asume un cliente de dato
@@ -41,7 +41,7 @@ medio-estado listo las primeras reglas de párrafo fuera.
 ## Creciéndolo más tarde es deliberado
 
 La interfaz está publicada. Añadiendo un miembro requerido a él es un cambio de ruptura: un anfitrión
-aquello implementa hoy  dos miembros ya no satisface el tipo más ancho, y su complexión falla.
+aquello implementa hoy  dos miembros ya no satisface el tipo más ancho, y su build falla.
 Nada aquí promete otherwise, y un colaborador quién lee "estrecho" como "libre de ensanchar" tiene
 leído lo mal.
 

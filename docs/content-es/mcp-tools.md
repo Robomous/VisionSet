@@ -29,7 +29,7 @@ error envelope, y las tres palabras de puerta.
 | `set_schema_draft` | `project`, `classes`, `kind`?, `note`?, `revision`?, `based_on`?, `clear_based_on`? | Escribir el borrador entero, creándolo cuándo  hay ninguno. |
 | `publish_schema_draft` | `project`, `revision`, `kind`?, `allow_destructive`? | Turno el borrador al próximo schema versión, y aclararlo. |
 | `clear_schema_draft` | `project`, `kind`? | Echar el borrador fuera sin editorial lo. |
-| `ingest` | `project`, `path`, `batch_name`?, `batch_id`?, `source_name`?, `frame`?, `group_label`?, `fps`?, `ranges`?, `sample_count`?, `start_seconds`?, `end_seconds`?, `scale`? | Ingest Un directorio de imágenes o punto-escáners de nube, o una lima de vídeo, a un lote. |
+| `ingest` | `project`, `path`, `batch_name`?, `batch_id`?, `source_name`?, `frame`?, `group_label`?, `fps`?, `ranges`?, `sample_count`?, `start_seconds`?, `end_seconds`?, `scale`? | Ingest Un directorio de imágenes o point-cloud scans, o una archivo de vídeo, a un lote. |
 | `list_sources` | `project` | Lista los orígenes registraron en un proyecto — las carpetas y clips  estuvo construido de. |
 | `backfill_thumbnails` | `project` | Render Los preestrenos que falta para las ventajas de un proyecto. |
 | `inspect_import` | `project`, `format`, `path` | Leído un externo dataset e informar qué importándolo haría. Escribe nada. |
@@ -47,7 +47,7 @@ error envelope, y las tres palabras de puerta.
 | `propose_annotations` | `job_id`, `asset_id`, `connection`, `task`?, `prompt`?, `geometries`?, `class_geometries`?, `minimum_confidence`?, `class_minimum_confidence`?, `label_policy`?, `phrases`?, `segmenter`?, `pose`?, `pipeline`? | Pedir un modelo qué lo etiquetaría encima una ventaja de un trabajo. Escribe nada. |
 | `accept_proposals` | `job_id`, `origin`, `proposals`, `intent`? | Propuestas de tienda `propose_annotations` regresados. Todos están almacenados, o ninguno es. |
 | `repin_batch` | `batch_id`, `allow_destructive`? | Movimiento un lote  schema alfiler a la versión activa actual de el proyecto. |
-| `list_batch_assets` | `batch_id`, `limit`?, `offset`?, `progress`?, `sort`?, `job`? | Lista las ventajas de un lote, con el trabajo, progreso y resumen de #sello cada cual lleva. |
+| `list_batch_assets` | `batch_id`, `limit`?, `offset`?, `progress`?, `sort`?, `job`? | Lista las ventajas de un lote, con el trabajo, progreso y resumen de label cada cual lleva. |
 | `create_batch` | `project`, `name`, `asset_ids`? | Inicio un lote de borrador sobre un conjunto escogido de las ventajas de un proyecto. |
 | `add_batch_assets` | `batch_id`, `asset_ids` | Poner ventajas a un lote de borrador. |
 | `remove_batch_assets` | `batch_id`, `asset_ids` | Tomar ventajas fuera de un lote de borrador. Esto no elimina cualquier cosa. |
@@ -69,21 +69,21 @@ error envelope, y las tres palabras de puerta.
 | `embed_confirmed_regions` | `project`, `batch_id`?, `asset_ids`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | Embed Cada 2D región del confirmó imágenes de un lote, o de las imágenes nombraron. |
 | `list_asset_embeddings` | `project`, `asset_id`, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | Lista los vectores una ventaja lleva, y si cada cual es corriente quieta . |
 | `get_embedding_evidence` | `project`, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | Informe qué dataset los miembros llevan los vectores y cuál almacenaron los vectores son stale, y por qué. |
-| `get_embedding_outliers` | `project`, `kind`?, `method`?, `k`?, `max_lof`?, `max_knn_distance`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | Lista el dataset es almacenó vectores que es a diferencia de sus vecinos, bajo el modelo comisariado. |
-| `get_embedding_representativeness` | `project`, `kind`?, `k`?, `clusters`?, `min_group_size`?, `coverage_radius`?, `seed`?, `group_by`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | El marcador cómo único y el representante almacenó los vectores son, bajo el modelo comisariado. |
-| `get_embedding_subset` | `project`, `budget`, `kind`?, `method`?, `seed`?, `min_per_class`?, `max_per_class`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | Recomienda `budget` diverso almacenó vectores bajo el modelo comisariado, como preestreno. |
+| `get_embedding_outliers` | `project`, `kind`?, `method`?, `k`?, `max_lof`?, `max_knn_distance`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | Lista el dataset es almacenó vectores que es a diferencia de sus vecinos, bajo el modelo curated. |
+| `get_embedding_representativeness` | `project`, `kind`?, `k`?, `clusters`?, `min_group_size`?, `coverage_radius`?, `seed`?, `group_by`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | El marcador cómo único y el representante almacenó los vectores son, bajo el modelo curated. |
+| `get_embedding_subset` | `project`, `budget`, `kind`?, `method`?, `seed`?, `min_per_class`?, `max_per_class`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | Recomienda `budget` diverso almacenó vectores bajo el modelo curated, como preestreno. |
 | `search_similar` | `project`, `asset_id`?, `annotation_id`?, `occurrence_id`?, `text`?, `kind`?, `tag`?, `classes`?, `geometry_kinds`?, `splits`?, `exclude_self`?, `limit`?, `cursor`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | Encontrar el dataset imágenes, o regiones, más cercanos una ventaja o región ya embedded, o un texto. |
 | `find_near_duplicates` | `project`, `kind`?, `tag`?, `threshold`?, `candidates`?, `limit`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | Lista imágenes idénticas, y grupos de cercanos-regiones o imágenes idénticas, para revisar. |
-| `get_embedding_projection` | `project`, `kind`?, `method`?, `limit`?, `k`?, `seed`?, `min_per_class`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | El proyecto almacenó vectores a dos dimensiones bajo el modelo comisariado, reproducibly. |
-| `find_split_leakage` | `project`, `tag`, `threshold`?, `candidates`?, `limit`?, `evidence`? | Pares de lista de las ventajas de una emisión en pliegues diferentes que puede ser una muestra, para revisar. |
+| `get_embedding_projection` | `project`, `kind`?, `method`?, `limit`?, `k`?, `seed`?, `min_per_class`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | El proyecto almacenó vectores a dos dimensiones bajo el modelo curated, reproducibly. |
+| `find_split_leakage` | `project`, `tag`, `threshold`?, `candidates`?, `limit`?, `evidence`? | Pares de lista de las ventajas de una release en pliegues diferentes que puede ser una muestra, para revisar. |
 | `list_asset_annotations` | `job_id`, `asset_id` | Lista las anotaciones ya escritas encima una ventaja de un trabajo. |
 | `add_annotations` | `job_id`, `annotations` | Escribe anotaciones nuevas a un trabajo. Todos tienen éxito juntos o ninguno está escrito. |
 | `update_annotations` | `job_id`, `annotations` | Reemplaza existir anotaciones al por mayor. Todos tienen éxito juntos o ninguno está escrito. |
 | `delete_annotations` | `job_id`, `annotation_ids` | Sacar anotaciones de un trabajo. Todos tienen éxito juntos o ninguno está sacado. |
-| `list_frame_occurrences` | `source_id` | Lista las ocurrencias de marco de una fuente de secuencia, en orden de #puesto. |
+| `list_frame_occurrences` | `source_id` | Lista las ocurrencias de marco de una fuente de secuencia, en orden de puesto. |
 | `list_asset_occurrences` | `asset_id` | Lista las ocurrencias de marco de una ventaja a través de cada fuente de secuencia  sienta en. |
 | `list_tracks` | `source_id` | Lista las pistas de una fuente de secuencia, en orden de creación, cada cual con sus observaciones. |
-| `get_track` | `track_id` | Leído uno sigue: su clase, fuente y cada observación en orden de #puesto. |
+| `get_track` | `track_id` | Leído uno sigue: su clase, fuente y cada observación en orden de puesto. |
 | `get_track_status` | `track_id`, `batch_id` | Cuenta las observaciones de una pista por el progreso su control de ventajas en un lote. |
 | `propose_tracks` | `job_id`, `connection`, `source_id`, `start`, `end`, `mode`?, `prompt`?, `association`?, `minimum_confidence`? | Corrido un detector sobre una gama de una secuencia y enlazar sus cajas a pistas. |
 | `get_track_proposals` | `job_id`, `run_id`? | Leído las pistas un acabados siguiendo corridos de este trabajo propuso. Escribe nada. |
@@ -92,7 +92,7 @@ error envelope, y las tres palabras de puerta.
 | `refresh_sequence_proposals` | `job_id`, `origin`, `proposals`, `seeds` | Recompute una secuencia corrida después de una persona corrigió su keyframes. Escribe nada. |
 | `get_sequence_run` | `job_id`, `run_id` | Leer donde un proponer o refresh carrera de estos estands de trabajo, y sus propuestas una vez  acabó. |
 | `review_sequence_proposals` | `job_id`, `origin`, `proposals`, `rejected`? | Leído el estado de cada propuesta: `pending`, `accepted`, `rejected` o `stale`. Escribe nada. |
-| `accept_sequence_proposals` | `job_id`, `origin`, `proposals` | propuestas de Tienda `propose_sequence` regresados, como revisó #sello. Todo o ninguno. |
+| `accept_sequence_proposals` | `job_id`, `origin`, `proposals` | propuestas de Tienda `propose_sequence` regresados, como revisó label. Todo o ninguno. |
 | `create_track` | `source_id`, `label_class`, `external_id`? | Inicio una pista vacía de una clase en un vídeo, imagen-secuencia o punto-nube-fuente de secuencia. |
 | `start_track` | `job_id`, `occurrence_id`, `annotation_id` | Inicio una pista de la clase de la anotación en la fuente de la ocurrencia, observándolo allí. |
 | `observe_track` | `job_id`, `track_id`, `occurrence_id`, `annotation_id` | Récord que la pista está vista en una ocurrencia, como una anotación dibujada allí. |
@@ -103,7 +103,7 @@ error envelope, y las tres palabras de puerta.
 | `split_track` | `job_id`, `track_id`, `occurrence_id` | Cortado una pista en una ocurrencia: él y cada movimiento de observación más tardío a una pista nueva. |
 | `delete_track` | `job_id`, `track_id`, `with_annotations`? | Eliminar una pista y sus observaciones; la estancia de anotaciones a no ser que `with_annotations`. |
 | `set_asset_progress` | `job_id`, `asset_id`, `progress` | Récord donde una ventaja de un trabajo tiene a, sin escribir anotaciones. |
-| `confirm_pre_labeled` | `job_id`, `min_confidence`? | Mantener las #sello de un modelo en cada pre-labeled marco de un trabajo, en uno llama, oculto. |
+| `confirm_pre_labeled` | `job_id`, `min_confidence`? | Mantener las label de un modelo en cada pre-labeled marco de un trabajo, en uno llama, oculto. |
 | `complete_job` | `job_id` | Cerrar un trabajo, una vez cada uno de sus ventajas ha sido resuelto. |
 | `complete_batch` | `batch_id`, `promote`? | Cercano un lote, una vez cada uno de sus trabajos es completo. |
 | `finish_batch` | `batch_id`, `promote`? | Llegada un lote: completo cada uno de sus trabajos y entonces el lote, en uno da un paso. |
@@ -112,13 +112,13 @@ error envelope, y las tres palabras de puerta.
 | `dataset_stats` | `project` | Cuenta qué es en un proyecto  dataset, clase por clase. |
 | `list_dataset_changes` | `project`, `limit`?, `offset`? | Leído un proyecto  dataset registro de cambio, entrada más vieja primero. Escribe nada. |
 | `get_image_signals` | `project`, `min_short_edge`?, `max_aspect_ratio`?, `min_sharpness`?, `min_brightness`?, `max_brightness`?, `max_clipped_fraction`?, `min_contrast`? | La medida empaña, exposición y resolución de cada imagen en un proyecto  dataset. |
-| `get_suspect_annotations` | `project`, `predictions`?, `min_confidence`?, `match_iou`?, `geometry_iou`?, `duplicate_iou`? | Fila un proyecto está revisado dataset #sello por evidencia que  pueden ser incorrectos. |
-| `get_missing_annotations` | `project`, `predictions`?, `negatives`?, `ignored`?, `min_confidence`?, `class_confidence`?, `match_iou`?, `duplicate_iou`?, `region_cover`?, `min_area`? | Sugiere objeta un modelo encontrado que ninguna #sello en un proyecto  dataset portadas. |
+| `get_suspect_annotations` | `project`, `predictions`?, `min_confidence`?, `match_iou`?, `geometry_iou`?, `duplicate_iou`? | Fila un proyecto está revisado dataset label por evidencia que  pueden ser incorrectos. |
+| `get_missing_annotations` | `project`, `predictions`?, `negatives`?, `ignored`?, `min_confidence`?, `class_confidence`?, `match_iou`?, `duplicate_iou`?, `region_cover`?, `min_area`? | Sugiere objeta un modelo encontrado que ninguna label en un proyecto  dataset portadas. |
 | `get_review_queue` | `project`, `candidates`?, `suspect_report`?, `missing_report`?, `reviewed`?, `reopen`?, `reopen_all`?, `size`?, `seed`?, `uncertainty`?, `uncertainty_weight`?, `diversity_weight`?, `coverage_weight`?, `max_per_class`?, `max_per_sequence`?, `use_vectors`? | Candidatos de reseña de la fila en un proyecto  dataset por incertidumbre, diversidad y cobertura. |
-| `list_analytics_metrics` | `project`, `tag`? | Lista cada analytics métrico: su unidad, sus agrupaciones, y si esta complexión lo computa. |
-| `query_analytics` | `project`, `metric`, `tag`?, `classes`?, `geometry_kinds`?, `splits`?, `group_by`?, `bins`?, `limit`?, `cursor`?, `mode`?, `embedding_model`? | Medida un métrico sobre un proyecto  dataset tronco, o sobre una emisión con `tag`. |
-| `compare_analytics` | `project`, `metric`, `baseline_tag`?, `baseline_selection`?, `proposed_tag`?, `proposed_selection`?, `classes`?, `geometry_kinds`?, `splits`?, `group_by`?, `bins`?, `mode`?, `embedding_model`? | Compara uno métrico encima dos lados de un proyecto: su tronco, una emisión, o una selección. |
-| `list_selection_occurrences` | `token`, `limit`?, `offset`? | Lista la ventaja y marco-ocurrencia ids detrás de una selección, por fuente entonces #puesto. |
+| `list_analytics_metrics` | `project`, `tag`? | Lista cada analytics métrico: su unidad, sus agrupaciones, y si esta build lo computa. |
+| `query_analytics` | `project`, `metric`, `tag`?, `classes`?, `geometry_kinds`?, `splits`?, `group_by`?, `bins`?, `limit`?, `cursor`?, `mode`?, `embedding_model`? | Medida un métrico sobre un proyecto  dataset tronco, o sobre una release con `tag`. |
+| `compare_analytics` | `project`, `metric`, `baseline_tag`?, `baseline_selection`?, `proposed_tag`?, `proposed_selection`?, `classes`?, `geometry_kinds`?, `splits`?, `group_by`?, `bins`?, `mode`?, `embedding_model`? | Compara uno métrico encima dos lados de un proyecto: su tronco, una release, o una selección. |
+| `list_selection_occurrences` | `token`, `limit`?, `offset`? | Lista la ventaja y marco-ocurrencia ids detrás de una selección, por fuente entonces puesto. |
 | `get_selection_correction_plan` | `token`, `name` | Espectáculo lo que `create_selection_corrections` crearía para una selección, y dejar fuera. |
 | `create_selection_corrections` | `token`, `name` | Enviar una selección a corrección: crear un lote de borrador por lote sus ventajas provinieron. |
 | `list_curation_views` | `project` | Lista un proyecto está salvado curation vistas, más viejos primero, cada cual con su cuenta de revisión. |
@@ -128,30 +128,30 @@ error envelope, y las tres palabras de puerta.
 | `run_curation_view` | `project`, `name` | Computar una vista  más nuevo spec otra vez y almacenar el resultado como revisión nueva. |
 | `freeze_curation_view` | `project`, `name` | Computar una vista  más nuevo spec y mantener su resultado ordenado como revisión congelada. |
 | `set_curation_item_status` | `project`, `name`, `key`, `status`, `revision`? | Récord el estado de reseña de un elemento en la vista. |
-| `publish_release` | `project`, `tag`, `split`?, `allow_unreviewed`?, `exclude_estimated_depth`? | Congelación el proyecto  dataset como un inmutable, tagged emisión. |
-| `list_releases` | `project` | Lista las emisiones de un proyecto, más nuevos último, con todo cada cual uno publica. |
-| `list_release_assets` | `project`, `tag`, `split`?, `limit`?, `offset`? | Lista las ventajas una emisión congeló, una página a la vez, sin sus anotaciones. |
-| `list_asset_releases` | `project`, `asset_id` | Lista las emisiones que congeló esta ventaja, más viejo primero. |
-| `verify_release` | `project`, `tag` | Re-leído y re-hash todo unos nombres de emisión, e informar qué es mal. |
-| `get_split_report` | `project`, `tag` | Decir lo que el corte de receta de la ruptura de una emisión: ventajas, unidades y cuentas de clase por pliegue. |
+| `publish_release` | `project`, `tag`, `split`?, `allow_unreviewed`?, `exclude_estimated_depth`? | Congelación el proyecto  dataset como un inmutable, tagged release. |
+| `list_releases` | `project` | Lista las releases de un proyecto, más nuevos último, con todo cada cual uno publica. |
+| `list_release_assets` | `project`, `tag`, `split`?, `limit`?, `offset`? | Lista las ventajas una release congeló, una página a la vez, sin sus anotaciones. |
+| `list_asset_releases` | `project`, `asset_id` | Lista las releases que congeló esta ventaja, más viejo primero. |
+| `verify_release` | `project`, `tag` | Re-leído y re-hash todo unos nombres de release, e informar qué es mal. |
+| `get_split_report` | `project`, `tag` | Decir lo que el corte de receta de la ruptura de una release: ventajas, unidades y cuentas de clase por pliegue. |
 | `preview_split` | `project`, `split`, `allow_unreviewed`? | Decir lo que una ruptura cortaría si el dataset estuvo publicado ahora, almacenando nada. |
-| `get_quality_report` | `project`, `tag`?, `target`?, `format`? | Informe qué es mal con un dataset, o con una emisión para una exporta objetivo. |
+| `get_quality_report` | `project`, `tag`?, `target`?, `format`? | Informe qué es mal con un dataset, o con una release para una exporta objetivo. |
 | `list_formats` | — | Lista los formatos de exportación instalados en este VisionSet, y si cada cual es disipado. |
-| `list_export_targets` | — | Lista los modelos una emisión puede ser exportada para, cada cual con el formato que escribe para él. |
+| `list_export_targets` | — | Lista los modelos una release puede ser exportada para, cada cual con el formato que escribe para él. |
 | `format_matrix` | — | Lista cada formato instalado una vez por dirección, con las pruebas que atrás lo. |
-| `check_export` | `project`, `tag`, `target`?, `format`?, `recipe`?, `include_classes`?, `exclude_classes`? | Decir lo que un objetivo o un formato caerían de una emisión, sin escritura cualquier cosa. |
-| `assess_recipe` | `project`, `tag`, `spec`, `target`?, `format`?, `include_classes`?, `exclude_classes`? | Decir lo que un borrador pre-procesando la receta haría a una emisión, sin salvar o escribiéndolo. |
+| `check_export` | `project`, `tag`, `target`?, `format`?, `recipe`?, `include_classes`?, `exclude_classes`? | Decir lo que un objetivo o un formato caerían de una release, sin escritura cualquier cosa. |
+| `assess_recipe` | `project`, `tag`, `spec`, `target`?, `format`?, `include_classes`?, `exclude_classes`? | Decir lo que un borrador pre-procesando la receta haría a una release, sin salvar o escribiéndolo. |
 | `replay_export_report` | `report` | Control que una exportación es aumentó las variantes son reproducibles aquí, de su informe sólo. |
-| `export_release` | `project`, `tag`, `dest`, `target`?, `format`?, `allow_lossy`?, `allow_non_empty`?, `recipe`?, `include_classes`?, `exclude_classes`? | Escribir una emisión a un directorio local, para un objetivo o en uno de los formatos instalados. |
+| `export_release` | `project`, `tag`, `dest`, `target`?, `format`?, `allow_lossy`?, `allow_non_empty`?, `recipe`?, `include_classes`?, `exclude_classes`? | Escribir una release a un directorio local, para un objetivo o en uno de los formatos instalados. |
 | `list_augmentation_operations` | — | Lista cada augmentation un paso de receta puede nombrar, una vez por versión registrada. |
-| `list_recipe_presets` | — | Lista a punto-hizo recetas para empezar un borrador de, y las tareas y clases de #sello cada sirve. |
+| `list_recipe_presets` | — | Lista a punto-hizo recetas para empezar un borrador de, y las tareas y clases de label cada sirve. |
 | `list_preprocessing_recipes` | `project` | Lista un proyecto  pre-procesando recetas, más viejos primero, cada cual con su entero spec. |
 | `get_preprocessing_recipe` | `project`, `name` | Leído uno pre-procesando receta por nombre, con su entero spec. |
 | `create_preprocessing_recipe` | `project`, `name`, `spec` | Tienda un nombrado pre-procesando receta en un proyecto, para `export_release` para aplicar. |
 | `update_preprocessing_recipe` | `project`, `name`, `spec`, `new_name`? | Reemplazar un pre-procesando receta  spec totalidad, y rebautizarlo cuándo `new_name` está dado. |
 | `list_inference_connections` | — | Lista este workspace  conexiones de modelo, más viejos primero. |
 | `get_inference_connection` | `connection` | Leído una conexión de modelo, por nombre o id, tan `list_inference_connections` lo asoma. |
-| `list_providers` | — | Lista las #motor de inferencia instaladas aquí, y los modelos cada ofertas por nombre. |
+| `list_providers` | — | Lista las motor de inferencia instaladas aquí, y los modelos cada ofertas por nombre. |
 | `model_download_size` | `model_id`, `model_revision` | Qué grande fetching que los pesos del modelo serían. Nada está descargado. |
 | `create_inference_connection` | `name`, `connection_type`, `model_id`, `model_revision`, `device`?, `precision`?, `endpoint_url`?, `provider_id`?, `credential_env`?, `origin`? | Configurar una conexión. Nada está descargado y nada está contactado. |
 | `download_connection_weights` | `connection`, `repair`? | Fetch Los pesos de una conexión local. Esto es la herramienta única  que descargas un modelo. |
@@ -160,7 +160,7 @@ error envelope, y las tres palabras de puerta.
 | `update_inference_connection` | `connection`, `name`?, `model_id`?, `model_revision`?, `device`?, `precision`?, `endpoint_url`?, `provider_id`?, `credential_env`? | Editar una conexión. Parámetros  omites queda sólo; el tipo no puede cambiar. |
 | `get_workspace_settings` | — | Leído la versión, MLflow siguiendo estado y ejecutor de trabajo valores. Ningún secreto. |
 | `backup_workspace` | `destination` | Escribir una copia de seguridad verificable de este workspace a un directorio local. |
-| `verify_workspace` | `path`? | Control una copia de seguridad, o un workspace, para desaparecido, limas cambiadas e inesperadas. |
+| `verify_workspace` | `path`? | Control una copia de seguridad, o un workspace, para desaparecido, archivos cambiadas e inesperadas. |
 | `restore_workspace` | `backup`, `destination` | Restaurar una copia de seguridad a un directorio fresco, como workspace de su propio. |
 | `init_workspace` | `name`? | Crear el VisionSet workspace este servidor está señalado en, cuándo  tiene ninguno. |
 

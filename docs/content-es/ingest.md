@@ -1,10 +1,10 @@
 # Ingest
 
 Ingest Trae medios de comunicación crudos a un proyecto como ventajas para anotación. Directorio de uso ingest para
-punto o imágenes quietos-escáners de nube. Para traer en medios de comunicación con existir #sello, uso
+punto o imágenes quietos-escáners de nube. Para traer en medios de comunicación con existir label, uso
 [labeled dataset import](import.md).
 
-`IngestService` Lee un registrado [directorio source](sources.md), almacena cada lima por contentar
+`IngestService` Lee un registrado [directorio source](sources.md), almacena cada archivo por contentar
 hash, y récords metadata del descodificador. Una carrera puede crear un borrador [batch](batches.md)
 o añadir ventajas a un borrador de existir.
 
@@ -15,11 +15,11 @@ el navegador descodifica el clip localmente y necesita no otro programa. En cada
 en la máquina que carreras VisionSet. El [superficie guide](surfaces.md) lista los puntos de entrada.
 
 Para entrenar en un clip con pliegues sinceros, ingest lo cualquier manera - cada marco mantiene su fuente,
-#puesto y timestamp - entonces publicar con
+puesto y timestamp - entonces publicar con
 `visionset release publish --split 0.7,0.15,0.15 --group-by sequence --block-size N`, el cual mantiene
 cada bloque de N los marcos vecinos en uno pliegan (ve
-[emisiones.md](releases.md#keeping-a-sequences-neighbours-apart)). Los marcos extrajeron fuera de
-VisionSet y ingested tan stills llevar ninguna #puesto: ingest cada tramo del clip bajo su propio
+[releases.md](releases.md#keeping-a-sequences-neighbours-apart)). Los marcos extrajeron fuera de
+VisionSet y ingested tan stills llevar ninguna puesto: ingest cada tramo del clip bajo su propio
 `--group-label` y publicar con `--group-by group_label` en cambio.
 
 El [runnable ingest example](../../examples/ingest_end_to_end.py) demuestra inscripción
@@ -47,7 +47,7 @@ método de inscripción está ido más que meramente unused. Un servidor-clip de
 
 ## La identidad es contenido ; el origen es provenance
 
-Una ventaja es sus bytes : `content_hash` es el SHA-256 de la lima, y los mismos bytes ingested
+Una ventaja es sus bytes : `content_hash` es el SHA-256 de la archivo, y los mismos bytes ingested
 dos veces es una ventaja encima uno blob. `uq_asset_project_content_hash` Es el índice bajo aquella regla.
 Por proyecto, no global - dos proyectos ingesting una fotografía es dos ventajas  compartiendo un blob,
 el cual es exactamente lo que marcas `project_id` el padre de la ventaja.
@@ -59,19 +59,19 @@ carpeta en su `uri` y la primera fuente  id en su origen, porque la alternativa 
 ventaja  de quién origen grabado depende en qué ingest pasado para correr último.
 
 La consecuencia deliberada: una ventaja graba un origen, y un duplicado a través de dos fuentes
-pierde el segundo. Una importación de vídeo es la excepción  que mantiene cada #puesto: cada marco comprometido
+pierde el segundo. Una importación de vídeo es la excepción  que mantiene cada puesto: cada marco comprometido
 escribe un `FrameOccurrence` - `(source_id, position, timestamp, asset_id)`, único en
 `(source_id, position)` - tan dos verja coloca aquello descodifica a los mismos bytes son dos ocurrencias
 de una ventaja, y una segunda importación de un clip es una segunda fuente con ocurrencias de su propios. Vacíos
-y unselected las gamas son #puesto ausentes . Estancias de afiliación del lote por ventaja.
+y unselected las gamas son puesto ausentes . Estancias de afiliación del lote por ventaja.
 
 Una ventaja  `calibration` es tampoco identidad ni provenance:  es un opcional override del cámara de su
-fuente, declarado después del hecho y replaceable, o clearable, hasta una 3D #sello está dibujada
+fuente, declarado después del hecho y replaceable, o clearable, hasta una 3D label está dibujada
 en contra lo.  Es la manera única  una calibración logra una ventaja importada, el cual tiene no `source_id` -
 ver [fuentes.md](sources.md#camera-calibration).
 
 Re-Corriendo un ingest es por tanto no un error y no un no-op el valor que evita:  crea nada,
-informa cada elemento como deduplicated, y es cómo una carpeta que creció por tres limas está cogida arriba. Una
+informa cada elemento como deduplicated, y es cómo una carpeta que creció por tres archivos está cogida arriba. Una
 carrera cuya cada ventaja ya sienta en un lote no crea ningún lote - un segundo borrador sobre las mismas
 ventajas es obra nadie pedido - a no ser que la visita nombrada o apuntó uno; un corrido aquello lee nada
 nunca crea uno. Su trabajo completa con `batch_id` null. Una ventaja en ningún lote - nuevo, o almacenado por
@@ -79,18 +79,18 @@ una carrera interrumpida antes de que  logró su lote - coge uno, tan re-corrien
 
 ## Qué una imagen-directorio ingest hace
 
-Cada lima en el nivel superior está leída, en filename orden, descodificado por `ImageProcessor.stills` -
-cualquier cosa la almohada lee, normalizado a JPEG/PNG. `uri` Es la ruta absoluta de la lima, o
+Cada archivo en el nivel superior está leída, en filename orden, descodificado por `ImageProcessor.stills` -
+cualquier cosa la almohada lee, normalizado a JPEG/PNG. `uri` Es la ruta absoluta de la archivo, o
 `/path/anim.gif#frame=3` para un marco de animación descompuesto, el cual es también el caso donde
-`frame_index`/`frame_timestamp` está puesto para un todavía ingest. El daño es uno  informa línea por lima,
-la lima entera rechazó, y la carrera lleva encima. Una línea de informe  `kind` es `unsupported` (no una
+`frame_index`/`frame_timestamp` está puesto para un todavía ingest. El daño es uno  informa línea por archivo,
+la archivo entera rechazó, y la carrera lleva encima. Una línea de informe  `kind` es `unsupported` (no una
 imagen; los puntos de razón de un vídeo en la importación de navegador o el vídeodelima sola ingest), `corrupt` (una imagen que no descodificará),
-`unreadable` (el sistema operativo no abriría él) o `skipped` (no una lima regular). Un
-directorio este proceso no puede listar o la búsqueda falla el corrido en cambio. Una lima cuyos bytes repiten uno
+`unreadable` (el sistema operativo no abriría él) o `skipped` (no una archivo regular). Un
+directorio este proceso no puede listar o la búsqueda falla el corrido en cambio. Una archivo cuyos bytes repiten uno
 ya leído en la carrera es una ventaja , contado como deduplicated.
 
 Un enlace simbólico cuyas mentiras de objetivo fuera del directorio que es leído es `skipped` unread, así que un enlace
-no puede estirar en una lima de en otro lugar en la máquina; un directorio hizo sólo de tales enlaces ingests
+no puede estirar en una archivo de en otro lugar en la máquina; un directorio hizo sólo de tales enlaces ingests
 nada. Un enlace que las estancias dentro del directorio está leída tan antes.
 
 Los subdirectorios están dados un paso encima e informados como `skipped`. La recursión no es un por-opción corrida pero una
@@ -102,15 +102,15 @@ la oferta es una póliza  el kernel  sería inventar.
 
 ## Qué un punto-nube-directorio ingest hace
 
-El mismo paseo sobre el mismo nivel superior, en filename orden, con cada lima leída por
+El mismo paseo sobre el mismo nivel superior, en filename orden, con cada archivo leída por
 `PointCloudProcessor` en cambio (ve [medios de comunicación.md](media.md#point-cloud-scans)): Uno PCD o escáner de CHAPA es
 uno  `point_cloud` ventaja, cuyo `uri` es su ruta y cuyo `point_cloud` lleva lo que la sonda
-encontró. El escáner está descodificado totalidad  antes de sus bytes están almacenados, así que una lima rechazada deja no blob y
+encontró. El escáner está descodificado totalidad  antes de sus bytes están almacenados, así que una archivo rechazada deja no blob y
 ninguna ventaja. Un quieto en el directorio está informado `unsupported`, como un `notes.txt`; un escáner cuyo
 dato está truncado, o cuyo cada punto es no-finito, es `corrupt`. El preestreno está dibujado de arriba
  en el marco la fuente declara.
 
-El navegador registra tal fuente por cargar: `.pcd` y `.ply` las limas cayeron en el ingest
+El navegador registra tal fuente por cargar: `.pcd` y `.ply` las archivos cayeron en el ingest
 la pantalla va a `POST /projects/{id}/sources/point-clouds` con el marco la persona escogió, y el
 corrido aquello sigue es esto un - ver [En el browser](#in-the-browser).
 
@@ -122,7 +122,7 @@ result = ingest.resume(job.id)  # does the work
 ```
 
 `ingest(...)` Es aquellos dos compuso, y aquello es todo   es. La ruptura existe porque una visita
-que no puede esperar - el [RESTO API](api.md), y un día un queue - necesidades la fila antes de la
+que no puede esperar - el [REST API](api.md), y un día un queue - necesidades la fila antes de la
 obra: el id  entrega atrás tiene que nombrar algo la petición próxima puede encontrar. Cada negativa
 `enqueue` puede hacer  hace antes del insertar, así que un lanzador aquello falla deja ningún trabajo en absoluto y
 un lanzador aquello tiene éxito deja uno aquello es ya pollable.
@@ -134,7 +134,7 @@ un lanzador aquello contestó "aceptado" y sólo descubierto en un trabajador qu
 `completed` daría nadie una manera de decir un rehacer de un no-op.
 
 Nada aquí decide cuándo las segundas carreras medias. Aquello es intencionadamente no el kernel
-negocio: el API queues la obra en el embedded ejecutor (`docs/content/background-jobs.md`), las #CLI
+negocio: el API queues la obra en el embedded ejecutor (`docs/content/background-jobs.md`), las CLI
 llamadas justas `ingest`, y tampoco el arreglo es visible en este módulo.
 
 Un ingest por tanto tiene dos filas: el `ingest_job` este documento es aproximadamente, el cual es el
@@ -173,7 +173,7 @@ cualquiera puede leer. El remedio ya existe - ingest la fuente otra vez, el cual
 
 Una interrupción el proceso sobrevive es el otro caso: Ctrl-C (`KeyboardInterrupt`) o un
 `SystemExit` unwinding a través de una carrera. La carrera se graba `failed` antes de las hojas de excepción,
-contadores donde  paró, tan `resume` lo toma. Los #CLI controles más allá Ctrl-Cs fuera hasta que aquello escribe
+contadores donde  paró, tan `resume` lo toma. Los CLI controles más allá Ctrl-Cs fuera hasta que aquello escribe
 está hecho, el cual es qué mantiene un repetido interrumpe de dejar una fila en `running`.
 
 ## Progreso una visita puede encuestar
@@ -188,14 +188,14 @@ aproximadamente  es concreto a ser en el mismo proceso.
 | `processed` | los elementos tratados - descodificados y almacenados, o informados como ilegibles |
 | `total` | elementos el directorio ofreció |
 
-Un directorio puede ser listado, tan `total` está declarado antes de la primera lima - un vacío uno graba
+Un directorio puede ser listado, tan `total` está declarado antes de la primera archivo - un vacío uno graba
 `0 of 0` más que nada.  Es brevemente `NULL` en el momento una carrera (o un resume) inicios,
 antes del listado ha pasado; nada fuera de este servicio observa que instante. El progreso de una importación
 de vídeo es un par diferente en una fila diferente - `expected_frame_count` y
 `received_frame_count` en el `VideoImport` él, desde entonces  hay ningún listado para tomar una cuenta
 de - ver ["Una importación de vídeo es una sesión , no una carrera"](#a-video-import-is-a-session-not-a-run).
 
-El contador está escrito una vez por elemento, no en una cadencia. Un intervalo que trajes cinco limas
+El contador está escrito una vez por elemento, no en una cadencia. Un intervalo que trajes cinco archivos
 y uno aquello adapta cincuenta mil es números diferentes, y este servicio no puede saber cuál
  está mirando en; el coste de no escogiendo es uno pequeño cometer junto a un descodificar y un hash aquello
 cuesta un orden de magnitud más.
@@ -208,13 +208,13 @@ y también `pending`, el cual una carrera síncrona nunca deja detrás pero un q
 `completed` o `running` el trabajo está rechazado con un normal `InvalidTransition` más que un error
 de su propio.
 
- Es un rehacer, no un skip.  hay no por-récord de lima de qué el intento anterior dirigió,
+ Es un rehacer, no un skip.  hay no por-récord de archivo de qué el intento anterior dirigió,
 y allí no necesita para ser: blobs es contenido-dirigido y las ventajas son deduplicated por
 contenido, tan re-leyendo la fuente entera crea nada  creó antes de que. El coste es
 re-hashing qué es ya almacenó; qué  compra es que resume tiene ninguna segunda ruta de código para coger
 incorrecto.
 
-Los contadores, el por-informe de lima y el fatal `error` es reinicialización cuándo los inicios de intento, así que
+Los contadores, el por-informe de archivo y el fatal `error` es reinicialización cuándo los inicios de intento, así que
  describen el corridos alguien está mirando más que el aquello falló. Un corrido que fallado
 les mantiene exactamente dónde  pararon, el cual es la primera cosa  cualquiera leyendo un fallo quiere.
 
@@ -232,7 +232,7 @@ y tranquilamente perder el nombre la visita pidió.
 Entonces, y sólo después del último bloque ha salido, `IngestCompleted` continúa en el autobús - la regla cada
 emitter en este kernel sigue.
 
-Paso 2 es fuera de una transacción porque descodificando es un pase de Almohada sobre miles de limas, y
+Paso 2 es fuera de una transacción porque descodificando es un pase de Almohada sobre miles de archivos, y
 aguantando un escribir la transacción abre a través de  es cómo un solo-escritor SQLite la tienda empieza hacer
 cada otra espera de escritor fuera de su `busy_timeout` y fallar con `WorkspaceBusy`. El blob escribe es
 allí también, antes de cualquier
@@ -250,20 +250,20 @@ ver, como Ctrl-C, resuelve la fila `failed` en cambio). Encontrando  es lo que  
 de trabajo es para, y ingesting la fuente otra vez es qué fija él - ver el lifecycle encima para por qué
 aquello es el remedio  más que un resume.
 
-Dentro de una carrera, cada lima es probed antes de que  está almacenado, así que una lima que va a ser rechazado
+Dentro de una carrera, cada archivo es probed antes de que  está almacenado, así que una archivo que va a ser rechazado
 nunca deja un blob detrás.
 
 ### Qué un corrido aquello falla partway hojas
 
-Un por-negativa de lima nunca falla la carrera: el trabajo acaba `completed`, sus controles de lote exactamente las
-limas que descodificados, y cada lima rechazada es una  tacha en `failures` con su clase. Sólo un
+Un por-negativa de archivo nunca falla la carrera: el trabajo acaba `completed`, sus controles de lote exactamente las
+archivos que descodificados, y cada archivo rechazada es una  tacha en `failures` con su clase. Sólo un
 fallo que no es aproximadamente uno archiva - la máquina, la tienda, el directorio de fuente - falla el
 trabajo, y qué  deja depende en el paso  interrumpe. Los contadores y el por-estancia de
-informe de la lima donde la carrera parada en cada caso.
+informe de la archivo donde la carrera parada en cada caso.
 
 | Interrumpido en | Rezagado | Lo que un resume o un re-corrido  |
 | --- | --- | --- |
-| paso 2, el descodificar | blobs para las limas leídas tan lejos, el cual #ninguno nombres de fila; ninguna fila de ventaja, ningún lote | lee la fuente entera otra vez, escribe cada ventaja una vez y lotes les; aquellos blobs es entonces nombrado |
+| paso 2, el descodificar | blobs para las archivos leídas tan lejos, el cual ninguno nombres de fila; ninguna fila de ventaja, ningún lote | lee la fuente entera otra vez, escribe cada ventaja una vez y lotes les; aquellos blobs es entonces nombrado |
 | entre pasos 3 y 4 | filas de ventaja en ningún lote | les pone en un lote, porque una ventaja en ningún lote hace una carrera crea uno |
 | da un paso 4, después del lote está escrito | las ventajas  en su lote, y un `failed` trabajo cuyo `batch_id` es NULL | completa el trabajo sin señalar él en aquel lote; una carrera dada un `batch_name` crea un segundo lote de borrador de aquel nombre sobre las mismas ventajas |
 
@@ -272,9 +272,9 @@ o un re-corrido de la misma fuente  no puesta en un lote.
 
 ## Rupturas de fallo por remedio, no por severidad
 
-Una lima que no es una imagen, o uno cuyos bytes no descodificarán, está informado: uno
+Una archivo que no es una imagen, o uno cuyos bytes no descodificarán, está informado: uno
 `IngestFailure` llevando el nombre del elemento, la razón, y cuál del dos  era. La carrera lleva
-encima, porque un operador con cinco mil limas necesita el otro cuatro mil novecientos. El
+encima, porque un operador con cinco mil archivos necesita el otro cuatro mil novecientos. El
 nombre y la razón están mantenidos aparte así que un informe renders como mesa más que como lista de
 frases, y `IngestFailureKind` existe tan  puede ser agrupado - pérdida de dato real no tiene que ser
 enterrada bajo ruido de operador normal.
@@ -310,15 +310,15 @@ Cada elemento también coge un thumbnail, contenido almacenado-dirigido junto a 
 descodificar imágenesderesolución llena en tiempos de petición es la forma incorrecta, y el coste es naturalmente
 amortizado aquí, donde los bytes son ya abiertos y ya descodificados una vez.
 
-Un thumbnail hash es un cache tono, no una identidad.  Es ausente de cada emisión manifiesta,
+Un thumbnail hash es un cache tono, no una identidad.  Es ausente de cada release manifiesta,
 `ReleaseService.verify` nunca recomputes lo, y dos máquinas legítimamente pueden aguantar bytes
 de preestreno diferente para una imagen - [medios de comunicación.md](media.md) Tiene la riña de determinismo. Perdiendo cada
 thumbnail blob pierde sólo el tiempo a render les otra vez.
 
 Todo más sigue de aquella frase.
 
-Un preestreno que  no render no es un `IngestFailure`. Aquel error significa "esta lima no acaeció
- una ventaja, así que fija la lima"; aquí la ventaja existe, sus bytes están almacenados y nada estuvo
+Un preestreno que  no render no es un `IngestFailure`. Aquel error significa "esta archivo no acaeció
+ una ventaja, así que fija la archivo"; aquí la ventaja existe, sus bytes están almacenados y nada estuvo
 perdido. Así que el hash estancias NULL y la carrera lleva encima sin entrada en el informe. Poniéndolo allí
 diría un operador que el dato estuvo perdido cuándo él no fue, y enterraría pérdida real debajo lo. El
 NULL es el récord, el cual es por qué nada es logged: es exactamente lo que el backfill busca.
@@ -358,16 +358,16 @@ workspace necesidades la lista, y una ventaja nadie puede render no tiene que ab
 no puede reparar) aparte de `unreadable` (los bytes son allí y no descodificará). Las segundas
 reutilizaciones `IngestFailure` porque el `UNSUPPORTED`/`CORRUPT` la ruptura dice exactamente la cosa derecha
 aproximadamente almacenó bytes; el primero  no, porque `IngestFailureKind` respuestas "qué es mal con
-esta lima" y un blob aquello no es  no hay una lima.
+esta archivo" y un blob aquello no es  no hay una archivo.
 
 Un backfill tiene no `IngestJob` fila. El SDK, CLI y MCP las llamadas corren el pase inline y regresar el
-informe cuándo  acaba. Encima RESTO, `POST /projects/{id}/thumbnail-backfill-jobs` queues lo como un
+informe cuándo  acaba. Encima REST, `POST /projects/{id}/thumbnail-backfill-jobs` queues lo como un
 `assets.backfill_thumbnails` [de fondo job](background-jobs.md) cuyo estado puede ser encuestado y
 cuyo resultado es el mismo informe . El trabajo cuenta nada mientras  corre, así que no asoma ningún progreso
 a través de las ventajas.
 
 En un terminal esto es `visionset backfill-thumbnails --project P`; su informe es el
-`ThumbnailBackfill` encima, imprimido como cuentas en stderr con las limas ilegibles en una mesa.
+`ThumbnailBackfill` encima, imprimido como cuentas en stderr con las archivos ilegibles en una mesa.
 
 ## El lote de objetivo
 
@@ -384,7 +384,7 @@ directorio es filename orden. El lote de una importación de vídeo es una histo
 
 `group_label` Declara la carrera un grupo de captura y está escrito en cada ventaja la carrera crea;
 una ventaja el proyecto ya aguantado mantiene su propio.  Está rechazado en `enqueue` cuándo no es un nombre
-válido, y almacenado en el trabajo junto a `batch_name`, así que un resumed la carrera escribe la misma #sello. Ve
+válido, y almacenado en el trabajo junto a `batch_name`, así que un resumed la carrera escribe la misma label. Ve
 [fuentes.md](sources.md#declaring-a-capture-group).
 
 ## En una terminal
@@ -393,15 +393,15 @@ válido, y almacenado en el trabajo junto a `batch_name`, así que un resumed la
 BATCH=$(visionset ingest ./incoming --project road-signs --batch-name day-one)
 ```
 
-`visionset ingest` Toma un directorio de stills, o de punto-escáners de nube con `--point-clouds`, o
-uno lima de vídeo regular, el cual  descodifica con FFmpeg; ve
+`visionset ingest` Toma un directorio de stills, o de point-cloud scans con `--point-clouds`, o
+uno archivo de vídeo regular, el cual  descodifica con FFmpeg; ve
 [Servidor-vídeo de lado ingest](#server-side-video-ingest). Señalado en cualquier cosa más - una ruta desaparecida,
 un URL, un FIFO -  rechaza más que adivinar. Un vídeo encontrado dentro de un directorio no es
 descodificado allí;  está informado como `unsupported`, y la razón dice a ingest el clip por él.
 
 Aquellas negativas son errores de uso  (salida 2) y fuego antes de que cualquier cosa está registrada.
 
-`--point-clouds FRAME` Lee el directorio como punto-escáners de nube en cambio, registrando él con
+`--point-clouds FRAME` Lee el directorio como point-cloud scans en cambio, registrando él con
 `register_point_clouds` y declarando el marco - `lidar_flu`, `camera_rdf` o `lidar_rfu`:
 
 ```bash
@@ -413,13 +413,13 @@ módulo dice tan. Ambos son seguros de repetir: `register_images` es idempotente
 el contenido que dirige significa una segunda carrera crea nada el primer ya hizo.
 
 El lote id va a stdout sólo, tan `BATCH=$(visionset ingest …)` es el modismo entero. El por-informe
-de lima va a stderr, una línea por lima rechazada, así que un redirigido stdout estancias un solos id.
+de archivo va a stderr, una línea por archivo rechazada, así que un redirigido stdout estancias un solos id.
 
 La carrera es síncrona, y el CLI nunca llama `enqueue`. Un queued el trabajo necesita un trabajador para elegirlo
  arriba, y un CLI proceso tiene ninguno - un detached trabajo  sencillamente nunca corrido. Encuestando es lo que el
 servidor es para: `visionset server`, entonces `GET /ingest-jobs/{id}`.
 
-Interrumpiendo una carpeta corrida con Ctrl-#C récords el trabajo `failed`, y  hay no `--resume`. El
+Interrumpiendo una carpeta corrida con Ctrl-C récords el trabajo `failed`, y  hay no `--resume`. El
 primer Ctrl-C unwinds el leído y el kernel resuelve la fila; más allá unos están aguantados fuera hasta que
  tiene, y la orden sale 1. El remedio necesita no vocabulario nuevo: corrido la misma línea otra vez.
 La inscripción encuentra la misma fuente, `enqueue` no consulta otros trabajos, y el contenido que dirige
@@ -469,14 +469,14 @@ y uno pasado `draft` es un 409 `BATCH_NOT_EDITABLE`, ambos contestado en la peti
 ## Qué es intencionadamente no aquí todavía
 
 - No scheduler. `enqueue` Y `resume` es dos llamadas; nada en el kernel decide cuándo las
-  segundas una carreras. El API suministra uno trabajador de fondo, los #CLI suministros el hilo de llamar,
+  segundas una carreras. El API suministra uno trabajador de fondo, los CLI suministros el hilo de llamar,
   y un queue sería un tercer arreglo tampoco de ellos notarían.
 - Ninguna cruz-historia de intento. El informe y los contadores describen el intento actual. Un
   resumed carrera overwrites les, y un registro de cada intento sería su mesa propia.
 
 ## Servidor-vídeo de lado ingest
 
-Un clip puede ser descodificado en la máquina que carreras VisionSet, del CLI, MCP, RESTO o el SDK. El
+Un clip puede ser descodificado en la máquina que carreras VisionSet, del CLI, MCP, REST o el SDK. El
 descodificador es el sistema   propio FFmpeg, corrido como programa separado; la regla y sus razones son en
 [un descodificador de servidor es un sistema opcional  program](architecture/decisions/a-server-decoder-is-an-optional-system-program.md).
 
@@ -484,10 +484,10 @@ Navegador o servidor. La importación de navegador por encima de estancias un co
 FFmpeg: el clip nunca deja la máquina de la persona. Uso el servidor ingest cuándo ningún navegador es en
 el bucle (un guión, un agente, un headless máquina) o cuándo el clip ya sienta en el servidor.
 
-FFmpeg 6.1 o más nuevo está requerido, y opcional. VisionSet Nunca fardos o lo instala.  Está
+FFmpeg 6.1 o más nuevo está requerido, y opcional. VisionSet Nunca bundles o lo instala.  Está
 encontrado en `PATH`, o en las rutas en `VISIONSET_FFMPEG` y `VISIONSET_FFPROBE`. Cuándo  falta
 o demasiado viejo el ingest está rechazado con `VIDEO_DECODER_UNAVAILABLE` (HTTP 500) antes de que cualquier cosa está
-escrita, y el mensaje nombra qué falta, cómo para  instalarlo y las dos variables. Una lima FFmpeg
+escrita, y el mensaje nombra qué falta, cómo para  instalarlo y las dos variables. Una archivo FFmpeg
 puede no leído como el clip es `VIDEO_NOT_DECODABLE` (422). Un descodificar aquello falla partway, o corre pasado
 su tiempo ató, es `VIDEO_DECODE_FAILED` (422) y la importación está abortada.
 
@@ -495,7 +495,7 @@ La misma sesión como el navegador. Cada superficie empieza un [vídeo-importar
 session](#a-video-import-is-a-session-not-a-run), anexa los marcos y comete, bajo los mismos
 límites y la misma verja: marco `k` es el último marco presentado en o antes de `k / fps` segundos
 después del primer marco. Cualquier fallo o la anulación aborta la sesión, así que nada logra el
-proyecto. La serie de complexión del descodificador está grabada como la fuente  `materializer`, por ejemplo
+proyecto. La serie de build del descodificador está grabada como la fuente  `materializer`, por ejemplo
 `ffmpeg/<version>;select=fps-up;scale=bicubic;qscale=2;threads=1;pix=yuvj420p;bitexact`.
 
 ### Compartió marcos con fuentes más tempranas
@@ -506,10 +506,10 @@ fuente más temprana ya controles. Después de un exitoso cometer el resultado d
 
 | Significado | de campo |
 | --- | --- |
-| `occurrences` | #Puesto estos controles de fuente. |
-| `distinct_assets` | Las imágenes distintas aquellas #puesto descodificaron a. Un estático disparó aquello descodifica a una imagen diez tiempo es una ventaja , tan `occurrences - distinct_assets` (`repeated_within_source`) es repetición dentro de la fuente, no overlap. |
+| `occurrences` | Puesto estos controles de fuente. |
+| `distinct_assets` | Las imágenes distintas aquellas puesto descodificaron a. Un estático disparó aquello descodifica a una imagen diez tiempo es una ventaja , tan `occurrences - distinct_assets` (`repeated_within_source`) es repetición dentro de la fuente, no overlap. |
 | `already_in_project` | Ventajas distintas una fuente más temprana de cualquier clase almacenó primero, las imágenes quietas incluidas. |
-| `shared_assets` | Ventajas distintas que al menos uno otra fuente de secuencia del mismo proyecto también aguanta una #puesto de. |
+| `shared_assets` | Ventajas distintas que al menos uno otra fuente de secuencia del mismo proyecto también aguanta una puesto de. |
 | `shared_fraction` | `shared_assets / distinct_assets`. |
 | `source_count`, `sources`, `omitted_sources` | El overlapping fuentes: como máximo cinco está nombrado (`source_id`, `name`, `shared_assets`), más compartido primero, y el resto es sólo contó. |
 
@@ -522,7 +522,7 @@ Un marco compartido no es una reclamación que dos clips son el mismo vídeo . D
 compartir unos cuantos marcos o ninguno, y dos clips diferentes pueden compartir unos cuantos. Nada está fusionado, reused,
 renumbered o sacado, y los lotes más tempranos se quedan tan  son; las extracciones diferentes de un
 vídeo son un legítimos workflow, así que el informe es información , no una negativa. La razón  vale
-leer es la ruptura de emisión: los bytes idénticos que abarcan dos secuencia bloquea puesta aquellos bloques en uno
+leer es la ruptura de release: los bytes idénticos que abarcan dos secuencia bloquea puesta aquellos bloques en uno
 pliegan, los cuales pueden mover los pliegues fuera del pidió fracciones. Ve [Manteniendo los vecinos de
 una secuencia apart](releases.md#keeping-a-sequences-neighbours-apart) y preestreno el resultado con
 [`release split-preview`](releases.md#previewing-a-split) antes de editorial.
@@ -536,9 +536,9 @@ el informe para su fuente es disponible a través del SDK como `SourceService.ov
 
 El significado es el mismo en todas partes; la ortografía no es.
 
-| | #Cli | MCP `ingest` | RESTO | SDK |
+| | Cli | MCP `ingest` | REST | SDK |
 | --- | --- | --- | --- | --- |
-| Clip | una ruta de lima regular | una lima de vídeo ruta | `file` parte de un multipart cargar | unos Marcos |
+| Clip | una ruta de archivo regular | una archivo de vídeo ruta | `file` parte de un multipart cargar | unos Marcos |
 | de ruta por segundo (default 1.0) | `--fps` | `fps` | `fps` | `extraction_fps` |
 | inicio de Ventana, secunda | `--start-seconds` | `start_seconds` | `start_seconds` | `start_seconds` |
 | fin de Ventana, segundos (default: el fin del clip) | `--end-seconds` | `end_seconds` | `end_seconds` | `end_seconds` |
@@ -546,7 +546,7 @@ El significado es el mismo en todas partes; la ortografía no es.
 | cuenta Exacta en una gama | `--range START:END@N` | `ranges[].count` | `ranges[].count` | `CountedRange` |
 | cuenta Exacta sobre el clip entero | `--count N` | `sample_count` | `sample_count` | `sample_count` |
 | Escala, porcentaje 1-100 (default 100) | `--scale` | `scale` | `scale` | `scale_percent` |
-| nombre de Lote y #sello de grupo | `--batch-name`, `--group-label` | `batch_name`, `group_label` | `batch_name`, `group_label` | `batch_name`, `group_label` |
+| nombre de Lote y label de grupo | `--batch-name`, `--group-label` | `batch_name`, `group_label` | `batch_name`, `group_label` | `batch_name`, `group_label` |
 
 `--start` En el CLI es la bandera más vieja  que aprueba y empieza el lote, el cual es por qué la ventana
 es `--start-seconds` y `--end-seconds`. Cada respuestas de superficie con `import_id`, `source_id`,
@@ -586,12 +586,12 @@ tiempo de presentación del marco dibujado, los cuales difieren en un variables-
 tierra en el mismo marco, o una cuenta el clip no puede suministrar con marcos distintos, fallar el ingest con
 `VIDEO_DECODE_FAILED` y abortar la sesión; ningún marco está repetido para lograr una cuenta. Los
 píxeles idénticos en marcos diferentes son una ventaja con una ocurrencia por petición, tan las cuentas son ocurrencias
-de marco , no ventajas únicas. Las #puesto nunca son compactó: un vacío entre hojas de gamas
-coloca unused, y orden de #puesto es orden de tiempo . Una fuente de cuenta ha `extraction_fps` de `null`
+de marco , no ventajas únicas. Las puesto nunca son compactó: un vacío entre hojas de gamas
+coloca unused, y orden de puesto es orden de tiempo . Una fuente de cuenta ha `extraction_fps` de `null`
 y `sample_counts` en su provenance; la versión de póliza del muestreo es sin cambios. La misma identidad
 descodificadora y la petición dan los mismos marcos; nada está prometido a través de descodificadores o versiones.
 
-Con `group_by: "sequence"`, `block_size` en una fuente de cuenta es un número  de #puesto en aquella
+Con `group_by: "sequence"`, `block_size` en una fuente de cuenta es un número  de puesto en aquella
 gama  propio espaciando, no de segundos. Los bloques mantienen cada bloque en uno pliega pero no saca temporal
 escape: los marcos adyacentes todavía pueden caer cualquier lado de una frontera de bloque. Ve
 [releases](releases.md#keeping-a-sequences-neighbours-apart).
@@ -599,7 +599,7 @@ escape: los marcos adyacentes todavía pueden caer cualquier lado de una fronter
 El navegador  timeline ofertas varias gamas en una tasa común y no cuentas exactas; las cuentas exactas son
 un servidor -ingest capacidad y el navegador UI para ellos no es proporcionados.
 
-Las #CLI huellas la cuenta de marco, el lote y la complexión descodificadora en stderr y el lote id sólo en
+Las CLI huellas la cuenta de marco, el lote y la build descodificadora en stderr y el lote id sólo en
 stdout. El SDK la llamada es
 `VideoIngestService(workspace, decoder).ingest(project_id, path, extraction_fps=..., ...)` (gamas y cuentas a través de `ranges=` y `counts=`) con
 `decoder = visionset.video.default_decoder()`; `check(path, ...)` carreras el pre-controles sin
@@ -619,12 +619,12 @@ o corriendo el trabajo lo nombra y  ha sido idle para diez minutos. Sólo los ma
 
 ### Autorización
 
-- #Cli: la ruta la persona escribió. Un URL u ortografía de protocolo (`http:`, `pipe:`, `concat:`,
+- Cli: la ruta la persona escribió. Un URL u ortografía de protocolo (`http:`, `pipe:`, `concat:`,
   `file:`) o un FIFO o el aparato es un error de uso  (salida 2).
-- MCP: Una riña de ruta explícita que resuelve, symlinks incluido, a una lima regular legible.
+- MCP: Una riña de ruta explícita que resuelve, symlinks incluido, a una archivo regular legible.
   URLs, ortografías de protocolo, FIFOs y los aparatos están rechazados con `VALIDATION_ERROR` antes de que cualquier cosa
   corre; un directorio es la carpeta  ingest, tan antes.
-- Resto: carga sólo, así que un token el titular no puede hacer el servidor leído una lima arbitraria.
+- Resto: carga sólo, así que un token el titular no puede hacer el servidor leído una archivo arbitraria.
 
 ### Límites
 
@@ -635,7 +635,7 @@ comprobado antes de descodificar. Los marcos son streamed en chunks de 16. La de
 
 ### Anulando
 
-- #Cli: Ctrl-#C parones el descodificar en el marco próximo, aborta la importación y sale 1 con
+- Cli: Ctrl-C parones el descodificar en el marco próximo, aborta la importación y sale 1 con
   `Cancelled: ...`. Un segundo Ctrl-C interrumpe inmediatamente; la importación es todavía abortó.
 - MCP: Anulando la llamada de la clienta hace igual, y un `progressToken` recibe progreso
   de marco. El tiempo del adaptador ató clientes de portadas que no puede anular.
@@ -645,13 +645,13 @@ comprobado antes de descodificar. Los marcos son streamed en chunks de 16. La de
 
 ### Determinismo
 
-La misma identidad descodificadora (complexión y encuadres fijos) y las mismas opciones dan los mismos marcos y
-hashes. Los bytes no son prometidos idénticos a través de FFmpeg complexiones o versiones, ni contra el descodificador del
+La misma identidad descodificadora (build y encuadres fijos) y las mismas opciones dan los mismos marcos y
+hashes. Los bytes no son prometidos idénticos a través de FFmpeg builds o versiones, ni contra el descodificador del
 navegador; el `materializer` en el provenance dice cuál les produjo.
 
 ### Si FFmpeg falta
 
-Instala él de la #gerente de envase del sistema operativo (`sudo apt install ffmpeg`,
+Instala él de la gerente de envase del sistema operativo (`sudo apt install ffmpeg`,
 `brew install ffmpeg`, `winget install ffmpeg`) y control que `ffmpeg -version` informes 6.1 o
 más nuevos. Para una copia fuera de `PATH`, puesto `VISIONSET_FFMPEG` y `VISIONSET_FFPROBE` a las rutas llenas
 de los dos programas. O importar el clip en el navegador, el cual necesita ninguno de este.
@@ -685,7 +685,7 @@ canonicalized y servidor contado-lado, el mismo `expected_frames` aritmética
 computado más que la reclamación de un cliente.
 
 `append_frames` Descodifica qué  está entregado, a través del mismo `ImageProcessor` una imagen-directorio
-ingest usos - ver [medios de comunicación.md](media.md) - Así que un marco que no es un JPEG está rechazado en la #algo
+ingest usos - ver [medios de comunicación.md](media.md) - Así que un marco que no es un JPEG está rechazado en la algo
 más que almacenado y descubrió más tarde. Qué  está comprobado en contra es la sesión  propio
 declaration: un marco tiene que descodificar al ancho y la cota del clip después de `scale_percent`, el mismo
 `scaled_dimension` aritmética el materializer carreras. Comparando un marco sólo con su descriptor
@@ -702,7 +702,7 @@ retomado - y que controles de adjudicación debajo dos sinceramente concurrentes
 donde el índice único rechaza el perdedor es insertar y el re-leído lo resuelve.
 
 Un marco  timestamps está derivado de su ordinal, no leído de su descriptor. Un ordinal es
-un índice de verja , así que el momento  nombra es `ordinal / extraction_fps` - una #reparto el servidor hace
+un índice de verja , así que el momento  nombra es `ordinal / extraction_fps` - una reparto el servidor hace
 fuera de la sesión  propio provenance - y un `requested_timestamp` aquello no es que el número
 contradice el ordinal  llegó junto a. `source_timestamp`, cuándo el cliente informa uno, es el
 tiempo de presentación de la muestra de hecho dibujada para aquel punto de verja, el cual es la última muestra  en o
@@ -728,7 +728,7 @@ un lote nadie escogió. El escenificó las filas van en cometer, exactamente com
 ahora, y los marcos de una sesión terminal son rema nada leerá otra vez.
 
 `abort` Echa una sesión fuera: sus filas de marco van con él, su blobs  no (contenido-dirigido, y
-un huérfano uno es unreachable más que incorrecto, la misma póliza un ingest que residuos una lima después de
+un huérfano uno es unreachable más que incorrecto, la misma póliza un ingest que residuos una archivo después de
 almacenar parte de él ya vidas con), y el `VIDEO` fuente  declaró estancias de momento,
 porque abortando  no un-declarar que alguien ofreció este clip.
 
@@ -747,18 +747,18 @@ sesión comprometida nunca es barrida - su fuente es el provenance de ventajas a
 
 ## En el navegador
 
-Abierto Añadir imágenes del proyecto para cargar stills, punto-escáners de nube, o un clip de vídeo.
+Abierto Añadir imágenes del proyecto para cargar stills, point-cloud scans, o un clip de vídeo.
 El directorio carga uso `useIngestRun`. Importaciones de vídeo utilizan `useClipImport` para inspeccionar el clip,
 puesto sus gamas, tasa, y escala, entonces descodificar y cargar sus marcos. El navegador utiliza
 `@visionset/media` para inspeccionar el clip antes de enviar cualesquier marcos.
 
-Punto-escáners de nube toman la ruta de directorio también. Las rutas de diálogo un pasar por prórroga de lima,
-caso-insensitively: cuándo cada lima es `.pcd` o `.ply`  es un escáner  carga, y una gota que escáners
-de mezclas con otras limas está rechazado en el diálogo, pidiendo los escáners para ser añadidos por separado,
+point-cloud scans toman la ruta de directorio también. Las rutas de diálogo un pasar por prórroga de archivo,
+caso-insensitively: cuándo cada archivo es `.pcd` o `.ply`  es un escáner  carga, y una gota que escáners
+de mezclas con otras archivos está rechazado en el diálogo, pidiendo los escáners para ser añadidos por separado,
 porque una fuente aguanta uno amable. Un escáner carga necesita un marco - `lidar_flu`, `camera_rdf` o
-`lidar_rfu` - y ninguno es preselected: no puede ser leído de las limas, así que Carga N los escáners
-se queda inutilizados hasta que uno está escogido. Si cada lima realmente es un escáner no es
-juzgado aquí; su encabezamiento está leído en ingest, y una lima que no es uno está informado en el corrido como
+`lidar_rfu` - y ninguno es preselected: no puede ser leído de las archivos, así que Carga N los escáners
+se queda inutilizados hasta que uno está escogido. Si cada archivo realmente es un escáner no es
+juzgado aquí; su encabezamiento está leído en ingest, y una archivo que no es uno está informado en el corrido como
 cualquier otro elemento ilegible es. Registrando y el lanzamiento es las mismas dos imágenes de llamadas  marca, y
 la carrera está asomada la misma manera . Una inscripción los residuos de servidor todavía deja
 el cargados archiva escenificado bajo `<workspace>/uploads/` - aquello es la postura de escenificar  cada cargar

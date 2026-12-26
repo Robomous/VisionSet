@@ -14,7 +14,7 @@ entregado, y su editar la historia se queda visible, así que qué queda fuera d
 1. Regla fuera de setup y uso. Leído la página que posee el comportamiento, el
    [instalación guide](install.md), [recuperando un workspace](recovery.md) y el
    [limitations](limitations.md). Una negativa que nombres su razón y un remedio es normalmente el
-   producto que obra tan documentado, no un defecto. Probar la emisión más tardía o `main` cuándo  puedes.
+   producto que obra tan documentado, no un defecto. Probar la release más tardía o `main` cuándo  puedes.
 2. Buscar un asunto de existir. La búsqueda abierta y cerrado
    [issues](https://github.com/Robomous/VisionSet/issues) para el código de error, la orden o
    nombre de herramienta y unas cuantas palabras del síntoma. Búsqueda con aquellos plazos genéricos sólo, nunca con un
@@ -24,7 +24,7 @@ entregado, y su editar la historia se queda visible, así que qué queda fuera d
    petición de atracción o comentario. Seguir el [seguridad policy](../../SECURITY.md).
 
 Informando es voluntario. Nadie necesita maintainer permisos para informar, y nadie está esperado para
-escoger #sello, assignees o un hito.
+escoger label, assignees o un hito.
 
 ## Clases de informe
 
@@ -34,17 +34,17 @@ escoger #sello, assignees o un hito.
 | Workflow o vacío de característica | el Workflow o asunto de vacío de la característica forma | Algo un real dataset workflow necesidades que VisionSet puede no , o puede hacer sólo con un unreasonable workaround |
 | Seguridad | el [seguridad policy](../../SECURITY.md), en privado | Cualquier cosa aquello podría exponer dato, credentials o el anfitrión |
 
-Las formas de asunto añaden el `bug` o `enhancement` #sello ellos. Maintainers triage, y añadir
-#sello de área e hitos.
+Las formas de asunto añaden el `bug` o `enhancement` label ellos. Maintainers triage, y añadir
+label de área e hitos.
 
 ## Qué un informe contiene
 
 - Un título descriptivo que nombres el comportamiento observado y donde  pasa, no una suposición en
   su causa.
 - El VisionSet versión o cometer, tan `visionset --version` lo imprime, y qué VisionSet
-  estuvo instalado: una emisión de PyPI, el agente plugin, o una fuente checkout.
-- El entorno pertinente: el sistema operativo y versión de Pitón, y la superficie utilizada
-  (navegador, CLI, RESTO, MCP, SDK). Nombre un cliente, agente o runtime y su versión sólo cuándo el
+  estuvo instalado: una release de PyPI, el agente plugin, o una fuente checkout.
+- El entorno pertinente: el sistema operativo y versión de Python, y la superficie utilizada
+  (navegador, CLI, REST, MCP, SDK). Nombre un cliente, agente o runtime y su versión sólo cuándo el
   problema depende encima lo.
 - Una reproducción mínima: el fewest pasos, en el dato genérico más pequeño, aquello asoma el
   problema, o una declaración que no es reproducible todavía.
@@ -59,7 +59,7 @@ decir tan.
 
 ## Qué un informe nunca contiene
 
-- Datasets, imágenes, vídeo, escáners, #sello o cualquiera otros medios de comunicación de usuario, y privados filenames,
+- Datasets, imágenes, vídeo, escáners, label o cualquiera otros medios de comunicación de usuario, y privados filenames,
   proyecto, lote o workspace nombres, rutas, hostnames, URLs o alocuciones de IP. Les reemplaza con
   genérico placeholders, como `<workspace>` o `image-1.jpg`.
 - Credentials, tokens, tonos, galletas, secretos de sesión, o los registros y el entorno vierte que control
@@ -76,7 +76,7 @@ Cuándo redacting destruiría la evidencia, describe él en palabras en cambio.
 
 Una petición de atracción sigue la plantilla  abre con: su alcance, los asuntos  narra a, cómo
  estuvo verificado, quién contesta para él, la documentación, generó artefactos y contratos
- cambia, y su [emisión-notar fragment](../../CONTRIBUTING.md#release-notes) cuándo los usuarios notarían
+ cambia, y su [release-notar fragment](../../CONTRIBUTING.md#release-notes) cuándo los usuarios notarían
 . Escribe `Closes #N` sólo cuándo la petición de atracción completa asunto `N`; otherwise refiere a él tan `Refs #N`.
 Una palabra clave de encierro obra wherever  aparece, incluso dentro de una frase que lo niega.
 
@@ -141,7 +141,7 @@ La persona  obra para estancias en control de cada paso.
 
 ## Entregando con el GitHub CLI
 
-Estos son el únicos GitHub #CLI llamadas unas necesidades de informe, todo corrido en la máquina propia de la persona, con
+Estos son el únicos GitHub CLI llamadas unas necesidades de informe, todo corrido en la máquina propia de la persona, con
 cada valor pasado como una riña y nunca reunido a una serie de concha. El agente plugin
 `report` la destreza les corre a través de un helper que también redacts el borrador y texto de residuos que
 cambiado después de que  estuvo preparado para aprobación. El VisionSet servidor y su MCP las herramientas nunca llaman
@@ -153,7 +153,7 @@ GitHub.
    `gh auth refresh`.
 2. Búsqueda duplicada, leído-único: `gh issue list --repo github.com/Robomous/VisionSet --state all
    --search "<generic words>"`.
-3. Sumisión, sólo después de que aprobación: escribir el ente aprobado a una lima y correr
+3. Sumisión, sólo después de que aprobación: escribir el ente aprobado a una archivo y correr
    `gh issue create --repo github.com/Robomous/VisionSet --title="<approved title>" --body-file <file>`.
     Imprime la alocución del asunto nuevo encima éxito; da que alocución y nada más. Un
    no-cero salida significa nada estuvo creado: mano sobre el borrador y el enlace más que

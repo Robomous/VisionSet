@@ -5,23 +5,23 @@ del agente-plugin épica [#1255](https://github.com/Robomous/VisionSet/issues/12
 
 ## La regla
 
-Un agente plugin es un adaptadordelgado, generado alrededor uno fardo canónico, y el fardo
+Un agente plugin es un adaptadordelgado, generado alrededor uno bundle canónico, y el bundle
 una cosa: encuentra o provisión un compatible `visionset` y correr `visionset mcp` sobre stdio.
 No añade ninguna herramienta, ninguna regla empresarial y ningún transporte de su propio. Seis consecuencias aguantan juntas:
 
 - Un subtree, una dirección. Todo vive bajo `agent-plugins/`. Directorios de proveedor
   dependen en `packages/visionset/`, el cual depende encima nada pero el `visionset` línea de orden.
-  Nada allí importa un `visionset` módulo de Pitón, y nada bajo `src/visionset/` refiere a
+  Nada allí importa un `visionset` módulo de Python, y nada bajo `src/visionset/` refiere a
   `agent-plugins/`, así que el kernel-contratos de pureza son untouched y el subtree puede ser sacado
-  sin tocar la distribución. Estos no son entrada de Pitón-señalar plugins
+  sin tocar la distribución. Estos no son entrada de Python-señalar plugins
   (`visionset.formats`); la dos acción una palabra y nada más.
-- Un metadata lima, ninguna mano-versión escrita. `agent-plugins/metadata.json` Controles el nombre,
+- Un metadata archivo, ninguna mano-versión escrita. `agent-plugins/metadata.json` Controles el nombre,
   descripción, licencia, repositorio, editor y gama de compatibilidad. El proveedor manifiesta y
   entradas de mercado están generadas de él y del repo-arraigar `VERSION`, el cual se queda el
   sitio único una versión está editada. Un control de drift re-renders y falla en cualquier diferencia.
 - Orden de resolución está fijado. Un operador explícito override; una instalación de usuario compatible;
   una instalación de proyecto compatible; un plugin-poseído cached runtime; y sólo entonces un bootstrap
-  a un entorno virtual privado, construido de una Pitón local 3.11 o más nuevo con aquel
+  a un entorno virtual privado, construido de una Python local 3.11 o más nuevo con aquel
   entorno  propio `python -m pip`. Un compatible instala es uno cuyas caídas de versión dentro de la
   gama en `metadata.json`.
 - El runtime nunca logra pasado su directorio propio. No modifica un entorno
@@ -34,10 +34,10 @@ No añade ninguna herramienta, ninguna regla empresarial y ningún transporte de
    Añade no `--allow-destructive`; un usuario opta en a través de la misma bandera o variable como sin un
   plugin.
 - El apoyo está alegado por cliente, de evidencia. Claude Código y Códice (CLI y local
-  desktop) es los objetivos primarios. Gemini #Cli es un adaptador generado delgado embarcado como archivo
-  de emisión; Copilot CLI está alegado sólo tan documentado e instalar-verificado, sin adaptador de su
+  desktop) es los objetivos primarios. Gemini Cli es un adaptador generado delgado embarcado como archivo
+  de release; Copilot CLI está alegado sólo tan documentado e instalar-verificado, sin adaptador de su
   propio. Cursor y OpenCode coger un documentado MCP-único fallback, nunca una reclamación nativa. Un
-Cliente o #programa sin un pasando conformance la carrera está documentada como untested.
+Cliente o programa sin un pasando conformance la carrera está documentada como untested.
 
 ## Qué  gobierna fuera
 
@@ -48,8 +48,8 @@ Cliente o #programa sin un pasando conformance la carrera está documentada como
 - Generado manifiesta aquello no es validado contra un clavado schema; un proveedor  schema emotivo
   es un deliberado re-vendedor, nunca un silencioso fetch.
 - Embarcando el maintainer destrezas en `.agents/skills/` a usuarios. Workflow Y setup las destrezas para
-  usuarias viven en el fardo y es separado.
-- Publicitario un cliente, #programa o característica de proveedor que ninguna prueba ejercitó.
+  usuarias viven en el bundle y es separado.
+- Publicitario un cliente, programa o característica de proveedor que ninguna prueba ejercitó.
 
 ## Por qué
 
@@ -58,7 +58,7 @@ el seguros defaults ya tener un dueño, y unos segundos drifts de copia de él s
 aquello muta el entorno  encuentra comercia un conveniente instalar para un dato roto-ciencia
 setup. Fijando la dirección y el orden aquí deja el descubrimiento, bootstrap, lanzador, destrezas
 y envases de proveedor ser construidos y revisó independientemente en contra un contrato, y deja la
-puerta de emisión dice exactamente qué estuvo probado.
+puerta de release dice exactamente qué estuvo probado.
 
 ## Resuelto aquí, dejado a obra más tardía
 
@@ -74,13 +74,13 @@ Comprobado encima 2026-11-27 con Claude Código 2.1.332 y Códice CLI 0.155.1 en
 plugin con este diseño estuvo instalado a través de las órdenes de mercado propio de cada cliente y
 contestó un real MCP llamada. Dónde esta sección y la regla encima difieren, estos controles de sección.
 
-- El manifiesta sentar en la raíz de fardo. Ambos clientes copian un plugin a su propios cache y
+- El manifiesta sentar en la raíz de bundle. Ambos clientes copian un plugin a su propios cache y
   carga sólo que copia. Un symlink dirigiendo fuera de la raíz está caída de la copia, y
   `claude plugin validate` residuos un `..` ruta. Un directorio de proveedor por tanto no puede depender en
   un sibling envase. `.claude-plugin/plugin.json` Y `.codex-plugin/plugin.json` está generado
   a `agent-plugins/packages/visionset/`, el cual es el  plugin raíz.
   `agent-plugins/tools/validate_manifests.py` Residuos un symlink en la raíz, y rechaza cualquier ruta
-  una lima generada nombra aquello no existe dentro de la raíz.
+  una archivo generada nombra aquello no existe dentro de la raíz.
 - Un servidor declaration por cliente. Claude Código sustituye `${CLAUDE_PLUGIN_ROOT}` en las riñas de un
   servidor y empieza el servidor en el directorio de proyecto. El códice sustituye no
   variable y resuelve `cwd` contra su cached copia de la raíz. El generador escribe
@@ -93,8 +93,8 @@ contestó un real MCP llamada. Dónde esta sección y la regla encima difieren, 
   gama de compatibilidad en `metadata.json` está escrito `=={VERSION}`, tan por ahora es exactamente la
   versión actual. El generador renders él a `runtime/bundle.json`, porque los clientes no
   copian `metadata.json`, el cual sienta fuera de la raíz.
-- Schemas. Tampoco el cliente publica un schema para las limas este fardo emits. El Agente
-  publicado Plugins schema describe una raíz `plugin.json` que este fardo no escribe. El
+- Schemas. Tampoco el cliente publica un schema para las archivos este bundle emits. El Agente
+  publicado Plugins schema describe una raíz `plugin.json` que este bundle no escribe. El
   clavado schemas es por tanto mano-escrito bajo `agent-plugins/schemas/`, y cada cual uno nombra
   su fuente.
 - Plugin Dato y startup. Claude Código da el servidor `${CLAUDE_PLUGIN_DATA}`, mientras Códice
@@ -107,7 +107,7 @@ a través de aquel cliente por el lanzador y contestó un real `tools/list` (ve 
 lanzador"). `installed` Significa que, y también que el plugin estuvo instalado del mercado
 de repositorio y el cliente él hizo un real `tools/call` contra un provisional workspace (ve
 "Resuelto por los mercados"). `listed` Significa el cliente instalado el plugin del
-mercado de repositorio o archivo de emisión y ofreció sus destrezas, y nada más estuvo observado.
+mercado de repositorio o archivo de release y ofreció sus destrezas, y nada más estuvo observado.
 
 | Linux | de cliente x86_64 | Linux arm64 | macOS arm64 | macOS x86_64 | Windows x86_64 |
 | --- | --- | --- | --- | --- | --- |
@@ -138,7 +138,7 @@ la orden de intérprete en macOS y Ventanas.
   usuario instala por tanto gana con un entorno de proyecto primero en `PATH`. Relativo `PATH`
   las entradas no son buscadas.
 - El checkout es el directorio más cercano por encima del proyecto que aguanta `.git` (un directorio o un
-  worktree  lima), más el holding más cercano `pyproject.toml`, `.venv` o `venv`, más el
+  worktree  archivo), más el holding más cercano `pyproject.toml`, `.venv` o `venv`, más el
   proyecto él. Un submódulo  checkout extiende a su superproject, y un marcador en el
   filesystem la raíz está ignorada. Para un proyecto bajo el directorio de casa las parones de paseo abajo en casa,
   así que un dotfiles el repositorio no gira `~/.local/bin` a un proyecto; un proyecto en en casa es su
@@ -182,23 +182,23 @@ macOS el comportamiento está cubierto por falsificaciones, no por un corridos e
   grupo primario del usuario puede escribir. Fallando para crear o escribir cualquiera de ellos es un `BAD_DATA_DIR` error, nunca una excepción
   cruda.
 - Generaciones. El tono de base es `<version>-py<MAJOR><MINOR>-<tag>`, donde la etiqueta hashes la ruta real del
-  intérprete, implementación y #programa. Runtimes Vivo en `runtimes/<base>-r<n>/`.
+  intérprete, implementación y programa. Runtimes Vivo en `runtimes/<base>-r<n>/`.
   Uno cierra (`locks/<base>.lock`, abierto sin siguiente un symlink) y un registro
   (`logs/<base>.log`, modo 0600) sirve cada generación, exterior todo de ellos. Un nuevo plugin
   la versión coge una base nueva  y nunca modifica un más viejo un.
 - Cuál intérprete. El intérprete que corre el bootstrap viene primero, entonces `python3.14`
   abajo a `python3.11`, `python3` y `python` en `PATH`. En Ventanas el orden es `py -3.14` abajo
   a `py -3.11`, entonces `python.exe`. Cada candidato es probed con `-c`, así que un alias de Tienda del Microsoft
-  que instala nada falla la sonda mientras una Pitón de Tienda laborable está utilizada. Un intérprete necesita
+  que instala nada falla la sonda mientras una Python de Tienda laborable está utilizada. Un intérprete necesita
   3.11 o más nuevo con ambos `venv` y `ensurepip`. Cuándo ninguno capacita, el fallo dice cuál de
   estos faltó. Un intérprete encontrado en `PATH` dentro del proyecto  checkout (por
   la definición del descubrimiento, así que un proyecto en en casa hace en casa su checkout) no es correr a no ser que las
   confianzas anfitrionas el proyecto. El intérprete que corre el bootstrap es exime.
-- Una complexión a la vez, publicado último. Un exclusivo OS cerradura de lima (`flock`, o no-bloqueador
+- Una build a la vez, publicado último. Un exclusivo OS cerradura de archivo (`flock`, o no-bloqueador
 `msvcrt` El byte que cierra en Ventanas) está aguantado con una espera acotada de 2400 s por default, el cual es
-  más largo que una complexión entera. Publicó las generaciones están comprobadas antes de la cerradura y otra vez después de que
+  más largo que una build entera. Publicó las generaciones están comprobadas antes de la cerradura y otra vez después de que
   lo, así que un camarero que llega durante un instalar reutilizaciones el resultado. Una generación está creada en
-  su ruta final, y su `.owner` el marcador está escrito a una lima provisional y rebautizado a sitio.
+  su ruta final, y su `.owner` el marcador está escrito a una archivo provisional y rebautizado a sitio.
   `ready.json` Récords el pariente de ruta del guión de consola a la generación, así que la misma
   generación es reused cuándo la raíz de dato está lograda a través de un symlink u otra ortografía.
    Está escenificado, leído atrás y rebautizado a sitio, y sólo después de `pip --version` obras y las dos sondas del descubrimiento de pases
@@ -214,7 +214,7 @@ macOS el comportamiento está cubierto por falsificaciones, no por un corridos e
   una generación de quién intérprete nombrado falta o mentiras fuera de la generación (su raíz de dato
   estuvo movida, o estuvo construido a través de un symlink aquello está ido) está roto. Otherwise bootstrap Carreras su
   guión de consola  `--version` (cuáles tienen que ser dentro de la gama) y `mcp --help`. Un runtime es
-  también roto cuándo su intérprete o lima de guión de la consola está ido, o cuándo un control falla la misma
+  también roto cuándo su intérprete o archivo de guión de la consola está ido, o cuándo un control falla la misma
    manera dos veces. Un error de inicio como `EAGAIN`, `ENOMEM` o `EMFILE`, un timeout, o uno comprueba
   que pases en retry cuentas como transitorios: el runtime es reused. Una generación rota nunca es
   sacada o reconstruido en sitio, porque un servidor de correr puede ser utilizar lo. Una generación publicada
@@ -225,17 +225,17 @@ No puede utilizar (ilegible, otro schema, un guión de consola que resuelve fuer
   ningún sexto está construido: setup falla con `GENERATIONS_EXHAUSTED`, cuya pista dice para sacar el
   superseded unos, en vez de reinstalling en cada inicio.
 - La recuperación nunca toma qué no posee. Una generación que aguanta cualquier `ready.json` nunca es
-  sacado, ni siquiera por el limpio-arriba después de una complexión interrumpida: un interrumpir que tierras sólo después de
+  sacado, ni siquiera por el limpio-arriba después de una build interrumpida: un interrumpir que tierras sólo después de
   `ready.json` está rebautizado al sitio deja el runtime publicó. Bajo la cerradura, una generación sin una está aclarada sólo cuándo su marcador nombra esta
   base y tono, o cuándo  aguanta nada pero `.owner` o `.owner.tmp`, el cual es lo que  un setup matado antes de su marcador era hojas completas  detrás. Tal
   generación es primero rebautizada a `runtimes/.trash-<base>-<nonce>`, entonces sacado con `.owner`
-  último. Si el rebautizar falla (en Ventanas, una lima en uso), setup parones con `CLEANUP_FAILED` y
+  último. Si el rebautizar falla (en Ventanas, una archivo en uso), setup parones con `CLEANUP_FAILED` y
   la generación se queda recuperable. Basura que no puede ser sacado queda, y un más tardío setup
-  lo saca. Cualquiera otro directorio queda sólo, y los movimientos de complexión encima al número de
+  lo saca. Cualquiera otro directorio queda sólo, y los movimientos de build encima al número de
   generación próximo. El mismo limpio-arriba está en cartelera otras versiones' bases, pero sólo para una base cuya cerradura
    puede tomar inmediatamente, así que un instalar en el progreso nunca es tocó.
-- No huérfano escribe bajo una complexión nueva. Cada proceso que escribe a una generación (venv
-  creación y pip) hereda el descriptor de lima de la cerradura, y el bootstrap sólo cierra su copia
+- No huérfano escribe bajo una build nueva. Cada proceso que escribe a una generación (venv
+  creación y pip) hereda el descriptor de archivo de la cerradura, y el bootstrap sólo cierra su copia
   propia, nunca unlocks. Encima POSIX un pip izquierdo corriendo por un asesinado bootstrap por tanto aguanta la cerradura
   hasta que  sale. Un segundo setup esperas, y falla con `LOCK_TIMEOUT` más que recuperar una
   generación debajo lo.
@@ -245,11 +245,11 @@ No puede utilizar (ilegible, otro schema, un guión de consola que resuelve fuer
   elevación. Procesos de niño pierden `PYTHONPATH`, `PYTHONHOME` y el otro intérprete-steering
   variables.  Mantienen sólo un dejar-lista de `PIP_*` variables, para el índice, índice extra,
   encontrar-enlaces, `--no-index`, confió en anfitriones, certificados, proxy, retries, timeouts, llavero,
-cache, `PIP_USE_FEATURE` y config lima. Cada otro `PIP_*` la variable está caída, incluyendo `PIP_REQUIREMENT`,
+cache, `PIP_USE_FEATURE` y config archivo. Cada otro `PIP_*` la variable está caída, incluyendo `PIP_REQUIREMENT`,
   `PIP_CONSTRAINT`, `PIP_TARGET` y `PIP_PREFIX`. Antes de instalar, `pip config list` está leído,
   con cada valor descodificado de pip está citando. Si  falla, cronometra fuera o imprime una línea que no puede
   ser descodificado, setup falla cerrado con `BAD_PIP_CONFIG`, como  hace cuando pip informes que lo
-  no puede cargar su lima de configuración. En el `global`, `install` y `:env:`
+  no puede cargar su archivo de configuración. En el `global`, `install` y `:env:`
   secciones, un configurados `target`, `prefix`, `root`, `requirement`, `editable`, `src` o
   `python`, o un ciertos `user` o `dry-run`, también falla con `BAD_PIP_CONFIG`. Otras secciones, como
    `freeze`, está ignorado. Otros encuadres en `pip.conf`, y netrc, está
@@ -281,7 +281,7 @@ Así que ningún `venv` o pip mantiene escribir a una generación después de su
 Desviaciones del plan revisado para este trozo. Esta sección estuvo escrita por el mismo cambio
 que lo implementa, y estuvo enmendado durante revisar para emparejar lo que las pruebas aplican.  hay no `VISIONSET_PLUGIN_FIND_LINKS`,
 porque pip  propio `PIP_FIND_LINKS` ya lo cubre. Un runtime el directorio sin el marcador está
-recuperado cuándo él aguanta sólo las limas de marcador. Un grupo-writable directorio de dato está aceptado cuándo
+recuperado cuándo él aguanta sólo las archivos de marcador. Un grupo-writable directorio de dato está aceptado cuándo
 el grupo es el grupo primario del usuario, como  es con el por-grupos de usuario de un `002` umask.
 Basura que no puede ser sacado no falla setup. Un número de generación liberado por aclarar una
 generación incompleta está utilizada otra vez, así que interrumpió setups nunca cuenta hacia el tapón. Las pruebas de proceso (dos inicios simultáneos, un
@@ -344,21 +344,21 @@ Qué el lanzador hace.
 
 - Punto de entrada. Ambos declarations carrera `python3 -I runtime/launch.py`. El modo aislado mantiene
   `PYTHONPATH`, `PYTHONSTARTUP` y el sitio de usuario, el cual la configuración de cliente de un repositorio puede
-  poner, fuera del lanzador. `launch.py` Es un preludio escrito en sintaxis cada Pitón 3 parses
-  (ningún f-series, anotaciones o `__future__` importaciones):  rechaza una Pitón más vieja que 3.11 con
+  poner, fuera del lanzador. `launch.py` Es un preludio escrito en sintaxis cada Python 3 parses
+  (ningún f-series, anotaciones o `__future__` importaciones):  rechaza una Python más vieja que 3.11 con
   uno stderr línea y salida 2, entonces pone el directorio de su ruta real (así que un enlace a él obras),
-  nunca el directorio laborable, primero en la ruta de importación y corre `launcher.py`. Pitón 3.0 a
+  nunca el directorio laborable, primero en la ruta de importación y corre `launcher.py`. Python 3.0 a
   3.3 no lo logra:  rehusan el declarations' `-I` bandera primero.  hay no compilado shim. Un OS otro que Linux o
   macOS (Windows incluido) está rechazado la misma manera.
 - Orden. Leído `bundle.json` (salida 5 cuándo averiado), salir el proyecto, control el override,
   descubrimiento corrido, y sólo cuándo  encuentra nada corrido bootstrap y sonda su guión de consola (salida
   3 encima fallo, con el `BootstrapError` código, las razones cada candidato era skipped y el
   manual `pipx install` orden). Entonces re-comprobar la ruta escogida: el override regla otra vez,
-  las dos sondas del descubrimiento otra vez, y la identidad de la lima (aparato, inode, medida, modificación y
+  las dos sondas del descubrimiento otra vez, y la identidad de la archivo (aparato, inode, medida, modificación y
   tiempo de cambio) en contra el grabó directamente después de que descubrimiento. Un cambio es salida  3, o 4 para
   el override. `--prepare` Parones antes del re-control, imprime el guión de consola en stderr y
-  sale 0 o 3, así que una primera complexión puede pasar fuera de un cliente  startup timeout.
-- Un inicio es acotado. Unas esperas de inicio normales como máximo `LOCK_WAIT` (300 s) para la complexión de
+  sale 0 o 3, así que una primera build puede pasar fuera de un cliente  startup timeout.
+- Un inicio es acotado. Unas esperas de inicio normales como máximo `LOCK_WAIT` (300 s) para la build de
   otro inicio, entonces falla con bootstrap  `LOCK_TIMEOUT`, y da arriba con salida 3 una vez
   `start_deadline()` ha pasado: dos sondas de cuatro candidatos de descubrimiento, una sonda de cada de los
   siete intérpretes bootstrap puede probar, uno publicó runtime re-validado antes de que y otra vez después de
@@ -372,10 +372,10 @@ Sonda o pip grupo de proceso es asesinado primero, y  está cambiado fuera antes
 - Ningún proyecto está confiado en. `PROJECT_TRUSTED` Es un constante `False`, porque ningún anfitrión da un
   veredicto, así que nada dentro del proyecto  checkout está corrido, cualquier tier encontrado lo.
 - El override tiene que ser algo el proyecto no puede haber plantado. `VISIONSET_PLUGIN_EXECUTABLE`
-  Está rechazado, con salida 4 y no fallback, a no ser que  es absoluto; tampoco lo ni la lima
+  Está rechazado, con salida 4 y no fallback, a no ser que  es absoluto; tampoco lo ni la archivo
    resuelve a mentiras dentro del checkout del proyecto nombrado o del directorio el lanzador
   empezado en (un anfitrión puede nombrar uno e inicio en el otro; el filesystem la raíz nunca es un
-  checkout); y  resuelve a una lima ejecutable regular. La lima, cada directorio de su
+  checkout); y  resuelve a una archivo ejecutable regular. La archivo, cada directorio de su
   directorio hasta la raíz y del tan-el directorio de la ruta dada hasta la raíz, y cada
   enlace simbólico entre ellos (comprobados con `lstat`, desde macOS no protege enlaces en directorios
   pegajosos), tiene que ser poseído por el usuario o raíz y llevar ningún POSIX lista de acceso (los espectáculos de máscara de una lista
@@ -460,7 +460,7 @@ siendo empezado, un pasado de inicio su fecha límite, el override  cadena de di
 extranjero-poseído y enlazado), listas de acceso (fingidos, y un reales uno puesto con `setfacl` donde el
 filesystem toma un), privado y compartió grupos, enlaza poseído por otro usuario, un redacted
 negativa, el preludio y un enlace a él. Los procesos reales también asoman un inicio que esperas en
-la complexión de otro inicio fallando con `LOCK_TIMEOUT` dentro de un acortado `LOCK_WAIT`, y uno aquello
+la build de otro inicio fallando con `LOCK_TIMEOUT` dentro de un acortado `LOCK_WAIT`, y uno aquello
 pasa una fecha límite acortada que para su pip. Una carrera de mutación sacó cada cual de 56 reglas en
 turno, uno a la vez, y una prueba fallada para cada un.
 
@@ -474,11 +474,11 @@ Límites sabidos.
   `SIGTERM` fin el servidor real bien dentro que, pero un servidor que les ignoró  outlive
   el lanzador, el dos-segundo escalation  nunca corrido, y sólo el cerrado stdin lo pararía
   .
-- Un primer inicio que complexiones un runtime puede superar Claude Código  default 30 s `MCP_TIMEOUT`, el cual
+- Un primer inicio que builds un runtime puede superar Claude Código  default 30 s `MCP_TIMEOUT`, el cual
   sólo el usuario puede criar; `--prepare` es la manera alrededor lo. Claude Código  timeout envía el
   lanzador `SIGINT` y `SIGTERM` antes de matarlo, los cuales paran un corriendo pip; un pip que
   outlived un mata aguantaría la cerradura hasta que  acabó, como bootstrap ya deja para.
-- Un inicio que logra su fecha límite para un pip aquello todavía instalaba, de modo que la complexión parcial
+- Un inicio que logra su fecha límite para un pip aquello todavía instalaba, de modo que la build parcial
   está perdida y el inicio próximo empieza otra vez.
 - No anfitrión da una señal de confianza, así que un desarrollador dentro de un VisionSet checkout necesidades el override o
   un usuario instala.
@@ -486,8 +486,8 @@ Límites sabidos.
   : una ruta está comprobada, entonces empezó.
 - Un stale `VISIONSET_WORKSPACE` en el entorno del cliente gana, como  hace sin el plugin.
 - La sintaxis del preludio está comprobada por parsing él con la gramática más vieja el intérprete de prueba
-  sabe (3.4) y por escanear para construye una Pitón temprana 3 rehusa; el intérprete más viejo
-  único de hecho corrido es una Pitón 3.10 cuando uno es en `PATH`. Pitón 2 no es probado.
+  sabe (3.4) y por escanear para construye una Python temprana 3 rehusa; el intérprete más viejo
+  único de hecho corrido es una Python 3.10 cuando uno es en `PATH`. Python 2 no es probado.
 - Listas de acceso están leídas con `os.listxattr`, el cual macOS  la pitón no tiene, tan allí ninguna
   lista de acceso está vista; un NFSv4 lista de acceso no es buscada tampoco.
 - Un pasado de inicio su presupuesto (más candidatos de descubrimiento, o más publicó runtimes a re-validar
@@ -498,7 +498,7 @@ Límites sabidos.
 ## Resuelto por las destrezas
 
 [#1261](https://github.com/Robomous/VisionSet/issues/1261) añadió seis fin-destrezas de usuario al
-fardo: `setup`, `explore`, `ingest`, `annotate`, `release` y `export`.  Nombran herramientas,
+bundle: `setup`, `explore`, `ingest`, `annotate`, `release` y `export`.  Nombran herramientas,
 su orden y el juicio alrededor les, y poseer ningún hecho el servidor o el docs ya propio.
 
 Qué los clientes hacen con ellos. Comprobado encima 2026-11-28 con Claude Código 2.1.332 y Códice CLI
@@ -510,14 +510,14 @@ de configuración aislada:
   `$visionset:<name>`.
 - Ambos aceptan frontmatter holding sólo `name` y `description`, y ambos silenciosamente aceptan tonos
   no utilizan, tan hace `claude plugin validate --strict`. Claude Código nombra una destreza por su
-  directorio y Códice por `name`, y tampoco compara el dos, así que el fardo  validator hace.
+  directorio y Códice por `name`, y tampoco compara el dos, así que el bundle  validator hace.
   Una descripción desaparecida cae la destreza en ambos; listas de Códice como máximo 1024 caracteres de uno.
-- Ambos copian un `references/` lima a su cache. El códice cae cada enlace simbólico, incluso uno
+- Ambos copian un `references/` archivo a su cache. El códice cae cada enlace simbólico, incluso uno
   aquellas estancias dentro del plugin, así que el árbol de destrezas aguanta ninguno.
 
 Qué el control de pruebas. `agent-plugins/tools/validate_skills.py`, corrido por las pruebas de contrato
 y por `scripts/check.sh agent-plugins`, rechaza una destreza cuyo frontmatter strays del
-subconjunto encima, cuyo nombre no es su directorio, cuyos enlaces dejan el plugin raíz o nombrar una lima
+subconjunto encima, cuyo nombre no es su directorio, cuyos enlaces dejan el plugin raíz o nombrar una archivo
 o encabezando estas carencias de repositorio, el cual señala anywhere más, o cuál declara una cuenta de herramienta, una
 versión, una ruta absoluta o un bloque de código. `delete_project`, `delete_batch`,
 `delete_inference_connection`, `delete_preprocessing_recipe`, `delete_curation_view` y
@@ -537,13 +537,13 @@ rechazada. Las herramientas la bandera añade está comparado con el cuatro el v
 `setup` nombres de frase. El leído-las destrezas únicas tienen que nombrar herramientas únicas el servidor marca leído-único.
 Las carreras de ciclo enteras en el orden las destrezas' numeró los pasos dan, cada llamada construida de los parámetros propios de la
 destreza y literals, de ingest y una caja medida en los píxeles propios de la ventaja,
-a través de corregir y sacando una #sello, a una exportación a un directorio vacío, incluyendo una
+a través de corregir y sacando una label, a una exportación a un directorio vacío, incluyendo una
 exportación disipada rechazada sin consentimiento y retried una vez con el parámetro `retry_with` nombres.
 Ninguna destreza es una copia  de un maintainer destreza.
 
 Una mutación corre sacada o debilitó cada validator regla y cada declaración de seguridad en turno, y
 rebautizado, reordered o cayó herramientas, parámetros y literals en las destrezas' llamadas; una prueba fallada
-para todo 124. Con el fardo comprometido instalado de un mercado local, Claude Código y Códice
+para todo 124. Con el bundle comprometido instalado de un mercado local, Claude Código y Códice
 cada cual listó las seis destrezas, y cada cual uno es servidor  contestó `tools/list` sin las cuatro herramientas
 escondidas y con `delete_annotations`.
 
@@ -556,7 +556,7 @@ Límites sabidos.
 - Punto de enlaces en `main`, así que un más viejo instalado plugin lee el actual docs.
 - Escribiéndoles encontrado dos cosas el estado de destrezas: `check_export` contestado `compatible` cierto
   para un formato que se declara disipado, el cual `export_release` residuos sin
-  `allow_lossy` (el informe ahora lleva `consent_required`, el cual las destrezas leídas); y un `--prepare` carrera en unas complexiones terminales donde unos carices de cliente sólo cuándo ambos
+  `allow_lossy` (el informe ahora lleva `consent_required`, el cual las destrezas leídas); y un `--prepare` carrera en unas builds terminales donde unos carices de cliente sólo cuándo ambos
   uso el mismo directorio de dato, porque Claude Código da el servidor su propio
   `CLAUDE_PLUGIN_DATA` y el Códice declaration  no adelante `XDG_DATA_HOME`.
 
@@ -570,7 +570,7 @@ Límites sabidos.
   `.claude-plugin/marketplace.json` y `.agents/plugins/marketplace.json` en la raíz de repositorio
   de `metadata.json` y `VERSION`, y `--check` les aguanta a él. `validate_manifests.py`
   Comprueba cada cual contra una mano-escrito schema bajo `agent-plugins/schemas/` y que su fuente
-  es el plugin raíz. `claude plugin validate` Aceptado la lima de Código del Claude y el plugin;
+  es el plugin raíz. `claude plugin validate` Aceptado la archivo de Código del Claude y el plugin;
   el códice listado e instalado del otro.
 - Instalar y llamada. Cada cliente añadió el repositorio como mercado, instalado el plugin,
   ofreció las seis destrezas, empezó el servidor a través del lanzador e hizo un real
@@ -585,7 +585,7 @@ Límites sabidos.
   `VISIONSET_WORKSPACE`; sin un workspace ni el cliente cogía un servidor .
 
 Límites sabidos: el GitHub-hosted forma del instalar órdenes, aprobación y confianza interactivas
-apunta, Códice desktop y IDE, un modelo real y cada otra #programa son unverified. Claude Código
+apunta, Códice desktop y IDE, un modelo real y cada otra programa son unverified. Claude Código
 leído el plugin en sitio de un mercado de directorio local, así que su cache la copia no fue corrida.
 
 ## Resuelto por el Gemini y Copilot clientes
@@ -597,24 +597,24 @@ en perfiles aislados con Gemini CLI 0.71.1, Copilot CLI 1.0.117 y `visionset` 0.
 probó los clientes estuvieron instalados para throwaway testaje sólo y no es una dependencia del
 repositorio.
 
-- Gemini Es un archivo de emisión, por maintainer decisión. Gemini Lee `gemini-extension.json`
+- Gemini Es un archivo de release, por maintainer decisión. Gemini Lee `gemini-extension.json`
   de la raíz de una prórroga, así que instalando el repositorio no puede obrar: el plugin la raíz es
-  `agent-plugins/packages/visionset/`. Un GitHub la emisión instala de una ventaja. El manifestar está
+  `agent-plugins/packages/visionset/`. Un GitHub la release instala de una ventaja. El manifestar está
   generado como el otros y `tools/build_archive.py` bandas él con `runtime/` y `skills/`.
-  La etiqueta-atado PyPI workflow complexiones y comprueba el archivo en cada carrera, las carreras secas incluidas, y
-  la emisión lleva los mismos bytes.  Hay ninguna segunda tubería y ningún repositorio de espejo.
+  La etiqueta-atado PyPI workflow builds y comprueba el archivo en cada carrera, las carreras secas incluidas, y
+  la release lleva los mismos bytes.  Hay ninguna segunda tubería y ningún repositorio de espejo.
 - Gemini  regla de ventaja. Con más de una ventaja Gemini toma el nombró `<platform>.` o
-  `<platform>.<arch>.`, y un solo unprefixed ventaja sólo cuándo  es la emisión   ventaja única,
+  `<platform>.<arch>.`, y un solo unprefixed ventaja sólo cuándo  es la release   ventaja única,
   otherwise  cae atrás a la fuente tarball, el cual tiene ningún manifestar en su raíz. El archivo
-  es por tanto publicado una vez por #programa soportada, `linux.` y `darwin.`, bytes tan idénticos,
-  así que adosando otras ventajas a la emisión no rompe el instalar. Sin `--ref`, Gemini
-  pide GitHub para la emisión más tardía, el cual nunca es un prerelease, así que una beta está instalada con
+  es por tanto publicado una vez por programa soportada, `linux.` y `darwin.`, bytes tan idénticos,
+  así que adosando otras ventajas a la release no rompe el instalar. Sin `--ref`, Gemini
+  pide GitHub para la release más tardía, el cual nunca es un prerelease, así que una beta está instalada con
   `--ref v<npm version>`. Las ventanas coge ninguna ventaja
   porque el lanzador lo rechaza.
 - Reproducible, y verificado antes de que  embarca. Las entradas están ordenadas, con un cero mtime, ningún
   dueño, modos fijos y un gzip encabezamiento sin nombre o tiempo. El constructor falla en un stale
-  manifiesta, una lima requerida desaparecida, una versión que no es el clavado uno, una ruta que hojas el
-  archivo o un enlace, un symlink o untracked lima en el árbol de fuente, y una salidanovacía
+  manifiesta, una archivo requerida desaparecida, una versión que no es el clavado uno, una ruta que hojas el
+  archivo o un enlace, un symlink o untracked archivo en el árbol de fuente, y una salidanovacía
   directorio. Los miembros provienen `git ls-files`, y las pruebas de contrato aguantan cada cual.
 - Instalar e inicio. Un lugareño instala del archivo extraído listó `visionset`
   0.0.1-beta.5 con sus seis destrezas y `gemini mcp list` lo asomó `Connected` de un subdirectorio
@@ -626,7 +626,7 @@ repositorio.
 `tools/call` A través del manifestar es orden propia, de un subdirectorio, regresó el provisional
   workspace  `list_projects`; Gemini él no hizo una llamada, porque aquello necesita una cuenta
   de modelo; ningún Gemini la orden lista las herramientas de una prórroga sin uno, tan Gemini está valorado `listed`.
-- Copilot Está documentado, no adaptado, por maintainer decisión. Copilot #Cli añadió el
+- Copilot Está documentado, no adaptado, por maintainer decisión. Copilot Cli añadió el
   repositorio  `.claude-plugin/marketplace.json` como mercado e instalado el plugin con
   sus seis destrezas, sin cambios. Su documentación promete `${PLUGIN_ROOT}`; si el lanzador y
   una obra de llamada de la herramienta, y si  expande `${CLAUDE_PLUGIN_ROOT}`, no fue observado porque
@@ -643,5 +643,5 @@ repositorio.
   plugin no posee nunca es tocado (`test_a_directory_this_plugin_does_not_own_is_never_touched`).
 
 Límites sabidos: macOS, Ventanas (los residuos de lanzador él) y Linux arm64 es unverified para cada
-cliente. El `darwin.` la ventaja está construida, no probado. El primer `gemini mcp list` después de la complexión
+cliente. El `darwin.` la ventaja está construida, no probado. El primer `gemini mcp list` después de la build
 informó `Disconnected` una vez y cada repetir informado `Connected`; la causa no fue aislada.

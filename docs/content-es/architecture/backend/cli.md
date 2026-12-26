@@ -3,7 +3,7 @@
 [`src/visionset/cli/`](../../../../src/visionset/cli/) Es Typer sobre el kernel. Su
 proyecto de portada de las órdenes y schema setup, ingest, lote y gestión de trabajo,
 ascenso, publicando, y exportación. Una orden puede grabar progreso de anotación o
-modelo corrido pre-marcaje. Uso el navegador, RESTO API, o MCP para crear o editar #sello
+modelo corrido pre-marcaje. Uso el navegador, REST API, o MCP para crear o editar label
 interactivamente.
 
 ## La forma de una orden
@@ -44,7 +44,7 @@ Resolviendo un nombre de formato a un exportador plugin pasa aquí, no en el ker
 `visionset.formats.registry.pick(installed, name)` para un formato y el puerto
 `resolve_target` para un objetivo, nunca un dict lookup, porque un `KeyError` es fuera del
  `VisionSetError` árbol y contestaría un typo con un traceback. El
-pre-procesando #motor una exportación aplica está resuelto la misma manera, a través de
+pre-procesando motor una exportación aplica está resuelto la misma manera, a través de
 `visionset.preprocessing.registry`.
 
 ## Narrado

@@ -71,7 +71,7 @@ diferentes puntos:
 | `limit` | Cubos por página | 1 a 200, predeterminado 50 |
 | `cursor` | `next_cursor` | de la página anterior |
 | `mode` | `read` utiliza únicamente evidencia almacenada; `compute` puede derivar de evidencia almacenada | Predeterminado `read` |
-| `embedding_model` | Cuyos vectores almacenados `diversity`, `embedding_score_distribution` y `split_leakage` se comparan: `curated`, el modelo [incrustación de evidencia ](quality.md#embedding-evidence) jueces (`--model` en la CLI). Cualquier otra métrica la ignora y responde como si estuviera omitida | Omitido, no se lee ningún vector |
+| `embedding_model` | Cuyos vectores almacenados `diversity`, `embedding_score_distribution` y `split_leakage` se comparan: `curated`, el modelo [embedding de evidencia ](quality.md#embedding-evidence) jueces (`--model` en la CLI). Cualquier otra métrica la ignora y responde como si estuviera omitida | Omitido, no se lee ningún vector |
 
 Ninguno de los modos ejecuta inferencias ni escribe nada. Un valor fuera de límites es 422 `VALIDATION_ERROR`.
 
@@ -127,7 +127,7 @@ Tres cuadros son tres objetos en tres activos.
 | `embedding_score_distribution` | `uniqueness`, `representativeness`, `outlier_score` | Activos cuya puntuación del vector está en el contenedor | Los mismos activos | Vectores puntuados | Vectores |
 | `label_verification` | `class`, `provenance` | Etiquetas, con `facet` `verified` o `unreviewed` | Activos que los llevan | Etiquetas | Activos |
 | `confidence_distribution` | ninguno | Etiquetas de modelos cuya confianza reportada está en el contenedor | Activos que los llevan | Etiquetas de modelo rayadas | Etiquetas de modelo |
-| `review_queue` | ninguno | La puntuación de la entrada | El activo del sello | Etiquetas en cola | Activos |
+| `review_queue` | ninguno | La puntuación de la entrada | El activo del label | Etiquetas en cola | Activos |
 | `review_status_breakdown` | ninguno | Activos en estado de revisión | Los mismos activos | Activos | Activos |
 | `reviewed_negatives` | ninguno | Activos sin etiquetas, revisados ​​o no | Los mismos activos | Activos sin etiquetas, luego activos | Activos |
 
@@ -260,11 +260,11 @@ son valores de la unidad `groups`: un singleton es un grupo de uno. `provenance.
 `params_hash` y cada token. Un casi duplicado es un hallazgo que una persona debe revisar: no hay nada
 eliminado, fusionado o movido a otro pliegue. La unicidad, la representatividad y las puntuaciones atípicas son
 agrupado por `embedding_score_distribution` a continuación; los vectores, clusters y medoides marcados son los
-separado [incrustación-informe atípico ](quality.md#embedding-outliers) y
+separado [embedding-informe atípico ](quality.md#embedding-outliers) y
 [informe de unicidad y representatividad](quality.md#embedding-uniqueness-and-representativeness),
 un [subconjunto diverso](quality.md#embedding-subsets) es una vista previa separada, y un
 [La proyección bidimensional ](quality.md#embedding-projection) es una imagen separada, que el
-El navegador dibuja como [incrustar map](#the-embedding-map).
+El navegador dibuja como [embed map](#the-embedding-map).
 
 Vector vinculado. Cada par de vectores se compara en Python puro, por lo que el tiempo crece con el
 cuadrado de su número: 500 vectores de 768 dimensiones tardan unos 3 segundos en una computadora portátil, por
@@ -311,7 +311,7 @@ bajo los parámetros predeterminados de los informes:
   medoide, 0 a 1, siendo 1 el medoide, de las k-medias predefinidas de ese informe. Es una puntuación por vector, por lo que
   está desechado como los demás; los propios grupos son los del informe.
 - `outlier_score` es el factor atípico local del vector, la puntuación
-  [incrustación de indicadores de informe atípico ](quality.md#embedding-outliers) de forma predeterminada, cerca de 1 para un típico
+  [embedding de indicadores de informe atípico ](quality.md#embedding-outliers) de forma predeterminada, cerca de 1 para un típico
   vector.
 
 `provenance.thresholds` lleva los parámetros numéricos: `k`, `min_group_size`, `coverage_radius`
@@ -322,7 +322,7 @@ y cada ficha. Menos vectores comparables de los que necesita un grupo (6 según 
 la respuesta es `available` sin contenedores, `coverage.measured` 0 y `reason` que dice cuántos hay
 necesario. Estas puntuaciones son señales: un vector raro no es defectuoso.
 
-Una puntuación de incrustación es relativa a los vectores entre los que se puntúa, y esos son los valores actuales.
+Una puntuación de embedding es relativa a los vectores entre los que se puntúa, y esos son los valores actuales.
 vectores del alcance que lee la consulta, después de sus filtros. Los informes califican todo el baúl, por lo que un
 La puntuación del vector aquí es igual a la del informe sólo para una consulta sin filtrar en el tronco: en un
 liberar, bajo una clase, geometría o filtro dividido, o dentro del token de un lado de comparación, el mismo
@@ -330,7 +330,7 @@ El vector puede obtener puntuaciones diferentes porque sus vecinos y grupos difi
 Depende únicamente de su imagen y nunca difiere de esta manera.
 
 El token de selección de un contenedor también lleva un resumen de cada imagen medida y su valor para
-`image_quality_distribution`, ya que un contenedor de incrustación lleva los vectores que lee. Medios que desaparecieron
+`image_quality_distribution`, ya que un contenedor de embedding lleva los vectores que lee. Medios que desaparecieron
 o ahora mide de manera diferente, ya que la consulta hace que el token `ANALYTICS_SELECTION_STALE` en lugar
 que resolver sobre otros activos; consulta nuevamente.
 
@@ -359,7 +359,7 @@ Un activo tiene un estado de revisión, la regla de la
 `label_verification` coloca cada clase (o cada procedencia: `human`, `model`, `import`) en dos
 cubos, con `facet` `verified` o `unreviewed`. `value` de un depósito cuenta etiquetas (objetos)
 y su `assets` cuenta los distintos activos (imágenes) que los llevan. El `denominator` es
-cada etiqueta contaba. Un lanzamiento no registra quién juzgó a sus sellos, por lo que esta métrica y
+cada etiqueta contaba. Un lanzamiento no registra quién juzgó a sus labels, por lo que esta métrica y
 `review_queue` responde `unavailable` sobre un lanzamiento.
 
 ### Confianza reportada
@@ -524,7 +524,7 @@ Lo que se hace con una selección que escribe y crea solo lotes de borradores.
 | Rechazo | Cuando |
 | --- | --- |
 | 409 `ANALYTICS_SELECTION_STALE` | La revisión de evidencia del alcance no es la del token o del cursor, los umbrales de un token o la versión del algoritmo no son los actuales, los vectores almacenados que comparó cambiaron, se verificaron antes del límite del vector, o las imágenes que midió un contenedor de medición de imágenes, o sus valores, cambiaron. Ejecute la consulta nuevamente |
-| 422 `ANALYTICS_TOKEN_INVALID` | El token o cursor está mal formado, es demasiado largo, está alterado, anida más de 3 tokens de otra consulta, o nombra una métrica, agrupa o divide su alcance y no puede responder, un depósito de medición de señales o imágenes sobre más imágenes de las que decodifica una consulta, un depósito de vectores sobre más vectores de los que compara una consulta, o un `diversity` o una selección de puntuación de incrustación que no nombra ningún modelo |
+| 422 `ANALYTICS_TOKEN_INVALID` | El token o cursor está mal formado, es demasiado largo, está alterado, anida más de 3 tokens de otra consulta, o nombra una métrica, agrupa o divide su alcance y no puede responder, un depósito de medición de señales o imágenes sobre más imágenes de las que decodifica una consulta, un depósito de vectores sobre más vectores de los que compara una consulta, o un `diversity` o una selección de puntuación de embedding que no nombra ningún modelo |
 | 422 `ANALYTICS_SCOPE_UNSUPPORTED` | El tipo de alcance es `view`, que está reservado |
 | 404 `DATASET_NOT_FOUND`, `RELEASE_NOT_FOUND` | El alcance no existe |
 
@@ -588,7 +588,7 @@ nombre, el lote que corrige y sus activos, y lo que deja de lado la razón. Al e
 está quieto; hasta que llegue su plan, el anterior estará atenuado y no se puede confirmar. El diálogo se mantiene
 la selección para la que fue abierto. Luego enumera lo que se creó y se omitió, con un enlace a
 cada lote. La acción queda inhabilitada, con su motivo, mientras se mide una respuesta, cuando el
-la respuesta no tiene selección y en el mapa de incrustación, cuyo informe no tiene token de selección.
+la respuesta no tiene selección y en el mapa de embedding, cuyo informe no tiene token de selección.
 
 ### Comparando en el navegador
 
@@ -608,15 +608,15 @@ con cualquier otra versión cuando no la haya. Sin ninguno, la herramienta lo di
   con los valores de ambas partes; un `field` para el que no tiene palabras está escrito. Los valores todavía se muestran.
 - Detrás de un valor. Un valor o un recuento de superposición selecciona los activos de su token en la galería. mientras
   Al comparar, no se puede eliminar nada del conjunto de datos, enviarlo a corrección o guardarlo como una vista, y el
-  No se ofrece incrustar mapa.
+  No se ofrece embed mapa.
 - Una selección que el conjunto de datos pasó. El token de la barra conservada está obsoleto para siempre, por lo que la vista ofrece
   elija otro lado o suelte las barras guardadas y compare versiones completas.
 
-### El mapa de incrustación
+### El mapa de embedding
 
-Incrustar mapa en la lista Medidas es una vista, no una métrica: no se solicita ninguna consulta de análisis mientras
+embed mapa en la lista Medidas es una vista, no una métrica: no se solicita ninguna consulta de análisis mientras
 está abierto. Dibuja `GET /datasets/{id}/projection` con los valores predeterminados del servidor.
-([proyección de incrustación](quality.md#embedding-projection)), una marca por vector almacenado, cada una en pie
+([proyección de embedding](quality.md#embedding-projection)), una marca por vector almacenado, cada una en pie
 para una imagen completa o para una etiqueta confirmada (`EmbeddingMap.tsx`, `EmbeddingScatter.tsx`).
 
 - Una selección. Los puntos seleccionados llenan la misma galería, cada vez que ocurre una vez, desde el

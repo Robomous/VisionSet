@@ -17,7 +17,7 @@ FastAPI process                              worker process (spawn)
 ```
 
 Una reclamaciones de hilo, una carreras de grupo. Alegando es un SQLite la declaración medida en
-microsegundos; corriendo es un descodificar pase encima cinco mil limas o un exportador
+microsegundos; corriendo es un descodificar pase encima cinco mil archivos o un exportador
 que anda un manifestar. `server/runner.py` Utilizado para hacer el segundo en un hilo, el cual
 es por qué esto existe: CPU-obra atada en el API el proceso compite con pide
 manejar para uno GIL.
@@ -42,30 +42,30 @@ gigabytes, un control de integridad lee cada byte de ellos, y pre-el marcaje es 
 envía pase por untouched ventaja - o, donde su payload lleva
 `replace_model_labels`, por pre-labeled uno también - tan todo tres informe para
 minutos más que segundos. `processed` Y `total` está contado en ventajas para
-pre-marcaje, donde la otra dos cuenta bytes y limas. Ninguno de los #CLI
+pre-marcaje, donde la otra dos cuenta bytes y archivos. Ninguno de los CLI
 equivalentes queues: `visionset inference download`, `visionset inference
 check-integrity`, *`visionset job pre-label`, *`visionset batch pre-label`, y
-`visionset project pre-label` corrido su compartió #ente inline porque una terminal no
-tiene ningún trabajador. El MCP pre-herramientas de #sello corren inline también. Un inline pre-etiquetar corrido es todavía
+`visionset project pre-label` corrido su compartió ente inline porque una terminal no
+tiene ningún trabajador. El MCP pre-herramientas de label corren inline también. Un inline pre-etiquetar corrido es todavía
 una fila:  está escrito `running` y su `worker` nombres su proceso como
 `inline:<machine>:<pid>:<start ticks>`, así que  media en el-vivo-regla corrida abajo
 y un accidente deja una fila que dice de quién  era. MCP `propose_tracks` Y CLI `track propose` récord su siguiendo corrido la misma
  manera, tan `get_track_proposals`, `track proposals` y `GET /jobs/{id}/track-proposals/{run_id}` leído sus
 propuestas después de la llamada; una fila cuyo proceso acabado sin resolver  está informado tan nunca
 yendo para proponer cualquier cosa.
-#Cli `sequence propose` y MCP `propose_sequence` récord su secuencia propone corrida la misma
+Cli `sequence propose` y MCP `propose_sequence` récord su secuencia propone corrida la misma
 manera, después de cada negativa hecha antes de la carrera; `sequence show`, `get_sequence_run` y
 `GET /jobs/{id}/sequence-proposals/{run_id}` leído lo, y un anular petición en la fila, de
 `sequence cancel` o `POST /background-jobs/{id}/cancel`, parones él en su marco próximo.
-#Cli `sequence refresh` y MCP `refresh_sequence_proposals` récord un refresh corrido la misma manera,
+Cli `sequence refresh` y MCP `refresh_sequence_proposals` récord un refresh corrido la misma manera,
 e igual lee y anula lograrlo.
 
 ### Inline Exportaciones
 
-#Cli `export` y MCP `export_release` récord cada cual exporta tan uno `export.release` fila, así que un
+Cli `export` y MCP `export_release` récord cada cual exporta tan uno `export.release` fila, así que un
 [receta  `used_by`](preprocessing.md#which-exports-ran-a-recipe) les cuenta tan  cuenta un
 queued un. La fila está escrita `running`, nombrando el proceso en `worker` y no idempotente,
-cuándo la exportación primero lee una lima; cada negativa hecha antes de aquel (una emisión desconocida, formato,
+cuándo la exportación primero lee una archivo; cada negativa hecha antes de aquel (una release desconocida, formato,
 objetivo o receta, un destino que está rechazado o no vacío, consentimiento, el presupuesto, una imagen
 ilegible) deja ninguna fila.  Resuelve `succeeded` con el resultado de la exportación, `failed` con el código del
 error, o `cancelled` por un interrumpir, y un proceso que muere lo deja `running` para
@@ -83,10 +83,10 @@ y cada fila está encuestada y anulado en su propio.
 
 Uno vivo pre-etiquetar corrido por trabajo de anotación, quienquiera lo lanzó. Migración 35 añade un índice
 único parcial, `uq_job_live_pre_label`, sobre el trabajo en el payload de cada `queued` o `running`
-`annotation.pre_label` fila, así que el lo insertar es la prueba y la lancha de RESTO, el CLI y MCP
-puede no ambos lo ganan, incluso de los procesos separados que comparten un workspace lima. El perdedor lee la
+`annotation.pre_label` fila, así que el lo insertar es la prueba y la lancha de REST, el CLI y MCP
+puede no ambos lo ganan, incluso de los procesos separados que comparten un workspace archivo. El perdedor lee la
 carrera viva: pedido la misma manera (conexión misma, piso resuelto, tarea, puntual, geometrías, póliza
-de #sello y `replace_model_labels`),   lo une; pedido cualquiera otra manera  está rechazado
+de label y `replace_model_labels`),   lo une; pedido cualquiera otra manera  está rechazado
 `PRE_LABEL_RUN_CONFLICT` (409) nombrando qué difiere, y nada está escrito. La negativa viene
 antes de cualquier fila de un seguidor-fuera, así que un conflicto encima un trabajo rechaza la lancha entera. El alcance es uno
 workspace encima una máquina; nada aquí alega más.
@@ -94,7 +94,7 @@ workspace encima una máquina; nada aquí alega más.
 Uniendo difiere por visita:
 
 - El resto contesta la fila viva, `joined: true` en el elemento, todavía `202`, y el navegador lo encuesta.
-- #Cli y MCP (inline) espera para la fila viva para resolver, honrando su propio interrumpir sin
+- Cli y MCP (inline) espera para la fila viva para resolver, honrando su propio interrumpir sin
   anular la carrera de la otra visita, e informar el trabajo `joined`. Una fila viva todavía `queued` está
   alegado y corrido por el inline visita, los cuales pueden tener ningún expedidor para esperar para.
 
@@ -115,20 +115,20 @@ flowchart TD
 
 La descarga de peso, el control de integridad y el thumbnail backfill (uno pase vivo por proyecto)
 también unir un corrido en vez de empezar un segundo un, pero por la ruta  propio leído del queue
-más que por un índice: nada #grupo el leídos y el enqueue, así que estos coalesce la
+más que por un índice: nada grupo el leídos y el enqueue, así que estos coalesce la
 repetición normal más que garantizar unicidad. Cada otro lanzador por encima de queues un
 trabajo fresco cada vez  está pedido. `docs/content/inference.md` Y `docs/content/batches.md` decir
 lo que aquel compra y qué intencionadamente no rechaza.
 
-Verificación de emisión, publicación, y ascenso de lote completa dentro de la petición.
+Verificación de release, publicación, y ascenso de lote completa dentro de la petición.
 
 ## Las decisiones, y por qué
 
 `spawn`, clavó. `fork` Está descalificado más que desanimado: el metadata
 la tienda mantiene un vivo pooled SQLite conexión, y un niño bifurcado que hereda un
-mango abierto puede corromper la lima. Clavando el contexto también hace Linux behave
-como macOS y Ventanas - y gustar Pitón 3.14, donde `spawn` acaece el default
- - tan #CI ejercicios lo que unas carreras de portátil.
+mango abierto puede corromper la archivo. Clavando el contexto también hace Linux behave
+como macOS y Ventanas - y gustar Python 3.14, donde `spawn` acaece el default
+ - tan CI ejercicios lo que unas carreras de portátil.
 
 Un trabajador por default. SQLite Tiene un escritor solo y una carrera escribe progreso
 como  va. `VISIONSET_JOB_WORKERS` Toma un número más grande y la contienda
@@ -136,7 +136,7 @@ degrada a `WorkspaceBusy`, el cual es un 503  con `Retry-After` y comportamiento
 definido - pero el embarcado default es uno, y aquello es una hacienda  de la tienda
 más que una suposición conservadora.
 
-Base de datos misma. El queue es una mesa en `visionset.db`. Una segunda lima significaría
+Base de datos misma. El queue es una mesa en `visionset.db`. Una segunda archivo significaría
  una segunda familia de WAL sidecares para enumerar, una segunda cosa para copiar cuándo
 alguien recula un workspace arriba, y un segundo sitio para `format_version` para ser
 incorrecto. Qué  compraría es alivio de contienda entre la urna del expedidor
@@ -146,7 +146,7 @@ escritor.
 La reclamación es una  guarded `UPDATE`. `UPDATE job SET state='running' ... WHERE
 id = ? AND state='queued'`, y *`rowcount` es la respuesta. La misma forma
 `UnitOfWork.set_asset_progress` usos, para la misma razón: un leer seguido por un
-escribir tiene una ventana unas segundas #acceso de expedidor a, y el síntoma es un trabajo  corrido
+escribir tiene una ventana unas segundas acceso de expedidor a, y el síntoma es un trabajo  corrido
 dos veces con uno rema para  informarlo.  Hay ninguna columna de versión, porque el
 contendido datum es el estado.
 
@@ -178,7 +178,7 @@ descuido, así que: no añade uno.
 
 Un trabajo es workspace-scoped la ejecución que aploma. Qué un trabajo es sobre vidas en
 su `payload`, keyed por id, y los tipos diferentes son sobre cosas diferentes: una
-exportación es sobre una emisión, un ingest sobre un ingest trabajo, el próximo uno aproximadamente
+exportación es sobre una release, un ingest sobre un ingest trabajo, el próximo uno aproximadamente
 algo más otra vez. Un `project_id` sería null para algunos tipos e incorrectos para
 otros, y una columna que es a veces sin sentido es uno cada lector aprende a
 recelo.
@@ -186,7 +186,7 @@ recelo.
 El keyless la mitad es queaguantacarga. Debajo `PRAGMA foreign_keys = ON` un tono significa un
 cascade, y un cascade aquí eliminaría el récord de obrar que ya
 pasó: "esta exportación corrió y aquí es donde  puso el archivo" se queda cierto
-después de la emisión está ida, y una fila de trabajo outliving su tema es el comportamiento
+después de la release está ida, y una fila de trabajo outliving su tema es el comportamiento
 más que una filtración. También deja esto el somete una migración más tardía puede ensanchar
 libremente - una columna que lleva un tono extranjero no puede llegar por `ALTER TABLE` en
 SQLite, así que una mesa sin los tonos nunca necesita el reconstruir que `_tables.py`
@@ -203,10 +203,10 @@ asesinado mid-declaración, porque un handler hasta la mitad a través de escrib
 un workspace ningún lector podría interpretar. Un handler que nunca pide sencillamente no puede ser
 anulado una vez  empieza, el cual es una cosa sincera  para trabajo a escaso para ser.
 
-Un pre-parones de carrera de la #sello entre marcos. `annotation.pre_label` Controles para un anular antes de que
+Un pre-parones de carrera de la label entre marcos. `annotation.pre_label` Controles para un anular antes de que
  empieza y antes de cada marco; un marco es una transacción , así que un anular (fila `cancelled`) o un fallo
 dentro de un pase de delantero (fila `failed`, el error en la fila) deja marcos enteros sólo: los estancia
-escrita ya `pre_labeled` con sus #sello, y la estancia de resto `unannotated` con ninguno. Un marco
+escrita ya `pre_labeled` con sus label, y la estancia de resto `unannotated` con ninguno. Un marco
 nadie puede escribir más, porque una persona empezó obrar encima lo, es skipped y contado, no fatal.
 
 Una carrera de seguir parones entre ocurrencias y escribe nada. `annotation.track_proposal`
@@ -218,7 +218,7 @@ la porra huérfana lo puede correr otra vez. Sus pistas están almacenadas sólo
 Retomando un pre-etiquetar corrido es una fila nueva sobre los mismos marcos. El handler es idempotente, así que la
 porra huérfana después de un accidente resuelve la fila muerta `failed` y queues un fresco un; lanzando otra vez
 después de un anular o el fallo hace igual. La carrera nueva selecciona sólo enmarca aquello es todavía
-`unannotated` y llevar ninguna #sello, así que  acaba el lote sin duplicar o reemplazando lo que la
+`unannotated` y llevar ninguna label, así que  acaba el lote sin duplicar o reemplazando lo que la
 carrera más temprana escribió. Con `replace_model_labels` lo también rehace `pre_labeled` marcos, pero nunca uno una
 persona confirmó, en este lote u otro (`tests/jobs/test_prelabel_interruptions.py`). La carrera
 está probada contra un grupo de proveedor de la falsificación; un proceso real asesinado está simulado por una fila alegada y un
@@ -229,7 +229,7 @@ Dos atropella los mismos marcos etiquetan cada marco una vez. Dos carreras vivas
 existir (ve encima), pero carreras de trabajos diferentes, o una carrera y un más tardío uno sobre marcos la primera izquierda,
 todavía cumplir los mismos marcos. Cada marco está escrito por uno guarded transacción, así que el primero lo
 escribe y el segundo lo encuentra ya no `unannotated`, lo cuenta skipped, y movimientos encima: cada marco
-acaba `pre_labeled` con exactamente uno puesto de #sello. Un corrido aquello muere en un error de modelo, como
+acaba `pre_labeled` con exactamente uno puesto de label. Un corrido aquello muere en un error de modelo, como
 `INFERENCE_OUT_OF_MEMORY`, deja los marcos antes de que lo escritos y el resto untouched, y una carrera
 más tardía les acaba (`tests/inference/test_prelabel_resource_and_concurrency.py`). Probado con un proveedor
 de falsificación; un fallo en medio de un marco  propio escribe no es ejercitado, porque la falsificación falla
@@ -238,7 +238,7 @@ antes de que lo.
 El progreso es throttled. Como máximo uno escribe por `VISIONSET_JOB_PROGRESS_MIN_INTERVAL_S`
 (medio un segundo por default). `IngestService._record_progress` Escribe después de cada
 elemento y discute, correctamente para su caso propio, que ninguna cadencia trajes constantes tanto
-cinco limas y cincuenta mil - pero que la riña aguantada mientras exactamente un hilo
+cinco archivos y cincuenta mil - pero que la riña aguantada mientras exactamente un hilo
 nunca escribió. Los números finales nunca dependen en el throttle:  salen el
 resultado, precisamente porque el último elemento es escribe es el más probablemente para ser
 tragado.
@@ -265,7 +265,7 @@ flowchart TD
     Broken --> Pool["the runner replaces the broken pool,<br/>so later claims run without a restart"]
 ```
 
-- Un stale pre-fila de #sello. Un corrido asesinado mid-el vuelo deja su fila `running`, su `worker`
+- Un stale pre-fila de label. Un corrido asesinado mid-el vuelo deja su fila `running`, su `worker`
   nombrando el proceso: `inline:…` para un CLI o MCP carrera, `dispatcher:…` para la reclamación de un servidor, como
   `<kind>:<host>:<pid>:<start>:<machine>`. Quienquiera lo cumple luego, un inline lancha del mismo trabajo
   o el inicio de un servidor-arriba porra, lo resuelve `failed` ("el proceso que corre este pre-etiquetar correr acabado
@@ -273,21 +273,21 @@ flowchart TD
   `dispatcher:…` fila cuyo dueño es `unknown`: un servidor posee un workspace  expedidor, así que una
   reclamación que nombra otra bota o el envase es que la encarnación anterior del servidor. Sólo una
   fila de expedidor cuyo dueño es provably vivo aquí queda sólo, y un inline la fila queda
-  sólo a no ser que ido. Una fila sin etiqueta de dueño, complexiones tan más tempranas escribieron, es todavía barrió. `pre_label_run.owner_liveness` Publica
-  el veredicto. Una fila que lee `unknown` (otro anfitrión o pid namespace, o una sonda la #programa
+  sólo a no ser que ido. Una fila sin etiqueta de dueño, builds tan más tempranas escribieron, es todavía barrió. `pre_label_run.owner_liveness` Publica
+  el veredicto. Una fila que lee `unknown` (otro anfitrión o pid namespace, o una sonda la programa
   rechazó, o una etiqueta grabada sin tiempo de inicio) en un inline la carrera está resuelta sólo por un explícito
   abandona: `visionset job abandon-pre-label` o
   `POST /jobs/{job_id}/pre-label/abandon`, scoped al corrido id y dueño, confirmado por una persona,
   y rechazado mientras el dueño es provably vivo aquí. Una fila abandonada lee `failed` con
-  `PRE_LABEL_RUN_ABANDONED`, y el corrido lo pertenecido a, tener que todavía #estar yendo, escribe nada
+  `PRE_LABEL_RUN_ABANDONED`, y el corrido lo pertenecido a, tener que todavía estar yendo, escribe nada
   más: cada marco es escribe primero comprueba su fila es todavía `running` debajo lo. Límites: uno
-  workspace encima una máquina, con el vallar el compartido SQLite lima y ninguna garantía
-  distribuida; un corrido de una complexión más vieja que la valla no es vallada; dónde la #programa da ningún
+  workspace encima una máquina, con el vallar el compartido SQLite archivo y ninguna garantía
+  distribuida; un corrido de una build más vieja que la valla no es vallada; dónde la programa da ningún
   tiempo de inicio (ningún `/proc`, como en macOS), un corriendo pid lee `unknown`, nunca vivo o ido, desde entonces
    puede haber sido reused; un expedidor interior retomado un servidor vivo el proceso no barre
   las filas que el proceso alegado antes de que; y la sonda de Ventanas
   (`OpenProcess`) está verificado sólo con mocks, no en Ventanas reales.
-- Un re-queued pre-fila de #sello resumes, o está rechazado. La sustitución idempotente recoge sólo
+- Un re-queued pre-fila de label resumes, o está rechazado. La sustitución idempotente recoge sólo
   los marcos todavía untouched.  Está aguantado al fingerprint la carrera muerta grabada en su fila
   antes de su primer pase de delantero (schema versión, revisión de modelo, pisos, gama y el contenido
   de las ventajas en él): cambió las entradas fallan la fila nueva `PRE_LABEL_INPUTS_STALE` antes de que  escribe
@@ -368,8 +368,8 @@ rebautiza la cremallera a colocar último, así que un re-corrido después de un
 ## Por qué `visionset.jobs` no es en el kernel
 
 La exportación handler resuelve un `Exporter` a través de `visionset.formats.registry` (y
-el pre-procesando #motor unas necesidades de receta a través de `visionset.preprocessing.registry`),
-e importación-linter prohíbe `visionset.kernel` de importador él - la misma #muro
+el pre-procesando motor unas necesidades de receta a través de `visionset.preprocessing.registry`),
+e importación-linter prohíbe `visionset.kernel` de importador él - la misma muro
 que marcas `ReleaseService.export` tomar un caso más que un nombre de formato. Tan
 handlers sienta un envase fuera, junto a `visionset.formats` y `visionset.wire`.
 
@@ -407,7 +407,7 @@ Unos controles de trabajo de la exportación para anulación antes de que  empie
 lee, e informa cuántos  ha leído de cuánto el formato estuvo entregado. El `Exporter` el puerto tiene
 ningún canal de progreso; el kernel  lector de contenido, el cual cada formato lee imágenes a través de, es el
 punto de asistencia, así que un plugin cambia nada. La cuenta es de imágenes distintas, y el totales un superiores atados porque un formato puede dejar uno
-fuera; el informe de encierro cuenta cada lima escrita. Un anular es también honrado después de la última imagen
+fuera; el informe de encierro cuenta cada archivo escrita. Un anular es también honrado después de la última imagen
 y después de que zipping, antes de que cualquier cosa es swapped en. Unos regresos de exportación anulados sin un resultado y
 deja ningún directorio o archivo:  era sólo nunca escribiendo bajo `.tmp-`. El progreso escribe es throttled
 como cualquier trabajo es, y la anulación está notada en la imagen próxima, así que una imagen muy grande sola
@@ -448,7 +448,7 @@ les contestó.
   exportaciones (el inicio-arriba la porra saca sólo una carrera asesinada  `.tmp-` entradas), y no
   `DELETE` ruta. Deliberado: el disco es el usuario  es, y  es la postura  blobs
   y escenificado carga ya tener. `docs/content/releases.md` Y `docs/content/workspaces.md`
-  discutirlo; un despliegue que quiere una póliza posee uno, sobre limas sencillas.
+  discutirlo; un despliegue que quiere una póliza posee uno, sobre archivos sencillas.
 - No `project_id` en el `job` mesa, y no tono extranjero en absoluto. Ver "Las
   decisiones, y por qué" encima - scoping vidas en el payload, y un tono
   cascade fuera el récord de obrar que ya pasó.

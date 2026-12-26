@@ -45,9 +45,9 @@ Cincuenta y un plugins en [`pyproject.toml`](../../../../pyproject.toml)
 | `dota` | [`dota/`](../../../../src/visionset/formats/dota/) - `<fold>/images` y `<fold>/labelTxt`, cuatro esquinas de píxel, una categoría y `difficult` por rotated caja; acciones [`_obb.py`](../../../../src/visionset/formats/_obb.py) con `yolo-obb` |
 | `icdar2015` | [`icdar/`](../../../../src/visionset/formats/icdar/) - `<fold>/images` y `<fold>/gt/gt_<picture>.txt`, cuatro esquinasdepíxel entero y una transcripción por región de texto, `###` para un ilegible un; el el formato que declara `writes_text` y `text_only` |
 | `coco` | [`coco/`](../../../../src/visionset/formats/coco/) - cajas, polígonos y máscaras como comprimió RLE |
-| `coco-panoptic` | [`coco_panoptic/`](../../../../src/visionset/formats/coco_panoptic/) - `panoptic_<fold>.json` y uno RGB segmento PNG por cuadro; totalidad de máscaras, polígonos rasterized, overlaps rechazados sobre la emisión entera antes de que cualquier cosa está escrita; declara `judged_as` `{mask: panoptic, polygon: panoptic}`, así que una receta puede sólo dedo, barrio-turno y brillo de cambio y contrastar |
+| `coco-panoptic` | [`coco_panoptic/`](../../../../src/visionset/formats/coco_panoptic/) - `panoptic_<fold>.json` y uno RGB segmento PNG por cuadro; totalidad de máscaras, polígonos rasterized, overlaps rechazados sobre la release entera antes de que cualquier cosa está escrita; declara `judged_as` `{mask: panoptic, polygon: panoptic}`, así que una receta puede sólo dedo, barrio-turno y brillo de cambio y contrastar |
 | `segmentation-png` | [`segmentation_png/`](../../../../src/visionset/formats/segmentation_png/) - una clase-índice PNG por cuadro y el `segmentation.json` descriptor su importer requiere; totalidad de máscaras, polígonos rasterized |
-| `depth-tiff`, `kitti-depth`, `yolo-depth` | [`depth/`](../../../../src/visionset/formats/depth/) - cuadros junto a una imagen de profundidad cada cual y el `depth.json` descriptor su importers requerir, con por-listas de ruptura del pliegue; ninguna #sello. `depth-tiff` Escribe 32-mordió flotador TIFF metros, NaN para ninguna medida; `kitti-depth` escribe 16-mordió PNG cuentas de 1/256 m, 0 para ninguno; `yolo-depth` escribe Ultralytics' diseño, float32 NPY metros y un `data.yaml` sin partir listas, para el `yolo26-depth` objetivo. Todos declaran `writes_depth` (ve [Profundidad maps](#depth-maps)) |
+| `depth-tiff`, `kitti-depth`, `yolo-depth` | [`depth/`](../../../../src/visionset/formats/depth/) - cuadros junto a una imagen de profundidad cada cual y el `depth.json` descriptor su importers requerir, con por-listas de ruptura del pliegue; ninguna label. `depth-tiff` Escribe 32-mordió flotador TIFF metros, NaN para ninguna medida; `kitti-depth` escribe 16-mordió PNG cuentas de 1/256 m, 0 para ninguno; `yolo-depth` escribe Ultralytics' diseño, float32 NPY metros y un `data.yaml` sin partir listas, para el `yolo26-depth` objetivo. Todos declaran `writes_depth` (ve [Profundidad maps](#depth-maps)) |
 | `voc` | [`voc/`](../../../../src/visionset/formats/voc/) |
 | `labelme` | [`labelme/`](../../../../src/visionset/formats/labelme/) - un LabelMe JSON documento junto a cada cuadro, rectángulos y polígonos en píxeles |
 | `createml` | [`createml/`](../../../../src/visionset/formats/createml/) - una Manzana Crea ML objeto-detección JSON variedad junto a los cuadros de cada carpeta, boxea tan centro y medida en píxeles |
@@ -64,18 +64,18 @@ Cincuenta y un plugins en [`pyproject.toml`](../../../../pyproject.toml)
 
 El mismo grupo lleva importers, los cuales satisfacen el otro puerto,
 [`Importer`](../../../../src/visionset/kernel/ports/importer.py): `read(src)` regresa un
-`ImportedDataset` - clases, imágenes por ruta relativa, sus #sello, y un informe de todo
-no podría representar - y toca no workspace. Un importer cuyos cuadros viven dentro de sus limas
+`ImportedDataset` - clases, imágenes por ruta relativa, sus label, y un informe de todo
+no podría representar - y toca no workspace. Un importer cuyos cuadros viven dentro de sus archivos
 también satisface el opcionales
 [`OpensPictures`](../../../../src/visionset/kernel/ports/importer.py): `ImportService` llamadas
-`open(src, path)` para una ruta de imagen que nombres ninguna lima, y un `OSError` de  es un `image`
+`open(src, path)` para una ruta de imagen que nombres ninguna archivo, y un `OSError` de  es un `image`
 pérdida - ver el [amendment](../decisions/an-import-is-a-labeled-batch.md). Una clase puede llevar definiciones de atributo (el
-schema  propios `Attribute`) y unos valores de atributo de la #sello como la fuente les deletrea; un importer
+schema  propios `Attribute`) y unos valores de atributo de la label como la fuente les deletrea; un importer
 lee un valor como la clase de su definición donde lo puede y otherwise pases él encima, porque si un
-valor está mantenido es `ImportService`  juicio contra el schema las tierras de #sello debajo, no el
+valor está mantenido es `ImportService`  juicio contra el schema las tierras de label debajo, no el
 importer es. Un dataset de punto-controles de escáners de la nube `scans`
 en cambio, cada cual una ruta relativa, un `ScanLayout` nombrando el float32 campos de su headerless récords,
-y #sello en el `ScanFrame` el dataset declara; `ImportService` almacena cada cual como binario PCD
+y label en el `ScanFrame` el dataset declara; `ImportService` almacena cada cual como binario PCD
 de los mismos bytes bajo un punto-fuente de nube que declara que marco. `registry.importers()` Filtra el escáner por aquel
 puerto, y `registry.pick_importer(installed, name)` resuelve un nombre con los mismos alias,
 rechazando con `ImportFormatNotFound`. `ImportService` Toma el caso, tan `ReleaseService.export`
@@ -100,11 +100,11 @@ y dejar leyendo y comprobando las muestras a la importación,
 [`labelme-import`](../../../../src/visionset/formats/labelme/reader.py), el cual resuelve cada cual
 `imagePath` dentro de la fuente y bounds y descodifica embedded `imageData` antes de confiarlo en,
 [`createml-import`](../../../../src/visionset/formats/createml/reader.py), el cual resuelve cada cual
-`image` dentro de la fuente la misma manera y mide el cuadro, porque la lima no graba ninguna medida,
+`image` dentro de la fuente la misma manera y mide el cuadro, porque la archivo no graba ninguna medida,
 [`open-images-import`](../../../../src/visionset/formats/open_images/reader.py), el cual mapas cada
-`LabelName` a través de la lima de descripciones de la clase y mide cada cuadro un `ImageID` nombres,
+`LabelName` a través de la archivo de descripciones de la clase y mide cada cuadro un `ImageID` nombres,
 [`tfrecord-import`](../../../../src/visionset/formats/tfrecord/reader.py), el aquello implementa
-`OpensPictures`, leyendo cada cuadro fuera de su récord más que de una lima,
+`OpensPictures`, leyendo cada cuadro fuera de su récord más que de una archivo,
 [`classification-import`](../../../../src/visionset/formats/classification/reader.py),
 [`classification-dir-import`](../../../../src/visionset/formats/classification_dir/reader.py), el cual
 rechaza un cuadro archivó debajo dos clases, nested los directorios y la clase nombra que collide ignorando
@@ -132,20 +132,20 @@ el opcional `writes_depth`, `exact` o `quantised`, leído a través de `depth_wr
 entonces puestos `carries_depth`, y un objetivo lleva al menos una geometría o mapas de profundidad.  Lee cada
 mapa  VSDEPTH1 bytes a través de `content` bajo el manifestar es `depth.content_hash`; aquellos lee no
 es contado como cuadros. El informe de compatibilidad añade el `depth` faceta a `uncarried` cuándo una
-emisión aguanta un mapa y el formato escribe ninguno, o un pre-procesando la receta tiene un paso que gotas
+release aguanta un mapa y el formato escribe ninguno, o un pre-procesando la receta tiene un paso que gotas
 él (una receta que lleva cada mapa sólo añade una nota), y `depth_precision` cuándo el formato quantises, cualquier cosa el formato  `lossy`; ambos piden consentimiento. Una
-profundidad de escritura del formato no es rechazada como escribiendo ninguna #sello cuándo la emisión aguanta un mapa.
+profundidad de escritura del formato no es rechazada como escribiendo ninguna label cuándo la release aguanta un mapa.
 
 La transcripción de una región de texto ([el decision](../decisions/a-transcription-is-an-attribute-of-a-text-region.md))
 es así mismo ninguna geometría. Un exportador dice que escribe uno con el opcional `writes_text`, y dice
- escribe una #sello sólo de una clase que designa un con `text_only`, el cual el informe cuenta cada otra
-#sello caída para. El informe añade el `transcription` faceta a `uncarried` cuándo una #sello escrita es
+ escribe una label sólo de una clase que designa un con `text_only`, el cual el informe cuenta cada otra
+label caída para. El informe añade el `transcription` faceta a `uncarried` cuándo una label escrita es
 de una clase que designa el texto y el formato no declara `writes_text`, cualquier cosa su `lossy` o
 `loses`;  pide consentimiento. Sólo `icdar2015` lo declara. Un exportador que escribe cada serie y
 totalidad de atributo booleano y lo lee atrás dice tan con `keeps_text_attributes` (`coco`,
 `cvat-images`): la serie sobrevive, así que la faceta no es informada y una nota dice el señalamiento no
 es escrito. `refusal_in` Deja un formato da el control la frase su exportación criaría, y
-`reduces_in` nombra las #sello  escribe reducido aunque  apoya su geometría.
+`reduces_in` nombra las label  escribe reducido aunque  apoya su geometría.
 
 Tres barco de formatos. Dos es la verdad de tierra de profundidad de formas está intercambiada en: un lossless flotador
 raster, y KITTI conclusión de profundidad  16-mordió PNG, el codificando la mayoría de profundidad benchmarks y loaders
@@ -167,10 +167,10 @@ interesante:
 
 - `lossy` - Una declaración de manta aproximadamente todo una lista de capacidad no puede ver:
   atributos, confianza, provenance, y un polyline es por-vértice `visibility`
-  donde el formato no tiene ninguna #hueco para él (cada formato de camino pero `openlane-2d`).
+  donde el formato no tiene ninguna hueco para él (cada formato de camino pero `openlane-2d`).
   Cierto o falso para el formato, para siempre. Un opcional `loses` nombres el
   `ExportFacet`s  cubre, así que el informe pide consentimiento sólo para aquellos unos
-  controles de emisión; `loses_in(manifest)` añade lo que único algunas emisiones pierden, tan
+  controles de release; `loses_in(manifest)` añade lo que único algunas releases pierden, tan
   `openlane-2d` añade pistas y secuencias de una secuencia no puede poner fuera.
 - `supported_geometries` - Qué  escribe intacto.
 - `degraded_geometries` - Qué  escribe habiendo perdido algo, como un
@@ -184,7 +184,7 @@ Dos exportadores escriben `keypoints`, como variantes de su existiendo plugins m
 formato nuevo: `coco` escribe keypoint filas junto a sus otras clases, y `ultralytics` deriva un `pose`
 tarea la manera  deriva `segment` (`_yolo_writer.derive_task`) y escribe `kpt_shape` filas. Ambos
 derivan la fila está requerida caja  del labeled puntos (`formats/_keypoints.py`). Un diseño de pose
-aguanta uno keypoint cuenta y no otra forma de fila, tan `ultralytics` rechaza una emisión que mezcla
+aguanta uno keypoint cuenta y no otra forma de fila, tan `ultralytics` rechaza una release que mezcla
 keypoints con cajas o polígonos, o dos keypoint cuentas, con `EXPORT_SOURCE_UNREADABLE` antes de
 escribir; el informe de compatibilidad no puede ver que, porque  juzga geometrías un a la vez.
 Cada otra exportación informa cada keypoints anotación como caído a través de la misma compatibilidad
@@ -202,15 +202,15 @@ cada máscara aparte, tan `coco-panoptic` rechaza una ventaja donde dos reclamac
 nombrando ambas anotaciones.
 
 El últimos dos son disjuntos, y una geometría en tampoco no es escrito en absoluto. Un opcional
-`tracked_only` dice el formato escribe una #sello sólo como una observación de una pista liberada, como `mot`
-y `cvat-video` hacer, así que el informe cuenta cada otra #sello cayó; los marcos  escriben es
+`tracked_only` dice el formato escribe una label sólo como una observación de una pista liberada, como `mot`
+y `cvat-video` hacer, así que el informe cuenta cada otra label cayó; los marcos  escriben es
 cada ocurrencia el manifestar es `sources` control de la fuente de aquella pista, no sólo el observado unos.
 Una fuente de vídeo no es listada en `sources`, y un manifestar más viejo que versión 9 lista ninguno, tan para
 aquellos sólo el observó los marcos están escritos. Un opcional `single_tag` dice el formato escribe una
 etiqueta de clasificación por ventaja, tan `classification-dir` hace: el informe cuenta cada etiqueta junto al
  mantenido (el primer por nombre de clase) cayó, y una ventaja sin etiqueta en `untagged_assets`. Un
-opcional `judged_as` nombres el gated clase de #sello el formato escribe una geometría como, tan `coco-panoptic`
-escribe máscaras y polígonos como panoptic segmentos: los pasos de una receta son entonces juzgados sobre aquellas #sello por la fila de aquella
+opcional `judged_as` nombres el gated clase de label el formato escribe una geometría como, tan `coco-panoptic`
+escribe máscaras y polígonos como panoptic segmentos: los pasos de una receta son entonces juzgados sobre aquellas label por la fila de aquella
 clase del augmentation matriz, por preestreno, pre-vuelo y exportación igualmente. Tres
 estados más que dos, porque unas respuestas booleanas "es esto  escritos?" Y "es esto
 escrito intacto?" Con una palabra - y una visita que consiente para perder tres anotaciones
@@ -225,14 +225,14 @@ más que en tiempo de exportación: un exportador declara al menos un objetivo, 
 formato con ninguno está instalado todavía unreachable a través del controla una superficie
 renders; la estancia de geometrías de cada objetivo dentro de la unión del exportador
 `supported_geometries` y `degraded_geometries`, así que el catalogar nunca promete una
-lima el formato no escribe; y un nombre de objetivo está declarado por exactamente uno
+archivo el formato no escribe; y un nombre de objetivo está declarado por exactamente uno
 formato instalado, así que resolviendo nunca es una suposición. Los primeros dos residuos con
 `InvalidExportTarget` y el tercer con `ExportTargetConflict`, y el
 kernel deriva el catalogar `GET /export-targets`, `visionset target list` y
 `list_export_targets` todo render. [`docs/content/releases.md`](../../releases.md#export-targets)
 Lleva el catalogar y la regla de estrechamiento.
 
-## El sibling grupo: preprocessing #motor
+## El sibling grupo: preprocessing motor
 
 [`src/visionset/preprocessing/`](../../../../src/visionset/preprocessing/) Es el mismo
  mecanismo un portuario encima. `PreprocessingDriver`
@@ -241,22 +241,22 @@ Es el portuario un motor de píxel implementa - `step_kinds` y `apply(step, imag
 variant)` - y *`preprocessing.registry` escanea el *`visionset.preprocessing`
 entrada-grupo de punto, mantiene qué satisface el portuario y tonos él por clase de paso, con
 `drivers()`, `pick()`, `driver_for()` y `driver()` mirroring la forma del
- registro de formato. El dos construido-en #motor, `pillow-resize` y `pillow-augment`, vivos en
+ registro de formato. El dos construido-en motor, `pillow-resize` y `pillow-augment`, vivos en
 [`pillow/`](../../../../src/visionset/preprocessing/pillow/). El kernel toma casos
-de #motor a través de `ReleaseService.export(..., drivers=)` y nunca un nombre, y el
+de motor a través de `ReleaseService.export(..., drivers=)` y nunca un nombre, y el
 contrato de pureza lo prohíbe importando este envase para la razón  prohíbe
 `formats`. [`preprocessing-drivers.md`](preprocessing-drivers.md) Es la guía a
 escritura un - el puerto, la entrada-grupo de punto, la regla de dependencia y las pruebas
 de admisión - y [`docs/content/preprocessing.md`](../../preprocessing.md) portadas lo que una
-receta es y lo que la promesa de #motor.
+receta es y lo que la promesa de motor.
 
 Un plugin también coge un `ContentReader` y nunca un `BlobStore`: un lector puede leer
 donde el puerto podría también `put`, y un plugin que podría escribir a la tienda
-de contenido podría dar unos bytes de emisión nadie publicó.
+de contenido podría dar unos bytes de release nadie publicó.
 
-También coge la ruptura de la emisión `assignment`, cortado una vez por el kernel sobre el entero
+También coge la ruptura de la release `assignment`, cortado una vez por el kernel sobre el entero
 congelado manifiesta, y ventajas de sitios por él a través de `folds_of`; nunca corta su propio,
-porque el manifestar  está entregado puede aguantar menos ventajas que la emisión congelaron.
+porque el manifestar  está entregado puede aguantar menos ventajas que la release congelaron.
 `supported_modalities` Es opcional en el portuario y leído a través de
 `supported_modalities_of`, así que un plugin escrito antes de los escáners existieron es todavía
 descubierto y escribe imágenes.
@@ -270,8 +270,8 @@ tampoco aterriza un contador allí o está declarado como uno aquello escribe na
 no puede ser añadido y tranquilamente skipped.
 
 Una exportación es [clase selection](../../releases.md#class-selection) angosta el manifestar antes del plugin
-está entregado lo, así que un plugin necesidades ningún cambio para él:  ve sólo el retuvo clases, en la emisión está
-congelada orden , y les numera por sus reglas propias, como  numera una emisión entera es. El informe
+está entregado lo, así que un plugin necesidades ningún cambio para él:  ve sólo el retuvo clases, en la release está
+congelada orden , y les numera por sus reglas propias, como  numera una release entera es. El informe
 `class_selection` nombres el retuvo clases y graba qué estuvo sacado; no es una pérdida.
 
 ## Matriz de verificación
@@ -306,14 +306,14 @@ Una fila lleva hechos separados más que uno "bandera" soportada:
 
 Cada pieza de evidencia nombra una prueba y su clase:
 
-- fixture - Una prueba escribe una emisión construida, o lee una fuente construida, y afirma
+- fixture - Una prueba escribe una release construida, o lee una fuente construida, y afirma
   el contenido exacto.
 - schema - La salida está validada contra un publicado formal schema. Ningún construido-en el formato
   tiene uno todavía, y las pruebas rechazan un descriptor que lo alega.
 - Viaje redondo - VisionSet  propio importer lee atrás lo que su exportador escribió, y el resultado está
   comparado con qué entró.  Asoma las dos mitades están de acuerdo con cada cual otro, no que una tercera
   herramienta está de acuerdo con tampoco.
-- Lector independiente - código que no es VisionSet  plugin lee las mismas limas y acuerda.
+- Lector independiente - código que no es VisionSet  plugin lee las mismas archivos y acuerda.
   Cualquiera una biblioteca externa como `pycocotools` o `ultralytics`, mantenido en un grupo
   de dependencia opcional y corrido por CI  `format smoke` trabajo, o una prueba-local parser escrito del
   diseño publicado.
@@ -331,13 +331,13 @@ La mesa está generada por `scripts/export_format_matrix.py` y corriente aguanta
 <!-- format-matrix:begin — generated by scripts/export_format_matrix.py; do not edit -->
 | Tarea | de | Dirección del formato y Geometrías | de dialecto | Degradaron | Evidencia | de | Estado Disipado |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `bdd100k-lane` | detección | de camino de la exportación: BDD100K #sello de camino: uno JSON por cuadro, cada camino un abierto poly2d con su categoría propia | polyline | — | sí | validó | fixture; lector independiente (prueba-lector local del BDD100K poly2d #sello de camino) |
-| `classification` | clasificación | de imagen de la exportación: #sello.csv, una fila por (imagen, etiqueta), junto a los cuadros bajo su etiqueta | de_clasificación de los pliegues | — | sí | validó | fixture; viaje de ronda |
-| `classification` | clasificación | de imagen de la importación: #sello.csv, una fila por (imagen, etiqueta), junto a los cuadros bajo su etiqueta | de_clasificación de los pliegues | — | — | validaron | fixture; viaje de ronda |
+| `bdd100k-lane` | detección | de camino de la exportación: BDD100K label de camino: uno JSON por cuadro, cada camino un abierto poly2d con su categoría propia | polyline | — | sí | validó | fixture; lector independiente (prueba-lector local del BDD100K poly2d label de camino) |
+| `classification` | clasificación | de imagen de la exportación: label.csv, una fila por (imagen, etiqueta), junto a los cuadros bajo su etiqueta | de_clasificación de los pliegues | — | sí | validó | fixture; viaje de ronda |
+| `classification` | clasificación | de imagen de la importación: label.csv, una fila por (imagen, etiqueta), junto a los cuadros bajo su etiqueta | de_clasificación de los pliegues | — | — | validaron | fixture; viaje de ronda |
 | `classification-dir` | clasificación | de imagen de la exportación: directorios de clase, &lt;imagen>/&lt;de>/&lt;clase de la ruptura> con tren de rupturas, val (o válido, validación) y prueba, o una imagen &lt;de>/&lt;clase plana>; uno etiqueta por etiqueta | de_clasificación del cuadro | — | sí | validó | fixture; viaje de ronda; lector independiente (ultralytics entrenador, `yolo` grupo) |
 | `classification-dir` | clasificación | de imagen de la importación: directorios de clase, &lt;imagen>/&lt;de>/&lt;clase de la ruptura> con tren de rupturas, val (o válido, validación) y prueba, o una imagen &lt;de>/&lt;clase plana>; uno etiqueta por etiqueta | de_clasificación del cuadro | — | — | validó | fixture; viaje de ronda |
-| `coco` | detección | de objeto de la exportación, segmentación de caso, keypoint detección: COCO casos JSON, una lima de casos por pliegue (tren_de casos.json Y tan encima); segmentación como polígonos o como comprimidos RLE máscaras; keypoints: una categoría  keypoints nombres y 1-esqueleto basado, filas de (x, y, v) triplets con num_keypoints, en la lima de casos junto a las otras clases; persona_keypoints_.json Está leído cuándo ninguna lima de casos es presente | bbox, keypoints, máscara, polígono | — | ningún | validado | fixture; viaje de ronda; lector independiente (pycocotools, `coco` grupo) |
-| `coco` | Detección | de objeto de la importación, segmentación de caso, keypoint detección: COCO casos JSON, una lima de casos por pliegue (tren_de casos.json Y tan encima); segmentación como polígonos o como comprimidos RLE máscaras; keypoints: una categoría  keypoints nombres y 1-esqueleto basado, filas de (x, y, v) triplets con num_keypoints, en la lima de casos junto a las otras clases; persona_keypoints_.json Está leído cuándo ninguna lima de casos es presente | bbox, keypoints, máscara, el polígono | — | — | validó | fixture; viaje de ronda; lector independiente (pycocotools, `coco` grupo) |
+| `coco` | detección | de objeto de la exportación, segmentación de caso, keypoint detección: COCO casos JSON, una archivo de casos por pliegue (tren_de casos.json Y tan encima); segmentación como polígonos o como comprimidos RLE máscaras; keypoints: una categoría  keypoints nombres y 1-esqueleto basado, filas de (x, y, v) triplets con num_keypoints, en la archivo de casos junto a las otras clases; persona_keypoints_.json Está leído cuándo ninguna archivo de casos es presente | bbox, keypoints, máscara, polígono | — | ningún | validado | fixture; viaje de ronda; lector independiente (pycocotools, `coco` grupo) |
+| `coco` | Detección | de objeto de la importación, segmentación de caso, keypoint detección: COCO casos JSON, una archivo de casos por pliegue (tren_de casos.json Y tan encima); segmentación como polígonos o como comprimidos RLE máscaras; keypoints: una categoría  keypoints nombres y 1-esqueleto basado, filas de (x, y, v) triplets con num_keypoints, en la archivo de casos junto a las otras clases; persona_keypoints_.json Está leído cuándo ninguna archivo de casos es presente | bbox, keypoints, máscara, el polígono | — | — | validó | fixture; viaje de ronda; lector independiente (pycocotools, `coco` grupo) |
 | `coco-panoptic` | exportación | panoptic segmentación: COCO panoptic: panoptic_&lt;ruptura>.json Con segmentos_info por cuadro, y un RGB segmento PNG por cuadro (id = R + 256  G + 65536  B) | polígono | de máscara | sí | validó | fixture; viaje de ronda |
 | `coco-panoptic` | importación | panoptic segmentación: COCO panoptic: panoptic_&lt;ruptura>.json Con segmentos_info por cuadro, y un RGB segmento PNG por cuadro (id = R + 256  G + 65536  B) | la máscara | — | — | validó | fixture; viaje de ronda |
 | `createml` | detección | de objeto de la exportación: la manzana Crea ML detección de objeto: una anotaciones.json Variedad de imagen y centro-cajas de píxel basado | bbox | — | sí | validó | fixture; viaje de ronda |
@@ -356,8 +356,8 @@ La mesa está generada por `scripts/export_format_matrix.py` y corriente aguanta
 | `dota` | importación | detección de objeto orientado: DOTA labelTxt: x1 y1 x2 y2 x3 y3 x4 y4 la categoría difícil por rotated caja, en píxeles | obb | — | — | validados | fixture; viaje de ronda |
 | `icdar2015` | Detección | de texto de escena de exportación y reconocimiento: ICDAR 2015 escena incidental verdad de tierra del texto: gt_&lt;cuadro>.txt Filas de x1,y1,x2,y2,x3,y3,x4,y4,transcripción en píxeles enteros, ### para una región ilegible | bbox, obb, el polígono | — | sí | validó | fixture; viaje de ronda; lector independiente (prueba-ruptura local de cada tierra-fila de verdad a ocho enteros y el resto de la línea) |
 | `icdar2015` | detección | de texto de escena de importación y reconocimiento: ICDAR 2015 escena incidental verdad de tierra del texto: gt_&lt;cuadro>.txt Filas de x1,y1,x2,y2,x3,y3,x4,y4,transcripción en píxeles enteros, ### para un polígono de | región ilegible | — | — | validó | fixture; viaje de ronda |
-| `kitti` | exportación | 3D objeto detección en lidar escáners: KITTI objeto: velodyne .Escáners de cubo, #sello_2 filasdequince columnas y calib limas, por partir | cuboid_3d | — | sí | validó | fixture; lector independiente (prueba-local parser del escrito velodyne, #sello_2 y calib limas, con esperó los valores salieron a mano del KITTI devkit convenciones); viaje de ronda; opta-en: viaje de ronda |
-| `kitti` | importación | 3D objeto detección en lidar escáners: KITTI objeto: velodyne .Escáners de cubo, #sello_2 filasdequince columnas y calib limas, por partir | cuboid_3d | — | — | validado | fixture; lector independiente (prueba-la proyección local escrita del KITTI devkit convenciones); viaje de ronda; opta-en: fixture |
+| `kitti` | exportación | 3D objeto detección en lidar escáners: KITTI objeto: velodyne .Escáners de cubo, sello_2 filasdequince columnas y calib archivos, por partir | cuboid_3d | — | sí | validó | fixture; lector independiente (prueba-local parser del escrito velodyne, sello_2 y calib archivos, con esperó los valores salieron a mano del KITTI devkit convenciones); viaje de ronda; opta-en: viaje de ronda |
+| `kitti` | importación | 3D objeto detección en lidar escáners: KITTI objeto: velodyne .Escáners de cubo, sello_2 filasdequince columnas y calib archivos, por partir | cuboid_3d | — | — | validado | fixture; lector independiente (prueba-la proyección local escrita del KITTI devkit convenciones); viaje de ronda; opta-en: fixture |
 | `kitti-depth` | valoración | de profundidad de la exportación: KITTI moda de conclusión de la profundidad 16-mordió PNG por cuadro, ronda = de cuenta(metros  256) y 0 para ninguna medida, con una profundidad.json Descriptor y por-listas de ruptura del pliegue | — | — | sí | lector | independiente validado (prueba-local PNG descodificador sobre zlib y el PNG filtros, ninguna Almohada); fixture; viaje de ronda |
 | `kitti-depth` | valoración | de profundidad de la importación: KITTI moda de conclusión de la profundidad 16-mordió PNG por cuadro, ronda = de cuenta(metros  256) y 0 para ninguna medida, con una profundidad.json Descriptor y por-listas de ruptura del pliegue | — | — | — | validaron | fixture; viaje de ronda |
 | `labelme` | detección | de objeto de la exportación, segmentación de caso: LabelMe JSON: uno documenta por cuadro junto a él, rectángulo y formas de polígono en píxeles | bbox, el polígono | — | sí | validó | fixture; viaje de ronda |
@@ -371,8 +371,8 @@ La mesa está generada por `scripts/export_format_matrix.py` y corriente aguanta
 | `openlane-2d` | Detección | de camino de la importación, con por-visibilidad de vértice y pistas de camino: OpenLane 2D: uno JSON por el marco con camino_tacha llevar uv, categoría, visibilidad y pista id | polyline | — | — | validó | fixture; viaje de ronda |
 | `segmentation-png` | exportación | segmentación semántica: clase-índice PNG por cuadro (8-mordió, o 16-mordió pasado 255 ids) con una segmentación.json Descriptor; la importación también lee máscaras de paleta y el VOC diseño con un sufijo de máscara, como el polígono de | máscara | de estados de descriptor | sí | validó | fixture; viaje de ronda; lector independiente (prueba-local PNG descodificador sobre zlib y el PNG filtros, ninguna Almohada) |
 | `segmentation-png` | Importación | segmentación semántica: clase-índice PNG por cuadro (8-mordió, o 16-mordió pasado 255 ids) con una segmentación.json Descriptor; la importación también lee máscaras de paleta y el VOC diseño con un sufijo de máscara, como la máscara de | estados del descriptor | — | — | validó | fixture; viaje de ronda |
-| `tfrecord` | detección | de objeto de la exportación: TensorFlow Detección de Objeto API tf.Tren.Récords de ejemplo: &lt;ruptura>.tfrecord De imagen/imagen codificada y normalizada/objeto/bbox/ cajas junto a un mapa_de #sello.pbtxt | bbox | — | Sí | validó | fixture; lector independiente (prueba-local TFRecord enmarcando, CRC32C y protobuf cable parser sobre los nombres de característica de Detección de Objeto); viaje de ronda |
-| `tfrecord` | detección | de objeto de la importación: TensorFlow Detección de Objeto API tf.Tren.Récords de ejemplo: &lt;ruptura>.tfrecord De imagen/imagen codificada y normalizada/objeto/bbox/ cajas junto a un mapa_de #sello.pbtxt | bbox | — | — | Validado | fixture; viaje de ronda |
+| `tfrecord` | detección | de objeto de la exportación: TensorFlow Detección de Objeto API tf.Tren.Récords de ejemplo: &lt;ruptura>.tfrecord De imagen/imagen codificada y normalizada/objeto/bbox/ cajas junto a un mapa_de label.pbtxt | bbox | — | Sí | validó | fixture; lector independiente (prueba-local TFRecord enmarcando, CRC32C y protobuf cable parser sobre los nombres de característica de Detección de Objeto); viaje de ronda |
+| `tfrecord` | detección | de objeto de la importación: TensorFlow Detección de Objeto API tf.Tren.Récords de ejemplo: &lt;ruptura>.tfrecord De imagen/imagen codificada y normalizada/objeto/bbox/ cajas junto a un mapa_de label.pbtxt | bbox | — | — | Validado | fixture; viaje de ronda |
 | `tusimple` | detección | de camino de la exportación: TuSimple: uno JSON récord por cuadro, caminos sampled en compartidos h_filas de muestras | — | polyline | sí | validó | fixture; lector independiente (prueba-lector local del TuSimple JSON diseño de Líneas); lector independiente (prueba-local re-implementación de TuSimple  LaneEval fórmula de exactitud) |
 | `ultralytics` (alias `yolo`) | detección | de objeto de la exportación, segmentación de caso, clasificación de imagen, valoración de pose: detecta: dato.yaml Con ruta y indexed nombres, clase cx cy w h filas; segmento: el mismo diseño con filas de polígono normalizado; clasifica: una clase-árbol de directorio por pliegue; pose: el mismo diseño con kpt_forma [N, 3] y clase cx cy w h entonces x y v por keypoint filas | bbox, etiqueta_de clasificación, keypoints, el polígono | — | sí | validó | fixture; viaje de ronda; lector independiente (ultralytics, `yolo` grupo); lector independiente (ultralytics entrenador, `yolo` grupo) |
 | `ultralytics` (alias `yolo`) | detección | de objeto de la importación, segmentación de caso, clasificación de imagen, valoración de pose: detecta: dato.yaml Con ruta y indexed nombres, clase cx cy w h filas; segmento: el mismo diseño con filas de polígono normalizado; clasifica: una clase-árbol de directorio por pliegue; pose: el mismo diseño con kpt_forma [N, 3] y clase cx cy w h entonces x y v por keypoint filas | bbox, etiqueta_de clasificación, keypoints, el polígono | — | — | validó | fixture; viaje de ronda |

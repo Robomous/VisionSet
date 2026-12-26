@@ -2,7 +2,7 @@
 
 [`src/visionset/jobs/`](../../../../src/visionset/jobs/) Controles el handlers para obra
 como ingest, exportación, descarga de peso, controles de integridad, pre-marcaje, y
-thumbnail backfill. El RESTO API queues que obra para un trabajador. Algunos #CLI órdenes
+thumbnail backfill. El REST API queues que obra para un trabajador. Algunos CLI órdenes
 y MCP las herramientas corren la misma obra inline.
 
 ## Lanzador y urna
@@ -70,12 +70,12 @@ sequenceDiagram
 ```
 
 El índice es el arbiter, no un leer seguido por un insertar, así que  aguanta a través del servidor, el
-CLI y MCP encima uno workspace lima. Quién aguanta una fila viva, y cómo un stale uno está recuperado, es la
+CLI y MCP encima uno workspace archivo. Quién aguanta una fila viva, y cómo un stale uno está recuperado, es la
 sección próxima.
 
 ## Propiedad corrida, recuperación y la valla
 
-Un `running` pre-fila de #sello nombra su dueño en `worker` como
+Un `running` pre-fila de label nombra su dueño en `worker` como
 `<kind>:<host>:<pid>:<start>:<machine>`: `inline` para un CLI o MCP carrera, escrito `running` del
  inicio, y `dispatcher` para la reclamación de un servidor. `start` Es el tiempo de inicio del proceso (reloj
 ticks de `/proc` encima Linux, el tiempo de creación en Ventanas), así que un reused pid no es equivocado para
@@ -91,12 +91,12 @@ publicados como `pre_label_run.owner_liveness` mientras las carreras de fila:
 | --- | --- | --- |
 | `alive` | el pid carreras en esta máquina y su tiempo de inicio grabado empareja | nada; `cancel_pre_label` parones él en su marco próximo |
 | `gone` | el pid no está corriendo en esta máquina, o un proceso diferente lo aguanta ahora | la lancha próxima sobre el trabajo, o el inicio de un servidor-arriba porra, resuelve él `failed` |
-| `unknown` | otra máquina, un trabajador deletreó otra manera, una sonda la #programa rechazó, o una etiqueta sin tiempo de inicio (ningún `/proc`, como en macOS), de quién corriendo pid puede haber sido reused | un explícito abandonar una persona pide; un `dispatcher` fila, también el inicio de un servidor-arriba porra |
+| `unknown` | otra máquina, un trabajador deletreó otra manera, una sonda la programa rechazó, o una etiqueta sin tiempo de inicio (ningún `/proc`, como en macOS), de quién corriendo pid puede haber sido reused | un explícito abandonar una persona pide; un `dispatcher` fila, también el inicio de un servidor-arriba porra |
 
 `unknown` Nunca es leído como muerto por una lancha, y un inline lectura de fila nunca es barrió. Un
 `dispatcher` la fila está barrida a no ser que su dueño es provably `alive`: un servidor posee un workspace
 expedidor, así que una reclamación que nombra otra bota o el envase es que la encarnación anterior del servidor.
-El bare `dispatcher` y `NULL` trabajadores las complexiones más viejas escribieron es todavía resuelto por el inicio-arriba
+El bare `dispatcher` y `NULL` trabajadores las builds más viejas escribieron es todavía resuelto por el inicio-arriba
 porra, como siempre eran. La porra resuelve cada huérfano con el mismo guarded escribe, así que una fila
 alguien abandonado entretanto mantiene qué  escribieron, y una sustitución el vivo-residuos de índice corrido
 está caído más que rodar la porra atrás.
@@ -157,15 +157,15 @@ también rechaza el recibo de la carrera (`finish` es guarded en el trabajador) 
 superseded carrera nunca overwrites la fila terminal o re-queues él.
 
 La frontera soportada. Uno workspace encima una máquina y uno pid espacio. La valla está
-aplicada por el compartido SQLite lima, así que  aguanta para cada proceso que escribe que lima, pero nada
+aplicada por el compartido SQLite archivo, así que  aguanta para cada proceso que escribe que archivo, pero nada
 aquí es una cerradura distribuida: ninguna garantía está hecha para un workspace compartido a través de máquinas, y un
-trabajador que corre una complexión más vieja que la valla escribe sin él. Un expedidor parado y empezó
+trabajador que corre una build más vieja que la valla escribe sin él. Un expedidor parado y empezó
 otra vez interior un servidor vivo el proceso no barre las filas que el proceso alegó antes, desde entonces
 todavía leen `alive`; sólo un servidor nuevo procesa hace. Windows liveness pasa por
 `OpenProcess` y `GetProcessTimes`. Único mocked las sondas loverifican; no ha corrido en Ventanas
 reales.
 
-## Pre-Anulación de #sello y retomar
+## Pre-Anulación de label y retomar
 
 ```mermaid
 sequenceDiagram

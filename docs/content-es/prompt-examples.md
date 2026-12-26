@@ -16,14 +16,14 @@ CLI toman las mismas opciones de muestreo:
 | Un número exacto de marcos | `--count 200`, o `--range 10:25@40` | `sample_count`, o una cuenta en cada gama |
 | más Pequeña almacenado enmarca | `--scale 50` | `scale` |
 
-Cada marco mantiene su #puesto y timestamp en el vídeo, el cual es lo que  marcas la ruptura en
+Cada marco mantiene su puesto y timestamp en el vídeo, el cual es lo que  marcas la ruptura en
 escenario 3 posible.
 
 ## Antes de que  empiezas
 
 Carrera `visionset init` una vez así que un workspace existe, y puesto arriba de una conexión de inferencia a un
-texto-modelo capaz si el agente tiene que pre-#sello (ve [modelo-asistió labeling](inference.md)).
-Pre-Las #sello son salida de modelo : el apunta abajo parón para vuestra reseña antes de que cualquier cosa está liberada.
+texto-modelo capaz si el agente tiene que pre-label (ve [modelo-asistió labeling](inference.md)).
+Pre-Las label son salida de modelo : el apunta abajo parón para vuestra reseña antes de que cualquier cosa está liberada.
 
 ## Escenario 1: el vídeo lleno en una tasa de marco escogida
 
@@ -34,7 +34,7 @@ es bastante.
 > `street-traffic` con el bbox coche de clases, motocicleta, camión, autobús y peatón. Ingest El
 > vídeo entero en 2 marcos por segundo, entonces pre-etiquetar cada marco con un texto-modelo de detección.
 > Parón allí y decirme cuántos marcos y cajas  cogías, y empezar la aplicación web así que  les puedo
-> revisar. Cuándo  confirmo, completa el lote, publica emisión `v1` ruptura 70/15/15, y exportación él para
+> revisar. Cuándo  confirmo, completa el lote, publica release `v1` ruptura 70/15/15, y exportación él para
 > YOLO11 a `/data/exports/street-yolo11`.
 
 El CLI equivalente del ingest paso:
@@ -55,7 +55,7 @@ las gamas de tiempo en segundos.
 > 12 a 25 segundos y 80 a 95 segundos. Muestra 3 marcos por segundo dentro de aquellos tramos y
 > nada exterior les. Crear un proyecto nuevo `street-events` con el bbox coche de clases, camión, autobús
 > y peatón, ingest los clips como un lote, y pre-etiquetarles. Parón y dejado me reseña las
-> cajas en la aplicación web. Después publicar emisión `v1` y exportación él para YOLO11.
+> cajas en la aplicación web. Después publicar release `v1` y exportación él para YOLO11.
 
 El CLI equivalente del ingest paso:
 
@@ -73,7 +73,7 @@ Lo utiliza cuándo  quieres un presupuesto de marcaje fijo, y números de valida
 > Uso VisionSet para construir un YOLO dataset de `/data/videos/street.mp4`. Crear un proyecto nuevo
 > `street-budget` con el bbox coche de clases, motocicleta, camión, autobús y peatón. Ingest Exactamente
 > 200 marcos extendidos equitativamente sobre el vídeo entero, scaled a 50 por ciento, y pre-etiquetarles. Parón y
-> dejado me reseña en la aplicación web. Cuándo  confirmo, publica emisión `v1` ruptura 70/15/15 agrupado por
+> dejado me reseña en la aplicación web. Cuándo  confirmo, publica release `v1` ruptura 70/15/15 agrupado por
 > secuencia con una medida de bloque de 8, marcos tan vecinos la estancia en una pliega, y leído me el informe
 > de ruptura antes de exportador para YOLO11.
 
@@ -85,7 +85,7 @@ visionset release publish --tag v1 --project street-budget \
   --split 0.7,0.15,0.15 --group-by sequence --block-size 8
 ```
 
-`--group-by sequence` Necesidades `--block-size`; sin él la emisión está rechazada. El informe de ruptura
+`--group-by sequence` Necesidades `--block-size`; sin él la release está rechazada. El informe de ruptura
 lista los bloques por pliegue, las fronteras de bloque que caída entre pliegues, y cualquier clase que pierde de
 un pliegue. En clip a escaso una clase rara puede faltar de validación o prueba, así que leídos lo antes de que
  entrenas. Escoger la medida de bloque tan uno bloquea portadas unos cuantos segundos de vídeo en vuestra tasa de marco.
@@ -95,9 +95,9 @@ un pliegue. En clip a escaso una clase rara puede faltar de validación o prueba
 El plugin  las destrezas corren los mismos pasos cada vez, así que el puntuales no necesita para nombrar herramientas:
 
 1. `ingest`: Crear el proyecto y schema, y ingest el vídeo con el muestreo  describiste.
-2. `annotate`: Aprueba y empezar el lote, pre-#sello, y parón para vuestra reseña.
+2. `annotate`: Aprueba y empezar el lote, pre-label, y parón para vuestra reseña.
 3. `release`: Confirmar el pre-labeled trabajos, llegada el lote con ascenso, y publicar la ruptura.
-4. `export`: Escribir la emisión como YOLO. Por-confianza de cajas y provenance tiene no YOLO campo, así que la
+4. `export`: Escribir la release como YOLO. Por-confianza de cajas y provenance tiene no YOLO campo, así que la
    exportación nombra la pérdida y necesita vuestro consentimiento (`--allow-lossy` en el CLI). Dice en el puntual que
    la pérdida es aceptable si  quieres el agente para proceder sin pedir.
 
@@ -106,7 +106,7 @@ El `yolo11` y `yolo26` los objetivos leídos el mismo Ultralytics formato, así 
 ## Puntas para escribir el puntual
 
 - Nombrar las clases y su forma (bbox) en el puntual; el agente crea el schema de ellos.
-- Decir dónde para parar. Un agente que no es dicho para parar después de pre-el marcaje llevará encima y la emisión
+- Decir dónde para parar. Un agente que no es dicho para parar después de pre-el marcaje llevará encima y la release
   etiqueta nadie ha revisado.
 - Dar tiempo en segundos del clip, y decir si  son gamas  o una ventana sola.
 - Pedir las cuentas después de cada paso.  Son el control más barato  que el muestreo  qué  significaste.

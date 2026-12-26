@@ -2,10 +2,10 @@
 
 Estado: aceptado ([#1783](https://github.com/Robomous/VisionSet/issues/1783)). En vigor en
 `kernel/domain/curation_view.py`, `CurationViewService` y el
-[curation views](../../curation.md) encima RESTO, el CLI y MCP.
+[curation views](../../curation.md) encima REST, el CLI y MCP.
 
 Un curation la vista es un proyecto  está nombrado cuestión sobre curation evidencia: uno de las
-computaciones el kernel ya tiene, su alcance, y #cada @knob  toma.  Mantiene revisiones
+computaciones el kernel ya tiene, su alcance, y cada @knob  toma.  Mantiene revisiones
 inmutables, y una revisión que controles un resultado graba lo que aquel resultado estuvo computado de.
 
 ## La regla
@@ -16,7 +16,7 @@ inmutables, y una revisión que controles un resultado graba lo que aquel result
   nada la computación rechazaría, y añade no puntuar de su propio allende la reseña queue es
   declaró pesos.
 - El almacenado spec está normalizado. Cada default está escrito a él antes de que  está almacenado, así que un
-  spec salvado hoy significa la misma cosa bajo una complexión con otro defaults, e igual specs tiene
+  spec salvado hoy significa la misma cosa bajo una build con otro defaults, e igual specs tiene
   bytes canónicos iguales.
 - Una revisión es inmutable. Revisando, corriendo y congelando cada añadir una revisión; ninguno edita uno.
   `query` Las revisiones son rerunnable; `frozen` unos mantienen un resultado ordenado, y corriendo una vista cuya
@@ -27,10 +27,10 @@ inmutables, y una revisión que controles un resultado graba lo que aquel result
   evidencia movida en entre está rechazado más que almacenó. La lectura compara cada cual con su valor actual e informa
   `fresh`, `stale` o `missing`. Nada recomputes hasta que alguien pide una carrera o una congelación.
 - Estado de reseña es la vista   propio. Un elemento  `pending`, `reviewed` o `skipped` se mantiene a base de la
-  vista y escribe a través de a nada: no una #sello, el progreso de una ventaja, un trabajo, un dataset o una
-  emisión.
+  vista y escribe a través de a nada: no una label, el progreso de una ventaja, un trabajo, un dataset o una
+  release.
 - Una vista es proyecto -scoped. La vista de otro proyecto lee como no encontrado, un spec nombrando otro
-  proyecto  dataset o la emisión está rechazada, y eliminando una vista elimina sólo la vista.
+  proyecto  dataset o la release está rechazada, y eliminando una vista elimina sólo la vista.
 
 ## Por qué no recompute encima leído
 
@@ -41,8 +41,8 @@ dice por qué  puede ya no control; la persona decide cuándo para  correrlo otr
 
 ## Por qué no escribir decisiones de reseña a través de
 
-Un curation #sello de nombres de la lista y ventajas, así que marcando un elemento revisó podría plausibly confirmar una
-#sello, skip un marco o ajustar un trabajo. Cada uno de aquellos tiene su propio lifecycle, puerta y estela
+Un curation label de nombres de la lista y ventajas, así que marcando un elemento revisó podría plausibly confirmar una
+label, skip un marco o ajustar un trabajo. Cada uno de aquellos tiene su propio lifecycle, puerta y estela
 de auditoría, y una segunda ruta a ellos de una lista salvada  bypass todo tres. Una vista graba que
 una persona miraba; obrando en qué  vieron estancias con las operaciones que propios lo.
 

@@ -4,7 +4,7 @@ VisionSet Puede grabar operaciones como carreras en un [MLflow](https://mlflow.o
 Siguiendo es opcional y fuera por default. La entrega al servidor de seguir es más-esfuerzo.
 
 Cuándo habilitado, siguiendo portadas cada ejecución de un [de fondo job](background-jobs.md) y cada
-pre-#sello, exportación, ingest, o descarga de modelo corre inline a través del [CLI o MCP](#command-line-and-mcp).
+pre-label, exportación, ingest, o descarga de modelo corre inline a través del [CLI o MCP](#command-line-and-mcp).
 
 ## Girándolo encima
 
@@ -25,10 +25,10 @@ herramientas en la misma máquina, tan VisionSet lo lee sólo después de `VISIO
 Con seguir fuera, VisionSet no importa el MLflow cliente, crea ningún cliente y abre ninguna
 conexión.
 
-El `mlflow` el extra instala `mlflow-skinny`, el cual lleva el cliente y la tienda de RESTO. El
+El `mlflow` el extra instala `mlflow-skinny`, el cual lleva el cliente y la tienda de REST. El
 extra requiere `mlflow-skinny` 3.18.0 o más nuevo; el lleno `mlflow` envase en la misma versión u
 obras más nuevas en su sitio. VisionSet  la cerradura y el desarrollo Componen la imagen del servidor es ambos en
-3.18.2, y #CI carreras el adaptador contra aquella versión encima Pitón 3.11 y 3.14. Un cliente más nuevo o
+3.18.2, y CI carreras el adaptador contra aquella versión encima Python 3.11 y 3.14. Un cliente más nuevo o
 el servidor no es corridos en CI. Un servidor de seguir es un `http://` o `https://` URI. El cliente flaco no puede abrir un `sqlite://` u otra
 tienda de base de datos; instalar el lleno `mlflow` envase si  señalas VisionSet en uno. Un `file://` tienda
 (un directorio local) está rechazado por MLflow él a no ser que `MLFLOW_ALLOW_FILE_STORE=true` está puesto.
@@ -50,9 +50,9 @@ aguanta estancias allí: VisionSet nunca elimina carreras.
 Un servidor remoto es un `https://` URI. Cuándo cualquiera de `MLFLOW_TRACKING_TOKEN`,
 `MLFLOW_TRACKING_USERNAME` o `MLFLOW_TRACKING_PASSWORD` está puesto, un cleartext `http://` URI está
 rechazado a no ser que su anfitrión es local: loopback (ortografías numéricas como `127.1` incluidos),
-`localhost`, `*.localhost`, `host.docker.internal` o un nombrede#sello sola, como el `mlflow`
-el servicio del desarrollo Compone stack. Un anfitrión numérico nunca es solo-#sello. VisionSet No puede
-decir un nombredeuna #sello en una red de envase de uno en una red hostil. Sin credential
+`localhost`, `*.localhost`, `host.docker.internal` o un nombredesello sola, como el `mlflow`
+el servicio del desarrollo Compone stack. Un anfitrión numérico nunca es solo-label. VisionSet No puede
+decir un nombredeuna label en una red de envase de uno en una red hostil. Sin credential
 conjunto, `http://` a cualquier anfitrión está aceptado. VisionSet Autentificación de manos y certificados al MLflow
 cliente y pasa sus variables propias a través de untouched; puesto les en el entorno del proceso
 que carreras VisionSet:
@@ -61,8 +61,8 @@ que carreras VisionSet:
 | --- | --- |
 | `MLFLOW_TRACKING_USERNAME`, `MLFLOW_TRACKING_PASSWORD` | HTTP autentificación básica, tan MLflow está construido-en aplicación de autentificación espera. Ambos tienen que ser puestos. |
 | `MLFLOW_TRACKING_TOKEN` | Un portador token (`Authorization: Bearer …`), como la mayoría de inverso proxies y hosted los servidores esperan. Ignorado cuándo un username y la contraseña es ambos conjunto . |
-| `MLFLOW_TRACKING_SERVER_CERT_PATH` | Un PEM lima de las potestades de certificado para confiar en, para un servidor cuyo certificado una potestad pública no emitió — una empresa CA, para caso. Sin él, sólo las potestades públicas `requests` confianzas por default (el `certifi` fardo) es. |
-| `MLFLOW_TRACKING_CLIENT_CERT_PATH` | Un PEM la lima que aguanta un certificado de cliente y su tono privado, para un servidor que requiere mutuo TLS. |
+| `MLFLOW_TRACKING_SERVER_CERT_PATH` | Un PEM archivo de las potestades de certificado para confiar en, para un servidor cuyo certificado una potestad pública no emitió — una empresa CA, para caso. Sin él, sólo las potestades públicas `requests` confianzas por default (el `certifi` bundle) es. |
+| `MLFLOW_TRACKING_CLIENT_CERT_PATH` | Un PEM la archivo que aguanta un certificado de cliente y su tono privado, para un servidor que requiere mutuo TLS. |
 
 ```bash
 export VISIONSET_MLFLOW_ENABLED=true
@@ -71,8 +71,8 @@ export MLFLOW_TRACKING_SERVER_CERT_PATH=/etc/ssl/certs/company-ca.pem
 read -rs MLFLOW_TRACKING_TOKEN && export MLFLOW_TRACKING_TOKEN   # typed, never in shell history
 ```
 
-Mantener el token o contraseña en una tienda secreta o una lima de entorno sólo  puedes leer, nunca en una
-lima comprometida o un Componer lima. Nunca verificación de certificado del turno fuera para hacer una obra
+Mantener el token o contraseña en una tienda secreta o una archivo de entorno sólo  puedes leer, nunca en una
+archivo comprometida o un Componer archivo. Nunca verificación de certificado del turno fuera para hacer una obra
 de conexión (`MLFLOW_TRACKING_INSECURE_TLS`): dar el cliente la potestad que firmó el certificado del
  servidor con `MLFLOW_TRACKING_SERVER_CERT_PATH` en cambio.
 
@@ -140,7 +140,7 @@ El URI está resuelto por el proceso que carreras VisionSet, así que  depende e
 Un servidor logrado por un nombre otro que `localhost` o una alocución privada tiene que dejar aquel nombre: MLflow
 residuos otro `Host` encabezamientos a no ser que su `--allowed-hosts` les incluye, y el perfil deja
 `mlflow`. Para VisionSet en un envase y un servidor remoto, pase el credentials a aquel envase
-de una lima de entorno  mantienes fuera de control de versión.
+de una archivo de entorno  mantienes fuera de control de versión.
 
 ## Cuándo  es misconfigured
 
@@ -184,7 +184,7 @@ token, contraseña y URI credentials parecer en ninguno de las tres salidas.
 
 En el navegador, Integraciones > de Encuadres (`/settings/integrations`) dibuja el mismo objeto como
 leído-carta única: si siguiendo es encima, el servidor de seguir como `scheme://host:port`, el experimento,
-el cual modo de autentificación está configurado, si un CA el fardo y un certificado de cliente están
+el cual modo de autentificación está configurado, si un CA el bundle y un certificado de cliente están
 configurados, si el cliente está instalado, y `problem` cuándo  hay uno.  Tiene ningún campo para
 escribir a, dice que un cambio toma un retomar, y enlaces atrás a esta página. Con seguir fuera
  asoma sólo si el cliente está instalado, porque nada más está leído. Servidor > de encuadres asoma
@@ -220,9 +220,9 @@ MLflow  propio defaults retry una petición fallada para varios minutos. VisionS
 ## Qué está enviado
 
 En corto: nombres de carrera, ids, parámetros, metrics y etiquetas de las listas en esta página, y la identidad de una
-emisión como dataset entrada, al servidor `MLFLOW_TRACKING_URI` nombres — con el
+release como dataset entrada, al servidor `MLFLOW_TRACKING_URI` nombres — con el
 credentials te configurados, como un `Authorization` encabezamiento a aquel servidor sólo. Ningún artefacto está
-cargado, nunca: ninguna imagen, anotaciones, limas de #sello, archivos de exportación, pesos de modelo o registros, y
+cargado, nunca: ninguna imagen, anotaciones, archivos de label, archivos de exportación, pesos de modelo o registros, y
 nada está registrado en MLflow  registro de modelo. Aquello aguanta incluso en un servidor que acepta
 artefactos, como el Componer el perfil es.
 
@@ -234,7 +234,7 @@ Cada carrera lleva el nombre, parámetros, metrics y etiquetas VisionSet pases a
 añade en su propio allende su encabezamiento de versión del cliente y un tiempo de inicio. Las peticiones son un lookup del
 experimento por nombre (y su creación, el primer tiempo), la creación de la carrera, un lote por llamar que
 parámetros de récords, metrics o etiquetas, uno pide aquello graba la carrera  dataset entradas cuándo
- tiene cualquier ([emisión lineage](#release-lineage)), y, para acabar la carrera, un leído de la carrera seguida por
+ tiene cualquier ([release lineage](#release-lineage)), y, para acabar la carrera, un leído de la carrera seguida por
 su actualización:
 MLflow  el cliente lee un corrido atrás antes de marcarlo acabó. Cerrando un corrido su trabajador dejó abierto
 ([las carreras dejaron open](#runs-left-open)) añade uno busca del experimento para correr las carreras que llevan un
@@ -300,7 +300,7 @@ en: no hay ningún cero cuenta estar en para unknowns.
 | Etiqueta | `visionset.execution_id` | Siempre. Un fresco id para cada intento las manos de expedidor a un trabajador. |
 | Etiqueta | `visionset.attempt` | Siempre. Cuánto tiempo la fila del trabajo ha sido alegada. |
 | Etiqueta | `visionset.execution_source` | Siempre `background_job`. |
-| Etiqueta | `visionset.version` | El instalado VisionSet versión. Ninguna complexión comete está grabado: el envase no lleva uno. |
+| Etiqueta | `visionset.version` | El instalado VisionSet versión. Ninguna build comete está grabado: el envase no lleva uno. |
 | Etiqueta | `visionset.batch_id`, `visionset.connection_id`, `visionset.annotation_job_id`, `visionset.release_id`, `visionset.ingest_job_id` | Cuándo el trabajo les nombra, y sólo tan ids. |
 | Etiqueta | `visionset.job_state` | Cuándo los fines de intento. |
 | Etiqueta | `visionset.error_class`, `visionset.error_code` | Cuándo  falla: el nombre de clase de la excepción y su [error code](error-codes.md) si  tiene uno. Nunca el mensaje. |
@@ -325,27 +325,27 @@ que regresado sin ser anuló; ve [leyendo las filas detrás de un run](#reading-
 
 #### Exportación
 
-Una exportación (`export.release`) añade qué  estuvo pedido, la emisión  leyó, y qué  escribió. El
-archivo nunca es cargado, y tampoco su ruta ni la etiqueta de la emisión o dataset el nombre está enviado.
+Una exportación (`export.release`) añade qué  estuvo pedido, la release  leyó, y qué  escribió. El
+archivo nunca es cargado, y tampoco su ruta ni la etiqueta de la release o dataset el nombre está enviado.
 
 | Tono | amable | Cuando |
 | --- | --- | --- |
 | Etiqueta | `visionset.release_id` | Siempre, del trabajo. |
-| Etiqueta | `visionset.dataset_id` | Cuándo la carrera tuvo éxito. El dataset la emisión pertenece a, como un id. |
+| Etiqueta | `visionset.dataset_id` | Cuándo la carrera tuvo éxito. El dataset la release pertenece a, como un id. |
 | Parámetro | `export_format`, `export_target` | El formato es y los nombres propios del objetivo, cuándo  son sencillos nombresdecaso bajo. `export_target` Sólo cuándo la exportación nombró un objetivo. |
 | Parámetro | `allow_lossy` | `True` o `False`. |
 | Parámetro | `recipe_applied` | `True` cuándo la exportación corrió un pre-procesando receta. El nombre de la receta no es enviado. |
 | Parámetro | `recipe_hash` | Cuándo los regresos de intento después de correr una receta: el 64-carácter hash del contenido de la receta. |
-| Parámetro | `release_manifest_hash`, `release_schema_version` | Cuándo la carrera tuvo éxito: la emisión es manifestar hash (64 caracteres hexadecimales) y la #sello schema versión  estuvo publicado debajo. |
-| Métrico | `processed_count`, `total_count`, `failures_count` | Cuándo los regresos de intento. Las limas escritas, contados después del formato plugin regresó. |
-| Métrico | `output_bytes` | Cuándo los regresos de intento. Los bytes de aquellas limas, antes de que archiving. |
-| Métrico | `source_image_count`, `augmented_image_count` | Cuándo los regresos de intento. Imágenes el plugin estuvo entregado de la emisión, y aumentó variantes una receta añadió. |
-| Dataset Entrada | la emisión | Cuándo la carrera tuvo éxito; ve [emisión lineage](#release-lineage). |
+| Parámetro | `release_manifest_hash`, `release_schema_version` | Cuándo la carrera tuvo éxito: la release es manifestar hash (64 caracteres hexadecimales) y la label schema versión  estuvo publicado debajo. |
+| Métrico | `processed_count`, `total_count`, `failures_count` | Cuándo los regresos de intento. Las archivos escritas, contados después del formato plugin regresó. |
+| Métrico | `output_bytes` | Cuándo los regresos de intento. Los bytes de aquellas archivos, antes de que archiving. |
+| Métrico | `source_image_count`, `augmented_image_count` | Cuándo los regresos de intento. Imágenes el plugin estuvo entregado de la release, y aumentó variantes una receta añadió. |
+| Dataset Entrada | la release | Cuándo la carrera tuvo éxito; ve [release lineage](#release-lineage). |
 
 #### Ingest
 
 Un ingest (`ingest.resume`) añade los contadores de su ingest carrera como el récord propio de aquella carrera les aguanta,
-leído una vez cuándo los regresos de trabajo. El nombre de lote, la ubicación de la fuente, nombres de lima y por-errores de lima
+leído una vez cuándo los regresos de trabajo. El nombre de lote, la ubicación de la fuente, nombres de archivo y por-errores de archivo
 no son enviados.
 
 | Tono | amable | Cuando |
@@ -358,7 +358,7 @@ no son enviados.
 #### Descarga de peso del modelo
 
 Una descarga de peso (`inference.download_weights`) graba qué modelo era fetched, nunca los pesos,
-el cache directorio, el nombre de la conexión o una alocución las limas provinieron. Ningún modelo está
+el cache directorio, el nombre de la conexión o una alocución las archivos provinieron. Ningún modelo está
 registrado con MLflow.
 
 | Tono | amable | Cuando |
@@ -366,16 +366,16 @@ registrado con MLflow.
 | Etiqueta | `visionset.connection_id` | Siempre, del trabajo. |
 | Parámetro | `model_id` | Cuándo los regresos de intento y el id es `<name>` o `<owner>/<name>`. Una ruta absoluta, una ruta más profunda o una alocución queda fuera; un relativo `dir/name` tiene la forma de `<owner>/<name>` y está grabado. |
 | Parámetro | `model_revision` | Con `model_id`, cuándo la revisión es una 40 -el carácter comete. |
-| Parámetro | `model_provider` | Cuándo la carrera tenida éxito y la conexión graba qué #motor instalada lo sirve. |
+| Parámetro | `model_provider` | Cuándo la carrera tenida éxito y la conexión graba qué motor instalada lo sirve. |
 | Parámetro | `model_family` | Cuándo la carrera tenida éxito y la configuración descargada declaró la clase de modelo. |
 | Métrico | `bytes_done`, `bytes_total` | Cuándo los regresos de intento y progreso informado. Bytes esta carrera transfirió, y los bytes  tuvo que transferir - la medida de la revisión menos lo que el compartido Hugging Cara cache ya aguantado - cuándo la medida podría ser leída; ambos son `0` para un conjunto-arriba del cache ya satisfecho. Estos reemplazan `processed_count`, `total_count` y `failures_count` para este tipo de trabajo. |
 
-#### Apellido de emisión
+#### Apellido de release
 
-Publicando una emisión no es un trabajo de fondo, así que no abre ninguna carrera. Una emisión parece en las carreras que
+Publicando una release no es un trabajo de fondo, así que no abre ninguna carrera. Una release parece en las carreras que
 lo consume: una exportación tenida éxito lo graba como un MLflow dataset entrada, el cual el MLflow UI listas bajo
-la carrera  datasets.  Es una identidad , no una copia: nada en la emisión, su manifestar, sus imágenes
-o sus #sello está cargada.
+la carrera  datasets.  Es una identidad , no una copia: nada en la release, su manifestar, sus imágenes
+o sus label está cargada.
 
 | Valor | de campo |
 | --- | --- |
@@ -389,7 +389,7 @@ o sus #sello está cargada.
 #### Leyendo las filas detrás de una carrera
 
 Exportación, ingest y peso-carreras de descarga leen uno rema cada cual, por el id sus nombres de trabajo, cuándo los regresos
-de trabajo: la emisión, el ingest carrera, o la conexión. El trabajador lee él de su propio workspace
+de trabajo: la release, el ingest carrera, o la conexión. El trabajador lee él de su propio workspace
 después del reloj del trabajo ha parado, así que no es separar de `duration_seconds`, y nada está escaneado. Una
 fila que no puede ser leído queda fuera del corrido con un aviso, y el resultado del trabajo es sin cambios.
 Nada está leído para un intento fallado o anulado.
@@ -401,7 +401,7 @@ el proceso propio del trabajador, el cual les envía en ordenar mientras las car
 unreachable el servidor por tanto no puede retrasar un trabajo o cambiar su resultado; en peor una carrera falta o
 incompleto, con un aviso en el `visionset.tracking` logger.
 
-El cosa un trabajador  él es complexión su cliente, una vez, antes de su primer trabajo seguido: aquello
+El cosa un trabajador  él es build su cliente, una vez, antes de su primer trabajo seguido: aquello
 importa MLflow y envía nada.  Pasa antes de los inicios de reloj del trabajo, así que no es contado en
 `duration_seconds`.
 
@@ -450,7 +450,7 @@ workspace](recovery.md#interrupted-work) listas lo que unas hojas de accidente e
 El CLI y el MCP servidor nunca queue un trabajo para el expedidor:  corren la obra en su proceso propio y espera para
 él (una exportación todavía deja su resuelto `export.release` fila, así que las cuentas de uso de una receta él). Las órdenes y herramientas bajo carreras abiertas también, con los nombres, allowlists y las reglas describieron debajo
 [de fondo jobs](#background-jobs). La misma operación envía las mismas etiquetas, parámetros, metrics y
-[emisión lineage](#release-lineage) wherever lo corrió, exceptúa tan listado aquí.
+[release lineage](#release-lineage) wherever lo corrió, exceptúa tan listado aquí.
 
 | La operación | Manda | MCP las herramientas | Corre |
 | --- | --- | --- | --- |
@@ -459,7 +459,7 @@ El CLI y el MCP servidor nunca queue un trabajo para el expedidor:  corren la ob
 | Ingest | `visionset ingest` | `ingest` | Uno `ingest.resume` carrera. |
 | Descarga de peso del modelo | `visionset inference download` | `download_connection_weights` | Uno `inference.download_weights` carrera. |
 
-Nada más una orden o una herramienta  abre una carrera: lee, edita, aprobaciones, publicando una emisión,
+Nada más una orden o una herramienta  abre una carrera: lee, edita, aprobaciones, publicando una release,
 `export --check` y `check_export`, importaciones, controles de integridad y thumbnail backfills no es
 seguido.
 

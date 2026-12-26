@@ -1,6 +1,6 @@
 # @visionset/Medios de comunicación
 
-[`frontend/media/`](../../../../frontend/media/) Es donde un vídeo para ser una lima
+[`frontend/media/`](../../../../frontend/media/) Es donde un vídeo para ser una archivo
 y acaece JPEG ventajas, y él  que enteramente en el navegador, sin otro
 programa. Un servidorseparado, opcional-ruta de lado descodifica con el sistema FFmpeg detrás del
 `VideoDecoder` puerto; el navegador nunca cae atrás a él y él nunca cae atrás al
@@ -29,13 +29,13 @@ flowchart TB
 ```
 
 `package.json` Declara dos `exports`: `"."` → `dist/index.js` y `"./mediabunny"` →
-`dist/mediabunny/index.js`. Aquella ruptura, no sólo una convención de diseño de la lima, es qué
+`dist/mediabunny/index.js`. Aquella ruptura, no sólo una convención de diseño de la archivo, es qué
 mantiene `import("@visionset/media")` seguro de evaluar anywhere, el nodo sencillo incluido -
 tampoco entrypoint tactos `window`, `document`, `Worker` o `VideoDecoder` en alcance
 de módulo. `mediabunny` - El tercer-fiesta demuxer/biblioteca descodificadora, aproximadamente 800 KB bundled -
 es un sencillo `dependency` de este envase y sólo reachable a través de `/mediabunny`. Una
 visita quién importa la raíz entrypoint para la aritmética de muestreo sólo nunca lo
-carga; una visita quién necesita a de hecho descodificar una lima pide el adaptador por nombre. Esto es
+carga; una visita quién necesita a de hecho descodificar una archivo pide el adaptador por nombre. Esto es
 la misma forma  como el kernel  puertos propios-y-ruptura de adaptadores
 ([backend/kernel.md](../backend/kernel.md)), uno nivela abajo: `.` es un portuario un consumidor
 puede aguantar sin pagar para una implementación, `./mediabunny` es la implementación.
@@ -53,7 +53,7 @@ estampado a todo los productos de aritmética; un cambio futuro a la verja, el
 clamp o la escala que redondea lo choca, así que una importación vieja  provenance estancias legible
 bajo una póliza más nueva en vez de ser silenciosamente reinterpreted.
 
-## El trabajador, y por qué  es una lima real
+## El trabajador, y por qué  es una archivo real
 
 `MediabunnyVideoMaterializer` Hace ninguna descodificación en el hilo que lo llama.  Desova
 `dist/mediabunny/worker.js` con
@@ -63,7 +63,7 @@ de módulo real embarcado en el tarball, dirigido por URL, nunca construido de u
 contenido-póliza de seguridad puede dejar esto la misma manera  deja cualquiera otro guióndeorigen
 mismo; un blob-URL el trabajador forzaría que anfitrión de relajar su CSP justo de correr VisionSet
 importación de vídeo, el cual es exactamente la clase de requisito estos residuos de envase para
-imponer. El trabajador posee el `Input`, el descodificador y las telas para la lima  está
+imponer. El trabajador posee el `Input`, el descodificador y las telas para la archivo  está
 materializando, y  desgarra todo tres abajo antes de que  informa `done` - incluyendo encima
 anulación - así que un resuelto `materialize()` la llamada es prueba  los recursos estuvieron
 liberados, no sólo que una promesa resolvió.

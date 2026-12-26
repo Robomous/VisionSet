@@ -1,6 +1,6 @@
 # El backend
 
-La distribución de Pitón en [`src/visionset/`](../../../../src/visionset/) contiene
+La distribución de Python en [`src/visionset/`](../../../../src/visionset/) contiene
 el dataset SDK, compartió adaptadores, y tres envases de entrega. El kernel
 define el ámbito y casos de uso. El servidor, CLI, y MCP el servidor compone aquellos
 servicios con los adaptadores cada necesidades de superficie.
@@ -77,7 +77,7 @@ entrega emerge independiente de cada otro.
 | [`cli`](../../../../src/visionset/cli/) | Typer. El ciclo entero de una concha. | [cli.md](cli.md) |
 | [`mcp`](../../../../src/visionset/mcp/) | El MCP superficie de herramienta, para agentes. | [mcp.md](mcp.md) |
 | [`formats`](../../../../src/visionset/formats/) | Exportador y importer plugins, descubierto por punto de entrada. | [Formatos.md](formats.md) |
-| [`preprocessing`](../../../../src/visionset/preprocessing/) | Pre-Procesando #motor - la Almohada resize y augmentation motores detrás del `PreprocessingDriver` portuarios - descubiertos sobre el `visionset.preprocessing` entrada-el punto agrupa los exportadores de manera son. | [preprocessing-#Motor.md](preprocessing-drivers.md) |
+| [`preprocessing`](../../../../src/visionset/preprocessing/) | Pre-Procesando motor - la Almohada resize y augmentation motores detrás del `PreprocessingDriver` portuarios - descubiertos sobre el `visionset.preprocessing` entrada-el punto agrupa los exportadores de manera son. | [preprocessing-Motor.md](preprocessing-drivers.md) |
 | [`wire`](../../../../src/visionset/wire/) | El JSON formas el CLI y MCP publica. | [Cable.md](wire.md) |
 | [`jobs`](../../../../src/visionset/jobs/) | Handlers Para obrar aquel outlives una petición. | [Trabajos.md](jobs.md) |
 | [`inference`](../../../../src/visionset/inference/) | Descubrimiento de proveedor del modelo, el peso que maneja, e inferencia local y pre-marcaje. | [Inferencia.md](inference.md) |
@@ -98,7 +98,7 @@ el graph encima.  Están corridos por `uv run lint-imports`, qué
 | adaptadores de Inferencia son bajo las superficies | `visionset.inference` importando cualquier envase de entrega, marco de web (`fastapi` / `typer` / `mcp` / `uvicorn`), o `visionset.jobs` |
 | Siguiendo es bajo las superficies | `visionset.tracking` importando cualquier envase de entrega, `jobs`, `inference`, `formats`, `preprocessing`, `wire`, `kernel.services`, `kernel.adapters`, o `fastapi` / `starlette` / `typer` / `click` / `mcp` / `uvicorn` |
 | Compartió las bibliotecas son bajo las superficies | `wire`, `formats`, `preprocessing` y `video` importadores `server`, `cli`, `mcp`, o `fastapi` / `starlette` / `typer` / `click` / `mcp` / `uvicorn` |
-| Compartió las bibliotecas nunca tocan la #motor de base de datos | `wire`, `formats`, `preprocessing`, `tracking` y `video` importador `sqlalchemy` directamente |
+| Compartió las bibliotecas nunca tocan la motor de base de datos | `wire`, `formats`, `preprocessing`, `tracking` y `video` importador `sqlalchemy` directamente |
 | Formato plugins nunca lograr un workspace | `formats` importador `visionset.kernel.services` o `visionset.kernel.adapters` directamente - un importer lee un directorio y regresa un valor |
 
 El [kernel pureza test](../../../../tests/architecture/test_kernel_purity.py)

@@ -2,7 +2,7 @@
 
 Estado: aceptado ([#1519](https://github.com/Robomous/VisionSet/issues/1519)). Implementado y
 en vigor de 0.2.0. El comportamiento está documentado en [install](../../install.md) y
-[inference](../../inference.md#running-a-model-here), la mesa de #programa en el
+[inference](../../inference.md#running-a-model-here), la mesa de programa en el
 [apoyo matrix](../../support-matrix.md#local-inference-by-platform), y el mecanismo en
 [la inferencia backend](../backend/inference.md#the-runtime-compatibility-gate).
 
@@ -23,13 +23,13 @@ pesos implícitamente, y nunca importa el runtime hasta un modelo local está pe
 ## Qué  decide
 
 - Default, por marcador allowlist. El runtime los requisitos están declarados en `dependencies`
-  con marcadores de entorno que nombre las #programa  estuvieron medidos encima: CPython encima Linux
+  con marcadores de entorno que nombre las programa  estuvieron medidos encima: CPython encima Linux
   x86_64 y aarch64, Windows AMD64 y macOS arm64. Cada otra máquina un marcador puede nombrar - macOS Intel,
   Ventanas ARM64, PyPy, otro CPU arquitecturas - instala el producto de base, porque un marcador que
-  excluyó sólo qué está sabido para fallar entregaría un untested #programa un instalar aquello falla.
+  excluyó sólo qué está sabido para fallar entregaría un untested programa un instalar aquello falla.
   El allowlist no puede nombrar todo: un marcador ve tampoco libc ni ancho de puntero ni
-  libre-threading. #Programa que lo empareja pero tener ninguna rueda de linterna en o por encima del piso - musl
-  Linux, glibc más viejo que 2.28, 32-mordió Pitón encima 64-mordió Ventanas - fallar `pip install visionset`
+  libre-threading. Programa que lo empareja pero tener ninguna rueda de linterna en o por encima del piso - musl
+  Linux, glibc más viejo que 2.28, 32-mordió Python encima 64-mordió Ventanas - fallar `pip install visionset`
   francamente (libre-roscado CPython  no: el resolver encuentra una rueda para él) en vez de coger el producto de base. Esto es una consecuencia grabada  de mantener el
   runtime en `dependencies`, no un descuido: el único workaround es un uv override aquello saca
   el runtime envases (ve el instalar guía), y `pip` tiene ninguno.
@@ -44,7 +44,7 @@ pesos implícitamente, y nunca importa el runtime hasta un modelo local está pe
 - La evaluación viene primero. Una sugerencia, un pre-trabajo de marcaje, una descarga de pesos y una consulta
   de medida todos comprueban el runtime tier (`require()`), entonces el aparato pedido (`admit()`), y
   rechazar una revisión sin safetensors pesos, antes de cualquier descarga, carga o enqueue. Cada
-  negativa es un error escrito  llevando estructuró detalles (#programa, Pitón, versiones, aparatos, modelo, razón,
+  negativa es un error escrito  llevando estructuró detalles (programa, Python, versiones, aparatos, modelo, razón,
   alternativas). Una negativa nunca llega de dentro de un trabajador o un pase de delantero.
 - No silencioso fallback. Una conexión que nombres `cuda` o `mps` en una máquina sin él es
 Rechazado como `INFERENCE_DEVICE_UNAVAILABLE`. El comportamiento más temprano - corriendo en el CPU e
@@ -60,12 +60,12 @@ Rechazado como `INFERENCE_DEVICE_UNAVAILABLE`. El comportamiento más temprano -
 
 ## El legado runtime estuvo investigado y no es embarcado
 
-Un Intel Mac sólo puede coger linterna 2.2.2, la última complexión PyTorch publicado para él. Un stack de
+Un Intel Mac sólo puede coger linterna 2.2.2, la última build PyTorch publicado para él. Un stack de
 linterna 2.2.2, torchvision 0.17.2, transformadores 4.57.6 y numpy 1.26.4 estuvo resuelto y
 midió:
 
--  Resuelve encima Pitón 3.11 y 3.12 para macOS x86_64 y carreras SAM 1 pases de delantero en el CPU;
-  Pitón 3.13 y más nuevo tener ninguna linterna 2.2.2 rueda, y SAM 3 transformadores de necesidades 5;
+-  Resuelve encima Python 3.11 y 3.12 para macOS x86_64 y carreras SAM 1 pases de delantero en el CPU;
+  Python 3.13 y más nuevo tener ninguna linterna 2.2.2 rueda, y SAM 3 transformadores de necesidades 5;
 - transformadores 4.57.6 él rechaza `torch.load` encima la linterna más vieja que 2.6;
 - `pip-audit` listas 24 linterna y 9 transformadores entradas aconsejables contra aquellos alfileres, entre ellos
   CVE-2025-32434 (`torch.load` ejecuta código incluso con `weights_only=True`, fijado en linterna 2.6.0)
@@ -94,22 +94,22 @@ conexiones de HTTP a un modelo sirvieron en otro lugar, y el en-modelo de navega
   `PYTORCH_ENABLE_MPS_FALLBACK=0` antes de empezar para hacer tal un operador cria. Seleccionando un
   aparato ausente nunca es reemplazado por el CPU. Este comportamiento es unverified encima hardware de
   Silicio de la Manzana;
-- estirando una linterna bajo el piso atrás en para ensanchar una #programa, o debilitando la negativa para hacer un
-  pase de #programa; reabriendo  significa reabrir esta página;
+- estirando una linterna bajo el piso atrás en para ensanchar una programa, o debilitando la negativa para hacer un
+  pase de programa; reabriendo  significa reabrir esta página;
 - poniendo las reglas de compatibilidad en el kernel, o en una superficie de entrega.
 
 ## Qué iría incorrecto sin él
 
 Un optar-en extra hecho el primer fallo un usuario  propio:  instalaron el producto, clicked
 Sugiere, y aprendido de una negativa que la característica  eran ofreció necesitado un más lejano 3 GB
-instala. Un default instalar sin la evaluación en cambio fallaría dentro de un trabajador, en una #programa
+instala. Un default instalar sin la evaluación en cambio fallaría dentro de un trabajador, en una programa
 nadie midió, después de los pesos hubieron ya descargó. Y un tranquilo CPU fallback hecho un
 mistyped el aparato parece un laborable un. Evaluando primero, por allowlist, con uno contesta para
 cada superficie, mueve cada cual de aquellos fallos delante y lo da un nombre.
 
 ## El coste, declaró
 
-El default instala es grande donde el fardo de ruedas CUDA: sobre un 3 GB descarga y 5.5 GB
+El default instala es grande donde el bundle de ruedas CUDA: sobre un 3 GB descarga y 5.5 GB
 instalado encima Linux x86_64. Las ventanas coge un CPU-linterna única de PyPI, y CUDA allí toma el
 PyTorch índice, el cual un sencillo `pip install visionset` no selecciona. Un macOS arm64 resolver puede
 elegir una linterna más vieja que Linux debido al macOS objetivo de rueda. Un cambio que nunca carga un
@@ -125,5 +125,5 @@ excepción grabada en `security/exceptions.toml` está renovado
 
 Los modelos de cable para la inferencia ahora vive en `server/inference_models.py` (y la página envelope en
 `server/page.py`), tomando `server/models.py` de su techo de medida. El paso próximo en aquella
-descomposición está moviendo el pre-modelos de cable de la #sello a `inference_models.py` cuándo #1490 a #1492
+descomposición está moviendo el pre-modelos de cable de la label a `inference_models.py` cuándo #1490 a #1492
 tierra, y convirtiendo `models.py` a un envase más tarde.

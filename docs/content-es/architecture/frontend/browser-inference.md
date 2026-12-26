@@ -10,8 +10,8 @@ no UI, y no tiene ningún conocimiento que VisionSet existe.
 El envase depende en ONNX Runtime Web. Su raíz entrypoint puede ser importado
 independientemente del VisionSet workspace y cualquier UI marco.
 
- Es `private` y no publicado a npm. Los fardos de aplicación él, y el fardo, con el ONNX Runtime
-WebAssembly limas y sus avisos, barcos en la rueda; su API lleva ninguna promesa de compatibilidad
+ Es `private` y no publicado a npm. Los bundles de aplicación él, y el bundle, con el ONNX Runtime
+WebAssembly archivos y sus avisos, barcos en la rueda; su API lleva ninguna promesa de compatibilidad
 fuera de este repositorio.
 
 ## Qué no es
@@ -99,7 +99,7 @@ para los marcos unos movimientos de visita atrás y adelante entre:
 | Clave | `prepareImage(image, { key: { assetDigest, preprocessing } })`. `assetDigest` Nombres el contenido de la ventaja; `preprocessing` nombres cómo la visita derivó los píxeles de él (descodifica, resize, orientación). Cada cual es una serie  de 1 a 512 caracteres, o la llamada falla con `prompt-rejected` antes de que cualquier cosa es posted. |
 | Revisión de modelo | No una serie de visita. El cache pertenece al graph par que está cargado, y es emptied cuándo aquel par está cargado otra vez o liberado, así que un embedding nunca outlives el modelo que lo produjo. |
 | Pegado | Un keyed preparar de quién tono es cached no corre el encoder y nombres igual embedding tan antes. Un golpe cuya imagen tiene un ancho diferente o la cota falla con `prompt-rejected` y cambia nada; el tono es la visita   reclamación, y la medida es el  separa de él los controles de trabajador. Un unkeyed prepara nunca golpes. |
-| Atado | El total del retenido embeddings' estancias de #periodo del byte dentro del presupuesto, exceptúa que el más nuevo embedding es siempre mantuvo. Un presupuesto de `0`, el default, es el-comportamiento de #hueco encima. Un presupuesto que no es un no-el entero seguro negativo echa `RangeError` antes de cualesquier inicios de trabajador. |
+| Atado | El total del retenido embeddings' estancias de periodo del byte dentro del presupuesto, exceptúa que el más nuevo embedding es siempre mantuvo. Un presupuesto de `0`, el default, es el-comportamiento de hueco encima. Un presupuesto que no es un no-el entero seguro negativo echa `RangeError` antes de cualesquier inicios de trabajador. |
 | Desahucio | Menos recientemente utilizado primero. Un preparar, un golpe y un `suggest` cada cuenta como uso, así que la misma secuencia de llamadas siempre evicts el mismo embeddings. Un evicted embedding está colocado enseguida, y cada mango que nombró  falla con `image-superseded`. |
 | Ocurrencias | Nunca parte del tono, y nunca enviado al trabajador. Cada `prepareImage` la llamada regresa su mango propio, así que dos ocurrencias de una ventaja (dos marcos, dos lotes) es dos mangos que acción un embedding. La visita mantiene la ocurrencia un mango pertenece a. |
 | Anulación | Un preparar anulado después de que  codificó gotas el embedding lo hizo. Un anulado prepara aquello era un golpe  cae nada, porque otros mangos todavía nombran que embedding. |
@@ -114,7 +114,7 @@ visita nunca enviada, con nada para  decirles sus puntos más tardíos estuviero
 
 Un puntual con incluso uno el punto negativo está rechazado para una razón más aguda que la cuenta.
 EfficientSAM-Ti Define no punto negativo en absoluto: su puntual encoder asigna un tipo aprendido
-embedding a #sello `-1`, `1`, `2` y `3`, y nada a `0`, los usos de SAM de original de #sello para un
+embedding a label `-1`, `1`, `2` y `3`, y nada a `0`, los usos de SAM de original de label para un
 clic de fondo. Un punto enviado como negativo por tanto lleva ninguna información de polaridad al
 graph, y el modelo tiene ninguna manera de expresar exclusión. Medido en el exportado graph, tal
 punto expandió la máscara más que talla un agujero en él, aterrizando dentro 0.24% de qué el mismo
@@ -158,7 +158,7 @@ aplicación no lo utiliza. Calidad de máscara contra el servidor era
 [medido en una evaluación script](temporal-onnx-browser-evaluation.md#mask-quality-against-the-server-driver),
 y una prueba aquí aguanta este código al mismo graph entradas como el bucle de aquel guión, encima fingir graphs. El
 real graphs ha sido a través de este trabajador
-[en un benchmark](temporal-onnx-browser-evaluation.md#a-long-sequence-in-the-package-worker), el cual #ninguno #CI
+[en un benchmark](temporal-onnx-browser-evaluation.md#a-long-sequence-in-the-package-worker), el cual ninguno CI
 carreras de trabajo.
 
 ```ts
@@ -179,7 +179,7 @@ await session.close();
 | Actualizando semillas | `updateSeeds` reemplaza todo de ellos, cria `revision` por uno, acaba el corrido en progreso y olvida su memoria. El próximo `propagate` inicios del primer paso y codifica cada marco otra vez. Dos negativas están encontradas sólo por el trabajador: una máscara demasiado pequeño de sobrevivir el resize a la resolución del modelo, y siembra que necesidad más de `maxMemoryBytes`. Cuándo `openSession` está dado tampoco, ninguna sesión abre y el anterior uno es ya ido; cuándo `updateSeeds` es, la sesión no tiene ninguna semilla hasta la actualización próxima. |
 | Superseded | Una carrera acabada por otra sesión, semillas nuevas, otro `propagate` o `close` falla con `session-superseded`, incluso si la respuesta de un paso hubo ya logró la página. Sólo un resultado ya siendo entregado a la visita en aquel momento todavía puede llegar. |
 | La anulación | que Aborta `signal` falla el corrido con `cancelled` inmediatamente, incluso si `frameAt` nunca respuestas. Las parones de trabajador antes del próximos graph, desde un graph aquello ha empezado no puede ser interrumpido. La sesión se queda abierta, y unos inicios de carrera nuevos del primer paso. |
-| Memoria | Por objeto, el trabajador mantiene sólo las memorias y punteros un paso más tardío todavía puede seleccionar, tan qué  aguanta no crece con la #periodo del clip. Cada resultado dice cuánto aquello es, como `memoryBytes`. |
+| Memoria | Por objeto, el trabajador mantiene sólo las memorias y punteros un paso más tardío todavía puede seleccionar, tan qué  aguanta no crece con la periodo del clip. Cada resultado dice cuánto aquello es, como `memoryBytes`. |
 | Cargando | `loaded()` resuelve una vez todo cinco graphs es cargado y [tiene cada cual corre once](#the-load-probe). Si aquello falla, cada `openSession` falla con el mismo error. |
 | Emisión | `close` resuelve una vez el trabajador ha dejado la memoria va. Un paso que falla o está anulado mientras las carreras de trabajador  lo libera demasiado; una carrera parada entre los pasos lo mantiene hasta que la carrera próxima, `updateSeeds`, `close` o `openSession`. `dispose()` Acaba todo. |
 
@@ -245,9 +245,9 @@ Porque un trabajador persistente outlives cualquiera operación, y operación id
 el trabajador no puede proporcionar para recordar un `cancel` para siempre.  Sigue sólo el ids lo todavía posee -
 queued o corriendo - y un `cancel` para cualquier cosa más, incluyendo un aquello corrió un `result` el
 trabajador ya enviado, está ignorado más que grabó. El otro medio del mismo atado es que
-cada manera fuera de unas emisiones de operación tanto récords: un corrido aquello estuvo anulado mientras ONNX Runtime
+cada manera fuera de unas releases de operación tanto récords: un corrido aquello estuvo anulado mientras ONNX Runtime
 obraba y entonces fallado logra ninguno de los controles que  otherwise aclarar el marcador,
-así que la emisión pasa en el camino fuera más que en las rutas que pasa para mirar.
+así que la release pasa en el camino fuera más que en las rutas que pasa para mirar.
 
 ## Póliza de ejecución
 
@@ -281,7 +281,7 @@ WebAssembly sin decir cualquiera, y
 Ningún runtime proveedor de cambios por él, y ninguno envía cualquier cosa a un servidor. Un fallo está informado
 y el anfitrión decide: inicio otro runtime con `wasm-only`, o pedir un servidor a través de su cliente propio.
 Un ESLint la regla prohíbe `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `WebTransport` y
-`sendBeacon` bajo `src/`. La cosa única las cargas de envase es ONNX Runtime  limas propias.
+`sendBeacon` bajo `src/`. La cosa única las cargas de envase es ONNX Runtime  archivos propias.
 
 Dónde WebGPU es el proveedor único dejó, el trabajador pide un adaptador antes de que  crea una sesión,
 y falla con `webgpu-unavailable` cuándo  hay ninguno, más que culpar el graph.
@@ -332,17 +332,17 @@ más tarde todavía resuelve `ready()` con los proveedores  acordó encima, mien
 rehusa. no hay ninguna salud-sonda API, porque las operaciones ya son un - una llamada que fallaría
  rehusa inmediatamente más que colgar.
 
-## Salida de complexión
+## Salida de build
 
 `tsup` emits `dist/index.js`, `dist/browser/index.js` y `dist/browser/worker.js`, y un paso
-de complexión copia ONNX Runtime  WebAssembly artefactos a `dist/browser/ort/`. El trabajador está desovado
+de build copia ONNX Runtime  WebAssembly artefactos a `dist/browser/ort/`. El trabajador está desovado
 una manera  sólo:
 
 ```ts
 new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
 ```
 
-Ningún `blob:`, ningún `data:`, ningún `eval`, #ninguno series de fuente, ningún código remoto - el contenido de un anfitrión-póliza
+Ningún `blob:`, ningún `data:`, ningún `eval`, ninguno series de fuente, ningún código remoto - el contenido de un anfitrión-póliza
 de seguridad no tiene que ser la cosa que rompe esto. ONNX Runtime  Javascript es bundled al
 trabajador más que izquierdo como bare especificador, porque un trabajador de módulo coge ningún mapa de importación  del
 documento que lo empezó; el mismo razonamiento está escrito fuera para `media` en
@@ -364,13 +364,13 @@ graph, y afirma aritmética exacta.
 
 El real EfficientSAM-Ti graphs está cubierto por `efficientSam.spec.ts` y por `browserSuggestion.spec.ts`
 en la aplicación, pero ambos skip cuándo `model-artifacts/efficientsam-ti/` es ausente. Aquel directorio es git-ignorado
-y ningún CI trabajo lo construye, así que #CI ejercicios el runtime en el generados graph y no el modelo. Poniendo
+y ningún CI trabajo lo construye, así que CI ejercicios el runtime en el generados graph y no el modelo. Poniendo
 `VISIONSET_REQUIRE_BROWSER_MODELS=1` turnos el skip a un fallo para un corrido aquello tiene los artefactos.
 
 `efficientSamWebgpu.spec.ts` Es el WebGPU mitad del real-graph evidencia.  Necesita un adaptador
 real, el cual headless carencias de Cromo a no ser que `VISIONSET_WEBGPU=1` añade las banderas lanzadoras; él skips
 sin uno y `VISIONSET_REQUIRE_WEBGPU=1` turnos el skip a un fallo. Debajo `require-webgpu`
- compara las respuestas con la remisión de Pitón y con el WebAssembly carrera, y repite anulación,
+ compara las respuestas con la remisión de Python y con el WebAssembly carrera, y repite anulación,
 supersession y disposición en el GPU ruta.
 
 El fixture es emitted por un pequeño protobuf escritor más que comprometido como `.onnx`, así que un

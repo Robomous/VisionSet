@@ -1,14 +1,14 @@
 # Ejemplos
 
 Corrido estos ejemplos de la raíz de repositorio.  Cubren workspace creación, ingest,
-anotación, verificación de emisión, y exportación a través del SDK, RESTO API, CLI, y MCP.
+anotación, verificación de release, y exportación a través del SDK, REST API, CLI, y MCP.
 
 | Ejemplo | Qué  demuestra |
 | --- | --- |
-| [`sdk_end_to_end.py`](../../examples/sdk_end_to_end.py) | Crear un workspace, imágenes de #sello, y verificar una emisión a través de la Pitón SDK. |
+| [`sdk_end_to_end.py`](../../examples/sdk_end_to_end.py) | Crear un workspace, imágenes de label, y verificar una release a través de la Python SDK. |
 | [`ingest_end_to_end.py`](../../examples/ingest_end_to_end.py) | Ingest overlapping Directorios de imagen, inspecciona deduplication, y aprobar un partitioned lote. |
 | [`http_end_to_end.py`](../../examples/http_end_to_end.py) | Corrido el workflow contra un servidor de HTTP local con un portador token. |
-| [`cli_end_to_end.sh`](../../examples/cli_end_to_end.sh) | Crear una emisión de una concha y control CLI salida y códigos de salida. |
+| [`cli_end_to_end.sh`](../../examples/cli_end_to_end.sh) | Crear una release de una concha y control CLI salida y códigos de salida. |
 | [`mcp_end_to_end.py`](../../examples/mcp_end_to_end.py) | Inicio `visionset mcp` y correr el workflow sobre stdio. |
 | [`thirty_minute_flow.py`](../../examples/thirty_minute_flow.py) | Tiempo el workflow de fotografías a un YOLO exportación y cargar la salida con un entrenador. |
 | [`task_workflows.py`](../../examples/task_workflows.py) | Tomar cada cual de nueve tareas de marcaje de medios de comunicación generados a una exportación que una herramienta otro que VisionSet lee. Ve [cada tarea, fin a end](#every-task-end-to-end). |
@@ -30,21 +30,21 @@ manera los postes de navegador los marcos  descodificó. Ve [ingest.md](ingest.m
 de hecho vidas.
 
 Por qué M3 tiene tres. La regla de estar es un ejemplo  por hito. M3  criterio de salida es
-el mismo flujo  tres maneras - RESTO, CLI, MCP - tan para este hito la cuenta es el
+el mismo flujo  tres maneras - REST, CLI, MCP - tan para este hito la cuenta es el
 deliverable más que una excepción a él. El tres corrido como matricial en CI, un trabajo cada cual, así que
 un fallo nombra la superficie que rompió.
 
 El HTTP, CLI y MCP los ejemplos afirman sus resultados en el CI `e2e` matriz. El
 [SDK](../../tests/examples/test_sdk_end_to_end.py) y
 [ingest](../../tests/examples/test_ingest_end_to_end.py) los ejemplos también corridos como pytest pruebas de humo.
-#Ci carreras [el treinta-minuto flow](#the-thirty-minute-flow) de la rueda instalada, además de
+Ci carreras [el treinta-minuto flow](#the-thirty-minute-flow) de la rueda instalada, además de
   su [fuente-humo de nivel test](../../tests/examples/test_thirty_minute_flow.py).
 
 El SDK, ingest, HTTP, CLI y MCP los ejemplos también corridos contra la rueda instalada, de un
-directorio provisional fuera del repositorio, en el CI `wheel` trabajo y en cada versión de Pitón
+directorio provisional fuera del repositorio, en el CI `wheel` trabajo y en cada versión de Python
 `wheel-python-versions` portadas
 ([`tests/packaging/test_installed_conformance.py`](../../tests/packaging/test_installed_conformance.py)).
-Los ejemplos de Pitón corridos bajo `python -I`, tan tampoco `examples/` ni el directorio laborable es en
+Los ejemplos de Python corridos bajo `python -I`, tan tampoco `examples/` ni el directorio laborable es en
 la ruta de importación, y el venv  `bin/` viene primero en `PATH`, tan `visionset` y `python3` es la
 rueda es. Ninguno del cinco necesita cualquier cosa del árbol de fuente. Para reproducir uno:
 
@@ -56,21 +56,21 @@ cd /tmp && PATH=/tmp/vs/bin:$PATH python -I "$OLDPWD/examples/http_end_to_end.py
 
 Cross-paridad de superficie. Los ejemplos asoman que cada obras de superficie; no asoman que los
 cuatro acuerdan. [`tests/surfaces/test_cross_surface_parity.py`](../../tests/surfaces/test_cross_surface_parity.py)
-Carreras una mesa de operaciones - schema versiones, creación de lote, la anotación escribe, la emisión
+Carreras una mesa de operaciones - schema versiones, creación de lote, la anotación escribe, la release
 que publica, exportación y su control de consentimiento, ingest, dataset importación y su control de consentimiento, anulación
-de trabajo - con la misma entrada en un fresco workspace por superficie (el SDK, RESTO, el CLI con
+de trabajo - con la misma entrada en un fresco workspace por superficie (el SDK, REST, el CLI con
 `--json`, y MCP). Ids, timestamps y las rutas son scrubbed, y los resultados, los códigos de negativa y
-detalles, y la lima exportada puesta con el contenido de cada lima hash tiene que ser igual. Operaciones una
+detalles, y la archivo exportada puesta con el contenido de cada archivo hash tiene que ser igual. Operaciones una
 superficie no ofrece - creación de lote y la anotación escribe en el CLI, anulación de trabajo en el
-CLI y MCP, dataset importación encima RESTO - es nombró filas en la misma lima, cada cual con su razón y la
+CLI y MCP, dataset importación encima REST - es nombró filas en la misma archivo, cada cual con su razón y la
 frase en el docs aquello lo declara, afirmado contra el árbol de orden real y lista de herramienta, así que
 añadiendo un falla una prueba hasta los
 movimientos de fila a la mesa a propósito.
 
 Ellos overlap por diseño y ninguno subsumes otro. El SDK el ejemplo anda el ciclo entero
 y trata ingest como uno escenifica de trece; el ingest parones de ejemplo en un lote aprobado y
-pasa su #periodo encima dónde las ventajas provienen - dos fuentes encima una lima, dedup, progreso y el
-por-informe de lima. Los tres ejemplos de superficie andan el ciclo entero otra vez, y qué  prueban no es
+pasa su periodo encima dónde las ventajas provienen - dos fuentes encima una archivo, dedup, progreso y el
+por-informe de archivo. Los tres ejemplos de superficie andan el ciclo entero otra vez, y qué  prueban no es
 el ciclo pero la superficie. El flujodetreinta minutos lo anda una vez más y fines fuera del
 producto, en un entrenador que carga qué salió.
 
@@ -90,9 +90,9 @@ Conducción un ciclo tres maneras es lo que  marcas las diferencias legible, y  
 - Único MCP tiene que escala sus coordenadas. `get_asset_image` Envía un preestreno capped en 256
   píxeles en su borde largo mientras geometría de anotación es siempre en los píxeles propios de la ventaja, así que unas
   medidas de agente en una enmarcan y escribe en otro. No otra superficie asoma una imagen en absoluto.
-- El paseo de ciclo del CLI escribe ninguna #sello. `job mark` Los récords progresan sólo, así que una emisión de
+- El paseo de ciclo del CLI escribe ninguna label. `job mark` Los récords progresan sólo, así que una release de
   un paseo que sólo marca honestamente informa `annotation_count: 0`; `visionset annotation` escribe
-  las #sello de un JSON payload.
+  las label de un JSON payload.
 
 ---
 
@@ -110,9 +110,9 @@ Conducción un ciclo tres maneras es lo que  marcas las diferencias legible, y  
 | Ventajas | `IngestService.ingest` - hashed, almacenó una vez, y puesto en un lote de borrador | [ingest.md](ingest.md) |
 | Lote | `approve(BySize(size=3))` → 2 trabajos, schema clavados | [lotes.md](batches.md) |
 | Obra | `JobService.start` / `next_pending` / `mark`, una ventaja intencionadamente skipped | [trabajos.md](jobs.md) |
-| #Sello | `AnnotationService.add` - una caja, un polígono y una etiquetademarco entero por ventaja | [anotaciones.md](annotations.md) |
+| label | `AnnotationService.add` - una caja, un polígono y una etiquetademarco entero por ventaja | [anotaciones.md](annotations.md) |
 | Tronco | `DatasetService.promote` - cinco ventajas, no seis | [datasets.md](datasets.md) |
-| Emisión | `ReleaseService.publish`, entonces `verify`, `manifest` y `assignment` | [emisiones.md](releases.md) |
+| Emisión | `ReleaseService.publish`, entonces `verify`, `manifest` y `assignment` | [releases.md](releases.md) |
 
 ## Tres cosas  está construido para demostrar
 
@@ -123,9 +123,9 @@ Un skipped la ventaja resuelve su trabajo pero nunca logra el tronco. Uno de los
 ejemplo hace la diferencia visible más que describirlo.
 
 Publicando dos veces de un tronco sin cambios produce el documento idéntico. El ejemplo
-publica `v1.0`, cambia nada, y publica `v1.1`; las dos emisiones llevan el mismo
+publica `v1.0`, cambia nada, y publica `v1.1`; las dos releases llevan el mismo
 `manifest_hash` y por tanto compartir uno blob. Aquello es una consecuencia  del manifestar siendo una función
-pura de contenido - no timestamp, ninguna etiqueta, ninguna emisión id interior él - más que algo el
+pura de contenido - no timestamp, ninguna etiqueta, ninguna release id interior él - más que algo el
 servicio arregla.
 
 El manifestar hash todavía difiere entre dos carreras, y aquello es correcto. Un manifestar ventaja
@@ -139,7 +139,7 @@ comparando pliegues por contentar hash, nunca por id.
 
 Aquella frase utilizó para llevar una excepción. Creando un `Asset` tuvo ninguna puerta, así que el ejemplo escribió
 la fila a mano - a través del mismo puerto público unos usos de servicio, comentados como el coloca
- logró abajo uno, y flagged en tres limas como algo #20 eliminaría.  Hizo:
+ logró abajo uno, y flagged en tres archivos como algo #20 eliminaría.  Hizo:
 
 ```python
 incoming = _write_frames(dest / "incoming", FRAME_COUNT)
@@ -168,7 +168,7 @@ distancias. Exactamente uno
 atribuye está requerido (`occlusion` en `stop-sign`), el cual es lo que  marcas
 `MissingRequiredAttribute` una regla viva en el ejemplo más que un párrafo.
 
-## #Ninguno medios de comunicación comprometidos, nunca
+## Ninguno medios de comunicación comprometidos, nunca
 
 Los marcos están construidos por a escasos PNG encoder utilizando sólo `zlib` y `struct`: una firma, un IHDR
 chunk, zlib-filtro comprimido-0 scanlines en IDAT, y IEND.  Estuvo escrito cuándo M1 tuvo ninguna biblioteca
@@ -203,9 +203,9 @@ es ejercitado: descodificación uno necesita el navegador o un instalado FFmpeg,
 
 ## Tres cosas  está construido para demostrar
 
-Un directorio declara su total antes de la primera lima. `IngestJob.processed` Sube a 50
+Un directorio declara su total antes de la primera archivo. `IngestJob.processed` Sube a 50
 contra `total=50`, ambos escrito a la fila como la carrera va, el cual es qué les hace pollable
-de otro proceso más que un valor de regreso vistió arriba tan progreso. La lima perdida está
+de otro proceso más que un valor de regreso vistió arriba tan progreso. La archivo perdida está
 informada, no skipped: `notes.txt` produce uno `IngestFailure` - `name`, `kind`, `reason`, donde
 la razón nunca repite el nombre así que una superficie puede agrupar por amable en vez de leer prosa - y
 el corrido todavía acaba `completed`, porque adivinando cuál archiva un operador significó a la oferta es una
@@ -214,7 +214,7 @@ póliza  el kernel  sería inventar.
 Dos fuentes diferentes pueden aguantar la misma ventaja, y la identidad no se preocupa cuál cogía allí
 primero. La segunda carpeta es un distinto `Source` - un directorio diferente es un origen diferente  -
 pero dos de sus fotografías son byte -idénticos a unos la primera carpeta ya ingested, y
-el contenido que dirige les colapsa encima vista: `created=8` para diez limas ofrecieron, no diez. Su
+el contenido que dirige les colapsa encima vista: `created=8` para diez archivos ofrecieron, no diez. Su
 origen grabado se queda la primera carpeta es, porque el origen es provenance y provenance nunca es
 reescrito una vez una ventaja existe.
 
@@ -226,7 +226,7 @@ costes re-hashing y nada más.
 
 El stills es la obra de la almohada - una dependencia real desde entonces #16 - escrito con `write_stills`, un generador
 de píxel determinista pequeño que deja la segunda reutilización de carpeta un par de índices del
-primer y coger byte-idéntico overlap sin copiar una lima.
+primer y coger byte-idéntico overlap sin copiar una archivo.
 
 
 ---
@@ -237,7 +237,7 @@ primer y coger byte-idéntico overlap sin copiar una lima.
 
 | Fase | Qué pasa |
 | --- | --- |
-| Setup | `WorkspaceService.init` entonces `TokenService.create` - el último SDK las líneas en la lima |
+| Setup | `WorkspaceService.init` entonces `TokenService.create` - el último SDK las líneas en la archivo |
 | Sirven | `visionset server --host 127.0.0.1 --port <free> --workspace <root>` como subprocess, encuestados en `/health` hasta que  contesta |
 | Proyecto | `POST /projects`, `POST /projects/{p}/schema/versions` |
 | Carga | `POST /projects/{p}/sources/images` - cuatro PNGs como `multipart/form-data`, construyó a mano |
@@ -257,7 +257,7 @@ El contrato es reachable de cualquier cosa aquello habla HTTP. El paseo utiliza 
 nada más - no `httpx`, no `requests`, no `curl`. Aquello es dos riñas  inmediatamente: `httpx` es una
 dependencia de desarrollo, así que un ejemplo que lo utiliza podría no corrido de una rueda instalada; y un
 contrato sólo un cliente listo puede conducir no es realmente un contrato. El multipart el ente es veinte-líneas
-extrañas en la lima, escrito fuera más que delegado, y  es el precio  de la reclamación.
+extrañas en la archivo, escrito fuera más que delegado, y  es el precio  de la reclamación.
 
 El servidor de hecho inicios. [`tests/cli/test_server.py`](../../tests/cli/test_server.py) Parches
 `uvicorn.run` y afirma las riñas, el cual es bien para una prueba de unidad y dice nada aproximadamente
@@ -266,18 +266,18 @@ en contra lo, y esperas para `/health` - el unauthenticated ruta, y por eso el r
 sonda. Si el proceso muere en startup el ejemplo informa su código de salida más que cronometrar fuera y
 leyendo como una máquina lenta.
 
-Lanzador-y-urna, el cual #ninguno otros espectáculos de ejemplo. Ingest Encima regresos de HTTP antes de la obra ,
+Lanzador-y-urna, el cual ninguno otros espectáculos de ejemplo. Ingest Encima regresos de HTTP antes de la obra ,
 así que el cliente mira una fila de trabajo. El ejemplo cuenta sus urnas y pone el número en su resumen,
 el cual es una manera pequeña  de decir fuera de fuerte que al menos un viaje de ronda pasado después de la lancha.
 
 El manifestar llega byte para byte. `sha256(body) == release["manifest_hash"]` Es la aserción
-mejor sola en el paseo: las corrientes de ruta el almacenados blob, y una complexión que parsed y re-vertió
+mejor sola en el paseo: las corrientes de ruta el almacenados blob, y una build que parsed y re-vertió
 el documento pondría su propio JSON encoder entre un cliente y los bytes el hash es de. Nada
 más en el paseo notaría.
 
 ## Qué intencionadamente no necesita
 
-Ninguna biblioteca de cliente del HTTP, ningún `jq`, y ninguna lima encima disco para sus entradas - el cuatro PNGs está
+Ninguna biblioteca de cliente del HTTP, ningún `jq`, y ninguna archivo encima disco para sus entradas - el cuatro PNGs está
 construido en memoria y cargado como bytes, porque aquello es lo que  un cliente de HTTP tiene. Su un requisito
 es que `visionset` es en `PATH`, el cual `uv run` arregla.
 
@@ -287,12 +287,12 @@ es que `visionset` es en `PATH`, el cual `uv run` arregla.
 
 ## Qué  hace
 
-`examples/cli_end_to_end.sh` Es M3  criterio de salida - el ciclo lleno sin tocar Pitón -
+`examples/cli_end_to_end.sh` Es M3  criterio de salida - el ciclo lleno sin tocar Python -
 escrito como la cosa que el criterio describe.  Corre `visionset init`, `project create`,
 `schema apply`, `ingest`, `batch approve/start/complete/promote`, un `job` bucle, `release
 publish/verify`, *`format list` y *`export`, entonces *`recipe create`, un *`export --check` preflight y un segundo *`export --target
-yolo11 --recipe yolo-640`, y entonces afirma - en la emisión  *`--json`, y en el informe de la
-exportación de receta y su tres `-aug1` variantes de tren. La emisión No aguanta ninguna #sello, así que el
+yolo11 --recipe yolo-640`, y entonces afirma - en la release  *`--json`, y en el informe de la
+exportación de receta y su tres `-aug1` variantes de tren. La release No aguanta ninguna label, así que el
 preflight encuentra nada para caer y sale 0, y la exportación necesita no `--allow-lossy`; el ejemplo
 de HTTP es el  aquello cumple la cuestión de consentimiento.
 
@@ -318,9 +318,9 @@ sentencia en stderr, y el guión afirma que  hizo. Una orden dentro de un `if` l
 ## Qué intencionadamente no necesita
 
 Medios de comunicación de cualquier clase. Sus imágenes son seis PNGs plus un `notes.txt` aquello es intencionadamente no una
-imagen, así que el por-informe de lima tiene algo en él. Ningún `jq`, porque el formato de columna está
+imagen, así que el por-informe de archivo tiene algo en él. Ningún `jq`, porque el formato de columna está
 diseñado para ser leído con `awk`. Ningún `curl` y ningún servidor:
-las #CLI llamadas el SDK en-proceso, el cual es el punto entero  de él siendo un sibling del RESTO API
+las CLI llamadas el SDK en-proceso, el cual es el punto entero  de él siendo un sibling del REST API
 más que un cliente de él.
 
 `python3` Parece dos veces - una vez para escribir PNGs, porque una concha puede no, y una vez para afirmar en un JSON
@@ -328,8 +328,8 @@ documento. Tampoco toca el SDK.
 
 ## La nota sincera  lleva
 
-Cada ventaja en esta carrera es marcada `annotated` y lleva ninguna #sello. Dibujando una caja es la aplicación
-trabajo; `visionset job mark` récords que alguien  él. Así que la emisión informa
+Cada ventaja en esta carrera es marcada `annotated` y lleva ninguna label. Dibujando una caja es la aplicación
+trabajo; `visionset job mark` récords que alguien  él. Así que la release informa
 `annotation_count: 0`, el manifestar dice tan, y la prueba de humo afirma él - más que el guión
 tranquilamente dejando la impresión que una terminal puede etiquetar imágenes.
 
@@ -351,8 +351,8 @@ tranquilamente dejando la impresión que una terminal puede etiquetar imágenes.
 | Anotar | `add_annotations` con cada borde multiplicado por `scale`, entonces `set_asset_progress` para el resto, entonces `complete_job` |
 | Tronco | `complete_batch` → `promote_batch` → `dataset_stats` |
 | Emisión | `publish_release`, `list_releases`, `verify_release` |
-| Exportación | `list_formats` → `export_release(format="coco", dest=…)` - un directorio, no un archivo; un `format` alocuciones ningún entrenador, así que esto es la llamadadeformato sencillo  y la fila de Receta abajo es la misma emisión dirigida por `target` |
-| Receta | `create_preprocessing_recipe`, `list_preprocessing_recipes`, entonces `export_release(target="yolo11", recipe="yolo-640", allow_lossy=True, dest=…)` - el resultado  `preprocessing` nombres la receta bajo su hash y mapas el pliegue de tren  `-aug1` variante a su fuente, y ambas limas son encima Negativa |
+| Exportación | `list_formats` → `export_release(format="coco", dest=…)` - un directorio, no un archivo; un `format` alocuciones ningún entrenador, así que esto es la llamadadeformato sencillo  y la fila de Receta abajo es la misma release dirigida por `target` |
+| Receta | `create_preprocessing_recipe`, `list_preprocessing_recipes`, entonces `export_release(target="yolo11", recipe="yolo-640", allow_lossy=True, dest=…)` - el resultado  `preprocessing` nombres la receta bajo su hash y mapas el pliegue de tren  `-aug1` variante a su fuente, y ambas archivos son encima Negativa |
 | de disco | `publish_release` en la misma etiqueta → un resultado que lleva un error envelope, `retry_with` null |
 
 ## Cuatro cosas  está construido para demostrar
@@ -382,7 +382,7 @@ Una negativa es un resultado , no un error.  Hay dos formas de fallo sobre MCP. 
 la petición vuelve con `isError` conjunto y el validator  ruta de campo; una negativa de ámbito vuelve
 como un resultado normal cuyo payload es un error envelope, porque la llamada era bien formada y la
 respuesta es núm.  Los fines de ejemplo en la segunda clase y comprueba cada clave - que el `code` es
-`RELEASE_TAG_TAKEN`, tan encima RESTO, y que `retry_with` es null, porque una emisión es inmutable
+`RELEASE_TAG_TAKEN`, tan encima REST, y que `retry_with` es null, porque una release es inmutable
 y ninguna bandera hace un reused obra de etiqueta. Aquello es la distinción  un código de estado no podría llevar.
 
 ## Qué intencionadamente no necesita
@@ -398,32 +398,32 @@ el uso de pruebas. Ningún servidor, ningún puerto. Su un requisito es `visions
 ## Qué  hace
 
 `examples/thirty_minute_flow.py` Es la frase el producto existe para, escrito como programa:
-cincuenta fotografías acaecen cincuenta cajas, una emisión verificada y un YOLO dataset `ultralytics` apalabra
+cincuenta fotografías acaecen cincuenta cajas, una release verificada y un YOLO dataset `ultralytics` apalabra
  carga.  Conduce el SDK la manera el [SDK example](#the-sdk-example) hace y fines donde ninguno del
  otros hacen — en un entrenador que lee la salida.
 
 ## Qué lo hace diferente del otro cinco
 
  Es una puerta  más que una demostración. Cada fase está nombrada, cronometrado y afirmado contra una
-#muro-techo de reloj, así que un cambio que marcas el ciclo más lento falla más que ser notado más tarde
+muro-techo de reloj, así que un cambio que marcas el ciclo más lento falla más que ser notado más tarde
 por alguien con un stopwatch. El otros cinco afirman en resultados; esto uno afirma en resultados y
 encima cuánto tiempo  tomaron.
 
-#Ci carreras él de la rueda instalada. El `30-minute flow (wheel, end to end)` el trabajo construye la
+Ci carreras él de la rueda instalada. El `30-minute flow (wheel, end to end)` el trabajo construye la
 distribución, instala él a un entorno virtual vacío junto con `ultralytics`, y corre
-esta lima de un directorio laborable que no es el repositorio. Qué  ejercita es por tanto lo que
+esta archivo de un directorio laborable que no es el repositorio. Qué  ejercita es por tanto lo que
 `pip install visionset` da alguien — puntos de entrada y plugin el descubrimiento incluido — más que
 qué una fuente checkout pasa para resolver. Aquello es el medio ninguna fuente-árbol suite puede cubrir, y
 es por qué este ejemplo es también el control la beta no puede embarcar sin.
 
 Localmente  degrada honestamente. Corrido contra el árbol de fuente él skips el `ultralytics` paso cuándo
 la biblioteca es ausente y dice tan, más que pasar tranquilamente con la última fase que pierde.
-`tests/examples/test_thirty_minute_flow.py` Carreras la misma lima en proceso en cada empujón, el cual es
+`tests/examples/test_thirty_minute_flow.py` Carreras la misma archivo en proceso en cada empujón, el cual es
 la mitad barata .
 
 ## Qué  necesita
 
-#Ninguno medios de comunicación binarios en absoluto. Sus cincuenta fotografías son Almohada   obra, el mismo `write_stills`
+Ninguno medios de comunicación binarios en absoluto. Sus cincuenta fotografías son Almohada   obra, el mismo `write_stills`
 helper el ingest usos de ejemplo. `ultralytics` Es opcional localmente y requerido en CI.  Escribe
 a `./thirty-minute-flow` sin riña, o wherever te nombre.
 
@@ -447,10 +447,10 @@ flowchart LR
 ```
 
 Cada fase pasa por el servicio que lo posee. La reseña es el trabajo   mesa de progreso propio:
-cada ventaja está entregada (`review_pending`), uno está enviado atrás (`annotated`), su primera #sello está
+cada ventaja está entregada (`review_pending`), uno está enviado atrás (`annotated`), su primera label está
 corregida y resubmitted, y todos están aceptados. Después de que ascenso el informe de calidad tiene que aguantar ningún
-asunto bloqueador, una ventaja está sacada del tronco, y un lote de corrección edita la #sello de
-una segunda ventaja. La emisión está cortada por `group_by="group_label"` en 0.5/0.25/0.25 encima cuatro grupos de captura,
+asunto bloqueador, una ventaja está sacada del tronco, y un lote de corrección edita la label de
+una segunda ventaja. La release está cortada por `group_by="group_label"` en 0.5/0.25/0.25 encima cuatro grupos de captura,
 así que cada totalidad de tierras del grupo en una pliega. Consentimiento de exportación está dado sólo para qué el preflight
 informado (`allow_lossy=report.consent_required`).
 
@@ -464,66 +464,66 @@ uv run python examples/task_workflows.py ./scratch --train   # adds the training
 Sin las bibliotecas de lector la carrera toma unos cuantos segundos y graba cada tercer-consumidor de fiesta
 como `skipped`. `VISIONSET_REQUIRE_READERS=1` Turnos un skip a un fallo.
 [`tests/examples/test_task_workflows.py`](../../tests/examples/test_task_workflows.py) Carreras él en
-el existiendo `python` trabajo: cada tarea logra una emisión verificada, la ventaja comisariada es en ninguna
-emisión, ningún grupo de captura straddles dos pliegues, y el augmentation la negativa y el tren de la carrera-los
+el existiendo `python` trabajo: cada tarea logra una release verificada, la ventaja curated es en ninguna
+release, ningún grupo de captura straddles dos pliegues, y el augmentation la negativa y el tren de la carrera-los
 controles únicos corrieron.
 
 ## La ruta de cada tarea
 
-Los autores de ejemplo cada #sello a través del SDK. La otra columna de rutas nombres donde una persona
- la misma obra. Las #CLI #sello de autores con `visionset annotation` y `pre-label`.
+Los autores de ejemplo cada label a través del SDK. La otra columna de rutas nombres donde una persona
+ la misma obra. Las CLI label de autores con `visionset annotation` y `pre-label`.
 
 | Medios de comunicación | de tarea | Otras rutas para authoring | Pre-procesando en el ejemplo | Exporta profundidad | y Consumidor leídos |
 | --- | --- | --- | --- | --- | --- |
-| Clasificación | stills | controles de etiqueta del navegador, RESTO, MCP | letterbox y `hflip` en `classification-dir` | `classification-dir`, `yolo11` objetivo | `ultralytics`: cargado, entrenó una época (`classification-dir`) |
-| Bounding-detección de cajas | stills | herramienta de caja del navegador, RESTO, MCP | letterbox y `hflip` en el `yolo11` objetivo | `coco`, `yolo11` objetivo | `pycocotools`: cargado; `ultralytics`: cargado, entrenó un Caso |
-| de época segmentación | stills | polígonos: navegador, RESTO, MCP; máscaras: el pincel del navegador, RESTO, MCP, SDK, importers | letterbox y `hflip` en el `yolo11` objetivo | `coco`, `yolo11` objetivo | `pycocotools`: las máscaras descodificaron; `ultralytics`: cargado, entrenó una época |
-| segmentación Semántica | stills | máscaras: el pincel del navegador, RESTO, MCP, SDK, importers; los polígonos del navegador son rasterized encima exportar | `hflip` | `segmentation-png` | lector de Ejemplo (Almohada); `torch`: un pequeño conv la red entrenó 40 pasos, caídas de pérdida |
-| Orientaron cajas | stills | navegador herramientadecajas orientadas, RESTO, MCP | `hflip` en `dota` | `dota`, `yolo-obb` | `ultralytics` DOTA convertidor: leído, emparejado contra el `yolo-obb` exportación, entrenó una época en el árbol convertido |
-| Keypoints y posar | stills | RESTO, MCP, SDK, importers, o el navegador  keypoints herramienta | `brightness_contrast` (los dedos están rechazados bajo un objetivo de pose) | `coco`, `yolo11` objetivo | `COCOeval`: keypoint AP 1.0 en contra él; `ultralytics`: cargado, entrenó una época |
-| 2#D caminos | stills | navegador polyline herramienta, RESTO, MCP | `hflip` en `tusimple` | `tusimple`, `culane`, `openlane-2d` | lectores de Ejemplo: cada TuSimple muestra dentro 1 px de un camino dibujado, flipped variantes mirrored; CULane filas parsed |
-| el vídeo que sigue | cuatro generó clips, enmarca posted como los postes de navegador les | importación de vídeo del navegador y la #panel de Pistas, RESTO | ninguno: `unverified` para pistas | `mot`, `cvat-video` | `motmetrics`: MOTA y IDF1 1.0 en contra él, cambios de coste de intercambios de identidad; `cvat-video` pistas parsed |
-| Punto-nube cuboids | generado binario PCD escáners con un automovilísticos-sized navegador | de grupo cuboid herramienta y 3D vista, RESTO, MCP; `kitti` y `nuscenes` importers | rechazado por preflight: una receta transforma imágenes sólo | `kitti` | `pykitti` lee la calibración y el escáner cuándo instalados; #sello de ejemplo parser; la caja exportada encierra igual señala el dibujado cuboid  |
-| Augmentation (`augmentation`) | stills: muchos coches, pocos signos, algunas imágenes con nada | herramienta de caja del navegador, RESTO, MCP; la receta también del editor de receta del navegador o `visionset recipe create --preset detection --balance uniform` | `object_safe_crop`, entonces el `detection` preset, `uniform` saldo, 4 variantes como máximo | `coco`, `yolo11` objetivo, cada cual con la receta; `yolo11` sin él | `pycocotools`: cargado, etiqueta contado contra el informe; `ultralytics`: cargado, entrenó una época; controles de ejemplo de pliegues, cuentas y replay |
+| Clasificación | stills | controles de etiqueta del navegador, REST, MCP | letterbox y `hflip` en `classification-dir` | `classification-dir`, `yolo11` objetivo | `ultralytics`: cargado, entrenó una época (`classification-dir`) |
+| Bounding-detección de cajas | stills | herramienta de caja del navegador, REST, MCP | letterbox y `hflip` en el `yolo11` objetivo | `coco`, `yolo11` objetivo | `pycocotools`: cargado; `ultralytics`: cargado, entrenó un Caso |
+| de época segmentación | stills | polígonos: navegador, REST, MCP; máscaras: el pincel del navegador, REST, MCP, SDK, importers | letterbox y `hflip` en el `yolo11` objetivo | `coco`, `yolo11` objetivo | `pycocotools`: las máscaras descodificaron; `ultralytics`: cargado, entrenó una época |
+| segmentación Semántica | stills | máscaras: el pincel del navegador, REST, MCP, SDK, importers; los polígonos del navegador son rasterized encima exportar | `hflip` | `segmentation-png` | lector de Ejemplo (Almohada); `torch`: un pequeño conv la red entrenó 40 pasos, caídas de pérdida |
+| Orientaron cajas | stills | navegador herramientadecajas orientadas, REST, MCP | `hflip` en `dota` | `dota`, `yolo-obb` | `ultralytics` DOTA convertidor: leído, emparejado contra el `yolo-obb` exportación, entrenó una época en el árbol convertido |
+| Keypoints y posar | stills | REST, MCP, SDK, importers, o el navegador  keypoints herramienta | `brightness_contrast` (los dedos están rechazados bajo un objetivo de pose) | `coco`, `yolo11` objetivo | `COCOeval`: keypoint AP 1.0 en contra él; `ultralytics`: cargado, entrenó una época |
+| 2D caminos | stills | navegador polyline herramienta, REST, MCP | `hflip` en `tusimple` | `tusimple`, `culane`, `openlane-2d` | lectores de Ejemplo: cada TuSimple muestra dentro 1 px de un camino dibujado, flipped variantes mirrored; CULane filas parsed |
+| el vídeo que sigue | cuatro generó clips, enmarca posted como los postes de navegador les | importación de vídeo del navegador y la panel de Pistas, REST | ninguno: `unverified` para pistas | `mot`, `cvat-video` | `motmetrics`: MOTA y IDF1 1.0 en contra él, cambios de coste de intercambios de identidad; `cvat-video` pistas parsed |
+| Punto-nube cuboids | generado binario PCD escáners con un automovilísticos-sized navegador | de grupo cuboid herramienta y 3D vista, REST, MCP; `kitti` y `nuscenes` importers | rechazado por preflight: una receta transforma imágenes sólo | `kitti` | `pykitti` lee la calibración y el escáner cuándo instalados; label de ejemplo parser; la caja exportada encierra igual señala el dibujado cuboid  |
+| Augmentation (`augmentation`) | stills: muchos coches, pocos signos, algunas imágenes con nada | herramienta de caja del navegador, REST, MCP; la receta también del editor de receta del navegador o `visionset recipe create --preset detection --balance uniform` | `object_safe_crop`, entonces el `detection` preset, `uniform` saldo, 4 variantes como máximo | `coco`, `yolo11` objetivo, cada cual con la receta; `yolo11` sin él | `pycocotools`: cargado, etiqueta contado contra el informe; `ultralytics`: cargado, entrenó una época; controles de ejemplo de pliegues, cuentas y replay |
 
 ## El augmentation carrera
 
 `augmentation` Es detección otra vez con una receta de formación una persona utilizaría: el `detection`
 [preset](preprocessing.md#presets) leído del catalogar con `recipe_preset("detection")`, un
-`object_safe_crop` delante de él ( tiene que venir antes de cada paso que movimientos una #sello), y un
+`object_safe_crop` delante de él ( tiene que venir antes de cada paso que movimientos una label), y un
 `uniform` [balance](preprocessing.md#balancing-classes). El schema es intencionadamente lopsided: una
 imagen en tres controles un automovilísticos y un signo, uno aguanta tres coches, y uno aguanta nada y está entregado
-tan anotado sin #sello. El corrido entonces espectáculos, en orden:
+tan anotado sin label. El corrido entonces espectáculos, en orden:
 
 1. El consentimiento es sinceramente requirió. `coco` Escribe cada caja, así que su preflight sin la receta
-   pide ninguno; con la receta  informa las #sello la cosecha y la gota de agujeros o cortado abajo.
+   pide ninguno; con la receta  informa las label la cosecha y la gota de agujeros o cortado abajo.
    La exportación sin `allow_lossy` cria `LossyExportNotConsented` y el destino nunca es
    creó. La exportación que sigue pases exactamente `allow_lossy=report.consent_required`.
-2. `pycocotools` Lee el `coco` exportación de la receta. Su cuenta de #sello sobre los tres pliegues
-   equals las #sello de la emisión más cada copia el saldo planeado, menos las copias el informe
-   dice el augmentation corte, y ninguna imagen de variante es en la validación o lima de prueba.
-3. Tren sólo. Un `yolo11` exportación sin la receta y uno con él está comparado lima por lima:
-   cada validación e imagen de prueba y la #sello es byte-idéntico, y cada `-aug` la lima es bajo
+2. `pycocotools` Lee el `coco` exportación de la receta. Su cuenta de label sobre los tres pliegues
+   equals las label de la release más cada copia el saldo planeado, menos las copias el informe
+   dice el augmentation corte, y ninguna imagen de variante es en la validación o archivo de prueba.
+3. Tren sólo. Un `yolo11` exportación sin la receta y uno con él está comparado archivo por archivo:
+   cada validación e imagen de prueba y la label es byte-idéntico, y cada `-aug` la archivo es bajo
    `train`.
 4. El preflight es qué estuvo escrito. `assess_recipe` Antes de la exportación y el informe después de que
-    acuerda en el saldo, las limas por pliegue, las variantes y las copias cortaron; las limas de
-   #sello de la variante aguantan como máximo las copias planeadas por clase. Aumentos de signo hacia el objetivo y aumentos automovilísticos
-   con él, porque una variante copia cada #sello en su imagen y el automovilístico-y-imágenes de signo son los
+    acuerda en el saldo, las archivos por pliegue, las variantes y las copias cortaron; las archivos de
+   label de la variante aguantan como máximo las copias planeadas por clase. Aumentos de signo hacia el objetivo y aumentos automovilísticos
+   con él, porque una variante copia cada label en su imagen y el automovilístico-y-imágenes de signo son los
     equilibró.
 5. El informe replays. `replay_export_report(read_export_report(...), export_environment(drivers))`
    Respuestas `match`.
 6. `ultralytics` Cargas la exportación equilibrada, y con `--train` entrena uno CPU época encima lo.
 
 Una carrera grabada (`--only augmentation --train`, `VISIONSET_REQUIRE_READERS=1`, CPython 3.13 encima
-Linux x86_64, `ultralytics` 8.4.220, `pycocotools` 2.0.11): 11 liberó ventajas y 20 #sello;
-el `coco` preflight con la receta informa 1 #sello caída y 7 corte abajo; el saldo toma
-signo de 2 a 8 entrenando #sello (objetivo 8) y coche de 8 a 14 con 6 variantes sobre el dos
-automovilístico-y-firma entrenar imágenes; 11 #sello de variante están escritas (6 coche, 5 signo, 1 corte);
-`pycocotools` cuentas 31 #sello (21 tren, 5 val, 5 prueba); 6 planes replay como `match`; los fines
+Linux x86_64, `ultralytics` 8.4.220, `pycocotools` 2.0.11): 11 liberó ventajas y 20 label;
+el `coco` preflight con la receta informa 1 label caída y 7 corte abajo; el saldo toma
+signo de 2 a 8 entrenando label (objetivo 8) y coche de 8 a 14 con 6 variantes sobre el dos
+automovilístico-y-firma entrenar imágenes; 11 label de variante están escritas (6 coche, 5 signo, 1 corte);
+`pycocotools` cuentas 31 label (21 tren, 5 val, 5 prueba); 6 planes replay como `match`; los fines
 de época con pérdidas finitas. `pycocotools` Y `ultralytics` es el tercer-lectores de fiesta; el pliegue,
 cuenta y replay los controles son el ejemplo   propios y corridos sin ellos.
 
-Una lima de vídeo real está descodificada en el navegador por WebCodecs, o por un instalado FFmpeg; ve
+Una archivo de vídeo real está descodificada en el navegador por WebCodecs, o por un instalado FFmpeg; ve
 [ingest](ingest.md#server-side-video-ingest). Los postes de ejemplo los marcos un cliente ya
 materializado al vídeo-sesión de importación, sin descodificador implicó. Un labeled nuScenes o KITTI dataset está importado a través del CLI o MCP con
 `visionset import`; [import](import.md#formats) da los diseños, y controlesdedatos reales son optar-en
@@ -561,22 +561,22 @@ loader, pérdida y validator, no que un modelo es cualquier bueno.
 | La tarea | Ya asomada antes de este ejemplo | Añadido |
 | --- | --- | --- |
 | Clasificación, detección, segmentación de caso, pose | `format-smoke` cargas y entrena cada exportación; [`cycle.spec.ts`](../../frontend/app/cycle/cycle.spec.ts) y [`curation.spec.ts`](../../frontend/app/cycle/curation.spec.ts) paseo el ciclo de navegador y curation | El lleno lifecycle en un guión, con reseña, corrección, curation, una ruptura agrupada y una receta antes de la lectora |
-| Orientó cajas | `ultralytics` trenes en `yolo-obb`; `dota` hubo fixtures y viajes de ronda sólo | `ultralytics`' propios DOTA lector, `convert_dota_to_yolo_obb`, lee el `dota` exportación a los rectángulos de la emisión, también en `format-smoke` ([`test_ultralytics_roundtrip.py`](../../tests/formats/test_ultralytics_roundtrip.py)); los trenes de ejemplo en el árbol convertido |
+| Orientó cajas | `ultralytics` trenes en `yolo-obb`; `dota` hubo fixtures y viajes de ronda sólo | `ultralytics`' propios DOTA lector, `convert_dota_to_yolo_obb`, lee el `dota` exportación a los rectángulos de la release, también en `format-smoke` ([`test_ultralytics_roundtrip.py`](../../tests/formats/test_ultralytics_roundtrip.py)); los trenes de ejemplo en el árbol convertido |
 | segmentación Semántica | Una prueba-local PNG descodificador | Un paso de formación sobre las máscaras; todavía ningún tercer-lector de diseño de la fiesta |
-| 2#D caminos | Prueba-lectores locales de todo cinco diseños | El lifecycle sólo; ningún tercer-Vídeo de herramienta |
+| 2D caminos | Prueba-lectores locales de todo cinco diseños | El lifecycle sólo; ningún tercer-Vídeo de herramienta |
 | de camino de fiesta que sigue | `motmetrics` cargado la exportación | `motmetrics` lo puntúa, también en `format-smoke` ([`test_mot_motmetrics.py`](../../tests/formats/test_mot_motmetrics.py)) |
 | Punto-nube cuboids | Una prueba-local parser mano de controles-computado valora | Un control geométrico: la caja exportada, movido a través de la calibración exportada, encierra los mismos puntos de escáner como el dibujados cuboid; `pykitti` lee la calibración y escanear |
-| Augmentation | Kernel pruebas de cada paso, el plan de saldo y el replay; el editor de receta del navegador | Un preset, un saldo y una cosecha quelee#sello a través de exportaciones reales: rechazado sin consentimiento, aguantado-fuera de byte de pliegues-idéntico a una exportación sencilla, preflight las cuentas iguales a las limas escritas, leídos por `pycocotools` y entrenó encima por `ultralytics` |
+| Augmentation | Kernel pruebas de cada paso, el plan de saldo y el replay; el editor de receta del navegador | Un preset, un saldo y una cosecha queleesello a través de exportaciones reales: rechazado sin consentimiento, aguantado-fuera de byte de pliegues-idéntico a una exportación sencilla, preflight las cuentas iguales a las archivos escritas, leídos por `pycocotools` y entrenó encima por `ultralytics` |
 
 ## Qué no asoma
 
 - Receta semantics está poseído por [pre-processing](preprocessing.md); el ejemplo utiliza uno
-  preset, una póliza de saldo y una #sello-leyendo cosecha, y repite ninguno de las reglas.
+  preset, una póliza de saldo y una label-leyendo cosecha, y repite ninguno de las reglas.
 - Modelo-el marcaje asistido está documentado en [inference](inference.md) (#1317), e instalando
   el agente plugins en [agente plugins](../../agent-plugins/README.md#install) (#1255). El ejemplo
   repite tampoco.
 - Ninguna 3D formación: ninguna tarea de entrenador existe para cuboids. Ningún tercer-lector de fiesta existe aquí para
-  `segmentation-png` o cualquier formato de camino, y el `kitti` fila de #sello es parsed por el ejemplo.
+  `segmentation-png` o cualquier formato de camino, y el `kitti` fila de label es parsed por el ejemplo.
 - TuSimple Residuos un camino cuyos puntos no corren superiores a fondo; el otro cuatro camino los escritores
   aceptan uno dibujado cualquier manera. El ejemplo dibuja sus caminos superiores a fondo.
 
@@ -586,7 +586,7 @@ loader, pérdida y validator, no que un modelo es cualquier bueno.
 
 El [apoyo matrix](support-matrix.md) nombres, para cada tarea, si un lector que no es
 VisionSet  propio plugin ha consumido una exportación. El `format-smoke` CI trabajo es donde aquello pasa.
- Es un CI trabajo  y un conjunto de limas de prueba, no una orden: `visionset format` ha sólo `list` y
+ Es un CI trabajo  y un conjunto de archivos de prueba, no una orden: `visionset format` ha sólo `list` y
 `matrix`.
 
 ```bash
@@ -599,15 +599,15 @@ YOLO_OFFLINE=true MPLBACKEND=Agg \
 uv sync
 ```
 
-Corrido sólo aquellas limas. El `ultralytics` la rueda embarca un superior-nivelar `tests` envase que sombras este
+Corrido sólo aquellas archivos. El `ultralytics` la rueda embarca un superior-nivelar `tests` envase que sombras este
 repositorio es, así que corrido `uv sync` otra vez después. El tres `VISIONSET_REQUIRE_*` las variables giran una
 biblioteca desaparecida de un skip a un fallo, así que una carrera verde significa los lectores corrieron.
 
 ## Qué cada controles de lector
 
-| Lector | versión Clavada (`uv.lock`) | Qué  comprueba | lima de Prueba |
+| Lector | versión Clavada (`uv.lock`) | Qué  comprueba | archivo de Prueba |
 | --- | --- | --- | --- |
-| `ultralytics` | 8.4.245 | Cargas el YOLO exportaciones; lee cada `yolo-depth` mapa atrás como el almacenó metros a través de su `DepthDataset`; entrena uno CPU la época encima detecta, segmento, pose, `yolo-obb`, `yolo-depth` y `classification-dir` salida y encuentra la pérdida finita; convierte el `dota` exportación con su propio DOTA lector y encuentra los rectángulos de la emisión | `test_ultralytics_roundtrip.py`, `test_ultralytics_train_smoke.py` |
+| `ultralytics` | 8.4.245 | Cargas el YOLO exportaciones; lee cada `yolo-depth` mapa atrás como el almacenó metros a través de su `DepthDataset`; entrena uno CPU la época encima detecta, segmento, pose, `yolo-obb`, `yolo-depth` y `classification-dir` salida y encuentra la pérdida finita; convierte el `dota` exportación con su propio DOTA lector y encuentra los rectángulos de la release | `test_ultralytics_roundtrip.py`, `test_ultralytics_train_smoke.py` |
 | `pycocotools` | 2.0.11 | Cargas la COCO exporta | `test_coco_smoke.py` |
 | `motmetrics` | 1.4.0 | Cargas el `mot` exportación como MOT15 2D y lo puntúa en contra su fuente: MOTA y IDF1 1.0, y dos cambios cuándo dos identidades son swapped. El IoU las distancias están computadas en la prueba, porque `motmetrics`' propio `iou_matrix` llamadas `np.asfarray`, el cual NumPy 2 sacó. También carga un `mot` exportación de las cajas dibujadas untracked y enlazados a pistas a través del CLI, y lo puntúa en contra aquellas cajas: MOTA y IDF1 1.0, ningún cambio | `test_mot_motmetrics.py`, `test_mot_from_existing_boxes.py` |
 
@@ -619,26 +619,26 @@ diseño . No son tercer-herramientas de fiesta, y un misreading compartidos con 
 ## Dónde el dato proviene
 
 Ningún tercer-fiesta dataset está cometido. Los cuadros están generados por `tests/fixtures/media.py`, y
-el punto-nube y anotación fixtures está escrito por los módulos de prueba ellos, así que #CI necesidades
+el punto-nube y anotación fixtures está escrito por los módulos de prueba ellos, así que CI necesidades
 ninguna descarga y ninguna licencia.
 
 Real KITTI y nuScenes los controles corridos sólo cuándo `VISIONSET_POINTCLOUD_SAMPLES` nombres un directorio
 fuera del repositorio, y nunca en CI. [Contribuyendo.md](../../CONTRIBUTING.md#checks-that-must-stay-green)
 Estados el diseño, las licencias (KITTI CC POR-NC-SA 3.0, nuScenes Condiciones de uso, no-comerciales) y
-la regla que estas limas nunca son cometidas. El repositorio graba no hash de su propio para ellos.
+la regla que estas archivos nunca son cometidas. El repositorio graba no hash de su propio para ellos.
 El nuScenes los controles también corridos en un subconjunto de `v1.0-mini`  escenas: las cuentas de escena siguen el keyframes
 presente, y el punto malo-contar atado, el cual estuvo medido en el lleno 18,538 anotaciones, es skipped
 visiblemente en un subconjunto.
 Las muestras utilizaron para el grabó las carreras son:
 
 - KITTI Detección de objeto enmarca `000000` a `000002` (`velodyne`, `label_2`, `calib`), como redistribuido
-  por el `kitti_object_vis` proyecto. El `velodyne` limas haber SHA-256
+  por el `kitti_object_vis` proyecto. El `velodyne` archivos haber SHA-256
   `0e09c85e3f6078ecbdd1e706ee9624519f1bd29417437167a9ed7fbe6f54b4b1`,
   `59a02fdaaab3b7e903713cb618e8f53efcaf71c144436ddfcdf4f28bdbd73d20` y
   `8bffebb1a97e4c5a13083a84934d68030e6c137f86a4e43d45698ba1f8106c43`.
 - El lleno nuScenes `v1.0-mini` archivo (10 escenas, 404 `LIDAR_TOP` keyframes, 18,538 anotaciones),
   inscripción-gated en el editor. El archivo `v1.0-mini.tgz` ha SHA-256
-  `e5d9c2b5ced29f9e3d39651e2093d27e892d0571f10962409974b21033a254ee`; el JSON mesas y `LIDAR_TOP` las limas eran checksummed después de que extracción, por ejemplo
+  `e5d9c2b5ced29f9e3d39651e2093d27e892d0571f10962409974b21033a254ee`; el JSON mesas y `LIDAR_TOP` las archivos eran checksummed después de que extracción, por ejemplo
   `sample_annotation.json` en `49703705e98ddea281ca321aae3b7352a8b6495840fe654cf0717c5b7b721080`
   y `sample_data.json` en `db18a189bd73648013d3e77ce6f5236d7c5997c0bdbf71166ddd8a6cb5c2c288`.
 

@@ -2,7 +2,7 @@
 
 Esta página graba una evaluación, no una característica. [#1742](https://github.com/Robomous/VisionSet/issues/1742)
 pedido si secuencia publicada-capaz ONNX graphs - modelos que lleva memoria de un marco
-de vídeo al próximo - puede correr en el ONNX Runtime complexión de Web
+de vídeo al próximo - puede correr en el ONNX Runtime build de Web
 [`@visionset/browser-inference`](browser-inference.md) alfileres, y lo que un objetivo de secuencia del navegador tendría que
 resolver primero. [#1978](https://github.com/Robomous/VisionSet/issues/1978) entonces pedido
 si SAM propio del repositorio 2.1 pistas de exportación también en un navegador como el servidor hace.
@@ -18,8 +18,8 @@ el punto apunta para imágenes solas sólo ([ejecución de navegador evidence](.
 
 | Veredicto | de candidato | Por qué |
 | --- | --- | --- |
-| SAM 2.1 Hiera-Minúsculo, fp32, [el repositorio  propio export](#open-steps) | Ir en calidad de máscara, en WebGPU (uno NVIDIA adaptador) y en WebAssembly | [Está de acuerdo con el servidor driver](#mask-quality-against-the-server-driver) a un malo IoU de 0.9997 o mejor por objeto en el clip generado, y cumple el IoU umbrales la #motor estuvo admitida con. Aproximadamente 0.3 s por marco en WebGPU una vez el banco de memoria es lleno y 16 s en WebAssembly, [en un ocupado machine](#latency-with-a-growing-memory-bank). 191 MB |
-| SAM 2.1 Hiera-Minúsculo, fp32 exportación de vídeo (`square-zero-labs/sam2.1-tiny-video-onnx`) | Va para una espiga de integración. WebGPU Verificado en NVIDIA sólo: dos adaptadores en Chrome, uno en Firefox | Todo cinco graphs carga y corrido en WebAssembly y en WebGPU; las salidas están de acuerdo con ONNX Runtime Pitón en CPU a 2.4e-4 o mejor en cada salida. Aproximadamente 0.21 s por marco en WebGPU como la suma del cuatro por-enmarcar graphs, aproximadamente 6 a 7 s en WebAssembly. 190 MB |
+| SAM 2.1 Hiera-Minúsculo, fp32, [el repositorio  propio export](#open-steps) | Ir en calidad de máscara, en WebGPU (uno NVIDIA adaptador) y en WebAssembly | [Está de acuerdo con el servidor driver](#mask-quality-against-the-server-driver) a un malo IoU de 0.9997 o mejor por objeto en el clip generado, y cumple el IoU umbrales la motor estuvo admitida con. Aproximadamente 0.3 s por marco en WebGPU una vez el banco de memoria es lleno y 16 s en WebAssembly, [en un ocupado machine](#latency-with-a-growing-memory-bank). 191 MB |
+| SAM 2.1 Hiera-Minúsculo, fp32 exportación de vídeo (`square-zero-labs/sam2.1-tiny-video-onnx`) | Va para una espiga de integración. WebGPU Verificado en NVIDIA sólo: dos adaptadores en Chrome, uno en Firefox | Todo cinco graphs carga y corrido en WebAssembly y en WebGPU; las salidas están de acuerdo con ONNX Runtime Python en CPU a 2.4e-4 o mejor en cada salida. Aproximadamente 0.21 s por marco en WebGPU como la suma del cuatro por-enmarcar graphs, aproximadamente 6 a 7 s en WebAssembly. 190 MB |
 | EdgeTAM exportación de vídeo (`jax-image-tools/edgetam-video-onnx`) | Va para una espiga de integración. WebGPU Verificado en NVIDIA sólo: dos adaptadores en Chrome, uno en Firefox | resultado Mismo con más pequeño graphs: acuerdo 8.9e-5 o mejor, aproximadamente 0.13 s por marco en WebGPU, 1.0 s en WebAssembly. 65 MB. Memoria dinámica-formas de banco |
 | SAM 2.1 Hiera-Minúsculo, fp16 exportación de vídeo (`diffusionstudio/sam2.1-tiny-video-onnx-fp16`) | Ningún-entrar Chrome en ambos NVIDIA los adaptadores probaron; carreras en Firefox 162 | Chrome ofertas `shader-f16` encima tampoco adaptador, tan WebGPU residuos el graphs explícitamente, en creación de sesión o en la primera carrera. [Firefox Ofertas it](#other-devices-and-browsers) encima uno de los mismos adaptadores y corre todo cinco, pero su WebGPU es fuera por default encima Linux. WebAssembly Les corre, en 153 s para uno encoder pase |
 | Cutie y XMem (`hkchengrex/Cutie-onnx`, `hkchengrex/XMem-onnx`) | No evaluado; deferred | El graphs barco sin sus pesos y necesitar una aplicación-el lado reconstruye y bucle de marco. Uno weightless Cutie graph corrió. El Cutie README pide ONNX Runtime Web 1.30 o más tarde; este repositorio clava 1.29.0 |
@@ -27,7 +27,7 @@ el punto apunta para imágenes solas sólo ([ejecución de navegador evidence](.
 
 Para el tercer-exportaciones de fiesta, un ir significa el graphs ejecutar y acordar numéricamente con una remisión encima
 uno setup, de entradas aleatorias. No es una declaración aproximadamente siguiendo calidad, sobre las exportaciones'
-provenance, o sobre cualquier otro GPU, #motor o navegador. La filadeexportación propia es el único uno aquello
+provenance, o sobre cualquier otro GPU, motor o navegador. La filadeexportación propia es el único uno aquello
 siguió un clip, un generado uno. [Qué no fue verified](#what-was-not-verified) es parte de cada
 veredicto.
 
@@ -67,15 +67,15 @@ código anfitrión , en Javascript aquí. Aquel bucle no fue escrito o estar en 
 Herramientas: Chrome 145 (canal estable) encabezó, Linux x86_64, NVIDIA Blackwell-clase GPU a través de Vulkan
 y ÁNGULO (`--enable-unsafe-webgpu --enable-features=Vulkan,WebGPU --use-angle=vulkan
 --ignore-gpu-blocklist`); *`onnxruntime-web` 1.29.0, la versión
-`frontend/browser-inference/package.json` alfileres, cargados como el `ort.webgpu.bundle.min.mjs` complexión con
-el `asyncify` WebAssembly artefactos, el mismo par las copias de envase; Pitón `onnx` 1.23 y
+`frontend/browser-inference/package.json` alfileres, cargados como el `ort.webgpu.bundle.min.mjs` build con
+el `asyncify` WebAssembly artefactos, el mismo par las copias de envase; Python `onnx` 1.23 y
 `onnxruntime` 1.32.0 (CPU) para el análisis estático y la remisión. Headless El cromo tiene no
 WebGPU adaptador cuándo esta carrera estuvo hecha, así que su WebGPU los resultados son de un navegador encabezado. La página estuvo servida
 con `Cross-Origin-Opener-Policy: same-origin` y `Cross-Origin-Embedder-Policy: require-corp`, así que
-el roscado WebAssembly la complexión era disponible.  Corrió en el hilo principal de la página, no en el trabajador del envase. La cuenta de hilo y la semilladeentrada aleatoria de la carrera original no fue grabada; el [comprometido harness](#reproducing) huellas tanto, así que un re-corridos les llena en.
+el roscado WebAssembly la build era disponible.  Corrió en el hilo principal de la página, no en el trabajador del envase. La cuenta de hilo y la semilladeentrada aleatoria de la carrera original no fue grabada; el [comprometido harness](#reproducing) huellas tanto, así que un re-corridos les llena en.
 
 1. Alfiler y fetch. Resolver cada repositorio  `sha` de `https://huggingface.co/api/models/<repo>`,
-   limas de lista y medidas de `.../tree/<sha>?recursive=1`, descarga cada lima de
+   archivos de lista y medidas de `.../tree/<sha>?recursive=1`, descarga cada archivo de
    `https://huggingface.co/<repo>/resolve/<sha>/<path>` a un directorio de arañazo fuera de cualquier
    repositorio, récord SHA-256.
 2. Análisis estático. Para cada graph, carga con `onnx.load(path, load_external_data=False)` y
@@ -110,12 +110,12 @@ el roscado WebAssembly la complexión era disponible.  Corrió en el hilo princi
    y los tipos tomarán, así que paso 4 es la prueba.
 4. Remisión y entradas. Para cada graph, generar entradas de una semilla fija con el declaró
    formas (las dimensiones simbólicas fijadas a un valor declarado: uno señala, 16 punteros, 1,024 memoria
-   espacial tokens, 64 puntero tokens), corrido ONNX Runtime Pitón en CPU, y escribir entradas y salidas
-   como crudos poco-endian limas. Las entradas son aleatorias, no marcos de un vídeo.
+   espacial tokens, 64 puntero tokens), corrido ONNX Runtime Python en CPU, y escribir entradas y salidas
+   como crudos poco-endian archivos. Las entradas son aleatorias, no marcos de un vídeo.
 5. Carrera de navegador. Para cada graph y cada cual de `wasm` y `webgpu`, en una sesión fresca: crea él
    con `executionProviders: [<ep>]` y `graphOptimizationLevel: "all"`, tiempo la creación, corrido
    una vez tan tibio-arriba, carrera cinco más tiempo y tomar el median (`RUNS=1` después del tibio-arriba dónde una carrera
-   era minutos  mucho tiempo, el cual está declarado en la mesa), comparar cada salida con la remisión de Pitón
+   era minutos  mucho tiempo, el cual está declarado en la mesa), comparar cada salida con la remisión de Python
    como la diferencia absoluta máxima, cuenta valoresnofinitos, entonces comparar el `wasm` y `webgpu`
    salidas con cada otro. La latencia incluye el tensor carga y el leído-posterior de cada salida al
    CPU. La memoria es `performance.memory.usedJSHeapSize` en la página, el cual excluye el WebAssembly
@@ -127,20 +127,20 @@ el roscado WebAssembly la complexión era disponible.  Corrió en el hilo princi
 
 | Navegador | OS familiar | GPU | Resultado | de Proveedor |
 | --- | --- | --- | --- | --- |
-| Chrome 145, Linux | encabezado x86_64 | NVIDIA, Blackwell, ningún `shader-f16` | `wasm` (la complexión roscada disponible) | Todo fp32 graphs carga y corrido. El fp16 graphs carrera, despacio |
+| Chrome 145, Linux | encabezado x86_64 | NVIDIA, Blackwell, ningún `shader-f16` | `wasm` (la build roscada disponible) | Todo fp32 graphs carga y corrido. El fp16 graphs carrera, despacio |
 | Chrome 145, Linux | encabezado x86_64 | NVIDIA, Blackwell, ningún `shader-f16` | `webgpu` | Todo fp32 graphs carga y corrido. Cada fp16 graph aquello contiene un f16 kernel está rechazado, ve bajo |
 | Chrome 145, headless | Linux x86_64 | NVIDIA, Lovelace, ningún `shader-f16` | `webgpu` | [Todo fp32 graphs carga y run](#other-devices-and-browsers). Cada fp16 graph está rechazado, con los mismos errores tan en Blackwell |
 | Firefox 162, WebGPU girados encima | Linux x86_64 | NVIDIA, Blackwell, `shader-f16` ofrecido | `webgpu` | [Todo fp32 graphs y todo cinco fp16 graphs carga y run](#the-fp16-graphs-in-firefox) |
 | Firefox 162 | Linux x86_64 | no utilizado | `wasm` (4 hilos) | Todo fp32 graphs carga y corrido. El fp16 graphs no fue correr |
 | Firefox 162, default Linux | de encuadres x86_64 | NVIDIA, Blackwell | `webgpu` | Rechazó: la página tiene no `navigator.gpu` |
 | Cualquier navegador en un integrado GPU | | | | No corrido: esta máquina expone ninguno |
-| Safari, GPUs de otros fabricantes, otras #motor, otros sistemas operativos | | | | No corridos |
+| Safari, GPUs de otros fabricantes, otras motor, otros sistemas operativos | | | | No corridos |
 
 El dos Chrome 145 encabezó las filas son la carrera original . El Lovelace y Firefox las filas eran
 [medidos later](#other-devices-and-browsers) con el arnés comprometido.
 
 Tampoco el adaptador informa `shader-f16` en Chrome, y el Blackwell uno hace en Firefox. Así que la característica
-depende en el navegador así como en el aparato y #motor, y  es qué decide el fp16 filas.
+depende en el navegador así como en el aparato y motor, y  es qué decide el fp16 filas.
 
 ## SAM 2.1 Hiera-Minúsculo, fp32 (`square-zero-labs`)
 
@@ -148,7 +148,7 @@ Opset 17, IR 8, ningún dato externo, ningún operador fuera de `ai.onnx`. Forma
 `input_points` y `input_labels` de `mask_decoder` (`num_points`) y `pointer_tpos`
 (`num_pointers`). La entrada de banco de la memoria está fijada en `[28736, 1, 64]`, así que atención de memoria tiene la misma forma de entrada en cada marco.
 
-| Graph | Los nodos | Distintos ops | Fuera del WebGPU mesa | WASM crea, carrera (median de 5) | WebGPU crea, carrera (median de 5) | Max abs diff vs Pitón CPU (WASM, WebGPU) | WASM vs WebGPU |
+| Graph | Los nodos | Distintos ops | Fuera del WebGPU mesa | WASM crea, carrera (median de 5) | WebGPU crea, carrera (median de 5) | Max abs diff vs Python CPU (WASM, WebGPU) | WASM vs WebGPU |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `vision_encoder` | 636 | 26 | `ConstantOfShape` | 0.87 s, 2,192 ms | 0.54 s, 84.2 ms | 6.6e-6, 1.4e-5 | 1.6e-5 |
 | `mask_decoder` | 1,061 | 39 | `ConstantOfShape`, `Identity`, `OneHot` | 0.19 s, 43.3 ms | 0.22 s, 36.0 ms | 2.2e-4, 2.4e-4 (salidas de magnitud 96 a 112) | 9.9e-5 |
@@ -165,11 +165,11 @@ crear una sesión era 100 a 160 MB, y 240 a 265 MB después del encoder corrió;
 ## EdgeTAM (`jax-image-tools`)
 
 Opset 17, IR 8, ningún dato externo. `memory_attention` Toma `spatial_memory` y `pointer_memory`
-cuyas #periodo son simbólicas (`spatial_len`, `pointer_len`; 1,024 y 64 aquí), así que su coste y su
+cuyas periodo son simbólicas (`spatial_len`, `pointer_len`; 1,024 y 64 aquí), así que su coste y su
 forma-especializado WebGPU los programas varían con cuánta memoria los pases anfitriones. El descodificador contiene
 un `If` nodo.
 
-| Graph | Los nodos | Distintos ops | Fuera del WebGPU mesa | WASM crea, carrera (median de 5) | WebGPU crea, carrera (median de 5) | Max abs diff vs Pitón CPU (WASM, WebGPU) |
+| Graph | Los nodos | Distintos ops | Fuera del WebGPU mesa | WASM crea, carrera (median de 5) | WebGPU crea, carrera (median de 5) | Max abs diff vs Python CPU (WASM, WebGPU) |
 | --- | --- | --- | --- | --- | --- | --- |
 | `vision_encoder` | 827 | 23 | `ConstantOfShape` | 1.06 s, 396 ms | 0.57 s, 67.6 ms | 7.9e-6, 2.7e-5 |
 | `mask_decoder` | 1,126 | 41 | `ConstantOfShape`, `Identity`, `OneHot` | 0.20 s, 48.2 ms | 0.24 s, 31.7 ms | 4.6e-5, 8.9e-5 (salidas de magnitud 42 a 48) |
@@ -186,7 +186,7 @@ interior , detrás de `Cast` nodos. Opset 17, ningún dato externo.
 
 | Graph | WASM (Crea; carrera) | WebGPU |
 | --- | --- | --- |
-| `vision_encoder` | 0.24 s; 152,682 ms median de 5, max abs diff vs Pitón CPU 4.0e-2 en salidas de magnitud 1.4 | creación de sesión falla (abajo) |
+| `vision_encoder` | 0.24 s; 152,682 ms median de 5, max abs diff vs Python CPU 4.0e-2 en salidas de magnitud 1.4 | creación de sesión falla (abajo) |
 | `mask_decoder` | 0.67 s; 1,973 ms (uno corrido después de tibio-arriba), 3.9e-2 en salidas de magnitud 41 | sesión creó; la carrera falla (abajo) |
 | `memory_encoder` | 0.04 s; 6,526 ms (uno corrido después de tibio-arriba), 2.0e-3 | creación de sesión falla (abajo) |
 | `memory_attention` | 0.17 s; 40,809 ms (uno corrido después de tibio-arriba), 4.2e-3 | sesión creó; la carrera falla (abajo) |
@@ -216,7 +216,7 @@ y prácticamente un colgar.  Corren donde `shader-f16` está ofrecido,
 
 Medido encima 2026-12-23 para [#1979](https://github.com/Robomous/VisionSet/issues/1979) con
 [el comprometido harness](#reproducing): el mismo graphs (su SHA-256 emparejó la carrera original es), el mismo
- ONNX Runtime versiones, semilla 1742, 4 WebAssembly hilos, cinco carreras después de que uno tibio-arriba. NVIDIA #Motor
+ ONNX Runtime versiones, semilla 1742, 4 WebAssembly hilos, cinco carreras después de que uno tibio-arriba. NVIDIA Motor
 620.73. Otra obra corría en la máquina (media de carga 3 a 5 encima 20 hilos).
 
 - Chrome 145 en un NVIDIA Lovelace GPU, headless. El Vulkan loader estuvo dicho para ofrecer sólo que GPU
@@ -227,7 +227,7 @@ Medido encima 2026-12-23 para [#1979](https://github.com/Robomous/VisionSet/issu
   adaptador; `nvidia-smi` asomado su proceso en el Blackwell GPU, y  se quedó allí cuándo
   el loader estuvo dicho para ofrecer sólo el otro un.
 
-Cada celda es el median carrera, entonces la diferencia absoluta más grande de ONNX Runtime Pitón en el CPU
+Cada celda es el median carrera, entonces la diferencia absoluta más grande de ONNX Runtime Python en el CPU
 encima todas las  salidas.
 
 | Graph | Chrome, Lovelace, WebGPU | Firefox, WebGPU | Firefox, WebAssembly |
@@ -258,7 +258,7 @@ Firefox en WebAssembly.
 Todo cinco crea una sesión y corrido, sin valornofinito. En Chrome en Lovelace todo cinco falla tan
  hicieron en Blackwell.
 
-| Graph | Crea, diferencia | más Grande corrida de Pitón en el CPU | valor de salida más Grande |
+| Graph | Crea, diferencia | más Grande corrida de Python en el CPU | valor de salida más Grande |
 | --- | --- | --- | --- |
 | `vision_encoder` | 0.23 s, 401 ms | 6.3e-2 | 1.4 |
 | `mask_decoder` | 0.44 s, 1,202 ms | 0.87 | 107 |
@@ -275,7 +275,7 @@ precisión media para algunos de aquel; cuánto no fue separado. Si las máscara
 `image_encoder`, `mask_encoder`, `object_transformer`, `decoder`, `pixel_readout` (Cutie) y
 `key`, `value`, `hidden`, `decoder` (XMem) es opset 17 con cada operador en el
 `CPUExecutionProvider` mesa excepto `Constant`, el cual tampoco listas de mesa y cuál no impidieron cualquier sesión de ser creado, y, aparte de `TopK`, `ConstantOfShape` y `Constant`, en el
-WebGPU mesa.  Embarcan con cada initializer en dato externo que el `.onnx` punto de limas en pero
+WebGPU mesa.  Embarcan con cada initializer en dato externo que el `.onnx` punto de archivos en pero
 el repositorio no contiene: la página está esperada para reconstruir él de `weights.bin` (int8
 por-salida-canal para los tensores grandes) utilizando `manifest.json`, entonces pasarlo a
 `InferenceSession.create` como dato externo. El píxel y memoria de objeto y el bucle de marco son Javascript el
@@ -283,18 +283,18 @@ editor distribuye por separado. Aquello es un puerto , no una evaluación, y no 
 
 El la excepción es `pixel_readout`, el cual no tiene ningún peso.  Contiene `TopK`, el cual es ausente
 del WebGPU mesa de operador en `v1.29.0`.  Creó y corrió en ambos `wasm` y `webgpu` en
-1.29.0 en una medida sintética (1,024 entradas de memoria, un 16 por 16 mapa de característica), estando de acuerdo con Pitón a
+1.29.0 en una medida sintética (1,024 entradas de memoria, un 16 por 16 mapa de característica), estando de acuerdo con Python a
 1.5e-7. Qué proveedor ejecutó el `TopK` no fue grabado, y la nota del editor que
 1.22 careció de WebGPU `TopK`, y que un `ReduceMax` el sustituto es mal para filas largas, no fue
 probado en una medida real. El Cutie README pide 1.30 o más tarde, el cual  significaría cambiar la versión
 clavada; aquello es una decisión  para la tarea que adopta un graph, no esto uno.
 
-## Calidad de máscara contra la #motor de servidor
+## Calidad de máscara contra la motor de servidor
 
 Medido encima 2026-12-22 para [#1978](https://github.com/Robomous/VisionSet/issues/1978), en SAM propio del
 repositorio 2.1 Hiera-exportación Minúscula, no en cualquier tercer-fiesta graph encima. El lado de navegador es
 [`host_loop.mjs`](../../../../scripts/browser_models/sam21/host_loop.mjs), un puerto de Javascript de la
-memoria-asamblea de banco y de la obra de píxel alrededor del graphs. La remisión es la #motor de
+memoria-asamblea de banco y de la obra de píxel alrededor del graphs. La remisión es la motor de
 servidor embarcada  en `facebook/sam2.1-hiera-tiny` en su revisión admitida, fp32 en CUDA (`torch` 2.16.0,
 `transformers` 5.27.1). Ambos proveedores son un ir: cada puerta pasó. Aquello es un resultado  aproximadamente calidad
 de máscara en un guión de evaluación. No admite ningún modelo y embarca ningún objetivo de secuencia del navegador.
@@ -311,14 +311,14 @@ embeddings y un banco de memoria nuevo; ambas acción de carreras una página y 
 
 - Cada marco de cada objeto está contestado en ambas carreras, con máscaras idénticas y ninguna salidanofinita;
 - en moción, cada objeto  IoU en contra medias de verdad de la tierra al menos 0.85, sin enmarcar abajo 0.70;
-- en ambos escenarios, cada objeto está de acuerdo con la #motor de servidor a un malo IoU de al menos 0.95;
-- en ambos escenarios, cada objeto está sembrado marco  está de acuerdo con la #motor de servidor es a al menos 0.95.
+- en ambos escenarios, cada objeto está de acuerdo con la motor de servidor a un malo IoU de al menos 0.95;
+- en ambos escenarios, cada objeto está sembrado marco  está de acuerdo con la motor de servidor es a al menos 0.95.
 
 Como en la admisión, la semilla de caja está juzgada como cajas y occluder la calidad está grabada, no gated.
 Dos respuestas vacías acuerdan plenamente, y uno la respuesta vacía puntúa 0. Estos son la admisión   IoU
 umbrales, no su puerta entera. Tres de sus controles no fueron corridos: acuerdo con Meta  propio predictor,
 parando temprano, y la memoria liberada después de una sesión, el último dos del cual necesitó una secuencia runtime
-aquello no existió entonces. El marco sembrado está comparado con la #motor de servidor es, donde la admisión
+aquello no existió entonces. El marco sembrado está comparado con la motor de servidor es, donde la admisión
 compara él con el modelodeimagen sola es.
 
 ### Resultado
@@ -347,7 +347,7 @@ modelo es.
 IoU Es una prueba suelta de un puerto, números tan más estrictos estuvieron grabados junto a las puertas. El
 preprocessed primer marco emparejó el procesador de servidor es a 2.4e-7. Para el ellipse sembrado encima marco 0
 en moción, la máscara logits de todo 16 marcos eran dentro 2.8e-3 (WebGPU) y 1.0e-3 (WebAssembly) de
-`host_loop.py` en ONNX Runtime Pitón, sin píxel del 256 px la máscara diferente. Cada máscara de navegador
+`host_loop.py` en ONNX Runtime Python, sin píxel del 256 px la máscara diferente. Cada máscara de navegador
 equals su propio logits resized al marco por PyTorch la manera el servidor  él, píxel para píxel.
 
 ### Latencia con una memoria de crecer banco
@@ -375,7 +375,7 @@ orden de magnitud: WebAssembly da las máscaras derechas en una velocidad que no
 
 - Una máquina, una versión de navegador (Chrome 145), uno WebGPU adaptador (NVIDIA Blackwell, encabezado) y
   Linux. WebAssembly Corrió headless.
-- Un clip generado de 16 marcos. #Ninguno imágenes reales estuvo corrida, y más de 15 punteros de objeto nunca
+- Un clip generado de 16 marcos. Ninguno imágenes reales estuvo corrida, y más de 15 punteros de objeto nunca
   ocurridos, así que el tapón de 16 no fue logrado.
 - Semillas de punto, muchos sembraron los marcos para uno objetan, y correcciones en un marco seguido.
 - Donde Los operadores corrieron. ONNX Runtime Puede colocar algunos de un WebGPU los operadores de la sesión en el CPU, y
@@ -442,7 +442,7 @@ en tres en la primera carrera. Ningún número incorrecto estuvo regresado en cu
   de uno graph  salida al próximo graph  entrada.
 - Siguiendo calidad en imágenes reales. La exportación propia del repositorio estuvo comparada con el servidor en un
   clip generado sólo, [con los límites listaron there](#what-the-comparison-does-not-cover).
-- Otros aparatos. Dos NVIDIA adaptadores, una #motor, dos navegadores, un sistema operativo. Ningún integrado
+- Otros aparatos. Dos NVIDIA adaptadores, una motor, dos navegadores, un sistema operativo. Ningún integrado
   GPU, ningún AMD, Intel, Manzana o móvil GPU, ningún Safari, y no Chrome con `shader-f16`.
 - Calidad de máscara del fp16 graphs.  Corren en Firefox; ningún clip estuvo seguido con ellos.
 - Donde Los nodos corrieron. Operador placement no fue profiled.
@@ -466,8 +466,8 @@ en tres en la primera carrera. Ningún número incorrecto estuvo regresado en cu
 1. Propio la exportación. Hecho para SAM 2.1 Hiera-Minúsculo:
    [`scripts/browser_models/sam21/`](../../../../scripts/browser_models/sam21/) exportaciones él del
    clavado río arriba punto de asistencia, y su control de paridad falla a no ser que el graphs partido río arriba sobre un
-   12-enmarcar clip sintético, en ONNX Runtime Pitón en el CPU. El README  hay el graph contrato.  Difiere del
-   graphs medido encima: el banco de memoria tiene una #periodo variable y controles sólo las memorias que
+   12-enmarcar clip sintético, en ONNX Runtime Python en el CPU. El README  hay el graph contrato.  Difiere del
+   graphs medido encima: el banco de memoria tiene una periodo variable y controles sólo las memorias que
    existe, tan río arriba es hace, donde el tercer-exportación de fiesta toma un fijo uno acolchado por
    duplicación; una semilla puede ser una máscara  así como puntos; y el puntero que codifica es dentro de
    `memory_attention`. [Un navegador ha desde entonces correr them](#mask-quality-against-the-server-driver),
@@ -517,7 +517,7 @@ en el `asyncify` artefactos, y el bucle descrito en [Protocol](#protocol). Su RE
 Dos cosas difieren de la carrera original, y un re-corrido es un re-medida, no un replay:
 
 - El arnés genera las entradas en la página de una semillafija, documentada (default 1742) con un
-  mulberry32 generador y les puede escribir fuera con `--dump-inputs`, así que la remisión de Pitón en
+  mulberry32 generador y les puede escribir fuera con `--dump-inputs`, así que la remisión de Python en
   paso 4 está computado de los bytes el navegador utilizó. La semilla de la carrera original no fue grabado, así que
   sus entradas no pueden ser regeneradas.
 -  Imprime el WebAssembly cuenta de hilo, `min(4, ceil(hardwareConcurrency / 2))` a no ser que `--threads`

@@ -10,7 +10,7 @@ workspace tiendas. Su identidad está derivada de qué  dice.
 - Una tubería es `PipelineSpec`: ordenado escribió fases, cada cual un id, una función del cerró puesto un
   [composite record](a-composite-label-records-every-stage.md) nombres, una conexión, una revisión
   de modelo clavada opcional y replayable parámetros. Las fases están listadas en el orden  corren, y
-  el último es el modelo cuya salida es la #sello .
+  el último es el modelo cuya salida es la label .
 - `pipeline_id` Es el SHA-256 de la especificación canónica. El contenido igual es una tubería
   wherever  está escrito abajo; cualquier cambio a una fase es otro.
 - Cada tubería pasa una puerta, `validate_pipeline`, antes de cualquier corredor está construido: el graph,
@@ -24,10 +24,10 @@ workspace tiendas. Su identidad está derivada de qué  dice.
 ## Qué  gobierna fuera
 
 - Ninguna mesa de tubería, registro o migración. Una tubería almacenada sería un segundo sitio  la autoría de
-  una #sello está decidida, con un lifecycle de su propio de mantener en paso con las conexiones  nombra.
+  una label está decidida, con un lifecycle de su propio de mantener en paso con las conexiones  nombra.
 - No función nueva, puerto o alambrar enum para una fase. Una fase el composite el récord puede no el nombre puede no corrido.
-- No `pipeline_id` en un origen de propuesta o una #sello. Las fases ya llevan cada conexión,
-  modelo, revisión, #motor y parámetro, y un campo de origen cambiaría el id de cada existiendo
+- No `pipeline_id` en un origen de propuesta o una label. Las fases ya llevan cada conexión,
+  modelo, revisión, motor y parámetro, y un campo de origen cambiaría el id de cada existiendo
   composite propuesta.
 - No contenidos puntuales, texto libre o credential en los parámetros de una fase, en el composite las reglas propias del
    récord.

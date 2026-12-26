@@ -2,12 +2,12 @@
 
 SQLite Es el motor de base de datos único VisionSet apoyos en 0.3.1. Esta página inventaría lo que la
 capa de persistencia toma de SQLite, de modo que un motor más tardío tiene una lista para contestar en vez de un
-codebase para leer. No añade ningún motor, ninguna #motor y ninguna opción de conexión; la selección y
+codebase para leer. No añade ningún motor, ninguna motor y ninguna opción de conexión; la selección y
 reglas de admisión son el [dialecto boundary](../../persistence.md#dialect-boundary).
 
 ## Dónde la frontera es
 
-Cada SQL construye, importación de #motor y SQLite nombre de error es interior
+Cada SQL construye, importación de motor y SQLite nombre de error es interior
 [`kernel/adapters/`](../../../../src/visionset/kernel/adapters/). Nada fuera de aquel envase
 importa `sqlite3`, SQLAlchemy o Alembic, o deletrea un SQLite función, pragma o catalogar mesa; una
 prueba en `tests/architecture/` escáners para ambos. Aquello no es igual tan refrán nada SQLite-shaped
@@ -18,22 +18,22 @@ ortografía por diseño y nunca es editó.
 
 ## Qué es SQLite-concreto, dentro de los adaptadores
 
-Las filas de índice nombran `_tables.py`, el cual declara el metadata. El DDL unas carreras de lima frescas hoy
+Las filas de índice nombran `_tables.py`, el cual declara el metadata. El DDL unas carreras de archivo frescas hoy
 proviene la cadena de legado congelada (`_legacy_tables.py`), el cual lleva los mismos índices; las
-pruebas abajo corridas en contra lo que una lima fresca coge.
+pruebas abajo corridas en contra lo que una archivo fresca coge.
 
 | Construir | Donde | Qué él  |
 | --- | --- | --- |
-| índice único Filtrado en un JSON la expresión | declarada en `_tables.py` (`ANNOTATION_TAG_UNIQUE`); una lima fresca coge él  de `_legacy_tables.py` | Una etiqueta de clasificación por ventaja y clase; otras geometrías están excluidas por el predicado. |
-| Índice único filtrado en un JSON expresión | `_tables.py` (`PRE_LABEL_LIVE_UNIQUE`); una lima fresca coge él  de `_legacy_tables.py` | Uno vivo pre-el marcaje corrido por trabajo de anotación; el perdedor de una raza coge un rechazado inserta. |
-| Unique índice sobre `coalesce(json_extract(...))` plazos | `_tables.py` (`SOURCE_ORIGIN_UNIQUE`); una lima fresca coge él  de `_legacy_tables.py` | Un origen es una fuente ; el coalesce marcas un desaparecidos claves collide. |
+| índice único Filtrado en un JSON la expresión | declarada en `_tables.py` (`ANNOTATION_TAG_UNIQUE`); una archivo fresca coge él  de `_legacy_tables.py` | Una etiqueta de clasificación por ventaja y clase; otras geometrías están excluidas por el predicado. |
+| Índice único filtrado en un JSON expresión | `_tables.py` (`PRE_LABEL_LIVE_UNIQUE`); una archivo fresca coge él  de `_legacy_tables.py` | Uno vivo pre-el marcaje corrido por trabajo de anotación; el perdedor de una raza coge un rechazado inserta. |
+| Unique índice sobre `coalesce(json_extract(...))` plazos | `_tables.py` (`SOURCE_ORIGIN_UNIQUE`); una archivo fresca coge él  de `_legacy_tables.py` | Un origen es una fuente ; el coalesce marcas un desaparecidos claves collide. |
 | `COLLATE NOCASE` Índices únicos | `_tables.py` (proyecto, token y nombres de conexión); `_legacy_tables.py` | ASCII caso-unicidad insensible; los servicios manejan el resto de Unicode. |
 | `json_extract` Y `json_each` en consultas | `sqlite_metadata_store.py` (guardias huérfanos), `migrations.py` | Qué anotaciones un schema estrechamiento  huérfano; tonos de atributo pasan por `json_each` porque un JSON la ruta no puede citar un `"`. |
 | `rowid` Ordenando | `sqlite_metadata_store.py` (lazo de reclamación del trabajo-pausa, fuente y listados de ocurrencia), `migrations.py` (el pre-baseline conversión y la migración de trabajo) | orden de Inserción para listas y un lazo-pausa para igual timestamps. |
 | `INSERT ... ON CONFLICT` A través del SQLite dialecto | `_mappers.py`, `sqlite_metadata_store.py` | Idempotente inserta y un upsert, con un objetivo de conflicto. |
-| Error-mensaje parsing | `sqlite_job_queue.py`, `sqlite_metadata_store.py` | El pre-perdedor de raza de la #sello está reconocido por el nombre de índice dentro del SQLite texto de error; ocupado, lleno y leído-caída única atrás a wording (`is locked`, `disk is full`, `readonly database`) cuándo una #motor lleva ningún código de resultado. |
+| Error-mensaje parsing | `sqlite_job_queue.py`, `sqlite_metadata_store.py` | El pre-perdedor de raza de la label está reconocido por el nombre de índice dentro del SQLite texto de error; ocupado, lleno y leído-caída única atrás a wording (`is locked`, `disk is full`, `readonly database`) cuándo una motor lleva ningún código de resultado. |
 | `sqlite_job_queue.py` | El módulo | El trabajo queue confía en el vivo-el índice corrido que rechaza un segundo insertar, el cual  reconoce por el nombre de índice. |
-| Pre-baseline Conversión | `migrations.py` | Carreras en las limas escritas por 0.0.1b1 y b2: `PRAGMA quick_check`, `foreign_key_check`, `table_info`, `json_extract`, `rowid` y `CREATE TEMP TABLE`. Vivo, no histórico. |
+| Pre-baseline Conversión | `migrations.py` | Carreras en las archivos escritas por 0.0.1b1 y b2: `PRAGMA quick_check`, `foreign_key_check`, `table_info`, `json_extract`, `rowid` y `CREATE TEMP TABLE`. Vivo, no histórico. |
 | `PRAGMA foreign_keys` Y `busy_timeout` | `sqlite_metadata_store.py` | Por-postura de conexión; los tonos extranjeros son fuera en SQLite hasta que pidió. |
 | `PRAGMA journal_mode = WAL` | `sqlite_metadata_store.py` (`initialize`) | Puso una vez, fuera de la transacción de migración, después del demasiado-control nuevo. |
 | Sencillo `BEGIN` | `sqlite_metadata_store.py` (el upgrade, `read_snapshot`, `_copy_to`) | Un workaround para pysqlite abriendo una transacción sólo antes de que DML, así que DDL  otherwise autocommit. |
@@ -44,7 +44,7 @@ pruebas abajo corridas en contra lo que una lima fresca coge.
 | `sqlite_master` | `sqlite_database_archive.py`, `revision_runner.py`, `sqlite_metadata_store.py` | Cataloga lee. |
 | Authorizer Negando `journal_mode`, `foreign_keys`, `locking_mode`, `ATTACH` y control de transacción | `revision_runner.py` | Mantiene una revisión de cambiar la postura el corredor confía encima. |
 | El resultado nombra `SQLITE_BUSY`, `SQLITE_LOCKED`, `SQLITE_FULL`, `SQLITE_READONLY` | `sqlite_metadata_store.py`, `sqlite_database_archive.py` | Traducción a `WorkspaceBusy`, `WorkspaceDiskFull` y `WorkspaceNotWritable`. |
-| `flock` En el workspace directorio | `directory_reservation.py` | No una base de datos construye: un filesystem cerradura guarding la lima lifecycle. |
+| `flock` En el workspace directorio | `directory_reservation.py` | No una base de datos construye: un filesystem cerradura guarding la archivo lifecycle. |
 | Identidad de proceso del dueño de un trabajo de correr | `process_owner.py` | No una base de datos construye;  lee `/proc` o el OS. |
 
 Observación, no cambiado aquí: el leído-partidos de traducción única por nombre exacto en la tienda
@@ -62,8 +62,8 @@ Estos SQLite los hechos están sabidos para vivir fuera del envase.  Quedan para
 no fue movido aquí; `tests/architecture/test_sqlite_stays_in_adapters.py` alfileres este conjunto exacto, así que
 un nuevo uno falla la prueba.
 
-- Nombres de lima del sidecar. `DB_SIDECAR_FILENAMES` En `kernel/domain/layout.py` nombres el `-wal`
-  y `-shm` limas, y `kernel/services/workspace_service.py` les elimina.
+- Nombres de archivo del sidecar. `DB_SIDECAR_FILENAMES` En `kernel/domain/layout.py` nombres el `-wal`
+  y `-shm` archivos, y `kernel/services/workspace_service.py` les elimina.
 - La respuesta de integridad. `DATABASE_OK` En `kernel/domain/backup.py` es `"ok"`, qué
   `PRAGMA integrity_check` respuestas.  Está utilizado en `kernel/domain/backup.py` y
   `kernel/services/backup_service.py`, y `cli/workspaces.py` compara contra un literal `"ok"`.
@@ -82,11 +82,11 @@ Ninguno de este está decidido. Cada celda es la cuestión abierta , no un plan.
 | Expresión los índices únicos | Apoyados, en `json` también. | Partes claves funcionales. | No apoyado. |
 | Caso-nombres insensibles | `citext` o un `lower()` índice; `NOCASE` es ASCII-único, así que el plegable difiere. | Default `utf8mb4_0900_ai_ci` Es acento- así como caso-insensible, así que el plegable difiere. | Colación-dependiente y Unicode-consciente, así que el plegable difiere. |
 | Escribe cerradura y snapshot lee | El no-op `UPDATE` en `hold_writes` los puertos sin cambios. Snapshot Lee mapa a `REPEATABLE READ`. | El no-op `UPDATE` puertos; snapshot lee necesidad `REPEATABLE READ`, el InnoDB default. | Mismo como MySQL. |
-| Sencillo `BEGIN` workaround | No necesitado: la #motor  no defer. | No necesitado. | No necesitado. |
+| Sencillo `BEGIN` workaround | No necesitado: la motor  no defer. | No necesitado. | No necesitado. |
 | Transaccional DDL | Sí. | No, así que el motor está rechazado. | No, así que el motor está rechazado. |
 | Los tonos extranjeros | Siempre aplicaron. | Siempre aplicado en InnoDB. | Siempre aplicado en InnoDB. |
 | Revista y WAL | El servidor lo posee; no por-archiva poner. | El servidor lo posee. | El servidor lo posee. |
-| Copia de seguridad on-line y el upgrade ensayo | `pg_dump` o una base de datos de plantilla; una copia no es una lima. | `mysqldump` O un clon; una copia no es una lima. | `mariadb-dump` O una copia de seguridad física; una copia no es una lima. |
+| Copia de seguridad on-line y el upgrade ensayo | `pg_dump` o una base de datos de plantilla; una copia no es una archivo. | `mysqldump` O un clon; una copia no es una archivo. | `mariadb-dump` O una copia de seguridad física; una copia no es una archivo. |
 | La integridad comprueba | `amcheck` y checksums; ninguna respuesta sola igual a `integrity_check`. | `CHECK TABLE`. | `CHECK TABLE`. |
 | Ordenando por inserción | Ningún `rowid`; una secuencia explícita o timestamp. | Ningún `rowid`; un coche-increment tono. | Ningún `rowid`; un coche-increment tono. |
 | Upserts | `ON CONFLICT` Con un objetivo de conflicto. | Ningún `ON CONFLICT` y ningún objetivo de conflicto: `ON DUPLICATE KEY UPDATE` o `INSERT IGNORE`. | Mismo como MySQL. |
@@ -99,9 +99,9 @@ Ninguno de este está decidido. Cada celda es la cuestión abierta , no un plan.
 ## Qué el alfiler de pruebas
 
 [`tests/kernel/test_sqlite_specific_behavior.py`](../../../../tests/kernel/test_sqlite_specific_behavior.py)
-Carreras en reales SQLite limas.  Comprueba que cada cual filtrado o expresión el índice único rechaza un
+Carreras en reales SQLite archivos.  Comprueba que cada cual filtrado o expresión el índice único rechaza un
 duplicado y admite lo que su predicado excluye, que el predicado huérfano contesta presente,
 perdiendo, null, nested y no-valores de atributo de la serie y está de acuerdo con `OrphanGuard.matches`, que
-el control de integridad lleno encuentra lo que el rápido uno  no y aquello averiado y truncó las limas
+el control de integridad lleno encuentra lo que el rápido uno  no y aquello averiado y truncó las archivos
 están detectadas, y que un snapshot tomados sobre uncheckpointed escribir-adelante-contenido de registro equals su
 fuente en schema y filas.

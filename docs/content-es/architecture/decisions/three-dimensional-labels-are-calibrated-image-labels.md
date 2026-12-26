@@ -1,4 +1,4 @@
-# Las #sello tridimensionales están calibradas #sello de imagen
+# Las label tridimensionales están calibradas label de imagen
 
 Estado: aceptado ([#1033](https://github.com/Robomous/VisionSet/issues/1033)). Las reglas abajo están vigente; el formato obra los nombres de página es sólo en parte implementados (ningún OpenLane 3D formato existe, y `nuscenes` es importación-único).
 
@@ -8,9 +8,9 @@ Estado: aceptado ([#1033](https://github.com/Robomous/VisionSet/issues/1033)). L
 
 ## La regla
 
-Una 3D #sello en una ventaja de imagen está expresada en el marco de sensor de aquella imagen.
+Una 3D label en una ventaja de imagen está expresada en el marco de sensor de aquella imagen.
  Es interpretable sólo junto con la calibración de la fuente la imagen provino.
-Una 3D #sello en un punto-escáner de nube sigue la última regla abajo en cambio.
+Una 3D label en un punto-escáner de nube sigue la última regla abajo en cambio.
 
 - La calibración es por fuente, con un opcional por-ventaja override. Los marcos de uno aparejan
   acción intrinsics y extrinsics, así que la fuente es donde  están almacenados.
@@ -22,19 +22,19 @@ Una 3D #sello en un punto-escáner de nube sigue la última regla abajo en cambi
 - Una nube de punto no es una imagen. Un punto-ventaja de nube es una modalidad nueva  aguantando un escáner
   solo, y  llega con un manifestar que modalidad de récords (el próximo `MANIFEST_VERSION`).
   Un multi-marco de sensor no es una ventaja.
-- Las #sello de un escáner viven en el marco propio del escáner, no una imagen es. Un escáner tiene no
-  intrinsics, así que una 3D #sello en un punto-ventaja de nube necesita ninguna calibración de imagen. Su marco es
+- Las label de un escáner viven en el marco propio del escáner, no una imagen es. Un escáner tiene no
+  intrinsics, así que una 3D label en un punto-ventaja de nube necesita ninguna calibración de imagen. Su marco es
   el sensor  es, y la fuente declara qué marco que es (por ejemplo un lidar con x
-  delantero, y a la izquierda, z arriba). `yaw` En tal #sello es una rotación  sobre aquel marco es arriba de axial,
+  delantero, y a la izquierda, z arriba). `yaw` En tal label es una rotación  sobre aquel marco es arriba de axial,
   y nada está normalizado en ingest, así que una coordenada nunca es silenciosamente re-expresó.
 
 ## Qué esto prohíbe
 
 - Una 3D geometría que está leído sin la calibración o marco declarado  depende encima, o
   que coordenadas de píxel de las tiendas en un 3D campo;
-- ensanchando `Asset.modality` como efecto de lado de añadir una geometría: una 3D #sello en una imagen no
+- ensanchando `Asset.modality` como efecto de lado de añadir una geometría: una 3D label en una imagen no
   lo necesita;
-- una emisión manifiesta que forma de cambios sin un `MANIFEST_VERSION` golpe;
+- una release manifiesta que forma de cambios sin un `MANIFEST_VERSION` golpe;
 - un sensor-pose o ego-modelo de moción, y un `video` modalidad, como parte de esta obra;
 - una geometría nueva que logra código asumiendo 2D `.points` antes de cada despacho sobre
   `Geometry` es exhaustivo.
@@ -46,5 +46,5 @@ Sin un tipo separado, `polyline` llevaría un campo que es sin sentido para medi
 visitas. Ensanchando la modalidad es el cambio caro  en esta área (ingest, thumbnails, el
 manifestar, el espectador), y  es separable de marcaje una imagen en 3D.
 
-Formatos que lleva 3#D #sello (KITTI, nuScenes, OpenLane 3D) es importación y obra de exportación bajo
+Formatos que lleva 3D label (KITTI, nuScenes, OpenLane 3D) es importación y obra de exportación bajo
 el formato de existir asuntos;  siguen [Una importación es un labeled batch](an-import-is-a-labeled-batch.md).

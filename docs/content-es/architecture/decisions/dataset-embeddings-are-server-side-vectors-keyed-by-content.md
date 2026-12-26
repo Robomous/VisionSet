@@ -2,16 +2,16 @@
 
 Estado: aceptado ([#1769](https://github.com/Robomous/VisionSet/issues/1769), enmendado por
 [#1747](https://github.com/Robomous/VisionSet/issues/1747)). El kernel la mitad está vigente: el
-ámbito, el puerto, la mesa y el servicio, el SigLIP 2 #motor, el
-`visionset embed` órdenes, tres rutas de RESTO y tres MCP herramientas. El cable sirve descriptors
+ámbito, el puerto, la mesa y el servicio, el SigLIP 2 motor, el
+`visionset embed` órdenes, tres rutas de REST y tres MCP herramientas. El cable sirve descriptors
 sólo, y computa dentro de la petición: uno pide nombres o resuelve como máximo
-`MAX_EMBEDDING_SUBJECTS` temas, un proceso-ancho embedder del punto de asistencia comisariado sirve
-RESTO y MCP, y una cerradura deja uno uso corrido él a la vez, peticiones tan concurrentes queue más que
+`MAX_EMBEDDING_SUBJECTS` temas, un proceso-ancho embedder del punto de asistencia curated sirve
+REST y MCP, y una cerradura deja uno uso corrido él a la vez, peticiones tan concurrentes queue más que
 cada cargando los pesos. Los grupos de una petición están almacenados como cada cual completa, así que una manera
 de parte del fallo puede dejar los grupos más tempranos almacenaron. Nunca descarga pesos.
 
 El servidor puede persistir un vector de flotador para una ventaja de imagen, o para una región de él, y mantener él
-junto a la ventaja. Un vector es un valor derivado , nunca una #sello:  está almacenado, nunca editado, y
+junto a la ventaja. Un vector es un valor derivado , nunca una label:  está almacenado, nunca editado, y
 nada aquello escribe uno puede cambiar una anotación, una ventaja o un vector almacenado.
 
 ## La frontera con el tensor de navegador
@@ -56,12 +56,12 @@ nunca enviado a un trabajador de navegador o derivado de uno.
   ([persistence](../../persistence.md)).
 - Un proveedor nunca escribe. El `EmbeddingProvider` el puerto toma una petición que nombres cada ventaja
 Una vez con las regiones quisieron de él, y cede un vector por entrada pedida en orden de petición.
-   Es su puerto propio , no una variante de `predict`: qué vuelve es un vector, no una #sello.
+   Es su puerto propio , no una variante de `predict`: qué vuelve es un vector, no una label.
 - El kernel tiene no numpy. Los valores están aguantados en un stdlib `array` de `float32`.
 - La fila es `(key, asset_id)`. Dentro uno proyecta el contenido de una ventaja hash es único, así que dos
   ventajas comparten un claves sólo a través de proyectos, y cada cual mantiene su descriptor propio.
 
-## Región embeddings de confirmó #sello (#1747)
+## Región embeddings de confirmó label (#1747)
 
 - La regla de extracción está declarada y keyed. Un `RegionExtraction` dice cómo una región acaece
   entrada de modelo : `context_margin` (una acción del ancho y la cota de la región añadidos en cada lado,
@@ -77,8 +77,8 @@ Una vez con las regiones quisieron de él, y cede un vector por entrada pedida e
   polylines encerrar ninguna área y llevar ninguna máscara, y su unlabeled vértices (visibilidad 0) no es
   separar del alcance. Una etiqueta, una máscara vacía, una máscara de otra medida que su ventaja, una ruta sin
   labeled vértice y una ventaja sin medida grabada está rechazada con `EmbeddingInvalid`. Resizing
-  Y normalizando estancia la #motor es y está declarado por el modelo  `preprocessing_hash`.
-- Único confirmó las #sello son embedded. Una región es embedded sólo cuándo una persona confirmó la
+  Y normalizando estancia la motor es y está declarado por el modelo  `preprocessing_hash`.
+- Único confirmó las label son embedded. Una región es embedded sólo cuándo una persona confirmó la
   ventaja  está dibujado encima y nadie ha escrito a él desde entonces. Una confirmación es un trabajo  aguantando la
   ventaja en un `CONFIRMED_PROGRESS` estado (`annotated`, `review_pending`, `accepted`) que una persona
   lo movió a (el movimiento está estampado) o que la conclusión de su lote resolvió. La ventaja está excluida
@@ -86,13 +86,13 @@ Una vez con las regiones quisieron de él, y cede un vector por entrada pedida e
   cada confirmación (un unstamped cuentas de confirmación como más viejos), el mismo ordenando
   `confirmed_elsewhere` aplica con su `_written_after`. `skipped`, `unannotated` y un estatal
   sembrado en aprobación y nunca movido no es confirmaciones. La regla es sobre la ventaja, no cada
-  #sello  provenance: la #sello de un modelo en una ventaja una persona confirmada y nadie escribió a desde entonces es
+  label  provenance: la label de un modelo en una ventaja una persona confirmada y nadie escribió a desde entonces es
   elegible.  Hereda el unsettled vacíos del dataset-lifecycle-destreza de seguridad: anotaciones
-Lleva no timestamps, así que una #sello añadida o editado en un lote sin emotivo el progreso de la ventaja
+Lleva no timestamps, así que una label añadida o editado en un lote sin emotivo el progreso de la ventaja
   es invisible, y un sembrado `annotated` el estado en un lote completado cuenta tan confirmado, como
    hace en `confirmed_elsewhere`. Cualquiera otra región es informó `excluded` con razonar
   `not_confirmed`, nunca logra el proveedor y almacena nada, así que un bulk la petición puede mezclar ambos.
-  Un temadeventaja entera No lee ninguna #sello y no es someter a él. `EmbeddingService.embed_confirmed`
+  Un temadeventaja entera No lee ninguna label y no es someter a él. `EmbeddingService.embed_confirmed`
   embeds Cada región elegible de nombró ventajas o de un lote, en turnos de como máximo 10,000; una
   región sin los píxeles a cosecha es informó `excluded` con razonar `no_pixels` y no para
   el resto.
@@ -106,17 +106,17 @@ Lleva no timestamps, así que una #sello añadida o editado en un lote sin emoti
   repositorio. `embeddings_within_tolerance` Compara dos vectores. El servicio
   se queda exacto: un tono almacenado es reused, nunca recomputed y comparó.
 
-## El SigLIP 2 #motor
+## El SigLIP 2 motor
 
 `SiglipEmbedder` (`visionset.inference`) Implementa el puerto para el comisarió, punto de asistencia
 admitido, `google/siglip2-base-patch16-224` en su clavado comete. Cualquiera otro id o revisión, o una
-entrada cuya admisión no es `admitted`, está rechazado antes de una lima está leída.  Carga a través del mismo
+entrada cuya admisión no es `admitted`, está rechazado antes de una archivo está leída.  Carga a través del mismo
  local-cache-ruta única como clasificación, pesos tan desaparecidos son el habituales no-puestos-arriba la negativa
 y nada es nunca descargó.
 
 - El vector es el crudo pooled característica de imagen, `get_image_features(...).pooler_output` en
   float32, no L2-normalizó: el valor almacenado es el modelo   salida propia, cosine la semejanza no
-  depende en su #periodo, y un consumidor que quiere vectores de unidad divide por la norma. Las carreras de modelo
+  depende en su periodo, y un consumidor que quiere vectores de unidad divide por la norma. Las carreras de modelo
   en `eval` modo bajo `torch.inference_mode`, nunca por la mitad precisión, en el aparato pidió.
 - Lo que el modelo ve. La imagen está descodificada, girado íntegro por su EXIF orientación y
   convertido a RGB. Un 16-mordió greyscale PNG es primero scaled a 8 bits sobre su gama llena,
@@ -131,7 +131,7 @@ y nada es nunca descargó.
   Una ventana fuera de la imagen, una máscara de otra medida que su ventana y bytes que no descodifica
    es negativas, no accidentes.
 - El preprocessing hash es el SHA-256 del canónico JSON de las reglas encima (con un
-  `scheme` versión) y del SHA-256 el comisariado manifestar alfileres para el punto de asistencia
+  `scheme` versión) y del SHA-256 el curated manifestar alfileres para el punto de asistencia
   `preprocessor_config.json`. No necesita ningún peso, tan `embed list` obras en una máquina sin
   ellos, y una regla cambiada o configuración de procesador es un tono nuevo. Scaling 16-mordió greyscale
   en vez de clipping  es esquema  `visionset.siglip-embedder.v2`; un vector almacenado bajo v1 es
@@ -152,7 +152,7 @@ cosine Distancia como máximo 1e-4 y `|a - b| / |b|` como máximo 1e-2, aquel
 Encima 2026-12-12, `scripts/verify_real_embedding.py` embedded doce marcos de un 854 x 480 vídeo
 como 36 temas (cada totalidad de marco, una región de caja bajo el default regla, una región de polígono bajo
 una regla de enmascaramiento) en el CPU, un RTX 4070 (`cuda:0`) y un RTX 5070 Ti (`cuda:1`): linterna
-2.15.0+cu132, CUDA 13.2, cuDNN 9.26, transformadores 5.26.0, Pitón 3.13, float32, matmul
+2.15.0+cu132, CUDA 13.2, cuDNN 9.26, transformadores 5.26.0, Python 3.13, float32, matmul
 precisión `highest` (ningún matmul TF32), cuDNN TF32 encima (PyTorch  default), `cudnn.benchmark`
 fuera. Cada cifra es el más grande sobre los 36 vectores de 768 valores; tol utilizado es la acción
 más grande de `EMBEDDING_TOLERANCE` unos usos de componente bajo su regla, y norma-relativo es
@@ -180,7 +180,7 @@ cada otro modelo que corre en él. El optar-en probar
 
 ## Aceptó límites
 
-El cero negativo está escrito tan cero y una carrera equivalente-la #periodo que codifica de una máscara es una geometría
+El cero negativo está escrito tan cero y una carrera equivalente-la periodo que codifica de una máscara es una geometría
 diferente  hash, así que un vector es recomputed para cualquier; ambos son baratos y tampoco es mal.
 
 Sólo un 16-mordió greyscale PNG logra el embedder con sus 16 bits: ingest mantiene PNG y JPEG como
@@ -191,8 +191,8 @@ píxeles diferentes del mismo 16-mordió PNG.
 
 ## Qué  gobierna fuera
 
-Un vector escrito a los atributos de una anotación o cualquier mesa de #sello; un vector cached para un
-navegador; un servicio que elimina o vectores de traslados cuándo una ventaja o cambios de #sello; un clave aquello
+Un vector escrito a los atributos de una anotación o cualquier mesa de label; un vector cached para un
+navegador; un servicio que elimina o vectores de traslados cuándo una ventaja o cambios de label; un clave aquello
 omite la revisión de modelo o el preprocessing hash, el cual serviría un vector el modelo actual
 no produciría.
 
@@ -200,5 +200,5 @@ no produciría.
 
 `ModelCapability` Es un cerró enum que el OpenAPI documento y el cliente generado tanto llevar.
 Añadiendo un embedding la capacidad a él cambia aquellos generaron artefactos, así que no es añadido aquí.
-Ninguna ruta lo necesitó: el cable no toma ningún modelo, desde único el punto de asistencia comisariado es embedded, así que
+Ninguna ruta lo necesitó: el cable no toma ningún modelo, desde único el punto de asistencia curated es embedded, así que
 el valor es todavía no añadido.

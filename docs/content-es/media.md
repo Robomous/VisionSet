@@ -2,7 +2,7 @@
 
 VisionSet Medios de comunicación de sondas durante ingest para grabar la anotación de información y necesidad de exportación.
 El `ImageProcessor` la interfaz lee imágenes quietas, informa sus dimensiones, y genera
-JPEG preestrenos. Punto-nube ingest tiene su escáner propio para PCD y limas de CHAPA.
+JPEG preestrenos. Punto-nube ingest tiene su escáner propio para PCD y archivos de CHAPA.
 
 ```python
 from visionset.kernel.services import WorkspaceService
@@ -16,7 +16,7 @@ with WorkspaceService.open("./road-signs") as workspace:
 ## El kernel tiene un descodificador de imagen, y  es para stills
 
 `ImageProcessor` Es la imagen portuaria `WorkspaceService` compone, y  está nombrado para stills
-más que para medios de comunicación porque aquello es todo  nunca lee. Punto-escáners de nube tienen un puerto de su
+más que para medios de comunicación porque aquello es todo  nunca lee. point-cloud scans tienen un puerto de su
 propio junto a él - ver [Punto-nube scans](#point-cloud-scans). El vídeo nunca logra este puerto como
 clip.  Llega tan JPEG marcos, cortados cualquiera por un cliente en su máquina propia o por el descodificador de
 sistema opcional en el servidor ([below](#video-the-browser-and-an-optional-system-decoder)), y de aquel
@@ -26,7 +26,7 @@ que fases aquellos marcos, y [fuentes.md](sources.md) Para qué una fuente de v�
  aterrizan.
 
 `ImageProcessor` Toma una corriente binaria abierta, nunca una ruta: cada visita ya tiene uno, una
-fuente está leída a través de un mango de lima y un blob en el blob la tienda está abierta la misma manera , así que
+fuente está leída a través de un mango de archivo y un blob en el blob la tienda está abierta la misma manera , así que
 nada es perdió por no aceptando un bare ruta.
 
 ## El dataset controles dos formatos; ingest lee lejos más
@@ -45,11 +45,11 @@ a ellos en ingest, así que un dataset el consumidor nunca necesita un tercer de
 
 Un convertido o descompuso todavía mantiene la ruta original en su `uri`, tan provenance estancias
 legible: una ventaja en `photo.heic` cuyo `format` lee `jpeg` era transcoded en el camino en, y
-la lima original encima el disco es untouched. Transcoding Es repeatable dentro una complexión de Almohada, no
-a través de complexiones - igual caveat el vídeo de un navegador materializer lleva a través de sus versiones propias.
+la archivo original encima el disco es untouched. Transcoding Es repeatable dentro una build de Almohada, no
+a través de builds - igual caveat el vídeo de un navegador materializer lleva a través de sus versiones propias.
 
 Fuera de alcance para esta distribución: formatos de cámara CRUDO (CR2, NEF, DNG), AVIF, y JPEG XL. Una
-Foto Viva es dos limas ; la foto ingests como quieto, y su clip puede ser registrado como una
+Foto Viva es dos archivos ; la foto ingests como quieto, y su clip puede ser registrado como una
 fuente de vídeo normal.
 
 El congelado enum es la promesa que asuntos: VisionSet descodificará, hash, thumbnail y exportar
@@ -63,11 +63,11 @@ VisionSet lee. Dejándolo fuera habría rehusado una acción grande de salida de
 unsupported.
 
 Los bytes deciden el formato, no el filename. Un `.png` aguantando JPEG los bytes informa `jpeg`.
-Un sufijo es una pista  para escoger qué limas para mirar en; qué una lima es proviene descodificar lo.
+Un sufijo es una pista  para escoger qué archivos para mirar en; qué una archivo es proviene descodificar lo.
 
 ###  hay no `VideoFormat`, a propósito
 
-El lado de vídeo no ha comisariado lista en absoluto: `VideoMetadata.codec` es un sencillo `str` registro
+El lado de vídeo no ha curated lista en absoluto: `VideoMetadata.codec` es un sencillo `str` registro
 cualquier cosa un cliente  descodificador leído del envase, no un miembro de un enum esta distribución
 mantiene.
 
@@ -86,7 +86,7 @@ un escritor elige de.
 
 El alternativo - informar el almacenó dimensiones y pasar la etiqueta a lo largo de - empujones la rotación a
 cada consumidor, y los consumidores son una tela de anotación , un exportador y un bounding caja en
-coordenadas de píxel. Uno de ellos olvidando es un dataset cuyas #sello son noventa grados  fuera,
+coordenadas de píxel. Uno de ellos olvidando es un dataset cuyas label son noventa grados  fuera,
 descubiertos por un modelo que no convergerá.  hay intencionadamente ningún `orientation_applied`
 bandera: una visita que podría rama encima  sería una visita  quién estuvo entregado el un-caso normalizado
 después de todo, y nada lo persiste.
@@ -110,7 +110,7 @@ les informa - ver [fuentes.md](sources.md).
 Cada `thumbnail()` regresos un JPEG, como máximo 256 píxeles en su borde más largo a no ser que la visita
 dice otherwise, opaco, con la proporción de aspecto preservada y no metadata de la fuente. El
 encoder las riñas están fijadas en uno dict - calidad 85, 4:4:4 chroma, ningún Huffman optimización, ningún
-escáner progresivo - y cada cual de aquellos es un @knob cuyo default ha movido entre complexiones de biblioteca.
+escáner progresivo - y cada cual de aquellos es un @knob cuyo default ha movido entre builds de biblioteca.
 
 El formato está fijado por el puerto, no escogido por llamada, porque un thumbnail está significado para ser
 contenido-dirigió: los bytes son el cache tono, así que un por-formato de llamada daría una imagen
@@ -135,16 +135,16 @@ Bytes de fuente idéntica dan idénticos thumbnail bytes, a través de carreras,
 dos casos de procesador, encima una máquina con uno Almohada instalada. Nada en la ruta lee
 un reloj, un PID o una fuente aleatoria.
 
-No aguanta   a través de versiones de Almohada, libjpeg complexiones o #programa - resampling
+No aguanta   a través de versiones de Almohada, libjpeg builds o programa - resampling
 coeficientes y SIMD kernels difiere, y el mismo cuadro legítimamente puede codificar a bytes
 diferentes en el portátil de un colega. La consecuencia es la regla práctica : afirma repeatability,
 nunca un hardcoded hash.
 
 Lo que sigue para cualquier cosa construyó arriba: un thumbnail hash es un cache tono, no una identidad.
 Dos máquinas ingesting una imagen puede almacenar dos thumbnail blobs, el cual cuesta unos cuantos kilobytes y
-nada más. Qué mosto no ser construido encima  es una emisión  manifiesta grabar un thumbnail hash, o
+nada más. Qué mosto no ser construido encima  es una release  manifiesta grabar un thumbnail hash, o
 un pase de verificación recomputing un - fuente-contentar hashes es reproducible, derivado-artefacto
-hashes no es, y conflating el dos es cómo una "emisión" verificada empieza fallar en una máquina
+hashes no es, y conflating el dos es cómo una "release" verificada empieza fallar en una máquina
 diferente.
 
 `asset.thumbnail_hash` Es donde aquello cache el tono está grabado, y se aguanta a cada palabra de
@@ -154,22 +154,22 @@ NULL  hay un estado normal más que una falta. Ve [ingest.md](ingest.md).
 ## Negativas
 
 Dos errores debajo uno `MediaError` base, así que un ingest puede coger el familiar una vez, récord el
-fallo contra el elemento  leía, y llevar encima con la lima próxima.
+fallo contra el elemento  leía, y llevar encima con la archivo próxima.
 
 | El error | Significa | Remedio |
 | --- | --- | --- |
-| `UnsupportedMedia` | un vacío (0-byte) lima, no una imagen en absoluto, una imagen en un formato fuera de `ImageFormat`, uno declarando más los píxeles que el descodificador tomarán, o - para un marco de vídeo escenificado - una cota de/ancho declarada que discrepa con qué los bytes descodifican para | filtrar la entrada, convertir la lima, o pedir el formato para ser aceptó |
+| `UnsupportedMedia` | un vacío (0-byte) archivo, no una imagen en absoluto, una imagen en un formato fuera de `ImageFormat`, uno declarando más los píxeles que el descodificador tomarán, o - para un marco de vídeo escenificado - una cota de/ancho declarada que discrepa con qué los bytes descodifican para | filtrar la entrada, convertir la archivo, o pedir el formato para ser aceptó |
 | `CorruptMedia` | un formato aceptado cuyos bytes no descodificarán | re-fetch, re-exportación, o re-materializar el marco |
 
-Una lima vacía está rechazada con la razón `the file is empty (0 bytes)` más que como una
+Una archivo vacía está rechazada con la razón `the file is empty (0 bytes)` más que como una
 imagen irreconocible, así que el informe no envía cualquiera buscando un problema de formato.  Es
 `UnsupportedMedia` porque ningún encabezamiento alega un formato aceptado, la misma respuesta el
-punto-lector de nube da un escáner vacío, incluso aunque el remedio habitual es para copiar la lima otra vez.
+punto-lector de nube da un escáner vacío, incluso aunque el remedio habitual es para copiar la archivo otra vez.
 
 Un truncado JPEG o PNG es rechazó wherever las tierras de corte: dentro del encabezamiento, sólo al
-dato de píxel comprimido, o en medio la lima. Un corte entre los marcadores del encabezamiento o chunks puede
+dato de píxel comprimido, o en medio la archivo. Un corte entre los marcadores del encabezamiento o chunks puede
 volver como cualquier error, según si bastante sobrevive para Almohada para identificar el
-formato; un corte anywhere en el dato de píxel es `CorruptMedia`. Una lima rechazada acaece ninguna ventaja  y
+formato; un corte anywhere en el dato de píxel es `CorruptMedia`. Una archivo rechazada acaece ninguna ventaja  y
 deja no blob. Uno corta no es rechazado: un PNG perdiendo sólo su últimos pocos bytes (el zlib y
 chunk checksums y el `IEND` trailer) todavía descodifica a cada píxel, y está almacenado como  es.
 
@@ -186,17 +186,17 @@ y un exótico uno tanto volver tan no sé lo que este es.
 La familia está nombrada para medios de comunicación, no imágenes, para una razón que outlived el en-descodificador de
 vídeo del proceso que primero lo justificó: `VideoImportService` carreras cada posted marco de vídeo a través de este
 mismo `ImageProcessor` antes de que  está escenificado, así que un malformed marco de un navegador  materializer
-cria exactamente uno de estos dos, en los mismos plazos una lima mala encima disco . Ve
+cria exactamente uno de estos dos, en los mismos plazos una archivo mala encima disco . Ve
 [ingest.md](ingest.md).
 
-Una lima desaparecida es un `FileNotFoundError`, y un `max_edge < 1` pasado a `thumbnail()` es un
+Una archivo desaparecida es un `FileNotFoundError`, y un `max_edge < 1` pasado a `thumbnail()` es un
 `ValueError` - ambos sientan fuera del familiares a propósito, porque tampoco es una hacienda de cualesquier
 medios de comunicación.
 
 ### `name` Y `reason`
 
 `MediaError` Es el error único en el kernel con un constructor, y  lleva dos atributos
-de modo que un por-informe de lima es una mesa  más que una lista de frases:
+de modo que un por-informe de archivo es una mesa  más que una lista de frases:
 
 ```python
 try:
@@ -206,7 +206,7 @@ except MediaError as exc:
 ```
 
 - `reason` Nunca repite el nombre. El nombre es una columna .
-- `name` Está informando, nunca identidad. Nada mira una lima  arriba por él. Una visita que ya
+- `name` Está informando, nunca identidad. Nada mira una archivo  arriba por él. Una visita que ya
   sabe qué elemento  iteraba tener que tono su informe en aquel.
 - Un explícito `name=` gana; otherwise la corriente  propio filename está utilizado cuándo  tiene uno. `None`
   Estancias una respuesta sincera más que un fabricated un - un en-marco de memoria sinceramente tiene no
@@ -214,9 +214,9 @@ except MediaError as exc:
 
 ## La validación es el descodificar
 
-Nada aquí confía en un encabezamiento. Una lima está aceptada sólo una vez sus píxeles de hecho ha salido,
+Nada aquí confía en un encabezamiento. Una archivo está aceptada sólo una vez sus píxeles de hecho ha salido,
 porque un dataset aquello admite una ventaja en un encabezamiento de convencer es un dataset aquello descubre la
-verdad durante una carrera de formación. Aquello es por qué pagas perspicaces para un lleno descodificar por lima en vez de
+verdad durante una carrera de formación. Aquello es por qué pagas perspicaces para un lleno descodificar por archivo en vez de
 husmear, y por qué `Image.verify()` nunca es llamado -  anda checksums sin producir
 píxeles, y  deja la imagen en un estado donde un más tardío `load()` cria `AssertionError`, el cual
 es tampoco un error de medios de comunicación ni catchable como uno.
@@ -224,14 +224,14 @@ es tampoco un error de medios de comunicación ni catchable como uno.
 El adaptador también deja el proceso de la almohada-ancho globals sólo. `MAX_IMAGE_PIXELS` Estancias en su
 default, así que un encabezamiento que alega cuarenta mil píxeles un lado está rechazado para libre antes de unas carreras
 descodificadoras; criando que el límite es el embedding la llamada del programa, no una biblioteca es. Y
-`LOAD_TRUNCATED_IMAGES` estancias `False` - poniendo  gira esta lima es corrupta a aquí es
+`LOAD_TRUNCATED_IMAGES` estancias `False` - poniendo  gira esta archivo es corrupta a aquí es
 a medias una imagen y ningún error, el cual es el fallo silencioso  estos puertos existen para impedir.
 
 ## Corrientes
 
 Ambos métodos leídos desde el principio y no cierra qué  estuvieron dados. Aquella primera
 regla es qué deja un ingest hash, sonda y thumbnail uno mango abierto en cualquier orden sin
-colocar bookkeeping; sin él, hashing una lima y entonces perspicaz el mismo mango informa un
+colocar bookkeeping; sin él, hashing una archivo y entonces perspicaz el mismo mango informa un
 perfectamente bien JPEG como corrupto - un bug que carices exactamente como la característica que obra.
 
 Un no-seekable corriente (una pipa) obras, y sirve exactamente uno llama: no puede ser rewound, así que la
@@ -253,7 +253,7 @@ Ningún servicio bajo el punto de composición nunca nombra `PillowImageProcesso
 [workspaces.md](workspaces.md) Describe, y  es lo que  intercambio de marcas el descodificador un cambio a
 dos funciones y a en ninguna parte más.
 
-## Punto-escáners de nube
+## point-cloud scans
 
 `PointCloudProcessor` Lee punto solo-escáners de nube, la manera `ImageProcessor` lee stills, y
 es un puerto separado porque un escáner no tiene ningún píxel: cada método de imagen sería uno  una implementación
@@ -298,7 +298,7 @@ detrás.  Regresa `PointCloudMetadata`: el `format`, el `point_count` mantenido,
 
 Qué unos controles de CHAPA antes de sus vértices es acotados por sus vértices. Tal un elemento es skipped,
 no descodificado, pero una fila que aguanta una lista tiene que ser andada uno a la vez. Así que un elemento allí puede
-declarar como máximo ocho filas por vértice la lima declara, las filas que aguantan una lista (y cada ascii
+declarar como máximo ocho filas por vértice la archivo declara, las filas que aguantan una lista (y cada ascii
 fila) como máximo dos por el vértice junto, y los bytes skipped cuenta hacia el 512 MiB; un encabezamiento
 que declara más está rechazado antes de que cualquier cosa está andada. Un elemento de las listas vacías al frente de un
 vértice está rechazada inmediatamente más que andados para medios un minuto.
@@ -309,8 +309,8 @@ les almacena tan - bajo un barrio de un gigabyte. Aquello bounds las
 coordenadas, no una muestra de espectador: medido encima una máquina, una muestra de un 10,000,escánerde000 puntos peaked sobre
  429 MiB ([actuación.md](performance.md#large-scans)). Los
 límites están comprobados contra el encabezamiento antes de que cualquier cosa está descodificada, y un LZF la corriente puede ser ningún
-más grande que LZF puede hacer del dato el encabezamiento declara. Cualquier cosa más una lima hostil
-provoca mientras  es parsed está rechazado tan `CORRUPT_MEDIA` contra aquella una lima: un ingest la carrera
+más grande que LZF puede hacer del dato el encabezamiento declara. Cualquier cosa más una archivo hostil
+provoca mientras  es parsed está rechazado tan `CORRUPT_MEDIA` contra aquella una archivo: un ingest la carrera
 lo informa y lleva encima, y nada de él está almacenado.
 
 `read` Da ambas respuestas de una descodifican, y es lo que ingest usos: el escáner es parsed una vez, y
@@ -325,18 +325,18 @@ Un punto-ventaja de nube lleva `modality: "point_cloud"` y su `point_cloud` meta
 `width`, `height`, `format` o calibración. Su contenido está servido como `application/octet-stream`,
 el PCD o CHAPA como ingested. Cualquier cosa lee los píxeles rechaza él con `UNSUPPORTED_MEDIA` - una sugerencia
 de punto, un pre-procesando preestreno, MCP  `get_asset_image` con `full` - y un pre-etiquetar corrido
-lo pasa encima. Un píxel-#sello espacial (`bbox`, `polygon`, `polyline`) en un escáner está rechazado con
-`INVALID_ANNOTATION`; un `classification_tag` y las 3#D geometrías están aceptadas.
+lo pasa encima. Un píxel-label espacial (`bbox`, `polygon`, `polyline`) en un escáner está rechazado con
+`INVALID_ANNOTATION`; un `classification_tag` y las 3D geometrías están aceptadas.
 
 ### Adelgazó puntos a favor un espectador
 
 `sample(handle, budget=n)` Es el cuarto método, y el único uno aquello descodifica intensidad y
 color así como `x`, `y` y `z`.  Mantiene cada `ceil(total / budget)`-th de los
-puntos finitos del escáner en orden de lima, así que uno escanea y un presupuesto siempre da los mismos puntos, y regresa un
+puntos finitos del escáner en orden de archivo, así que uno escanea y un presupuesto siempre da los mismos puntos, y regresa un
 `PointSample` (en `visionset.kernel.domain`): el `total` antes de adelgazar, el `stride`, y
-el `origin`, y poco-endian buffers de float32 las #puesto relativas a aquel origen, float32
+el `origin`, y poco-endian buffers de float32 las puesto relativas a aquel origen, float32
 intensidad y 8-mordió color, el último dos `None` cuándo el escáner tiene no tal campo. Una intensidadnofinita
- lee como 0, y una #puesto todavía allende float32  la gama está aguantada en su borde. El color es un cuatro -byte PCD `rgb` o `rgba` desempaquetado
+ lee como 0, y una puesto todavía allende float32  la gama está aguantada en su borde. El color es un cuatro -byte PCD `rgb` o `rgba` desempaquetado
 de su `0x00RRGGBB`, o CHAPA `red`, `green` y `blue` junto - `uchar` como almacenado, `ushort` scaled abajo,
 el flotador leído como 0 a 1; un escáner con único algunos de los tres canales tiene ningún color.  Rechaza
 exactamente lo que `probe` residuos.
@@ -358,7 +358,7 @@ y `GET /projects/{project_id}/assets/{asset_id}/points?max_points=N` sirve
 `ASSET_NOT_FOUND`: no tiene ningún punto. La cuenta llena del escáner y bounds no es en el buffer -
  son la ventaja   `point_cloud` metadata.
 
-Las #puesto son relativas a un origen, tan float32 mantiene la precisión de un escáner georreferenciado. En un millón de
+Las puesto son relativas a un origen, tan float32 mantiene la precisión de un escáner georreferenciado. En un millón de
  metros float32 está espaciando es seis centímetros. Un punto es `origin + position`. Cada axial cuyo
 median mentiras de punto finito 8,192 o más de cero (`POINT_ORIGIN_THRESHOLD`) es offset por aquel
 median, redondeado a una unidad entera; cada otro eje por cero. El median está leído de un incluso zancada
@@ -366,7 +366,7 @@ de como máximo 4,096 de cada punto finito (`POINT_ORIGIN_SUBSAMPLE`), no del bo
 perdido en el cero no puede estirar el origen del escáner, y  depende en el escáner sólo, nunca en el
 presupuesto. Un escáner cercano el cero de su marco tiene un origen de cero y ningún bit 2, así que su buffer está puesto fuera
 como  era antes del origen existió; un lector que no sabe mordió 2 residuos un buffer aquello lo
-tiene, más que dibujarlo en el lugar equivocado. Las #sello no son movidas: un cuboid o polyline estancias en
+tiene, más que dibujarlo en el lugar equivocado. Las label no son movidas: un cuboid o polyline estancias en
 el marco del escáner, y el espectador resta el origen, en pliega, sólo de qué  entrega el GPU.
 
 Una muestra descodificada es cached por workspace, y un escáner está descodificado una vez cualquier cosa el presupuesto. La
@@ -388,7 +388,7 @@ cada petición en vuelo aguanta uno más copia de su muestra.
 
 Un descodificar controles una copia de las columnas  lee. Dato de punto binario está leído en acotado chunks
 y cada cual el campo querido reunido a su columna propia, nunca la totalidad de filas cruda junto a ellos; una
-coordenada mantiene el ancho la lima almacenó él en. Un escáner sin coordenadanofinita no es
+coordenada mantiene el ancho la archivo almacenó él en. Un escáner sin coordenadanofinita no es
 copiada otra vez, y uno con algunos está filtrado una columna a la vez.
 
 ## Coste medido
@@ -412,7 +412,7 @@ y descodificar un clip en la máquina  sienta encima y poste el JPEG marcos  pro
 sesión `VideoImportService` dirige. Un servidor-lado ingest es la segunda puerta: el kernel
 `VideoDecoder` puerto, implementó sólo por un adaptador que carreras el sistema  FFmpeg 6.1 o más nuevo como
 subprocess, encontrado en `PATH` o a través de `VISIONSET_FFMPEG` y `VISIONSET_FFPROBE`, nunca bundled o
-instalado por VisionSet.  Alimenta la misma sesión, y su complexión descodificadora está grabada como el
+instalado por VisionSet.  Alimenta la misma sesión, y su build descodificadora está grabada como el
 `materializer`; ve [Servidor-vídeo de lado ingest](ingest.md#server-side-video-ingest) y
 [el decision](architecture/decisions/a-server-decoder-is-an-optional-system-program.md). Ve [ingest.md](ingest.md) Para aquella sesión y [fuentes.md](sources.md) Para qué una fuente
 de vídeo récords sobre el cliente que produjo sus marcos.

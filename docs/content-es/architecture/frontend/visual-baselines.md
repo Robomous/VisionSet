@@ -15,13 +15,13 @@ de pedir cualquiera de aquellas cuestiones.
 | --- | --- | --- |
 | `projects-desktop-light.png`, `projects-desktop-dark.png` | la concha y la lista de proyecto: raíl, encabezamiento de página, mesa, thumbnails | la ventana |
 | `settings-desktop-light.png`, `settings-desktop-dark.png` | el grupo inferior del raíl con corriente de Encuadres, la columna de sección de la página y su carta de Aspecto, cuyos preestrenos de tema dibujan ambos temas en cualquier página | la ventana |
-| `settings-integrations-desktop-light.png`, `settings-integrations-desktop-dark.png` | la sección de Integraciones: la #sello de grupo de la columna de sección, una placa de estado, monospace hechos, una carta footer y un enlace-botón | la pantalla de Encuadres |
+| `settings-integrations-desktop-light.png`, `settings-integrations-desktop-dark.png` | la sección de Integraciones: la label de grupo de la columna de sección, una placa de estado, monospace hechos, una carta footer y un enlace-botón | la pantalla de Encuadres |
 | `settings-project-desktop-light.png`, `settings-project-desktop-dark.png` | los encuadres de un proyecto: la corriente de entrada del grupo de Proyecto, una entrada y un textarea, un footer de acciones de forma, y la carta de peligro | la pantalla de Encuadres |
-| `schema-desktop-dark.png` | el proyecto  Schema sección: entradas, #sello, la clase ledger | la pantalla de proyecto |
+| `schema-desktop-dark.png` | el proyecto  Schema sección: entradas, label, la clase ledger | la pantalla de proyecto |
 | `schema-narrow-light.png` | igual en 420px, donde la fila de acción envuelve | la pantalla de proyecto |
 | `models-desktop-light.png`, `models-desktop-dark.png` | la mesa de Modelos: placas y texto técnico | la pantalla de Modelos |
 | `menu-open-light.png`, `menu-open-dark.png` | la carta de fila de un lote, el inverted superficie flotante | la carta |
-| `annotator-desktop-light.png`, `annotator-desktop-dark.png` | la página de anotación en una imagen: barra superior, herramientas, fase, #panel | la ventana |
+| `annotator-desktop-light.png`, `annotator-desktop-dark.png` | la página de anotación en una imagen: barra superior, herramientas, fase, panel | la ventana |
 | `scan-desktop-light.png`, `scan-desktop-dark.png` | la página de anotación en un escáner: el WebGL vista, sus puntos en la rampa de cada tema, un cuboid, la fase | la ventana |
 
 Por qué estas superficies y no la lista de ruta está discutida en la copa de `e2e/visual.spec.ts`.
@@ -48,8 +48,8 @@ timezone           UTC
 ```
 
 La etiqueta de la imagen es el lockfile  `@playwright/test` versión, y movimientos con él: Playwright
-residuos para correr en una imagen construida para otra emisión. Sus barcos de Nodo sin corepack, así que
-las órdenes instalan el pnpm que `packageManager` nombres en vez de #habilitante lo.
+residuos para correr en una imagen construida para otra release. Sus barcos de Nodo sin corepack, así que
+las órdenes instalan el pnpm que `packageManager` nombres en vez de habilitante lo.
 
 Baselines No es generado en macOS o Ventanas. Fuente rasterisation difiere
 entre sistemas operativos, y un baseline captados encima uno y comparado en otros
@@ -107,7 +107,7 @@ docker run --rm -e CI=true -e VISIONSET_VISUAL=1 \
 
 Entonces cariz en las imágenes y correr la comparación otra vez. Un retaken baseline que
 nadie abrió es una regresión aquello ha sido escrito abajo como la verdad nueva; la
-carrera  propio `is re-generated` las líneas nombran las limas una reseña está debida encima.
+carrera  propio `is re-generated` las líneas nombran las archivos una reseña está debida encima.
 
 Snapshots Nunca es actualizado por una carrera de prueba normal.  hay no anfitrión-ruta nativa
 para actualizarles.

@@ -22,7 +22,7 @@ tiros, dibujados de `--seed`.
   entrenar o en prueba, cada clase mantiene un grupo en cada lado, y los tiros de una clase vienen uno por
   el grupo antes de cualquier grupo da un segundo. El estudio también corre una ruptura aleatoria normal e informa
   cuánto  hincha `knn1` (`leaky_gain`).
-- Esfuerzo y recursos. Las #sello necesitadas (los tiros cronometra clases), segundos aptos, trainable parámetros
+- Esfuerzo y recursos. Las label necesitadas (los tiros cronometra clases), segundos aptos, trainable parámetros
   y memoria de cumbre son en el informe. Memoria y tiempo aptos están medidos, así que no son separar de la
   comparación reproducible.
 - Licencia. `--license` Está leído con el kernel  regla de admisión propia (`license_verdict`), así que
@@ -55,7 +55,7 @@ cuentas de ruptura del grupo. El adaptador nunca batió el prototipo congelado, 
   en los vectores propios de un equipo con `--features` (variedades `vectors`, `labels`, `groups`) antes de que cualquiera
   lo ofrece.
 - Afinando: no-ir. No fue medido:  necesita backbone pesos y un entrenando runtime
-  VisionSet no tiene, y  entrenaría los parámetros del modelo entero en contra unas cuantas #sello. Su
+  VisionSet no tiene, y  entrenaría los parámetros del modelo entero en contra unas cuantas label. Su
   eje de licencia necesitaría un permitted veredicto antes de cualquier carrera.
 - No formación automática y ningún despliegue, ahora o como consecuencia de esta página.
 

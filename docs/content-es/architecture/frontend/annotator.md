@@ -44,7 +44,7 @@ Todo tres corrido bajo `pnpm --filter @visionset/annotator lint`.
 | La puerta | Dónde | Coge |
 | --- | --- | --- |
 | `no-restricted-imports` | [`eslint.config.js`](../../../../frontend/annotator/eslint.config.js), scoped a `src/core/**` | un Reaccionar importación |
-| `no-restricted-globals` | lima misma, alcance mismo | un navegador el objeto anfitrión utilizado como valorar |
+| `no-restricted-globals` | archivo misma, alcance mismo | un navegador el objeto anfitrión utilizado como valorar |
 | `tsconfig.core.json` | [`tsconfig.core.json`](../../../../frontend/annotator/tsconfig.core.json) | un DOM tipo en una firma |
 
 El tercio es el  el valor que entiende.  Compila el motor embarcado con
@@ -102,7 +102,7 @@ a través de `InputHost`: `run(name)` para pasos de — marco de acciones anfitr
 reseña queue  `next-unsettled` (`u`) y `next-low-score` (`l`), zum, ayuda — y
 `admitTag(labelClass)`, pedido antes de un dígito de clase gira una etiqueta encima. Qué marcos capacitan
 para `u` y `l`, y si una etiqueta puede ir en, es las reglas del anfitrión: en `@visionset/ui-core`
-el filtro de — galería de sesión de reseña, umbral de marcador, póliza de #sello, por-la etiqueta acepta vidas —
+el filtro de — galería de sesión de reseña, umbral de marcador, póliza de label, por-la etiqueta acepta vidas —
 de marcas en la pantalla de trabajo (`annotator/reviewQueue.ts`), por encima del por-el marco remonta el vuelo, y nunca
 es persistió. El núcleo se queda headless:  recibe un sí o ningún y nunca ve una póliza, un
 umbral de marcador o Reaccionar. Un escáner tiene su mesa propia (`SCAN_KEY_BINDINGS`), cuyo
@@ -119,7 +119,7 @@ de ruptura  a este cliente hasta cada movimientos de espejo con él, en el mismo
 
 | Dónde | Qué movimientos |
 | --- | --- |
-| [`src/visionset/server/models.py`](../../../../src/visionset/server/models.py) | el campo en `AnnotationOut`, y el `visionset/wire/`, MCP y #CLI proyecciones |
+| [`src/visionset/server/models.py`](../../../../src/visionset/server/models.py) | el campo en `AnnotationOut`, y el `visionset/wire/`, MCP y CLI proyecciones |
 | [`frontend/annotator/src/core/types.ts`](../../../../frontend/annotator/src/core/types.ts) | el campo en `Annotation` |
 | [`frontend/annotator/src/core/wire.ts`](../../../../frontend/annotator/src/core/wire.ts) | `ANNOTATION_KEY_SET` y el `parseAnnotation` ente |
 | [`frontend/ui-core/src/annotator/jobQueries.ts`](../../../../frontend/ui-core/src/annotator/jobQueries.ts) | `WireAnnotation`, el cual es un segundo espejo  a propósito |
@@ -129,7 +129,7 @@ Entonces regenerar el fixture — `uv run python scripts/export_wire_fixtures.py
  — y dar cualquiera en-fábrica de núcleo un valor. Nunca mano-escribir un TypeScript copia de un kernel
 forma: extender el exportador y regenerar, el cual aguanta ambas puertas en paso.
 
-Un campo las estancias de sellos del servicio de `AnnotationCreate`/`AnnotationUpdate`. Un campo un cliente
+Un campo las estancias de labels del servicio de `AnnotationCreate`/`AnnotationUpdate`. Un campo un cliente
 podría poner y nunca observar es una mentira en el schema.
 
 ## El rotated caja
@@ -139,21 +139,21 @@ ortografía canónica, un puerto del kernel  `canonical_obb` aquello es un punto
 canónico, las esquinas, la prueba de golpe, los ocho agarradores en la caja está girado marco y el agarrador
 de rotación allende el lado que afronta más arriba (`Tolerances.rotateOffset`, de `ROTATE_HANDLE_OFFSET_PX`), y el puro resize, rotate y
 funciones de movimiento. La máquina añade `drawing-obb` y `rotating`, y `resizing` toma una caja o un
-rotated caja; un arrastrar preestrenos los valores crudos y la emisión comete `canonicalObb`, así que los controles
+rotated caja; un arrastrar preestrenos los valores crudos y la release comete `canonicalObb`, así que los controles
 de documento sólo cajas canónicas. El cable parser  no canonicalize, así que una ronda de caja almacenada-byte
 de viajes para byte.
 
 ## El editor de escáner es un sibling, no un ensanchando
 
-Un punto-las #sello de escáner de nube son cuboids y polylines en el marco su fuente declara, y  están editados
+Un punto-las label de escáner de nube son cuboids y polylines en el marco su fuente declara, y  están editados
 por un segundo motor bajo `src/core/pointcloud/edit/` más que por pulsar 3D a través del
 motor de imagen. `Geometry`, `Annotation` y la estancia de máquina de interacción de imagen 2D, así que cada
-despacho encima les se queda exhaustivo sin un 3D brazo; las 3#D variantes nunca introducen
+despacho encima les se queda exhaustivo sin un 3D brazo; las 3D variantes nunca introducen
 `AnnotationDocument`.
 
 Un raster `mask` anotación (`{type: "mask", size: [height, width], counts}`, COCO comprimió RLE)
 nunca introduce la escena tampoco: él parses como `StoredGeometry`, `documentFromWire` hojas él fuera,
-y `parseGeometry` residuos él explícitamente.  Está editado, como las #sello del escáner, en un sibling
+y `parseGeometry` residuos él explícitamente.  Está editado, como las label del escáner, en un sibling
 documento; ve [Raster masks](#raster-masks). Un anfitrión aquello no carga aquel documento lo lleva
 pasado sin cambios.
 
@@ -167,11 +167,11 @@ aquel documento lo lleva pasado sin cambios.
 | --- | --- | --- |
 | Documentar | `AnnotationDocument` (`documentFromWire`) | `ScanDocument` (`scanDocumentFromWire`), `cuboid_3d` y `polyline_3d` |
 | Historia, preestreno, selección | `CommandLog`, `AnnotatorStore`, `Selection` | las mismas clases, genéricos sobre el documento |
-| que Elige | `geometry/hitTest` en píxeles de ventaja | `pointcloud/ray` (pantalla a rayo, rayo vs tierra y cuboid) y `edit/scene` (mangos, vértices, segmentos, #ente) |
+| que Elige | `geometry/hitTest` en píxeles de ventaja | `pointcloud/ray` (pantalla a rayo, rayo vs tierra y cuboid) y `edit/scene` (mangos, vértices, segmentos, ente) |
 | Máquina y efectúa | `interaction/machine`, `Effect` | `edit/machine`, `ScanEffect`, `runScanEffects` |
 | Salva | `planSave` | `planScanSave` |
 
-Los dos salvan los planes son disjuntos encima uno escanea: `planSave` lleva cada 3D #sello pasado, y
+Los dos salvan los planes son disjuntos encima uno escanea: `planSave` lleva cada 3D label pasado, y
 `planScanSave` lleva pasado todo aquello no es un cuboid o un 3D polyline, así que una página puede enviar ambos a través del
  mismo trabajo-scoped llamadas. El plan de escáner envuelve un yaw a `[-π, π]`, porque el kernel
 rechaza uno exterior más que envolverlo, y envía el almacenado provenance, así que una importación
@@ -184,7 +184,7 @@ que está en su base (`standingCuboid`) y el yaw de un encabezando (`yawOfHeadin
 por tanto escribe atrás exactamente lo que el espectador leído y ninguna coordenada es re-expresado en otro
 marco.
 
-Un `PointSample` controles sus #puesto relativas a su `origin`; cada `PointBounds` es en el marco del
+Un `PointSample` controles sus puesto relativas a su `origin`; cada `PointBounds` es en el marco del
  escáner. `boundsOf` Y `framingBounds` tanto tomar el origen, así que una caja medida de una
 muestra georreferenciada no puede apuntar el cámara en el cero del marco. Una fuente que declara ningún
 marco está dibujado en un default marco mientras el kernel residuos cada 3D escribe encima lo, tan
@@ -202,9 +202,9 @@ de imagen en la página de anotación, y `mergePlans` une los dos salvan planes 
 A diferencia de la máquina de imagen, la máquina de escáner toma `undo` y `redo` como casos, así que cada superficie
 envía uno `useScanEditor.undo` / `redo`: unos pasos de borrador atrás en el estatales y deja la historia
 sólo, un arrastrar emits `discard` antes del `undo` o `redo` efecto, y en descansar el efecto sólo
-logra la tienda. Cada cual arrastra estatal también mantiene `committed`, la geometría de la #sello cuándo  empezó,
+logra la tienda. Cada cual arrastra estatal también mantiene `committed`, la geometría de la label cuándo  empezó,
 y fines con un `discard` una vez el documento comprometido ya no aguanta una geometría igual (comparado por
-valor, así que un cambio a otra #sello o un re-la copia almacenada deja el arrastrar solo), así que un anfitrión
+valor, así que un cambio a otra label o un re-la copia almacenada deja el arrastrar solo), así que un anfitrión
 que paseos la historia detrás de la máquina nunca tiene un arrastrar reconstruido de un stale origen.
 
 El superior-abajo la vista es un segundo `PointCloudCanvas` con `pinned`: su cámara es `topDownCamera`,
@@ -235,12 +235,12 @@ muestra. Sus celdas giraron el 2.º–98.º percentile de las dos hachas de nive
 mantenida en la celda de borde más cercana, así que uno regreso perdido  no coarsen cada celda; un punto con una
 coordenadanofinita queda fuera. `commit` (Introduce, o un doble-clic los
 mapas de adaptador a él) añade la línea sólo cuándo  tiene dos vértices no todo iguales, el kernel
-regla, y otherwise mantiene reclutar. `hitTest3D` Prueba los mangos de la #sello seleccionada primero - un
+regla, y otherwise mantiene reclutar. `hitTest3D` Prueba los mangos de la label seleccionada primero - un
 polyline  vértices o un cuboid  caras y yaw red - entonces cualquier polyline  segmentos, entonces cuboid
-#ente. Una prensa en un segmento del seleccionado polyline inserta un vértice y lo arrastra tan uno
+ente. Una prensa en un segmento del seleccionado polyline inserta un vértice y lo arrastra tan uno
 manda; alt en un vértice lo saca, rechazó abajo dos; alt anywhere más  nada; un traslado
 o arrastrar que `isDrawablePolyline` rehusa está rechazado, así que el documento nunca aguanta una línea el kernel
-rechazaría; `delete-selected` saca #sello enteras. Un polyline está creado con `visibility`
+rechazaría; `delete-selected` saca label enteras. Un polyline está creado con `visibility`
 omitido, el cual el kernel lee tan desconocido; unas estancias de visibilidad declaradas alinearon con los puntos,
 un vértice insertado que toma `UNLABELED`. `scanVertexLayout` Sitios los mangos de vértice con el mismo `screenOf` como la prueba de golpe.
 
@@ -341,7 +341,7 @@ Uno gobierna, `pickOnPress` en
 sitios. La máquina lee él para la caja, rotated-cajas, polígono y herramientas de ruta: una prensa de caja en una anotación
 visible introduce `drawing-bbox`/`drawing-obb` con `pressedOn` conjunto y mantiene la selección hasta la
 banda es una caja dibujada. Viaje de `tolerances.click` (píxeles de ventaja, así que zum-estable) latches `dragged`; una
-emisión que nunca viajó que lejos emits `select` plus `enter-select`, y un undrawn arrastrar fines con
+release que nunca viajó que lejos emits `select` plus `enter-select`, y un undrawn arrastrar fines con
 tampoco. Un polígono o prensa de ruta elige inmediatamente;
 pulsa dentro de una forma empezada nunca elige. El adaptador lee él a través de `smartPick` para el lo pulsa
 rutas fuera de la máquina — un fresco sugiere sesión, el inicio de un trazo de pincel, la
@@ -392,7 +392,7 @@ la geometría sólo, así que clase, atributos, provenance, `model_ref` y estanc
   queencierranagujero está rechazado, porque el cable de polígono lleva tampoco agujeros ni partes múltiples. Un
   overlap la unión no es intentada.
 
-La #panel nunca edita el documento él. Un control llama un constructor, pasa la orden a
+La panel nunca edita el documento él. Un control llama un constructor, pasa la orden a
 `store.execute`, y asoma la frase del código de negativa cuándo el constructor contesta `null`:
 
 ```mermaid
@@ -555,7 +555,7 @@ flowchart LR
   de existir cuya medida no es la imagen es), `unreadable-mask`, o `required-attribute` (creando una máscara
   cuya clase requiere un atributo sin default, el cual el pincel puede no puesto; una máscara almacenada de
   aquella clase se queda paintable). Un comete puede también residuos con
-  `too-complex`, cuándo las cuentas pasarían el kernel  límite de #periodo, o `unknown-annotation`.
+  `too-complex`, cuándo las cuentas pasarían el kernel  límite de periodo, o `unknown-annotation`.
 - Máscaras vacías. Borrando cada píxel mantiene la anotación con una máscara vacía (`isMaskEmpty`).  Es
 Nunca eliminado implícitamente; eliminando  es un explícito `removeMaskAnnotationsCommand`.
 - Eligiendo. `topmostMaskAt` Es píxel-cuidadoso y topmost en orden de sorteo.  Prueba el foreground
@@ -568,7 +568,7 @@ Nunca eliminado implícitamente; eliminando  es un explícito `removeMaskAnnotat
   la máscara seleccionada cuándo su clase es la clase  a mano, otherwise un nuevo uno para añadir y el topmost
   máscara bajo la prensa para borrar, nunca una máscara en `hiddenIds`) y, para una máscara nueva, pliega su
   creación a la
-  una orden del trazo, así que un solo deshace toma atrás ambos. `stepBrushDiameter` Es los tonos de #grupo' paso.
+  una orden del trazo, así que un solo deshace toma atrás ambos. `stepBrushDiameter` Es los tonos de grupo' paso.
 
 La mesa de capacidad da `mask` su residencia propia, `layer`:  es authored y aguantado como una forma
 de escena, pero la escena de vector nunca lo ve. La máquina se queda idle bajo la herramienta de máscara, y el
@@ -586,7 +586,7 @@ la máscara importada mantiene su provenance: el salvar envía el almacenado pro
 
 El headless vidas medias en `core/pose/`, en los píxeles nativos de la ventaja. Una pose es un `keypoints`
 anotación cuyos puntos son las juntas  en el orden la clase  `KeypointSpec` les nombra, así que una
-junta está dirigida por su #hueco y ningún editar añade, gotas o reorders uno.
+junta está dirigida por su hueco y ningún editar añade, gotas o reorders uno.
 
 ```mermaid
 flowchart LR
@@ -611,8 +611,8 @@ flowchart LR
   ledger, y `poseDocumentFromWire` parses un payload.
 - Colocando. `newPoseCommand` Inicios una persona con cada junta unlabeled, almacenado en `[0, 0]` como
   COCO lo escribe. `placeJointCommand` Sitios la junta a mano y los movimientos anfitriones encima al próximos
-  unlabeled #hueco (`nextUnplacedJoint`). Skipping Hojas una junta unlabeled; `stepJoint` selecciona la
-  #hueco anterior o próxima. `moveJointCommand`, `nudgeJointCommand` (un píxel, diez con Turno) y
+  unlabeled hueco (`nextUnplacedJoint`). Skipping Hojas una junta unlabeled; `stepJoint` selecciona la
+  hueco anterior o próxima. `moveJointCommand`, `nudgeJointCommand` (un píxel, diez con Turno) y
   `setJointVisibilityCommand` corregir una junta colocada, y `topmostJointAt` elige uno bajo un
   puntero. Los puntos son clamped al marco y nunca redondeó.
 - Visibilidad y confianza. Una junta es visible (2), occluded (1) o unlabeled (0). La confianza de
@@ -638,7 +638,7 @@ envía `human` para él. Una reseña de propuesta mantiene el ticked poses y dis
 
 ### Siguiendo en el editor
 
-Las herramientas de secuencia bajo la #panel de Pistas viven en `ui-core` (`TrackSequenceTools`), no en este
+Las herramientas de secuencia bajo la panel de Pistas viven en `ui-core` (`TrackSequenceTools`), no en este
 envase: una pista es un concepto de secuencia  el motor nunca ve. El cosa que logra el motor
 es `TRACK_BINDINGS`, seis acordesdeacción anfitriona unos pases anfitriones mientras el marco sienta en una secuencia.
 
@@ -678,10 +678,10 @@ Qué el 2D editor apoyos hoy, y la evidencia detrás de cada fila. Las pruebas n
 | 2D pista | observa, unobserve, vacíos, ruptura, fusiona, reinicialización de ahí, asociación | de detección de las propuestas | `app/e2e/trackTimeline.spec.ts`, `ui-core/src/annotator/trackRepair.test.tsx` |
 
 Asistió las propuestas son una capa separada  de manuales authoring: un candidato está dibujado y escrito
-en ninguna parte hasta que  está aceptado, entonces  es una #sello revisada  que lleva su modelo y composite
+en ninguna parte hasta que  está aceptado, entonces  es una label revisada  que lleva su modelo y composite
 fases. `ui-core/src/annotator/proposalReviewFlow.test.tsx` Controles el contrato: selectivo aceptar
 y rehusar, uno deshace paso por aceptación, un stale o la respuesta anulada cayó, la geometría enviada y
-almacenado en los píxeles propios de la ventaja, y ninguna propuesta corrida en un marco cuyas #sello están protegidas.
+almacenado en los píxeles propios de la ventaja, y ninguna propuesta corrida en un marco cuyas label están protegidas.
 Aquello una tarea puede ser propuesta es una declaración sobre el editor; qué modelos están admitidos para hacer así que
 está poseído por [el apoyo matrix](../../support-matrix.md) y
 [modelo admission](../backend/model-admission.md), y no es repetido aquí.
@@ -710,7 +710,7 @@ Máscara, caja, OBB y el polígono no tiene ninguna pastilla-prueba concreta.
 `package.json` Tiene no `dependencies` en absoluto. La raíz entrypoint es headless y nunca
 importa `react`; el Reaccionar el adaptador es el separado `@visionset/annotator/react` subpath, y
 `react` es un opcional `peerDependency` necesitado sólo por aquel subpath. `ui-core` Y la aplicación
-consume ambos. Una aplicación embedding el motor hereda nada - cuál es también por qué el styled vidas de #panel de la anotación en
+consume ambos. Una aplicación embedding el motor hereda nada - cuál es también por qué el styled vidas de panel de la anotación en
 `ui-core` y no aquí: un sistema de diseño dentro de `adapters/react` sería la primera
 cosa un embedder tuvo que luchar.
 

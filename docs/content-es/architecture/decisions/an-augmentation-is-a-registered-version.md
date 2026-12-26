@@ -13,7 +13,7 @@ uno sampled plan que cada consumidor lee. Cuatro consecuencias aguantan juntas:
 
 - Un registro, extendido en sitio. `AUGMENT_OPERATIONS` Es la descripción sola de qué un
   augmentation es: su escribió parámetros con gamas y defaults, las modalidades, geometrías y
-  tareas de entrenador  sirve, su efecto semántico, su póliza de pérdida, el construido-en #motor que lo
+  tareas de entrenador  sirve, su efecto semántico, su póliza de pérdida, el construido-en motor que lo
   aplica y si un preestreno lo puede asomar.  Es keyed por `AugmentOp` y controles al menos una versión
   de cada op; su `geometries` está leído de `AUGMENT_GEOMETRIES` más que reafirmó. Una
   capacidad el registro no declara es uno la operación no tiene. Una compatibilidad
@@ -30,8 +30,8 @@ uno sampled plan que cada consumidor lee. Cuatro consecuencias aguantan juntas:
   con `version: 1` y uno sin él serialize igualmente.
 - Los sorteos están derivados, positionally, y sampled una vez por plan. Un `VariantPlan` es una función
   de `(recipe, content hash, k)` y nada más - enmendado para una operación registró tan
-  leyendo #sello, cuyo plan también lee uno #sello inmutable snapshot; ve
-  [el amendment](#amendment-operations-that-read-labels). La geometría transforma y la #motor de píxel
+  leyendo label, cuyo plan también lee uno label inmutable snapshot; ve
+  [el amendment](#amendment-operations-that-read-labels). La geometría transforma y la motor de píxel
   tanto leído lo, tan tampoco sorteos en su propios. Las tres operaciones de legado leídas las palabras fijas de
   la semilla de variante ellos siempre leídos (palabra de brillo 1, palabra de contraste 2, `rot90` palabra 3); una
   operación registrada después de que les lee un `StepStream` derivado de la semilla y su propio
@@ -49,19 +49,19 @@ uno sampled plan que cada consumidor lee. Cuatro consecuencias aguantan juntas:
 - Un sorteo de `random`, `secrets`, `numpy`, un reloj o cualquiera otra fuente global anywhere en el
   kernel ámbito; una prueba escanea sus importaciones. Un sorteo leído de una palabra otro da un paso ya lee; las palabras de una
   operación nueva provienen su corriente propia.
-- Una #motor de píxel que dibuja sus parámetros propios cuándo el kernel lo entregó un sorteo.
-- Un imaging biblioteca en el kernel. El registro describe operaciones; las #motor lesimplementan.
+- Una motor de píxel que dibuja sus parámetros propios cuándo el kernel lo entregó un sorteo.
+- Un imaging biblioteca en el kernel. El registro describe operaciones; las motor lesimplementan.
 
 ## Por qué
 
 Cada exportación escrita tan lejos lleva una receta hash, y cada formación corrida una persona hecha de uno
-lleva variantes cuyos píxeles y las #sello estuvieron dibujados de aquel hash. Un campo que cambió los
+lleva variantes cuyos píxeles y las label estuvieron dibujados de aquel hash. Un campo que cambió los
 bytes canónicos silenciosamente rebautizarían cada receta almacenada; un dechado editado en el sitio haría
-un re-exportación de un producto de emisión publicado dato de formación diferente bajo el mismo nombre. Ambos
+un re-exportación de un producto de release publicado dato de formación diferente bajo el mismo nombre. Ambos
 fallos son tranquilos: nada rechaza, y el daño está encontrado sólo cuándo un modelo entrenó dos veces en
 "la misma" exportación discrepa con él.
 
-La geometría transforma y la #motor de píxel utilizó para llamar las funciones de sorteo por separado y acordar
+La geometría transforma y la motor de píxel utilizó para llamar las funciones de sorteo por separado y acordar
 porque  leyeron las mismas palabras de semilla. Aquellos controles para tres operaciones, cada lectura un o dos
 palabras  posee. Él  no escala a operaciones con varios parámetros cada, escritos por personas
 diferentes: una palabra compartida  correlate dos pasos, y un reused el cursor dejaría el cambio de un paso
@@ -70,7 +70,7 @@ de fallo y dar un preestreno y un por-salida provenance récord un valor para as
 
 ## Resuelto aquí, dejado a obra más tardía
 
-El puerto de #motor obtuvo un opcional `draw` palabra clave. Una #motor cuyo `apply` no toma es todavía
+El puerto de motor obtuvo un opcional `draw` palabra clave. Una motor cuyo `apply` no toma es todavía
 llamado sin él y tiene que derivar el mismo sorteo con `sample_step(step, seed)`; aquella
 compatibilidad está aguantada por una prueba. Si una receta cabe una exportación está leída del registro
 `modalities`, `geometries`, `tasks` y `loss` por la compatibilidad resolver
@@ -78,7 +78,7 @@ compatibilidad está aguantada por una prueba. Si una receta cabe una exportaci�
 [Cuáles dan un paso sirve qué label](../../preprocessing.md#which-step-serves-which-label)); `semantics`
 residuos clases únicas ninguna geometría lleva todavía, porque nada en el modelo de dato marca una clase como
 orientación-ató. El registro y la resolución están expuestos en el cable
-([#1240](https://github.com/Robomous/VisionSet/issues/1240)): RESTO, `recipe operations` y
+([#1240](https://github.com/Robomous/VisionSet/issues/1240)): REST, `recipe operations` y
 `list_augmentation_operations` les lista, y el ente de cada superficie y leído-posterior lleva `version` y
 `params`, así que una receta escrita con una segunda versión o un
 parámetro declarado lee atrás como  estuvo escrito.
@@ -89,7 +89,7 @@ Es el primer `lossy` op, tan `loss_requires_consent` acaecía un `conditional` v
 negativa: qué unos cortes de turno está contado por copia de variante en el informe de compatibilidad y consentido
 a con `allow_lossy`, como un cropping resize  pérdida. Un espacial op aquello no es una permutacióndepíxel
 entero es un mapa afín  de `kernel/domain/affine.py` en el píxel-marco de borde, aplicado a
-las #sello por la geometría transforman y entregó inverted a la #motor de píxel, así que un más tardío shear,
+las label por la geometría transforman y entregó inverted a la motor de píxel, así que un más tardío shear,
 traducción o reutilizaciones de escala la misma aritmética más que deletrear su propio.
 
 [#1243](https://github.com/Robomous/VisionSet/issues/1243),
@@ -100,30 +100,30 @@ cada versión 1 junto al legado ops, cada dibujo de su corriente propia. Dos efe
 añadidos más que un mecanismo nuevo: `recolors`, declarado así que una superficie puede advertir, y rechazando nada
 para la razón encima, desde ninguna clase está marcada tan definida por su color; y `occludes`, el cual la
 clase de texto y el gated panoptic residuos amables. `coarse_dropout` Es el segundo `lossy` op y reutilizaciones el
-por-variante `AugmentLoss` contabilidad más que un segundo un: una #sello está mantenida sin cambios o caída
+por-variante `AugmentLoss` contabilidad más que un segundo un: una label está mantenida sin cambios o caída
 en la cosecha es mantiene fracción, nunca reshaped o marcado visible, y una geometría de quién forma mantenida alegaría
  píxeles escondidos - un polígono o una máscara - está rechazado. Un sorteo cuyos píxeles necesitan randomness, como
-`noise`, lleva un tono, así que la #motor deriva sus muestras del plan sólo.
+`noise`, lleva un tono, así que la motor deriva sus muestras del plan sólo.
 
 [#1680](https://github.com/Robomous/VisionSet/issues/1680) añadió `vignette`, versión 1 y
 `lossless`, al mismo conjunto: un oscurecimiento radial dibujado como una fuerza de uno `StepStream`, aplicado
-por la #motor de Almohada, moviendo ninguna #sello y llevando #ninguno observaciones de pista.
+por la motor de Almohada, moviendo ninguna label y llevando ninguno observaciones de pista.
 
 [#1241](https://github.com/Robomous/VisionSet/issues/1241) y
 [#1242](https://github.com/Robomous/VisionSet/issues/1242) añadió `translate`, `zoom`, `shear`,
 `random_crop` y `random_resized_crop`, cada versión 1 y `lossy`, como los mapas afines el
 párrafo encima prometió: `spatial_map` turnos un sorteo y una medida de tela a un mapa, su tela
-de salida y su llenar, la geometría transforma lleva #sello a través de él por las reglas `rotate`
-establecidos - `rotate`  el turno propio ahora pasa por la misma función - y la #motor resamples
+de salida y su llenar, la geometría transforma lleva label a través de él por las reglas `rotate`
+establecidos - `rotate`  el turno propio ahora pasa por la misma función - y la motor resamples
 a través de su inverse. Una ventana de cosecha está dibujada como fracciones y colocados en los píxeles enteros por uno
 funcionan ambos lados leídos, tan `dropout_rects` sitios un agujero. `random_resized_crop`  acotado
 redraws palabras fijas leídas de su corriente por intento, así que su fallback es un valor del plan, no un
 retry bucle en cualquier lado. Ninguna regla de truncamiento nueva vino con ellos: un camino o keypoint puesto unos cortes
 de mapa está caído totalidad , tan `rotate` gotas keypoints.
 
-El plan es una función  de `(recipe, content hash, k)` y no de las #sello, y aquello es lo que  un
-objeto-cosecha segura - una ventana escogida tan  mantiene al menos uno objeta - no puede ser: la #motor de píxel
-nunca ve una #sello, y dos ventajas que comparten un contenido hash acción una lima de variante. No fue registrado
+El plan es una función  de `(recipe, content hash, k)` y no de las label, y aquello es lo que  un
+objeto-cosecha segura - una ventana escogida tan  mantiene al menos uno objeta - no puede ser: la motor de píxel
+nunca ve una label, y dos ventajas que comparten un contenido hash acción una archivo de variante. No fue registrado
 ; ofreciendo  significa revisiting esta regla, no obrando alrededor lo. La regla era revisited:
 ve [el amendment](#amendment-operations-that-read-labels).
 
@@ -136,7 +136,7 @@ transforma sin cambiar una salida escrita, y el goldens' resize-encima-entradas 
 
 [#1249](https://github.com/Robomous/VisionSet/issues/1249) añadió dos cosas arriba del registro
 sin un segundo un. Un preset es un normal `RecipeSpec` construido de registró pasos, listados por
-un catalogar cada superficie lee; una prueba resuelve cada cual uno para cada tarea y clase de #sello  alega,
+un catalogar cada superficie lee; una prueba resuelve cada cual uno para cada tarea y clase de label  alega,
 y una receta salvada no mantiene ningún enlace al preset lo provino. La clase que equilibra es
 `RecipeSpec.balance`, dejado fuera de la forma canónica mientras  es ausente, así que cada receta más temprana
 mantiene sus bytes y hash.  Decide sólo cuántas variantes cada imagen de tren coge, como función
@@ -157,7 +157,7 @@ fogged la variante mantiene está grabado tan mantenido, así que el informe lo 
 `lossy`, el primer espacial op cuyo mapa no es afín.  Extiende el plan compartido más que
 añadir un segundo un: `affine.py` obtenido un projective mapa junto al afín un, `spatial_map`
 regresos tampoco, la geometría transforma y la máscara resampler leído cualquiera a través de las mismas dos
-operaciones - la imagen de un punto y el inverse - y la #motor de Almohada entrega el inverse a su
+operaciones - la imagen de un punto y el inverse - y la motor de Almohada entrega el inverse a su
 perspectiva transforma en vez de su afín un. Los cuatro offsets de esquina provienen uno
 `StepStream`, cada acotado a un barrio del lado corto, el cual mantiene el movido acorrala un cuadrilátero
 convexo cuyo horizonte nunca cruza la tela. Como decidió encima
@@ -166,12 +166,12 @@ está rechazada más que refitted, así que el op sirve tampoco `detect` ni `obb
 bajo `allow_lossy` necesitaría una decisión de su propio.
 
 [#1682](https://github.com/Robomous/VisionSet/issues/1682) registrado `chromatic_aberration` v1,
-el primer op que píxeles de movimientos sin emotivos una #sello: los canales rojos y azules mueven aparte por una
-acción del ancho dibujado de su corriente propia, capped en 2 píxeles, y #ninguno cambios de coordenada.
- Necesitó no mecanismo nuevo. Su `geometries` hojas de fila fuera de las 3#D geometrías, así que el transformar está
-existiendo la negativa dice una #sello calibrada ya no empareja canales que movió; no es uno del
+el primer op que píxeles de movimientos sin emotivos una label: los canales rojos y azules mueven aparte por una
+acción del ancho dibujado de su corriente propia, capped en 2 píxeles, y ninguno cambios de coordenada.
+ Necesitó no mecanismo nuevo. Su `geometries` hojas de fila fuera de las 3D geometrías, así que el transformar está
+existiendo la negativa dice una label calibrada ya no empareja canales que movió; no es uno del
  píxel-valorar ops, cuya regla es que cada estancias de píxel. La receta está ordenando las reglas leen uno
-puesto de quemantiene#sello ops, el píxel-valorar ops y esto un, así que  puede preceder `object_safe_crop`
+puesto de quemantienesello ops, el píxel-valorar ops y esto un, así que  puede preceder `object_safe_crop`
 y seguir `mosaic` como  pueden. Aumentó las variantes todavía llevan ninguna observación de pista.
 
 [#2233](https://github.com/Robomous/VisionSet/issues/2233) registrado `rotate` v2, el primera segunda
@@ -181,33 +181,33 @@ es. Un parámetro es parte  de qué una versión declara, así que versión 1 no
 hash y los planes en un informe de exportación son qué  eran. La dos acción un dechado, cada leyendo
 la corriente de su versión propia, así que la misma semilla de variante les gira por ángulos diferentes.
 
-## Enmienda: operaciones que lee #sello
+## Enmienda: operaciones que lee label
 
 Aceptado con [#1242](https://github.com/Robomous/VisionSet/issues/1242), el cual mantuvo el
 objeto-cosecha segura en alcance. Los párrafos encima quedan tan  estuvieron decididos; esto es qué
 cambiado.
 
-Un explícitamente versioned la operación puede leer un inmutable, canónico snapshot de las #sello de
+Un explícitamente versioned la operación puede leer un inmutable, canónico snapshot de las label de
 la imagen. El registro lo declara, como `reads_labels`, así que ninguna superficie lo infiere. Su plan es una
 función  de `(recipe, content hash, snapshot, k)`, y cada otro plan se queda una función de
 `(recipe, content hash, k)`, byte para byte. Las consecuencias aguantan juntas:
 
 - El snapshot es un valor leído una vez. `ObjectSnapshot` Controles la tela las carreras de paso encima y
-  el bounding caja de cada #sello lying completamente encima lo, ordenado, leído una vez por la imagen de la emisión está
+  el bounding caja de cada label lying completamente encima lo, ordenado, leído una vez por la imagen de la release está
   congelada manifiesta como la exportación lo angosta; un preestreno dirigió al mismo objetivo angosta él por
   la misma función.
-  La receta rechaza un paso que movimientos una #sello antes del paso de lectura, así que el snapshot nunca
+  La receta rechaza un paso que movimientos una label antes del paso de lectura, así que el snapshot nunca
   depende en el sorteo de otro paso. Su digerir es el sha256 de sus bytes canónicos bajo su etiqueta
   de ámbito propia.
 - El snapshot es parte de la identidad. La semilla de variante digiere el snapshot es digerir junto a
   la receta hash, el contenido hash y `k`, y el tono de la variante es `<hash>-obj<digest>-aug<k>`.
-  Una imagen debajo dos geometrías de #sello es dos variantes  y dos limas; una receta que lee ninguna #sello
+  Una imagen debajo dos geometrías de label es dos variantes  y dos archivos; una receta que lee ninguna label
   pasa no snapshot, así que sus semillas, los tonos y los planes son qué   eran.
 - Un plan, llevó. El plan lleva el snapshot lo era sampled de y cada consumidor lee
-  que plan: la geometría transforma, la #motor de píxel, el preestreno, la evaluación y el informe
-  de exportación. La #motor de píxel es todavía entregó un sorteo y nunca una #sello, y un sorteo que lee las #sello
+  que plan: la geometría transforma, la motor de píxel, el preestreno, la evaluación y el informe
+  de exportación. La motor de píxel es todavía entregó un sorteo y nunca una label, y un sorteo que lee las label
   no pueden ser sampled sin su snapshot.
-- El informe graba el snapshot. Una exportación cuya receta lee las #sello escribe versión de informe 4,
+- El informe graba el snapshot. Una exportación cuya receta lee las label escribe versión de informe 4,
   cada plan que lleva su snapshot la totalidad y cada mapeo reman su digerir, así que un replay re-deriva el
   plan del informe sólo; cada otra exportación escribe versión 3 como antes, y versiones 1 a 3
   todavía leídos.
@@ -227,7 +227,7 @@ Un explícitamente versioned la operación puede depender en varias fuentes. El 
 
 - Los donantes son un snapshot escogidos río arriba. `MosaicSnapshot` Controles la tela y el contenido
   hash y medida de tres otras imágenes. Una función pura, `select_donors`, les escoge del tren de la
-  emisión-imágenes de base del pliegue - ordenados por contentar hash, la base dejó fuera - y la semilla propia de
+  release-imágenes de base del pliegue - ordenados por contentar hash, la base dejó fuera - y la semilla propia de
   la variante, y `sample_plan` toma el resultado como una entrada; nunca selecciona. Ningún orden de conjunto, el reloj
   o la fuente aleatoria global logra la elección.
 - El grupo es el pliegue de tren , y nada más. Una validación o imagen de prueba nunca es un donante,
@@ -238,8 +238,8 @@ Un explícitamente versioned la operación puede depender en varias fuentes. El 
   se queda el de `(recipe, content hash, k)`: los donantes siguen de él, así que no pueden ser parte
   de él. Una receta que compone nada mantiene sus semillas, tonos y planes.
 - Un plan, llevó. El plan lleva el snapshot y el placements lo dibujó, y cada
-  consumidor lo lee; la #motor de píxel está entregada el sorteo  y las imágenes de donante el snapshot nombres,
-  y escoge nada. Una #motor cuyo `apply` toma ningún donante está rechazado para el op.
+  consumidor lo lee; la motor de píxel está entregada el sorteo  y las imágenes de donante el snapshot nombres,
+  y escoge nada. Una motor cuyo `apply` toma ningún donante está rechazado para el op.
 - El informe graba los donantes. Una exportación cuya receta compone las imágenes escribe versión de informe
   6, cada plan que lleva su snapshot y cada mapeo rema su digerir, así que un replay re-deriva el
   plan del informe sólo; cada otra exportación escribe la versión él , y las versiones más tempranas
@@ -248,7 +248,7 @@ Un explícitamente versioned la operación puede depender en varias fuentes. El 
   compuesta como objetos sencillos sin identidad de secuencia; un op aquello compone las imágenes está rechazada
   para un formato sin él.
 
-`mosaic` v1 Es el primera tal operación, y el contrato un más tardío multi-complexiones de operación de la imagen encima es
+`mosaic` v1 Es el primera tal operación, y el contrato un más tardío multi-builds de operación de la imagen encima es
 en [Componiendo cuatro images](../../preprocessing.md#composing-four-images-what-survives-the-tiles).
 
 ## Enmienda: MixUp, CutMix y Copia-Paté
@@ -257,45 +257,45 @@ Aceptado con [#1251](https://github.com/Robomous/VisionSet/issues/1251), la puer
 MixUp, CutMix y Copia de caso-Paté. No registra ninguna operación. Los párrafos encima quedan tan
  estuvieron decididos; esto es qué está decidido para el multi-operaciones de imagen después de `mosaic`.
 
-Cada #sello una variante escribe es una clase en peso lleno, sobre píxeles los espectáculos de variante. Una
+Cada label una variante escribe es una clase en peso lleno, sobre píxeles los espectáculos de variante. Una
 operación cuya salida necesitaría cualquier cosa más está rechazada, nunca aproximó.
 
-- Ningún peso de #sello. Un `Annotation` lleva uno `label_class`. Su `confidence` es el marcador de
-  un modelo para su #sello propia - el `confidence` faceta de exportación, el cual `coco`, `kitti`, `mot` y
+- Ningún peso de label. Un `Annotation` lleva uno `label_class`. Su `confidence` es el marcador de
+  un modelo para su label propia - el `confidence` faceta de exportación, el cual `coco`, `kitti`, `mot` y
   `open-images` escribir - y no un coeficiente de mezclar. no hay ningún campo para un peso otro que
   que faceta, y los escritores de etiqueta (`classification`, `classification-dir`, `ultralytics`
-  clasifica, `cvat-images`, `cvat-video`) escribe nombres de clase. Una #sello blanda - dos clases en λ y
+  clasifica, `cvat-images`, `cvat-video`) escribe nombres de clase. Una label blanda - dos clases en λ y
   1 - λ, o un objeto en peso reducido - ha en ninguna parte para aterrizar. Escribiendo él en peso lleno, o
   escribiendo λ como `confidence` o un atributo, está gobernado fuera.
-- Clipped En un borde, nunca cortado abajo dentro del marco. Una #sello cortada por el borde de la tela
-  o de un `mosaic` el azulejo es clipped, como las cosechas y `mosaic` ya clip él. Una #sello cubierta por
+- Clipped En un borde, nunca cortado abajo dentro del marco. Una label cortada por el borde de la tela
+  o de un `mosaic` el azulejo es clipped, como las cosechas y `mosaic` ya clip él. Una label cubierta por
   píxeles un paso llena o patés dentro del marco nunca es cortado abajo a lo que restos y nunca
   marcados occluded: una caja está mantenida entera o caída, tan `coarse_dropout` decide, y un polígono o
   máscara que todavía nombraría el cubrió los píxeles está rechazado. Nada en el modelo de dato dice
   si un polígono o la máscara estuvo dibujado al visible o el alcance lleno, o si una máscara es un
   caso  o la región de una clase entera (`split_class_map` escribe uno enmascara por clase).
-- Donantes por el #1250 contrato. Los donantes son imágenes de base  del pliegue de tren de la misma emisión,
+- Donantes por el #1250 contrato. Los donantes son imágenes de base  del pliegue de tren de la misma release,
   escogido río arriba por una función pura sobre el grupo ordenado por contentar hash y la
   semilla propia de la variante, y llevado en el plan como snapshot. Un tono de contenido aguanta uno snapshot etiqueta, `-obj` o
-  `-mos` (`variant_content_hash`), nunca ambos, así que una elección de donante que lee #sello - un donante
+  `-mos` (`variant_content_hash`), nunca ambos, así que una elección de donante que lee label - un donante
   elegido para su clase - necesidades su decisión propia en el clave y la semilla.
 
-VisionSet Escribe entrenar limas y corre ningún entrenador. Mezclando que un entrenador aplica por lote, con
-pesos  pone a la pérdida, se queda el entrenador es, y una exportación no lo imita. La emisión
+VisionSet Escribe entrenar archivos y corre ningún entrenador. Mezclando que un entrenador aplica por lote, con
+pesos  pone a la pérdida, se queda el entrenador es, y una exportación no lo imita. La release
 está leída y nunca escrito, y cada pérdida está consentida a con `allow_lossy` antes de que cualquier cosa está
 escrita.
 
-| Razón | de | Decisión | de #Sello de operación | Revisit cuando |
+| Razón | de | Decisión | de label de operación | Revisit cuando |
 | --- | --- | --- | --- | --- |
-| MixUp | `classification_tag` | Deferred | la #sello de La imagen mixta es dos weighted clases: una #sello blanda ningún escritor puede aguantar | El manifestar lleva un peso de #sello como una faceta de exportación, y un formato declara que  escribe uno, con un lector independiente |
-| MixUp | cajas, polígonos, máscaras, rotated cajas, keypoints | Deferred | Cada objeto de ambas imágenes está dibujado en opacidad parcial. Escribiendo ambos conjuntos en peso lleno presenta un medios-objeto visible globalmente uno y cae el peso silenciosamente, el cual extiende #1250  regla que no la #sello blanda es silenciosamente mapped a un duro uno | Tan encima, por objetar |
-| CutMix | `classification_tag` | Deferred | La #sello es dos clases  weighted por área: una #sello blanda | En cuanto a MixUp |
+| MixUp | `classification_tag` | Deferred | la label de La imagen mixta es dos weighted clases: una label blanda ningún escritor puede aguantar | El manifestar lleva un peso de label como una faceta de exportación, y un formato declara que  escribe uno, con un lector independiente |
+| MixUp | cajas, polígonos, máscaras, rotated cajas, keypoints | Deferred | Cada objeto de ambas imágenes está dibujado en opacidad parcial. Escribiendo ambos conjuntos en peso lleno presenta un medios-objeto visible globalmente uno y cae el peso silenciosamente, el cual extiende #1250  regla que no la label blanda es silenciosamente mapped a un duro uno | Tan encima, por objetar |
+| CutMix | `classification_tag` | Deferred | La label es dos clases  weighted por área: una label blanda | En cuanto a MixUp |
 | CutMix | `bbox`, tarea `detect` | diseño Aprobado, no implementado | Uno entrena el rectángulo del donante pasted a la base. El donante boxea cortado en el borde de parche es clipped, tan `mosaic` clips en un borde de azulejo, y mantenido por un `min_visible` regla; cajas de base cubrieron por el parche dentro del marco está mantenido entero o pasado por `coarse_dropout` es mantiene fracción. Los objetivos son los formatos  declarando `writes_composites`: `ultralytics`, `coco` y `voc`. `select_donors` Y `MosaicSnapshot` control exactamente tres donantes, así que una seleccióndeun donantes y snapshot, con su etiqueta clave propia, es el código nuevo bajo el mismo contrato | Implementó sólo a través de su asunto de seguimiento propio, bajo el plan de prueba bajo |
-| CutMix | polígonos, enmascara | Deferred | Un polígono de base o la máscara bajo el parche tendría que ser cortada abajo a su parte visible, el cual la regla encima prohíbe; un polígono es también una red, los cuales no pueden aguantar el agujero un parche deja | Un por-etiquetar visible-o-amodal marcador y una decisión que deja un paso cortado una #sello marcada a sus píxeles restantes; para polígonos, una geometría con agujeros o separa |
-| CutMix | rotated cajas, keypoints, caminos, 3#D #sello | Deferred | `mosaic`, el componiendo operación, les rechaza, así que ninguna regla coloca un donante  rotated caja, keypoint conjunto, camino o 3D #sello encima parte de una tela | Un placement regla por geometría |
-| Copia de caso-polígonos | de Paté, enmascara | Deferred | (1) Ningún visible-o-amodal marcador, así que un polígono de donante dibujado al alcance lleno  paté su occluder  píxeles como el objeto. (2) Ningún caso-o-marcador de clase, así que una máscara puede ser una clase entera   región. (3) Un caso de base las portadas de paté tendrían que ser cortadas a su parte visible, el cual la regla prohíbe; un polígono no podría aguantar el resultado tampoco. (4) Escogiendo objetos de donante por clase lee #sello, y el tono aguanta uno snapshot etiqueta | Tanto marcadores en la #sello, la decisión tajante encima, para polígonos una geometría con agujeros o partes, y un claves llevando una #sello snapshot y un donante snapshot cosecha |
-| de Caso junto y paté, caja-shaped | `bbox` | Deferred | El pasted el rectángulo llevaría el donante  de fondo y cualquiera otro objeto overlapping la caja, unlabeled o en parte labeled. Escogiendo qué caja de donante a paté lee #sello de donante, el cual necesita ambos snapshots en uno clave | Un clave llevando ambos snapshots, y un overlap la regla para donante boxea aquello cruza el pasted una |
-| Caja-local fotométrico transforma | `bbox` | diseño Aprobado, no implementado | Un `reads_labels` operación sobre el existiendo `ObjectSnapshot` que valores de píxel de los cambios dentro de cajas y mueve ninguna #sello, así que  es `lossless`. Su plan entrega la totalidad de #motor-rectángulos de píxel, como `dropout_rects` , y nunca una #sello.  Está declarado por qué  cambia, como el entero-imagen ops es: `recolors` para color o tono, `obscures` para una calima, `preserves` otherwise | Implementado sólo a través de su asunto de seguimiento propio, bajo el plan de prueba abajo |
+| CutMix | polígonos, enmascara | Deferred | Un polígono de base o la máscara bajo el parche tendría que ser cortada abajo a su parte visible, el cual la regla encima prohíbe; un polígono es también una red, los cuales no pueden aguantar el agujero un parche deja | Un por-etiquetar visible-o-amodal marcador y una decisión que deja un paso cortado una label marcada a sus píxeles restantes; para polígonos, una geometría con agujeros o separa |
+| CutMix | rotated cajas, keypoints, caminos, 3D label | Deferred | `mosaic`, el componiendo operación, les rechaza, así que ninguna regla coloca un donante  rotated caja, keypoint conjunto, camino o 3D label encima parte de una tela | Un placement regla por geometría |
+| Copia de caso-polígonos | de Paté, enmascara | Deferred | (1) Ningún visible-o-amodal marcador, así que un polígono de donante dibujado al alcance lleno  paté su occluder  píxeles como el objeto. (2) Ningún caso-o-marcador de clase, así que una máscara puede ser una clase entera   región. (3) Un caso de base las portadas de paté tendrían que ser cortadas a su parte visible, el cual la regla prohíbe; un polígono no podría aguantar el resultado tampoco. (4) Escogiendo objetos de donante por clase lee label, y el tono aguanta uno snapshot etiqueta | Tanto marcadores en la label, la decisión tajante encima, para polígonos una geometría con agujeros o partes, y un claves llevando una label snapshot y un donante snapshot cosecha |
+| de Caso junto y paté, caja-shaped | `bbox` | Deferred | El pasted el rectángulo llevaría el donante  de fondo y cualquiera otro objeto overlapping la caja, unlabeled o en parte labeled. Escogiendo qué caja de donante a paté lee label de donante, el cual necesita ambos snapshots en uno clave | Un clave llevando ambos snapshots, y un overlap la regla para donante boxea aquello cruza el pasted una |
+| Caja-local fotométrico transforma | `bbox` | diseño Aprobado, no implementado | Un `reads_labels` operación sobre el existiendo `ObjectSnapshot` que valores de píxel de los cambios dentro de cajas y mueve ninguna label, así que  es `lossless`. Su plan entrega la totalidad de motor-rectángulos de píxel, como `dropout_rects` , y nunca una label.  Está declarado por qué  cambia, como el entero-imagen ops es: `recolors` para color o tono, `obscures` para una calima, `preserves` otherwise | Implementado sólo a través de su asunto de seguimiento propio, bajo el plan de prueba abajo |
 
 Por formato de exportación:
 
@@ -305,7 +305,7 @@ Por formato de exportación:
 | `coco`, los polígonos y las máscaras | Mantiene overlapping máscaras de caso, así que  sería el primer objetivo  de Copia-Paté una vez sus bloqueadores están sacados |
 | `segmentation-png` | Escribe un mapa de clase en qué un píxel dos reclamación de clases toma el más bajo id, grabado bajo `visionset.overlaps`. Un pasted la máscara reescribiría propiedad sin una regla. Deferred Con Copia-Paté |
 | `coco-panoptic` | Residuos un overlap. Deferred Con Copia-Paté |
-| `classification`, `classification-dir`, `cvat-images`, `cvat-video` etiquetas | Ninguna #sello blanda. MixUp Y CutMix sería rechazado en cada uno |
+| `classification`, `classification-dir`, `cvat-images`, `cvat-video` etiquetas | Ninguna label blanda. MixUp Y CutMix sería rechazado en cada uno |
 | Cada otro formato | Ningún `writes_composites`. Un multi-paso de imagen sería rechazado como `format_unsupported`, tan `mosaic` es |
 
 Plan de prueba para una operación aprobada. Los controles de aceptación de cada asunto de seguimiento al menos estos,
@@ -314,7 +314,7 @@ extendiendo el existiendo goldens y enfocó pruebas:
 - Identidad. Tonos de contenido determinista y anotación ids en el `mosaic` forma. Una receta
   sin la operación mantiene sus semillas, tonos, planes y versión de informe, byte para byte.
 - Cajas y consistencia de píxel. El rectángulo la geometría transforma los jueces etiqueta en contra es el
-   los patés de #motor del píxel o cambios: ambos leído uno placement del plan, tan
+   los patés de motor del píxel o cambios: ambos leído uno placement del plan, tan
   `dropout_rects` está leído.
 - Oclusión y pérdida. `AugmentLoss` Récords sólo si una copia estuvo caída, así que diciendo una caja
   de donante clipped en el borde de parche de una caja de base la totalidad mantenida bajo el parche significa extender lo.

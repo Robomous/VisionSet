@@ -6,19 +6,19 @@ la épica implementaron.  Estuvo escrito antes del cutover, tan "hoy" y "(hoy)" 
 qué aguantado entonces, algunos del cual quieto hace; [persistence](../../persistence.md#migrations-and-format_version)
 y [Recuperando un workspace](../../recovery.md#upgrading) describir el comportamiento ahora en vigor.
 
-Dos marcadores viven en uno SQLite lima: `_visionset_meta.format_version`, el cual cada
-VisionSet la complexión lee, y `alembic_version.version_num`, el cual sólo construye aquello lleva Alembic
-leído. Esta página fija cómo  narran, de modo que ninguna complexión - más viejo o más nuevo - cambios el schema o
-dato de una lima cuyos marcadores  puede no cuenta para.
+Dos marcadores viven en uno SQLite archivo: `_visionset_meta.format_version`, el cual cada
+VisionSet la build lee, y `alembic_version.version_num`, el cual sólo construye aquello lleva Alembic
+leído. Esta página fija cómo  narran, de modo que ninguna build - más viejo o más nuevo - cambios el schema o
+dato de una archivo cuyos marcadores  puede no cuenta para.
 
 ## Plazos
 
 - L, la generación de legado final: la última entrada de `MIGRATIONS` fusionado antes del baseline
   tierras de revisión.  Es 40 (`class_example_bank_entry`, #1857): #1861 congeló la cadena allí y
   mapas el baseline a 41. 0.2.0 formato embarcado 37; 38 a 40 primer barco en 0.3.0.
-- Un pre-Alembic complexión: cualquier complexión cuyo formato sabido más alto `P` es como máximo L. Cada emisión hasta
-   0.2.0 y cada complexión de `main` antes del cutover es uno.
-- Una complexión dirigida: una complexión que lleva la cadena de revisión. Su jefa es la revisión
+- Un pre-Alembic build: cualquier build cuyo formato sabido más alto `P` es como máximo L. Cada release hasta
+   0.2.0 y cada build de `main` antes del cutover es uno.
+- Una build dirigida: una build que lleva la cadena de revisión. Su jefa es la revisión
   más nueva   embarca, y Fh es el formato los mapas de jefa a.
 - El baseline revisión: la primera revisión. En una base de datos vacía  crea exactamente el
   schema de generación de legado L, de sus operaciones propias.
@@ -26,7 +26,7 @@ dato de una lima cuyos marcadores  puede no cuenta para.
 ## Una revisión-a-mapeo de formato
 
 - Una mesa cifradamente es la potestad. Una mesa ordenada de `(revision id, format_version)`
-  dentro del adaptador de persistencia, junto a las revisiones. Nada más - una lima de revisión, un
+  dentro del adaptador de persistencia, junto a las revisiones. Nada más - una archivo de revisión, un
   docstring, una copia de seguridad manifiesta - estados el formato de una revisión.
 -  Es total  sobre la cadena y un-manera. Cada revisión en el packaged la cadena parece en él
   exactamente una vez; el formato está leído de la revisión, nunca la otra manera. Un número de formato
@@ -36,35 +36,35 @@ dato de una lima cuyos marcadores  puede no cuenta para.
   las migraciones son hoy.
 - Aumento de formatos por uno por revisión, empezando encima L. El baseline mapas de revisión a `L + 1`
   (41 en el tiempo de escribir); cada mapas de revisión más tardíos al plus de formato de su padre un, así que
-  cada revisión es distinguishable a cada complexión de `main`. Una complexión de un unmerged rama que
-  anexó su generación de legado propia `L + 1` tomaría un baseline lima como propio; aquello es
-  lo que  la congelación abajo impide. Formatos 1 a L pertenece a la cadena de legado para siempre, y #ninguno
+  cada revisión es distinguishable a cada build de `main`. Una build de un unmerged rama que
+  anexó su generación de legado propia `L + 1` tomaría un baseline archivo como propio; aquello es
+  lo que  la congelación abajo impide. Formatos 1 a L pertenece a la cadena de legado para siempre, y ninguno
   mapas de revisión a uno de ellos.
-- L está derivado, nunca escrito abajo. #1861 alfileres él con una prueba: la #periodo de la cadena de legado
+- L está derivado, nunca escrito abajo. #1861 alfileres él con una prueba: la periodo de la cadena de legado
   equals L, y el baseline mapas a `MIGRATIONS[-1].version + 1`, con L leídos de la lista
   más que un literal, así que una migración de legado fusionada después de la congelación falla que prueba.
 - Ambos movimiento de marcadores en la misma transacción. Cada cometer que avances `alembic_version`
   también escribe `format_version = map(revision)`.  hay no estado comprometido en cuál el marcador
   ha movido y el otro tiene no.
-- `_visionset_meta` Estancias una fila, `id = 1`, con un entero `format_version`, para cada complexión,
+- `_visionset_meta` Estancias una fila, `id = 1`, con un entero `format_version`, para cada build,
   legado y dirigió igualmente.
 - Una revisión es inmutable una vez fusionado a `main`, no sólo una vez liberado, para la razón una migración de legado fusionada nunca es
   editada hoy: un workspace estampado en él  nunca corrido lo otra vez.
 
 Por qué `L + 1` para el baseline, a pesar de que  cambia no schema: el formato es el marcador único  un
-pre-Alembic la complexión lee, y  rechaza una lima estampada por encima de su propio `P` con
-`WORKSPACE_FORMAT_TOO_NEW`. Un baseline estampó L miraría actual a un pre-Alembic complexión en L,
-el cual abriría y escribir una lima dirigida como si  era legado . El formato es el  valla
-tales respetos de complexión.
+pre-Alembic la build lee, y  rechaza una archivo estampada por encima de su propio `P` con
+`WORKSPACE_FORMAT_TOO_NEW`. Un baseline estampó L miraría actual a un pre-Alembic build en L,
+el cual abriría y escribir una archivo dirigida como si  era legado . El formato es el  valla
+tales respetos de build.
 
-Qué cada complexión , en ambas direcciones:
+Qué cada build , en ambas direcciones:
 
-| Lima | de Legado de la complexión (formato ≤ L, ningún `alembic_version`) | Dirigió lima, formato ≤ la | lima Dirigida más alta de la complexión, formato por encima de la complexión  más alto |
+| archivo | de Legado de la build (formato ≤ L, ningún `alembic_version`) | Dirigió archivo, formato ≤ la | archivo Dirigida más alta de la build, formato por encima de la build  más alto |
 | --- | --- | --- | --- |
-| Pre-Alembic, formato más alto P ≤ L | en o bajo P: emigra a lo largo de la cadena de legado, tan hoy, y legado de estancias; por encima de P: `WORKSPACE_FORMAT_TOO_NEW` | ninguno: cada formato dirigido supera L ≥ P | `WORKSPACE_FORMAT_TOO_NEW`. De 0.0.1b5 la negativa viene antes de que cualquier cosa está escrita; 0.0.1b1 a 0.0.1b4 cambio la lima a WAL primero, reescribiendo la revista-bytes de encabezamiento del modo y nada más |
+| Pre-Alembic, formato más alto P ≤ L | en o bajo P: emigra a lo largo de la cadena de legado, tan hoy, y legado de estancias; por encima de P: `WORKSPACE_FORMAT_TOO_NEW` | ninguno: cada formato dirigido supera L ≥ P | `WORKSPACE_FORMAT_TOO_NEW`. De 0.0.1b5 la negativa viene antes de que cualquier cosa está escrita; 0.0.1b1 a 0.0.1b4 cambio la archivo a WAL primero, reescribiendo la revista-bytes de encabezamiento del modo y nada más |
 | Dirigido, formato de jefa Fh | bridged y upgraded a su jefa ([cutover](#cutover)) | upgraded a su jefa, o abierto como  es en la jefa | `WORKSPACE_FORMAT_TOO_NEW` (regla d), sin cambios |
 
-Una lima sin `alembic_version` estampado encima L no es legado: en o abajo Fh  es
+Una archivo sin `alembic_version` estampado encima L no es legado: en o abajo Fh  es
 inconsistent (regla f), encima Fh  es futuro  (regla d).
 
 `format_version` Estancias la versión única cualesquier espectáculos de superficie: nombres de copia de seguridad
@@ -75,16 +75,16 @@ adaptador  privado ledger; esta decisión lo añade a ninguna superficie públic
 ## Los estados
 
 Ausente - no `visionset.db` - es donde `init` inicios, y el estado único  obra encima. Cada
-lima de existir, un cero-byte o mesa-menos un incluido, está rechazado por `init` con
+archivo de existir, un cero-byte o mesa-menos un incluido, está rechazado por `init` con
 `WORKSPACE_ALREADY_EXISTS`, y un holding de directorio cualquier cosa más es `WORKSPACE_NOT_EMPTY`
-(ambos hoy). `open` Residuos una lima ausente con `NOT_A_WORKSPACE` (hoy).
+(ambos hoy). `open` Residuos una archivo ausente con `NOT_A_WORKSPACE` (hoy).
 
-Una lima de existir está clasificada de la evidencia leída en uno transacción leída, así que la evidencia es un
+Una archivo de existir está clasificada de la evidencia leída en uno transacción leída, así que la evidencia es un
 solo snapshot. La conexión está leída-escribir con `PRAGMA query_only = ON`, como la copia de seguridad
 snapshot la conexión es hoy - nunca `mode=ro`, el cual deja `-wal` y `-shm` detrás en un WAL
 base de datos, y nunca `immutable=1`, el cual skips el escribir-adelante el contenido del registro. La clasificación
-emite ningún DDL, ningún sello y ninguna revista-cambio de modo. Qué SQLite él  - replaying o
-checkpointing un existiendo `-wal` lima, y sacando los sidecares cuándo la última conexión cierra
+emite ningún DDL, ningún label y ninguna revista-cambio de modo. Qué SQLite él  - replaying o
+checkpointing un existiendo `-wal` archivo, y sacando los sidecares cuándo la última conexión cierra
 - no es un VisionSet escribe.
 
 Antes de la base de datos, el abridor cumple lo que `WorkspaceService.open` ya controles, en este orden
@@ -92,7 +92,7 @@ Antes de la base de datos, el abridor cumple lo que `WorkspaceService.open` ya c
 manifiesta es `NOT_A_WORKSPACE`, porque abriendo lo cambiaría; ningún `visionset.db` es
 `NOT_A_WORKSPACE`; `blobs/` aquello no es un directorio es `WORKSPACE_CORRUPT`. Entonces:
 
-1. La lectura puede fallar tan hoy: entre otros, una lima SQLite puede no leído es `WORKSPACE_CORRUPT`,
+1. La lectura puede fallar tan hoy: entre otros, una archivo SQLite puede no leído es `WORKSPACE_CORRUPT`,
    uno aguantó pasado el ocupado timeout es `WORKSPACE_BUSY`, y una falta de almacenamiento es
    `WORKSPACE_NOT_WRITABLE` o `WORKSPACE_DISK_FULL`.
 2. Leído los nombres de mesa, cada fila de `_visionset_meta`, cada fila de `alembic_version`, y el
@@ -105,38 +105,38 @@ manifiesta es `NOT_A_WORKSPACE`, porque abriendo lo cambiaría; ningún `visions
 | b | `_visionset_meta` ausente, otro presente de mesas (con o sin `alembic_version`) | inconsistent | `WORKSPACE_CORRUPT`, ningún VisionSet schema (hoy) |
 | c | `_visionset_meta` controles otro que exactamente una fila, `id = 1`, con un entero `format_version` | inconsistent | `WORKSPACE_CORRUPT` |
 | c2 | `workspace` controles otro que exactamente uno rema | inconsistent | `WORKSPACE_CORRUPT` |
-| d | formato por encima de Fh, cualquier cosa más la lima aguanta | futura | `WORKSPACE_FORMAT_TOO_NEW` (hoy, contra `FORMAT_VERSION`) |
+| d | formato por encima de Fh, cualquier cosa más la archivo aguanta | futura | `WORKSPACE_FORMAT_TOO_NEW` (hoy, contra `FORMAT_VERSION`) |
 | e | no `alembic_version`, formato ≤ L | legado | ninguno todavía; ve abajo |
 | f | ningún `alembic_version`, formato encima L | inconsistent | `WORKSPACE_SCHEMA_MISMATCH` |
 | g | `alembic_version` controles otro que exactamente uno rema | inconsistent | `WORKSPACE_CORRUPT` |
-| h | su revisión no es en la mesa de esta complexión | inconsistent | `WORKSPACE_SCHEMA_MISMATCH` |
-| i | sus mapas de revisión a un formato otro que el sello | inconsistent | `WORKSPACE_SCHEMA_MISMATCH` |
-| j | otherwise: uno revisión sabida cuyo mapped el formato es el sello  | dirigió, en jefa o detrás | ninguno todavía; ve abajo |
+| h | su revisión no es en la mesa de esta build | inconsistent | `WORKSPACE_SCHEMA_MISMATCH` |
+| i | sus mapas de revisión a un formato otro que el label | inconsistent | `WORKSPACE_SCHEMA_MISMATCH` |
+| j | otherwise: uno revisión sabida cuyo mapped el formato es el label  | dirigió, en jefa o detrás | ninguno todavía; ve abajo |
 
 Regla c es nuevo: hoy cero filas es ya `WORKSPACE_CORRUPT`, pero varias filas hacen la tienda está
 leída criar un untranslated SQLAlchemy error, y el archivo lee whichever la fila viene primero.
-Regla c2 movimientos hoy  control adelante: `open` residuos una lima sin exactamente uno `workspace` fila
+Regla c2 movimientos hoy  control adelante: `open` residuos una archivo sin exactamente uno `workspace` fila
 sólo después del ensayo, la copia de seguridad, la revista-cambio de modo y la migración comprometida.
-Regla d precede las reglas de revisión a propósito: una complexión más tardía puede aguantar una revisión esto uno nunca
-ha visto, y el formato sólo dice  es más tarde. Una revisión desconocida en un formato esta complexión
-sabe  (regla h) no puede ser una complexión más tardía es -  es una cadena  esta complexión no comparte, como
+Regla d precede las reglas de revisión a propósito: una build más tardía puede aguantar una revisión esto uno nunca
+ha visto, y el formato sólo dice  es más tarde. Una revisión desconocida en un formato esta build
+sabe  (regla h) no puede ser una build más tardía es -  es una cadena  esta build no comparte, como
 una revisión que existió sólo en un unmerged rama.
 
-El legado cubre cada lima de la cadena numerada: el 0.0.1b1 y 0.0.1b2 las limas estamparon 12 de
+El legado cubre cada archivo de la cadena numerada: el 0.0.1b1 y 0.0.1b2 las archivos estamparon 12 de
 la numeración más temprana (reconocido por sus mesas, tan `is_pre_baseline` hace hoy), y cada
 generación de 1 a L, el cual incluye 0.1.0 (31) y 0.2.0 (37).
 
-El sello es una reclamación , y  está comprobado antes de cualquier escribir. Una lima el abierto escribirá a -
+El label es una reclamación , y  está comprobado antes de cualquier escribir. Una archivo el abierto escribirá a -
 legado, o dirigido detrás de su jefa - está ensayado en una copia fuera del workspace primero (hoy
 `check_upgrade`); cualquier cosa el real upgrade criaría, el ensayo cria, y el estado es
-inconsistent con aquella negativa. Una lima dirigida en su jefa está comparada, leído-único, con la
+inconsistent con aquella negativa. Una archivo dirigida en su jefa está comparada, leído-único, con la
 jefa  metadata; una mesa desaparecida o la columna es inconsistent, `WORKSPACE_SCHEMA_MISMATCH`,
 criado antes del modo de revista está tocado. Hoy que carreras de comparación después de la revista-cambio
-de modo, así que una lima rechazada en rollback-modo de revista - una copia de seguridad restaurada es una , porque una copia de seguridad
+de modo, así que una archivo rechazada en rollback-modo de revista - una copia de seguridad restaurada es una , porque una copia de seguridad
 snapshot está escrito en aquel modo - tiene su encabezamiento reescrito antes de la negativa.
 
 Ningún código de error nuevo está necesitado: un averiado o ausente ledger es `WORKSPACE_CORRUPT`, un ledger que
-nombres un schema la lima no aguanta es `WORKSPACE_SCHEMA_MISMATCH`, y la lima de una complexión más tardía es
+nombres un schema la archivo no aguanta es `WORKSPACE_SCHEMA_MISMATCH`, y la archivo de una build más tardía es
 `WORKSPACE_FORMAT_TOO_NEW`. Las otras negativas un abiertos cria hoy - `WORKSPACE_BUSY`,
 `WORKSPACE_DISK_FULL`, `WORKSPACE_NOT_WRITABLE`, `BACKUP_DESTINATION_REFUSED` y
 `BACKUP_VERIFICATION_FAILED`, del ensayo y la copia de seguridad - es sin cambios. Un inconsistent
@@ -158,14 +158,14 @@ stateDiagram-v2
 ## Negativa antes de cualquier escribir
 
 Cada negativa encima pasa en el leído-clasificación única o el ensayo, así que  viene antes del
- pre-copia de seguridad de migración, antes del modo de revista está puesto, antes de cualquier DDL y antes de cualquier sello. Unas
+ pre-copia de seguridad de migración, antes del modo de revista está puesto, antes de cualquier DDL y antes de cualquier label. Unas
 hojas abiertas rechazadas el workspace  schema, dato y marcadores como  eran. Hoy dos negativas
 venidas después de un escribir: el en-encabezar schema control, después de la revista-cambio de modo, y el
 `workspace`-control de fila, después de la migración entera; reglas c2 y el en-control de jefa encima mueve ambos
 más temprano. Retrying Una negativa nunca llena `backups/`.
 
 Un abierto en la jefa escribe una cosa como máximo. Después de que clasificación y el leído-único schema
-control,  pone el modo de revista a WAL, el cual reescribe el encabezamiento de una lima todavía en
+control,  pone el modo de revista a WAL, el cual reescribe el encabezamiento de una archivo todavía en
 rollback-modo de revista, como una copia de seguridad restaurada (hoy). Aquello es el sólo escribir un en-encabezar marcas
 abiertas.
 
@@ -181,26 +181,26 @@ Para un abierto aquello tiene que upgrade:
    error propio de la copia de seguridad está criado (hoy);
 5. Puesto el modo de revista, fuera de cualquier transacción (hoy);
 6. `BEGIN IMMEDIATE`, tomando el escribir cerradura antes de que lectura cualquier cosa los restos de decisión encima;
-7. Leído los marcadores otra vez. Si son ahora esta complexión  jefa, comete nada. Si  difieren en
+7. Leído los marcadores otra vez. Si son ahora esta build  jefa, comete nada. Si  difieren en
    cualquier otra manera de qué paso 1 leído, corro atrás y residuos con `WORKSPACE_BUSY`: qué sería
    upgraded no es qué estuvo ensayado y reculó arriba.  hay no automático retoma; abriendo otra vez
    inicios de paso 1;
-8. Corrido qué es pendiente: los pasos de legado desaparecidos y el puente para una lima de legado, entonces las
+8. Corrido qué es pendiente: los pasos de legado desaparecidos y el puente para una archivo de legado, entonces las
    revisiones hasta la jefa, con `alembic_version` y `format_version` escrito como
    [below](#ownership-of-the-transaction);
 9. Comparar el schema con la jefa  metadata, dentro de la transacción, así que un déficit rueda el
    entero upgrade espalda (hoy las carreras de control después del cometer);
 10. `COMMIT`.
 
-Para `init`, en una lima ausente: pasos 5 y 6, entonces paso 7 requiere la lima `init` él creó
+Para `init`, en una archivo ausente: pasos 5 y 6, entonces paso 7 requiere la archivo `init` él creó
 para ser mesa quieta-menos (otherwise `WORKSPACE_ALREADY_EXISTS`), entonces da un paso 8 a 10 del
 baseline. Un rechazado `init` saca nada. Hoy un fallado `init` saca `visionset.db`,
 sus sidecares y `blobs/`, o el directorio entero  creó; aquello deshace puede correr sólo para un
 fallo después de este `init`  la transacción propia empezó crear el schema, nunca para una negativa en
-paso 7, cuya lima pertenece a quienquiera ganó.
+paso 7, cuya archivo pertenece a quienquiera ganó.
 
 La cadena pendiente entera - pasos de legado, puente y revisiones - es una transacción, como la
-cadena de legado es hoy: una lima es cualquiera  en sus marcadores viejos o en la jefa, nunca en un
+cadena de legado es hoy: una archivo es cualquiera  en sus marcadores viejos o en la jefa, nunca en un
 punto intermedio ninguna copia de seguridad estuvo tomada para. Hoy dos abridores que corren encima uno archiva es seguro sólo
 como efecto de lado del legado idempotency regla; las revisiones no son requeridas para ser idempotentes, así que
 paso 7 es qué mantiene una revisión de correr dos veces.
@@ -246,7 +246,7 @@ Una revisión puede no:
   pone `PRAGMA foreign_keys = ON`, bajo qué `DROP TABLE` cascades silenciosamente (hoy  regla,
   [el legado congelado chain](../../persistence.md#the-frozen-legacy-chain));
 - escribir `_visionset_meta` o `alembic_version` de su código propio;
-- leer cualquier cosa pero la base de datos: ningún blob, lima, variable de entorno, red o modelo cache;
+- leer cualquier cosa pero la base de datos: ningún blob, archivo, variable de entorno, red o modelo cache;
 - definir un downgrade.  Hay ninguno para correr.
 
 Los tonos extranjeros se quedan encima para la cadena entera. SQLite Está documentado mesa-reconstruir el procedimiento les
@@ -262,69 +262,69 @@ el cual es qué deja la cadena es una transacción . Sus límites son las declar
 
 ## Rollback Es un restaurar
 
-- No downgrade revisiones, y ninguna reparación en sitio. Unos movimientos de lima adelante o está rechazado, y una
+- No downgrade revisiones, y ninguna reparación en sitio. Unos movimientos de archivo adelante o está rechazado, y una
   reparación sólo nunca productos [un nuevos workspace](#recovery-into-a-new-directory). La
-  regla en [compatibility](../../compatibility.md#persistence) - no downgrade, y una complexión más vieja
-  rechaza una lima emigrada - las estancias ciertas sin cambio.
+  regla en [compatibility](../../compatibility.md#persistence) - no downgrade, y una build más vieja
+  rechaza una archivo emigrada - las estancias ciertas sin cambio.
 - La manera atrás es el pre-copia de seguridad de migración, verificado como
   [un workspace la copia de seguridad es un verificado directory](a-workspace-backup-is-a-verified-directory.md)
   lo define: un snapshot a través de SQLite  copia de seguridad on-line API que pases su control rápido, cada
-  blob emparejando su nombre, un manifestar escrito último nombrando cada lima  SHA-256, y un restaurar que
+  blob emparejando su nombre, un manifestar escrito último nombrando cada archivo  SHA-256, y un restaurar que
   re-verifica todo de él antes de escribir a un directorio fresco.
 - Ninguna copia de seguridad, ningún upgrade. Una copia de seguridad que falla deja el workspace unmigrated (hoy).
-- Un fallado upgrade deja nada. Los corros de transacción atrás y la lima mantiene los marcadores
+- Un fallado upgrade deja nada. Los corros de transacción atrás y la archivo mantiene los marcadores
   y dato  tuvo. Qué restos es por diseño: el mantenido pre-copia de seguridad de migración, y el modo de revista
-  si paso 5 cambió un rollback-lima de revista a WAL.
+  si paso 5 cambió un rollback-archivo de revista a WAL.
 
 ## Recuperación a un directorio nuevo
 
-Una enmienda a la decisión original, el cual no dejó ninguna reparación en absoluto. Una lima de legado cuyos marcadores
-son sonido  todavía puede ser rechazado porque su schema ido a la deriva, por ejemplo por una complexión que nunca fue
+Una enmienda a la decisión original, el cual no dejó ninguna reparación en absoluto. Una archivo de legado cuyos marcadores
+son sonido  todavía puede ser rechazado porque su schema ido a la deriva, por ejemplo por una build que nunca fue
 liberó. `visionset workspace check` Lo diagnostica, y `visionset workspace recover` escribe un nuevo
 workspace de él, dentro de estos límites:
 
 - La fuente es sólo leída. Obras de recuperación en un compatibles snapshot en un escondidos sibling de un
   destino fresco y rebautiza él a colocar último, como restaura hace. Una negativa publica nada
   y saca los directorios de padre  creó. El snapshot es SQLite  copia de seguridad on-line bajo una
-  cerradura leída wherever SQLite puede leer la lima sin escribir a él. Dónde  puede no - un rollback
+  cerradura leída wherever SQLite puede leer la archivo sin escribir a él. Dónde  puede no - un rollback
   revista a replay, o un directorio no puede escribir - la base de datos, su registro y su revista están
-  copiados como limas y SQLite resuelve la copia. Aquella copia está aceptada sólo si la identidad, el
-  tiempo y los bytes de cada lima son igual después de que lo tan antes; es entonces lo que un accidente en aquel momento
+  copiados como archivos y SQLite resuelve la copia. Aquella copia está aceptada sólo si la identidad, el
+  tiempo y los bytes de cada archivo son igual después de que lo tan antes; es entonces lo que un accidente en aquel momento
   habría dejado, el cual SQLite recupera. Otherwise  Es retried, entonces rechazó `WORKSPACE_BUSY`.
-- Único una lima legado clasificado (regla e) está recuperado. Una lima futura, y uno sus marcadores hacen
-  vacíos o inconsistent, mantiene su negativa; tan hace un dirigido uno cuyo schema tiene un vacío. Una lima
+- Único una archivo legado clasificado (regla e) está recuperado. Una archivo futura, y uno sus marcadores hacen
+  vacíos o inconsistent, mantiene su negativa; tan hace un dirigido uno cuyo schema tiene un vacío. Una archivo
   que abre necesita ninguna recuperación y está rechazado uno.
 - Una transacción  todo de él: los pasos de legado pendientes, la reparación, la comparación con la
-  generación congelada-L schema, el baseline sello y las revisiones a la jefa. Nada está estampado
+  generación congelada-L schema, el baseline label y las revisiones a la jefa. Nada está estampado
   a no ser que aquella comparación no encuentra ninguna diferencia.
 - La reparación puede perder nada.  Puede caer una generación de columna L no declara cuándo cada
   fila aguanta `NULL` en él, y gota o reconstruir un índice que no es generación L es. Cada otra
   diferencia rechaza la recuperación y está nombrado: un undeclared la columna que aguanta cualquier valor, un valor o
   provocar un paso de legado  discard, una mesa extra o desaparecida, una columna desaparecida o alterada, el
   orden de columna, un tono extranjero, un gatillo, una vista, y rema que unos residuos de índice únicos reconstruidos.
-  Migración de legado 26 reconstruye `frame_occurrence` y `track_observation`, tan en una lima estampada
+  Migración de legado 26 reconstruye `frame_occurrence` y `track_observation`, tan en una archivo estampada
   antes de que él aquellos dos está comparado, y reparado o rechazado, antes del legado da un paso corrido.
-- Ninguna lima queda fuera. Una recuperación es rechazó `WORKSPACE_CORRUPT` cuándo `blobs/` o `exports/` es
+- Ninguna archivo queda fuera. Una recuperación es rechazó `WORKSPACE_CORRUPT` cuándo `blobs/` o `exports/` es
   un enlace o no un directorio, aguanta un enlace o algo ilegible, o carece de un blob los nombres
   de base de datos. El copiado blobs está comparado con aquellos nombres otra vez antes del resultado está publicado.
 
-Un control ensaya el mismo código en una copia provisional y busca las mismas limas desaparecidas o
+Un control ensaya el mismo código en una copia provisional y busca las mismas archivos desaparecidas o
 ilegibles. Él  no hash blobs, así que un averiado uno está encontrado sólo por la recuperación o por un verificar.
 
 ## Transiciones
 
 Restaura siempre escribe un directorio fresco, así que nunca cambia el workspace lo provino; su fila
-dice lo que la copia restaurada es. `P` Es un pre-Alembic el formato más alto de la complexión.
+dice lo que la copia restaurada es. `P` Es un pre-Alembic el formato más alto de la build.
 
 | Caso | el | legado | Vacío Ausente | Dirigió, detrás | Dirigido, en encabezar | Inconsistent | Futuro |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| complexión Abierta , dirigida | `NOT_A_WORKSPACE` | `WORKSPACE_CORRUPT`; sin cambios | ensaya, atrás arriba, upgrade (filas abajo) | ensaya, atrás arriba, upgrade | schema comprobó leído-único; abre; como máximo el WAL el cambio está escrito | rechazado con su código; sin cambios | `WORKSPACE_FORMAT_TOO_NEW`; sin cambios |
-| Abierto, pre-Alembic complexión | `NOT_A_WORKSPACE` | `WORKSPACE_CORRUPT`; sin cambios | hoy  comportamiento: emigra a lo largo de la cadena de legado si su formato ≤ P, más `WORKSPACE_FORMAT_TOO_NEW` | `WORKSPACE_FORMAT_TOO_NEW`; 0.0.1b1 a 0.0.1b4 reescribir la revista-encabezamiento de modo primero | el mismo | hoy  controles sólo: `WORKSPACE_FORMAT_TOO_NEW` si su formato supera P; otherwise lo puede emigrar la parte de legado, y la lima se queda inconsistent | `WORKSPACE_FORMAT_TOO_NEW`; en cuanto a una lima dirigida |
-| `init` | crea la lima y corre cada revisión del baseline en una transacción: dirigido, en jefa; `WORKSPACE_NOT_EMPTY` si el directorio aguanta cualquier cosa | `WORKSPACE_ALREADY_EXISTS`; sin cambios | `WORKSPACE_ALREADY_EXISTS` | `WORKSPACE_ALREADY_EXISTS` | `WORKSPACE_ALREADY_EXISTS` | `WORKSPACE_ALREADY_EXISTS` | `WORKSPACE_ALREADY_EXISTS` |
-| Restaurar de una copia de seguridad en este estatal | ninguno existe: cada copia de seguridad aguanta una base de datos estampada | ninguno existe: una copia de seguridad rechaza una base de datos sin un sello, `WORKSPACE_CORRUPT` | restaurado tan legado; upgrades en su próximo abierto, después de su copia de seguridad propia | restaurada como  es; upgrades en su luego abrir | restaurado como  es, en rollback-modo de revista; su primer abierto lo cambia a WAL | restaurado como  es si su manifestar verifica; su abierto está rechazado | `WORKSPACE_FORMAT_TOO_NEW` (su manifestar el formato supera Fh); nada escrito |
+| build Abierta , dirigida | `NOT_A_WORKSPACE` | `WORKSPACE_CORRUPT`; sin cambios | ensaya, atrás arriba, upgrade (filas abajo) | ensaya, atrás arriba, upgrade | schema comprobó leído-único; abre; como máximo el WAL el cambio está escrito | rechazado con su código; sin cambios | `WORKSPACE_FORMAT_TOO_NEW`; sin cambios |
+| Abierto, pre-Alembic build | `NOT_A_WORKSPACE` | `WORKSPACE_CORRUPT`; sin cambios | hoy  comportamiento: emigra a lo largo de la cadena de legado si su formato ≤ P, más `WORKSPACE_FORMAT_TOO_NEW` | `WORKSPACE_FORMAT_TOO_NEW`; 0.0.1b1 a 0.0.1b4 reescribir la revista-encabezamiento de modo primero | el mismo | hoy  controles sólo: `WORKSPACE_FORMAT_TOO_NEW` si su formato supera P; otherwise lo puede emigrar la parte de legado, y la archivo se queda inconsistent | `WORKSPACE_FORMAT_TOO_NEW`; en cuanto a una archivo dirigida |
+| `init` | crea la archivo y corre cada revisión del baseline en una transacción: dirigido, en jefa; `WORKSPACE_NOT_EMPTY` si el directorio aguanta cualquier cosa | `WORKSPACE_ALREADY_EXISTS`; sin cambios | `WORKSPACE_ALREADY_EXISTS` | `WORKSPACE_ALREADY_EXISTS` | `WORKSPACE_ALREADY_EXISTS` | `WORKSPACE_ALREADY_EXISTS` | `WORKSPACE_ALREADY_EXISTS` |
+| Restaurar de una copia de seguridad en este estatal | ninguno existe: cada copia de seguridad aguanta una base de datos estampada | ninguno existe: una copia de seguridad rechaza una base de datos sin un label, `WORKSPACE_CORRUPT` | restaurado tan legado; upgrades en su próximo abierto, después de su copia de seguridad propia | restaurada como  es; upgrades en su luego abrir | restaurado como  es, en rollback-modo de revista; su primer abierto lo cambia a WAL | restaurado como  es si su manifestar verifica; su abierto está rechazado | `WORKSPACE_FORMAT_TOO_NEW` (su manifestar el formato supera Fh); nada escrito |
 | Upgrade tiene éxito | (dentro de `init`) dirigió, en encabezar | nunca empieza | dirigido, en jefa; ambos marcadores en uno cometen; la copia de seguridad mantuvo | dirigida, en jefa; la copia de seguridad mantuvo | nada pendiente; ninguna transacción abrió | nunca empieza | nunca empieza |
-| Upgrade falla | rodado atrás; `init` saca sólo qué  creó | nunca empieza | rodado atrás: legado quieto en su sello viejo; la copia de seguridad mantuvo; la causa crió | rodada atrás: todavía detrás en sus marcadores viejos; la copia de seguridad mantuvo; la causa crió | nada para fallar | nunca empieza | nunca inicios |
-| Accidente mid-upgrade | el uncommitted schema es discarded y una mesa-menos lima queda: vacío (hoy) | nunca empieza | SQLite discards el uncommitted transacción: legado quieto; la copia de seguridad mantuvo; el próximo abierto repite ensayo, copia de seguridad y upgrade | igual: todavía detrás | nada para interrumpir | nunca empieza | nunca empieza |
+| Upgrade falla | rodado atrás; `init` saca sólo qué  creó | nunca empieza | rodado atrás: legado quieto en su label viejo; la copia de seguridad mantuvo; la causa crió | rodada atrás: todavía detrás en sus marcadores viejos; la copia de seguridad mantuvo; la causa crió | nada para fallar | nunca empieza | nunca inicios |
+| Accidente mid-upgrade | el uncommitted schema es discarded y una mesa-menos archivo queda: vacío (hoy) | nunca empieza | SQLite discards el uncommitted transacción: legado quieto; la copia de seguridad mantuvo; el próximo abierto repite ensayo, copia de seguridad y upgrade | igual: todavía detrás | nada para interrumpir | nunca empieza | nunca empieza |
 | Concurrente abierto | dos `init`s: uno gana; el otro está rechazado `WORKSPACE_ALREADY_EXISTS` o `WORKSPACE_NOT_EMPTY` y saca nada | ambos rechazaron | la exclusión de escritor admite uno upgrade; el otro está rechazado `WORKSPACE_BUSY`, o, llegando después del cometer, encuentra la jefa y escribe nada | igual | ambos abierto; como máximo uno WAL cambio | tanto rechazó | ambos rechazaron |
 
 Un upgrade está rechazado `WORKSPACE_BUSY`, con nada emigró, mientras otro proceso - un servidor
@@ -334,13 +334,13 @@ Un abierto en la jefa no toma ninguna exclusión, tan hoy.
 
 ## Cutover
 
-- Una lima de legado introduce la cadena a través del puente, y sólo allí. El puente (#1862)
+- Una archivo de legado introduce la cadena a través del puente, y sólo allí. El puente (#1862)
   valida primero con los controles la cadena de legado ya tiene - el pre-baseline conversión y
   su censo, los pasos de legado desaparecidos, entonces una comparación contra la generación congelada-L schema
   - y entonces escribe `alembic_version` en el baseline revisión y `format_version = L + 1` en la misma
    transacción como todo antes de que lo. No transforma ningún dato y emite ningún DDL de su propio:
   todo lo vouches para estuvo hecho por los pasos de legado o era ya allí. Migración 26 reconstruye
-  `frame_occurrence` y `track_observation` de su declaró columnas, tan en una lima estampada
+  `frame_occurrence` y `track_observation` de su declaró columnas, tan en una archivo estampada
   antes de que él aquellos dos mesas, y cualquier gatillo encima les, es también comparado antes del legado da un paso
   corrido; una diferencia está rechazada `WORKSPACE_SCHEMA_MISMATCH`, porque la comparación más tardía ya no lo
    podría ver. Un índice declarado que es sólo ausente no es rechazado allí: un interrumpido upgrade
@@ -360,7 +360,7 @@ Un abierto en la jefa no toma ninguna exclusión, tan hoy.
   Migraciones 2 a L estancia idempotente, para la razón  son hoy: migración 1 crea la generación
   entera-L schema, el cual ya aguanta lo que cada de ellos añade.
 - Un fresco schema y un upgraded uno es el mismo schema. El baseline revisión en un vacío
-Lima, la cadena de legado de vacío a L, y cada liberado fixture upgraded a L control
+archivo, la cadena de legado de vacío a L, y cada liberado fixture upgraded a L control
   idéntico schemas - columnas, defaults, constreñimientos, tonos extranjeros, y expresión y índices
   parciales, el cual SQLAlchemy no puede reflejar y SQLite  propio `CREATE` lata de texto. Los mismos controles en
   cada revisión más tardía: fresco a allí, y bridged entonces upgraded a allí.
@@ -378,20 +378,20 @@ está resuelto para 0.3.0 también; su wording, y cualquier cosa más #1862 y #1
 refined allí sin enmendar esta página.
 
 - El primer formato dirigido es 41, `L + 1`, contiguo con los números de legado: la valla una
-  complexión más vieja lee necesidades sólo para ser uno encima todo  sabe.
-- 0.3.0 abre cada generación de legado directamente, 0.0.1b1 y 0.0.1b2 (sello 12 de la numeración
+  build más vieja lee necesidades sólo para ser uno encima todo  sabe.
+- 0.3.0 abre cada generación de legado directamente, 0.0.1b1 y 0.0.1b2 (label 12 de la numeración
   más temprana), 0.1.0 y 0.2.0 incluido: un workspace escrito por uno libera abre en cada más tardío
   un ([compatibility](../../compatibility.md#persistence)).
 - Un upgrade es rechazó `WORKSPACE_BUSY` mientras otro proceso tiene el workspace abierto: un
   proceso que aguanta el más viejo schema en la mente no tiene que ver  cambia debajo lo.
-- Una revisión es inmutable una vez fusionado a `main`: complexiones de `main` escribir workspaces también, y un
+- Una revisión es inmutable una vez fusionado a `main`: builds de `main` escribir workspaces también, y un
   workspace estampado en una revisión nunca lo corre otra vez.
 - Un inconsistent workspace está rechazado, y nunca reparado en sitio (decidido default,
   enmendado): dónde los marcadores discrepan una reparación tendría que adivinar cuál es bien, y la copia de seguridad
   verificada es la manera  atrás. Dónde  son sonido  y sólo un legado schema ido a la deriva, nada está
   adivinado, y [recuperación a un nuevo directory](#recovery-into-a-new-directory) está dejado.
 - Mensajes de negativa mantienen hoy  forma (decidido default): qué estuvo encontrado, que nada
-  cambió, y qué complexión para utilizar; #1862 y #1863 poder refine el wording. Un schema mismatch cumplido
+  cambió, y qué build para utilizar; #1862 y #1863 poder refine el wording. Un schema mismatch cumplido
   mientras abriendo un workspace también nombra `visionset workspace check`.
 - Marcadores que cambiados bajo la cerradura rechaza el upgrade `WORKSPACE_BUSY`, sin automático
   retomar (decidido default): el ensayo y la copia de seguridad describen un estatal que ya no existe,
@@ -403,7 +403,7 @@ refined allí sin enmendar esta página.
 | --- | --- |
 | #1860 | [Propiedad del transaction](#ownership-of-the-transaction): packaged revisiones, Alembic configurados dentro de la transacción del adaptador, ambos marcadores en él, ninguna configuración, Alembic privado al adaptador. |
 | #1861 | L y la congelación con su prueba, la generación congelada-L metadata, el baseline revisión en `L + 1`, la mesa de mapeo, y el fresco-equals-upgraded requisito ([cutover](#cutover)). |
-| #1862 | Reglas un a j de [el states](#the-states), el puente, y "nunca restamp un inconsistent lima". |
+| #1862 | Reglas un a j de [el states](#the-states), el puente, y "nunca restamp un inconsistent archivo". |
 | #1863 | [El orden de un write](#the-order-of-a-write), la exclusión de escritor, [negativa antes de cualquier write](#refusal-before-any-write), [rollback es un restore](#rollback-is-a-restore), y `latest_format_version` = Fh para restaurar es control. |
 | #1864 | La sala describió al final de [cutover](#cutover). |
 | #1866 | Una jefa, una cadena lineal, un mapeo total y contiguo, fusionó las revisiones inmutables, y schema igualdad en cada revisión. |
@@ -437,14 +437,14 @@ implementación allende el contrato encima; cada asunto puede cumplir una cláus
   - la copia congelada fija el schema sólo. El dato de la cadena de legado backfills todavía importar código
     de ámbito vivo, y la tienda  `_absent` y `_first_gap` todavía leer `_tables`; ambos quedan
     al puente y cutover asuntos.
-- #Pruebas
+- Pruebas
   de 1862 clasificaciones para reglas un a j y c2: varios `_visionset_meta` filas (hoy un
     untranslated error), varios `alembic_version` filas, cero o varios `workspace` filas, una
-    revisión desconocida en un formato sabido, y una lima sin `alembic_version` estampado encima L;
+    revisión desconocida en un formato sabido, y una archivo sin `alembic_version` estampado encima L;
   - dado una revisión el packaged la cadena no sabe, el corredor emerge Alembic  error propio;
     clasificación (regla h) es lo que turnos que a `WORKSPACE_SCHEMA_MISMATCH` antes de cualquier escribir;
   - una prueba que una mesa reconstruye mantiene la expresión y índices parciales;
-  - la mesa encima pone c2 antes de d, así que la lima de una complexión más tardía cuyo `workspace` ya no controles
+  - la mesa encima pone c2 antes de d, así que la archivo de una build más tardía cuyo `workspace` ya no controles
 Exactamente uno rema está rechazado como corrupto, no tan demasiado nuevo. #1863 poder revisit el orden.
 - #1863
   - punto abierto: una manera de detectar, en SQLite, que otro proceso tiene el workspace abierto, así que
@@ -453,32 +453,32 @@ Exactamente uno rema está rechazado como corrupto, no tan demasiado nuevo. #186
   - la exclusión de escritor obtenida antes de la copia de seguridad, `BEGIN IMMEDIATE`, y el marcador re-control;
   - el en-encabezar schema el control movido antes de la revista-cambio de modo, el schema control dentro de la
     transacción, y el `workspace`-control de fila movido a clasificación;
-  - `init` requiriendo una mesa-menos lima bajo la cerradura, y un rechazado `init` sacando nada;
+  - `init` requiriendo una mesa-menos archivo bajo la cerradura, y un rechazado `init` sacando nada;
   - opcionalmente, la revisión id grabado en la copia de seguridad manifiesta junto al formato;
   - Alembic registros `Context impl SQLiteImpl.` en `INFO`; mantiene él fuera de CLI salida.
   - Como implementó: el punto abierto está cumplido con qué SQLite y el sistema operativo ya
-    control, y ninguna lima de cerradura. (1) El workspace el directorio está cerrado con `flock(LOCK_EX | LOCK_NB)`
+    control, y ninguna archivo de cerradura. (1) El workspace el directorio está cerrado con `flock(LOCK_EX | LOCK_NB)`
     de la exclusión de escritor hasta `COMMIT`;  choca con un segundo upgrader y con las
     exportaciones de reservas de directorio compartidas toman, crea nada, y está liberado por el kernel
-    cuándo el proceso muere. (2) Cada conexión a un WAL la base de datos mantiene una cerradura compartida en la lima
-    mientras  es abierto, idle o no y whichever la complexión lo abrió, así que una conexión en exclusivo
-    cerrando modo que no puede leer la lima dentro del ocupado timeout significa otro abridor: aquello es
+    cuándo el proceso muere. (2) Cada conexión a un WAL la base de datos mantiene una cerradura compartida en la archivo
+    mientras  es abierto, idle o no y whichever la build lo abrió, así que una conexión en exclusivo
+    cerrando modo que no puede leer la archivo dentro del ocupado timeout significa otro abridor: aquello es
     `WORKSPACE_BUSY`. Un abierto workspace mantiene uno idle conexión para su lifetime así que  está visto.
     (3) El upgrade transacción él corre en exclusivo cerrando modo, así que un WAL conexión que
-    abrió la lima entre el control y `BEGIN IMMEDIATE` está rechazado también, pero sólo una vez lo ha
-    leído la lima: hasta entonces no aguanta ninguna cerradura. (4) Los marcadores son re-leídos bajo la exclusión
+    abrió la archivo entre el control y `BEGIN IMMEDIATE` está rechazado también, pero sólo una vez lo ha
+    leído la archivo: hasta entonces no aguanta ninguna cerradura. (4) Los marcadores son re-leídos bajo la exclusión
     y bajo el escribir cerradura; el `workspace`-cuenta de fila no es entre ellos, y un cambio a él
     después de que la clasificación está cogida por el control de fila `open` marcas una vez el upgrade regresos.
     (5) `init` controles el directorio con la misma cerradura hasta que  regresa o ha deshecho su obra, así que
-    un segundo `init` es `WORKSPACE_BUSY`; `initialize()` en su crear-el modo único rechaza cualquier lima
-Pero una mesa-menos un `WORKSPACE_ALREADY_EXISTS`, y un fallado uno saca la lima sólo si
-     lo hizo y, bajo la cerradura exclusiva de la lima, lo encuentra mesa quieta-menos o aguantando el
+    un segundo `init` es `WORKSPACE_BUSY`; `initialize()` en su crear-el modo único rechaza cualquier archivo
+Pero una mesa-menos un `WORKSPACE_ALREADY_EXISTS`, y un fallado uno saca la archivo sólo si
+     lo hizo y, bajo la cerradura exclusiva de la archivo, lo encuentra mesa quieta-menos o aguantando el
     schema lo cometido, así que dónde la cerradura de directorio es skipped un creador que ganó el escribir
-    cerradura después de un rollback mantiene su schema. Modos de fallo: unas emisiones de accidente tanto clases de cerradura, y el rodado-hojas
-    de transacción posterior tanto marcadores como  eran; un rollback-lima de revista no aguanta ninguna cerradura mientras
-    idle, así que un abridor entre declaraciones en una lima no todavía cambiado a WAL no es visto; en
-    Ventanas (ningún `flock`) y donde un sistema de lima de la red rechaza la cerradura, la cerradura de directorio es
-    skipped con un aviso y sólo SQLite está cerrando restos, el cual un sistema de lima de la red no
+    cerradura después de un rollback mantiene su schema. Modos de fallo: unas releases de accidente tanto clases de cerradura, y el rodado-hojas
+    de transacción posterior tanto marcadores como  eran; un rollback-archivo de revista no aguanta ninguna cerradura mientras
+    idle, así que un abridor entre declaraciones en una archivo no todavía cambiado a WAL no es visto; en
+    Ventanas (ningún `flock`) y donde un sistema de archivo de la red rechaza la cerradura, la cerradura de directorio es
+    skipped con un aviso y sólo SQLite está cerrando restos, el cual un sistema de archivo de la red no
     hace fiable;
   - la revisión id no es grabado en la copia de seguridad manifiesta: el manifestar prohíbe campos desconocidos,
     así que añadiendo un significa un manifestar versión, y el récord mantiene la revisión id privado al
@@ -491,15 +491,15 @@ Pero una mesa-menos un `WORKSPACE_ALREADY_EXISTS`, y un fallado uno saca la lima
 
 - Una revisión que comete, abre su conexión propia o motor, o carreras fuera de la transacción del
    adaptador, y un Alembic el contexto configurado antes de aquella transacción empezó;
-- un sello de formato y un `alembic_version` que movimiento en diferente comete;
+- un label de formato y un `alembic_version` que movimiento en diferente comete;
 - una revisión mapped a un formato en o abajo L, dos revisiones que comparten un formato, una rama, o un
   fusionar revisión;
-- cualesquiera escriben - copia de seguridad, modo de revista, DDL, sello - antes de que una lima es clasificada y, donde lo será
+- cualesquiera escriben - copia de seguridad, modo de revista, DDL, label - antes de que una archivo es clasificada y, donde lo será
    upgraded, ensayó; y un upgrade de marcadores otro que los ensayados y reculó arriba;
 - un rechazado `init` aquello saca cualquier cosa;
-- restamping, adoptando o reparando un inconsistent lima en sitio, o "upgrading" un futuro un;
+- restamping, adoptando o reparando un inconsistent archivo en sitio, o "upgrading" un futuro un;
 - una recuperación que escribe a su fuente, publica a un directorio que aguanta cualquier cosa, discards un
-  valor, o estampa una lima que todavía difiere del legado congelado schema;
+  valor, o estampa una archivo que todavía difiere del legado congelado schema;
 - un downgrade revisión, o cualquier manera recula otro que restaurando una copia de seguridad verificada;
 - una migración de legado nueva después del baseline tierras de revisión, o un cambio a lo que un congelado uno
   hace;
@@ -510,11 +510,11 @@ Pero una mesa-menos un `WORKSPACE_ALREADY_EXISTS`, y un fallado uno saca la lima
 
 ## Por qué
 
-Un pre-Alembic la complexión nunca aprenderá lo que `alembic_version` es, y  es ya en usuarios' manos.
-La palanca única encima  es el formato   lee, así que el formato tiene que ascender el momento una lima acaece
+Un pre-Alembic la build nunca aprenderá lo que `alembic_version` es, y  es ya en usuarios' manos.
+La palanca única encima  es el formato   lee, así que el formato tiene que ascender el momento una archivo acaece
 dirigida - y entonces tiene que mantener significado algo, el cual es por qué cada revisión lo mueve y ambos
 marcadores mueven juntos. Rechazando encima leído-la evidencia única mantiene la promesa de existir que unas hojas
 abiertas rechazadas el workspace como  era, y manteniendo la cadena entera en uno kernel-la transacción poseída
-mantiene el otra promesa de existir, que un fallado o interrumpido upgrade hojas la lima como
+mantiene el otra promesa de existir, que un fallado o interrumpido upgrade hojas la archivo como
  era. Sin un downgrade ruta la copia de seguridad verificada es la manera  atrás, así que nada puede correr sin
 uno, y nada puede correr en un estatal la copia de seguridad no aguanta.

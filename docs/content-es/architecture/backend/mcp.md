@@ -53,7 +53,7 @@ máquina-campos legibles:
            "code": "DESTRUCTIVE_SCHEMA_CHANGE", "detail": {"classes": ["car"]}}}
 ```
 
-`code` Y `detail` es qué respuestas de RESTO para la misma negativa, leído del
+`code` Y `detail` es qué respuestas de REST para la misma negativa, leído del
 kernel es [`error_codes.py`](../../../../src/visionset/kernel/error_codes.py) -
 este envase no puede importar `server/errors.py`, bajo el `Delivery clients are
 siblings` contrato, así que las vidas de mesa abajo todo tres superficies. La cuestión un

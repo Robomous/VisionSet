@@ -1,15 +1,15 @@
-# Un composite la #sello graba cada fase
+# Un composite la label graba cada fase
 
 Estado: aceptado ([#1583](https://github.com/Robomous/VisionSet/issues/1583)). Implementado y en vigor.
 
-Una #sello hecha por una tubería - la caja de un detector apuntando un segmenter - nombres cada modelo que
+Una label hecha por una tubería - la caja de un detector apuntando un segmenter - nombres cada modelo que
 shaped lo, no sólo el último.
 
 ## Decisión
 
 - La inferencia de existir récord, `InferenceProvenance`, obtiene `components`: una lista ordenada de
-  fases, cada cual con su función, modelo id y revisión, tarea, clase puntual, #motor y parámetros.
-- La última fase es el  aquello produjo la #sello.  Empareja el récord  propio `model_id` y
+  fases, cada cual con su función, modelo id y revisión, tarea, clase puntual, motor y parámetros.
+- La última fase es el  aquello produjo la label.  Empareja el récord  propio `model_id` y
   `model_revision`, así que cada lector que sabe el récorddemodelo solo todavía lee el autor
   derecho.
 - Un composite el récord ha al menos dos fases y cada función parece una vez. Una lista vacía es un
@@ -22,17 +22,17 @@ shaped lo, no sólo el último.
 
 ## Qué no cambia
 
-- No schema el cambio a emisión manifiesta. El récord no es un manifestar campo, así que ninguna emisión hash
-  y #ninguno movimientos de verificación.
+- No schema el cambio a release manifiesta. El récord no es un manifestar campo, así que ninguna release hash
+  y ninguno movimientos de verificación.
 - Una filademodelo solo mantiene su id. Un récord  id está derivado de su contenido, y un vacío
   `components` queda fuera de qué es hashed.
-- Migración 34 es aditivo: una columna, ningún backfill, ningún reescribir. Una #sello más vieja No tiene ninguna fase
+- Migración 34 es aditivo: una columna, ningún backfill, ningún reescribir. Una label más vieja No tiene ninguna fase
   porque ninguno estuvo grabado, no porque  tuvo ninguno.
 - Sacando una conexión todavía destruye una configuración, no obrar: cada fase está copiada al
   récord, nunca referenced.
 
 ## Por qué no un segundo récord
 
-Una entidad de tubería separada daría cada lector dos sitios para buscar quién hizo una #sello y
-dos lifecycles para mantener en paso. Las fases son hechos  aproximadamente una #sello, almacenó una vez por valor
+Una entidad de tubería separada daría cada lector dos sitios para buscar quién hizo una label y
+dos lifecycles para mantener en paso. Las fases son hechos  aproximadamente una label, almacenó una vez por valor
 distinto como el resto del récord, así que  pertenecen encima lo.

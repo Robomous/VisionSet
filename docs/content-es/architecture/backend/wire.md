@@ -1,7 +1,7 @@
 # Cable
 
 [`src/visionset/wire/`](../../../../src/visionset/wire/) Es una mano-escrito JSON
-proyección por recurso. Los #CLI usos estas proyecciones para `--json` salida,
+proyección por recurso. Los CLI usos estas proyecciones para `--json` salida,
 MCP les utiliza para resultados de herramienta, y el thumbnail backfill handler utiliza uno
 para su resultado persistido.
 
@@ -39,12 +39,12 @@ el envase puede.
 
 Aquella prueba comprueba las formas. Un separado suite,
 [`tests/surfaces/test_cross_surface_parity.py`](../../../../tests/surfaces/test_cross_surface_parity.py),
-comprueba el comportamiento:  corre el mismo verbo en el mismo mundo a través del SDK, RESTO, el CLI y
+comprueba el comportamiento:  corre el mismo verbo en el mismo mundo a través del SDK, REST, el CLI y
 MCP y compara el dato leído y el código una negativa lleva.
 
 Qué operaciones unas ofertas de superficie está comprobada por separado, y de las superficies reales más que
 de los escenarios. [`tests/surfaces/test_surface_coverage.py`](../../../../tests/surfaces/test_surface_coverage.py)
-Lee cada operación de RESTO del generado OpenAPI documento, cada CLI orden del Typer
+Lee cada operación de REST del generado OpenAPI documento, cada CLI orden del Typer
 árbol, cada MCP herramienta del registro (default y destructivo-único) y cada público SDK método
 de servicio, y les aguanta en contra uno rema por operación en `tests/surfaces/_coverage.py` y el SDK
 mesa obligatoria en `tests/surfaces/_sdk_coverage.py`. Ve [surfaces](../../surfaces.md#how-the-gaps-are-enforced).
@@ -84,4 +84,4 @@ formas públicas.
 ## Narrado
 
 [`docs/content/cli.md`](../../cli.md) Documentos lo que `--json` promesas.
-[`docs/content/api.md`](../../api.md) Documentos la ortografía de RESTO de las mismas formas.
+[`docs/content/api.md`](../../api.md) Documentos la ortografía de REST de las mismas formas.

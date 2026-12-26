@@ -3,7 +3,7 @@
 Estado: aceptado ([#1744](https://github.com/Robomous/VisionSet/issues/1744)). Implementado en
 `@visionset/browser-inference`; ningún VisionSet la superficie lo ofrece todavía.
 
-Un SAM 2.1 sesión de secuencia complexiones arriba de una memoria de cada objeto  sigue: un mapa de característica (1 MiB) y un
+Un SAM 2.1 sesión de secuencia builds arriba de una memoria de cada objeto  sigue: un mapa de característica (1 MiB) y un
 puntero (1 KiB) para cada marco todavía puede mirar atrás en. Aquellas vidas estatales en el trabajador de inferencia, nunca
 es enviado a la página o aceptado de él, y pertenece al sesión que es abierto.
 
@@ -23,7 +23,7 @@ Abriendo una sesión libera el anterior un, como preparando una imagen hace sin 
 Varias sesiones  cada cual aguanta su memoria propia, para un workflow nada aquí tiene, y compartiría
 un serial queue en todo caso. Un anfitrión que verdaderamente necesita dos puede empezar dos runtimes.
 
-Qué unos controles de sesión es acotados cualquier cosa la #periodo del clip: cualquier cosa ningún paso restante puede seleccionar está
+Qué unos controles de sesión es acotados cualquier cosa la periodo del clip: cualquier cosa ningún paso restante puede seleccionar está
 liberado apenas aquello está sabido. El backward el pase atiende a marcos el pase de delantero siguió, así que
 aquellos próximo al marco sembrado está mantenido hasta el objeto ha girado ronda.
 

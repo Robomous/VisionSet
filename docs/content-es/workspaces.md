@@ -17,7 +17,7 @@ conectar a su base de datos y blob tienda.
 
 Nada el kernel escribe es fuera de las primeras cuatro entradas y `backups/`, el cual `open` llena
 antes de que  emigra un workspace (ve [Copia de seguridad, verifica y restore](#backup-verify-and-restore)).
-El otros dos pertenecen a alguien más: `uploads/` y `exports/` pertenece al [RESTO API](api.md), para la misma
+El otros dos pertenecen a alguien más: `uploads/` y `exports/` pertenece al [REST API](api.md), para la misma
 razón subyacente: HTTP tiene bytes donde el kernel tiene rutas.
 
 Pesos de modelo no son en un workspace en absoluto.  Viven en el estándares Hugging Cara cache del
@@ -25,7 +25,7 @@ usuario que corre VisionSet, compartido por cada workspace en la máquina, y un 
 qué modelo y revisión clavada cada usos de conexión - ver
 [fetching weights](inference.md#fetching-weights) y la decisión
 [los pesos pertenecen al usuario, no el workspace](architecture/decisions/weights-belong-to-the-user-not-the-workspace.md).
-Un workspace de un más temprano pre-complexión de emisión todavía puede aguantar un `models/` directorio; nada lo
+Un workspace de un más temprano pre-build de release todavía puede aguantar un `models/` directorio; nada lo
 lee más, y [sacando it](inference.md#populating-the-cache-and-the-old-per-workspace-cache)
 es vuestro paso explícito.
 
@@ -54,7 +54,7 @@ directorio en la ruta final, el viejo uno sobreviviendo tan `.tmp-<format>-<toke
 deja `.tmp-` entradas que nada lista o sirve; un servidor saca aquellos un día después de su
 último cambio cuándo  empieza, restaurando un directorio de exportación retirado en cambio cuándo  es la copia única  (ve [persistencia.md](persistence.md#temporary-files-a-killed-process-leaves-behind)).
 Reemplazando el directorio es seguro precisamente porque la ruta está construida fuera del workspace raíz,
-una emisión id y un nombre de formato.
+una release id y un nombre de formato.
 
 El kernel tampoco escribe ni lee tampoco, `open` sencillamente les tolera la manera  tolera
 cualquier cosa más junto a la base de datos y `blobs/`, y el CLI y MCP las superficies crean tampoco -
@@ -79,7 +79,7 @@ o uno cuyo proceso fue asesinado, es todo cuatro entradas.
 Copiando un workspace aquello es abierto pierde dato comprometido si  tomas sólo `visionset.db`.
 Todo escrito desde las últimas vidas de punto de asistencia en `visionset.db-wal` hasta entonces. Uso
 `visionset workspace backup`, el cual toma un compatible snapshot de un abierto workspace; o cerrar
-el workspace primero, o copiar todo tres limas juntas.
+el workspace primero, o copiar todo tres archivos juntas.
 
 Cuatro de los seis puertos no tienen ninguna línea en aquel diseño, y aquello es el punto : el [caso
 bus](events.md) es en-proceso, el [medios de comunicación processor](media.md) es un descodificador, y el
@@ -110,7 +110,7 @@ después de que lo.
 `WorkspaceService` Es el sitio único en el kernel que nombres `SqliteMetadataStore`,
 `FilesystemBlobStore`, `InProcessEventBus`, `PillowImageProcessor`,
 `StoredTokenAuthProvider`, `SqliteJobQueue` o `SqliteDatabaseArchive` (el leídos-vista única de
-la lima de base de datos que `BackupService` y el pre-uso de copia de seguridad de la migración).
+la archivo de base de datos que `BackupService` y el pre-uso de copia de seguridad de la migración).
 Todo encima lo — superficie
 más tardía, el CLI, MCP — coge un servicio abierto y logra los puertos a través de él, así que intercambio
 un adaptador es un cambio  a dos funciones y a en ninguna parte más.
@@ -153,7 +153,7 @@ diferente.
 | ruta perdiendo | creado, con padres |
 | otro VisionSet controles el directorio, como un segundo `init` de él | `WorkspaceBusy`, y nada está escrito; el directorio está cerrado exclusivamente de ahí hasta `init` regresos o ha deshecho su obra |
 | todo base de datos | clara → `initialize()` → `blobs/` → uno `workspace` fila |
-| la base de datos tiene mesas cuándo `initialize()` lo clasifica, o les obtuvo antes de que  tomó el escribir cerradura | `WorkspaceAlreadyExists`, y nada está sacado: la lima es la otra creadora  es |
+| la base de datos tiene mesas cuándo `initialize()` lo clasifica, o les obtuvo antes de que  tomó el escribir cerradura | `WorkspaceAlreadyExists`, y nada está sacado: la archivo es la otra creadora  es |
 
 El ya-un-workspace carreras de control antes de el emptiness control a propósito: un workspace
 el directorio es también no-vacío, y "abrirlo en cambio" es el mensaje útil.
@@ -166,10 +166,10 @@ manera, y [En un terminal](#at-a-terminal) abajo tiene él — sin ruta  signifi
 el resolver  respuesta, porque el resolver paseos arriba y `init` tener que no.
 
 `initialize()` Crea el schema en una transacción bajo `BEGIN IMMEDIATE`, una vez que
-la transacción ha visto la lima mesa quieta-menos. Si `initialize()` falla,  saca la
-base de datos sólo si  hizo la lima él y, bajo la cerradura exclusiva de la lima, lo encuentra mesa
+la transacción ha visto la archivo mesa quieta-menos. Si `initialize()` falla,  saca la
+base de datos sólo si  hizo la archivo él y, bajo la cerradura exclusiva de la archivo, lo encuentra mesa
 quieta-menos o aguantando el schema lo sólo cometido: otro init esperando al escribir la cerradura
-puede haber dado la lima su propio schema una vez esto uno rodó atrás. Si cualquier cosa falla después de
+puede haber dado la archivo su propio schema una vez esto uno rodó atrás. Si cualquier cosa falla después de
 `initialize()` regresos, `init` saca qué  creó y nada más: el directorio entero
 si `init` lo hizo, otherwise sólo la base de datos y `blobs/`. Un directorio `init` hecho e izquierdo
 vacío está sacado cualquier manera. "Falla sin incidentes" significa un directorio que ya aguantó algo nunca
@@ -188,12 +188,12 @@ jefa  `format_version` - y el mismo schema un upgraded uno acaba con.
 | `blobs` existe pero no es un directorio | `WorkspaceCorrupt` |
 | la base de datos no es legible como SQLite | `WorkspaceCorrupt` |
 | `format_version` es `UNINITIALIZED` | `WorkspaceCorrupt` - "lleva no VisionSet schema" |
-| los marcadores rechazan él - ver [el states](architecture/decisions/a-workspace-database-has-one-revision-and-one-format.md#the-states) | `WorkspaceCorrupt` (varias filas de marcador, o `workspace` filas ≠ 1 - "esperó exactamente un"), `WorkspaceFormatTooNew` (un formato o la revisión más nueva que esta complexión), o `WorkspaceSchemaMismatch` (marcadores que discrepa); nada está escrito, y ninguna copia de seguridad está tomada |
-| en la jefa, sus mesas difieren de la jefa  | `WorkspaceSchemaMismatch`, antes del modo de revista está puesto, así que la lima no es escrita |
-| en la jefa, su `workspace` la fila aguanta un valor que no puede ser leído | `WorkspaceCorrupt`, nombrando la base de datos y la causa; la lima no es escrita |
+| los marcadores rechazan él - ver [el states](architecture/decisions/a-workspace-database-has-one-revision-and-one-format.md#the-states) | `WorkspaceCorrupt` (varias filas de marcador, o `workspace` filas ≠ 1 - "esperó exactamente un"), `WorkspaceFormatTooNew` (un formato o la revisión más nueva que esta build), o `WorkspaceSchemaMismatch` (marcadores que discrepa); nada está escrito, y ninguna copia de seguridad está tomada |
+| en la jefa, sus mesas difieren de la jefa  | `WorkspaceSchemaMismatch`, antes del modo de revista está puesto, así que la archivo no es escrita |
+| en la jefa, su `workspace` la fila aguanta un valor que no puede ser leído | `WorkspaceCorrupt`, nombrando la base de datos y la causa; la archivo no es escrita |
 | en la jefa | abrió; el sólo escribir es el modo de revista, y ninguna cerradura allende SQLite  propio está tomado |
 | detrás de la jefa | ensayada en una copia, entonces la exclusión de escritor, una copia de seguridad a `backups/`, y el upgrade en una transacción; abierto |
-| el ensayo rechaza | lo que el upgrade habría criado, antes de cualquier copia de seguridad está escrita: `WorkspaceSchemaMismatch` (el schema no es el los nombres de sello, incluyendo un 0.0.1b1 o 0.0.1b2 lima cuyas mesas difieren de qué aquellas complexiones escribieron), `WorkspaceCorrupt` (tal lima falla su control rápido o un tono extranjero, o el upgraded copia  `workspace` la fila aguanta un valor que no puede ser leído), `WorkspaceBusy` (la copia esperada fuera del ocupado timeout), o `WorkspaceDiskFull` / `WorkspaceNotWritable` nombrando el directorio provisional |
+| el ensayo rechaza | lo que el upgrade habría criado, antes de cualquier copia de seguridad está escrita: `WorkspaceSchemaMismatch` (el schema no es el los nombres de label, incluyendo un 0.0.1b1 o 0.0.1b2 archivo cuyas mesas difieren de qué aquellas builds escribieron), `WorkspaceCorrupt` (tal archivo falla su control rápido o un tono extranjero, o el upgraded copia  `workspace` la fila aguanta un valor que no puede ser leído), `WorkspaceBusy` (la copia esperada fuera del ocupado timeout), o `WorkspaceDiskFull` / `WorkspaceNotWritable` nombrando el directorio provisional |
 | otro VisionSet controles el workspace directorio, otra conexión tiene la base de datos abierta, o los marcadores cambiaron desde entonces  estuvieron clasificados | `WorkspaceBusy`, antes de la copia de seguridad y antes de que cualesquiera escriben: un upgrade carreras sólo mientras nada más tiene el workspace abierto |
 | Aquella copia de seguridad falla | su error propio, diciendo la copia de seguridad antes de la migración falló, y nada está emigrado: `WorkspaceDiskFull`, `WorkspaceNotWritable`, `WorkspaceBusy`, `WorkspaceCorrupt` (una base de datos ilegible, o un enlace simbólico bajo `blobs/` o `exports/`), `BackupVerificationFailed` (el snapshot falla su control rápido) o `BackupDestinationRefused` |
 | `blobs/` perdiendo | recreó; no un error |
@@ -204,9 +204,9 @@ diferencia y si el workspace puede ser
 
 Dos orderings en aquella mesa es queaguantacarga:
 
-- El `UNINITIALIZED` el control precede `initialize()`. SQLite Trata una limadecero #periodo como
+- El `UNINITIALIZED` el control precede `initialize()`. SQLite Trata una limadecero periodo como
    base de datos vacía válida, tan sin este control `open` afortunadamente crearía un VisionSet
-  schema dentro de cualquier lima no relacionada que pasa para ser nombrado `visionset.db`. `open` Crea,
+  schema dentro de cualquier archivo no relacionada que pasa para ser nombrado `visionset.db`. `open` Crea,
   emigra, y reparaciones - pero nunca inicializa .
 - `open` Crea nada cuando  rechaza. Cada control que decide "es esto un workspace"
   las carreras antes de un adaptador existe, porque construyendo un  `mkdir`.
@@ -216,13 +216,13 @@ vacíos, así que su ausencia dice nada sobre el workspace  salud.
 
 Más viejo workspaces está emigrado, no rechazado — aquello es lo que  la lista de legado congelada y la
 cadena de revisión son para. Un workspace detrás de la jefa es primero ensayada y reculó arriba, entonces corre
-cualquier cosa es pasos de legado pendiente , el puente que sellos el baseline revisión, y las
+cualquier cosa es pasos de legado pendiente , el puente que labels el baseline revisión, y las
 revisiones encima él - en sitio y en el camino en. Ve
 [persistencia.md](persistence.md#migrations-and-format_version) Para la lista él y para las
-reglas una entrada nueva tiene que satisfacer. Un en-colocar upgrade hojas un workspace la complexión más vieja puede ya no
+reglas una entrada nueva tiene que satisfacer. Un en-colocar upgrade hojas un workspace la build más vieja puede ya no
  abierta, tan `open` mantiene la generación vieja en
 `backups/pre-migration-v<old>-to-v<new>-<UTC time>-<suffix>/` y residuos para emigrar cuándo  puede no. La
-copia de seguridad está tomada en `open` más que por uno emerge, porque el navegador, RESTO, el CLI y MCP
+copia de seguridad está tomada en `open` más que por uno emerge, porque el navegador, REST, el CLI y MCP
 todos abren workspaces la misma manera - ver
 [Un workspace la copia de seguridad es un verificado directory](architecture/decisions/a-workspace-backup-is-a-verified-directory.md).
 Un fresco `init` y un workspace aquello es ya actual tomar ninguna copia de seguridad.
@@ -289,7 +289,7 @@ invariable. Leído `root`; trata `root_dir` como posiblemente-stale pista.
 `init` Y `open` está entregado una ruta. Decidiendo qué ruta es una cuestión separada , y  tiene uno
 contesta para cada superficie: `resolve_workspace_root(explicit=None)`, junto a `DB_FILENAME` en
 `kernel/services/workspace_service.py`.  Vive allí porque  es el mismo hecho  leído del
-otro fin - la lima de base de datos es lo que  marcas un directorio como workspace, y esto es qué va
+otro fin - la archivo de base de datos es lo que  marcas un directorio como workspace, y esto es qué va
 buscar la marca. No puede vivir en cualquier visita: importación-linter prohíbe `visionset.server`
 importador `visionset.cli`, así que la regla la dos acción tiene que sentar por encima de ambos.
 
@@ -319,7 +319,7 @@ Cuánto tiempo un workspace las estancias abren difiere por superficie, intencio
 maneja en `create_app()` y mantiene él para la vida del proceso, porque  es uno  lectormucho tiempovivido
 de muchas peticiones. El CLI y el MCP el servidor abierto y cerrar por orden y por llamada de herramienta:
  hay entonces ningún módulo-nivelar estatal de desgarrar abajo entre pruebas, y - desde SQLite tiene un escritor - un
-stdio servidor que aguantó la lima entre llamadas mantendría `visionset server` y un segundo agente fuera de
+stdio servidor que aguantó la archivo entre llamadas mantendría `visionset server` y un segundo agente fuera de
  un workspace nadie está utilizando. `close()` Puntos de asistencia el WAL, tan tampoco deja un `visionset.db-wal`
 detrás.
 
@@ -368,15 +368,15 @@ remedio.
 ## `format_version` Las vidas en una colocan
 
 La base de datos es la potestad única . `_visionset_meta.format_version` Dice qué generación del
-schema unos controles de lima, y `alembic_version` dice qué revisión; ambos vivo dentro de la lima
- describen y está escrito en el transacción que cambios el schema.  Hay ninguna lima de
+schema unos controles de archivo, y `alembic_version` dice qué revisión; ambos vivo dentro de la archivo
+ describen y está escrito en el transacción que cambios el schema.  Hay ninguna archivo de
 marcador del sidecar, porque una segunda copia de un hecho es una segunda cosa para mantener en sync a mano, y una
-migración interrumpida entre el dos dejaría `open` adivinando cuál para creer. Una lima de quién
+migración interrumpida entre el dos dejaría `open` adivinando cuál para creer. Una archivo de quién
 dos marcadores discrepan está rechazado, no adivinado en (ve
 [el states](architecture/decisions/a-workspace-database-has-one-revision-and-one-format.md#the-states)).
 
 Si un marcador es nunca querido para ergonomías - decir, para un `visionset` orden que paseos arriba
-directorios de padre la manera `git`  - el constreñimiento a #coto es que  tiene que ser
+directorios de padre la manera `git`  - el constreñimiento a coto es que  tiene que ser
 contenido -libre (existencia sólo, ningún interior de versión) y tolerado cuándo ausente, o el
 problema de drift viene directamente atrás.
 
@@ -413,7 +413,7 @@ Visor y `café` escrito en una terminal es secuencias de byte diferente  que no 
 proyectos. Interno whitespace queda sólo - `road signs` y `road  signs` es distinto,
 porque colapsando las carreras de espacios reescribirían la entrada del usuario para ninguna invariante.
 
-La #periodo y control-control de reglas del carácter para cada nombre el kernel tiendas - proyecto,
+La periodo y control-control de reglas del carácter para cada nombre el kernel tiendas - proyecto,
 lote, fuente, token, conexión de inferencia, assignee - y aplicar cuándo un nombre está escrito, nunca
 cuándo un almacenado uno está leído o miraba arriba, así que un nombre almacenado antes de la regla existió cargas quietas
 y todavía resuelve. 255 es el techo común en un filename y el límite propio del cable en un
@@ -428,7 +428,7 @@ que el índice, así que nada resbala a través de.
 
 ## Concurrency, plainly
 
-Uno SQLite lima en WAL modo, un 5 s `busy_timeout` en cada conexión, un motor por
+Uno SQLite archivo en WAL modo, un 5 s `busy_timeout` en cada conexión, un motor por
 abierto `WorkspaceService`, y una cruz-cerradura de proceso sólo mientras un workspace está siendo upgraded.
 
 Guaranteed, bajo cualquier número de procesos: un workspace nunca puede contener dos `project`
@@ -457,7 +457,7 @@ son respuestas sinceras , y ambos son ahora errores de ámbito.
 Abriendo la misma ruta dos veces cede dos motores independientes sin compartidos cache y no
 en-cerradura de proceso: VisionSet es solo-escritor por convención, no por aplicación. Un mucho tiempo
 escribir la transacción es por tanto todavía una cosa para evitar más que una cosa la tienda defiende
-en contra - cuál es por qué, por ejemplo, `IngestService` lee, hashes y sondas cada lima
+en contra - cuál es por qué, por ejemplo, `IngestService` lee, hashes y sondas cada archivo
 fuera de la transacción que lo graba, cometiendo entre elementos más que a través de ellos.
 `busy_timeout` Acorta la ventana; no hace aguantando una transacción a través de un descodificar
 aceptable.
@@ -467,7 +467,7 @@ Dos endurecimientos quedan untaken, y uno de ellos está declinado más que mera
 nunca fallando rápido - pero `unit_of_work()` sirve lee y escribe igualmente, sin leído-variante
 única, así que una transacción inmediata tomaría el escribir cerradura para cada leído y serialize
 exactamente el concurrency WAL estuvo adoptado para.  se queda fuera a no ser que la unidad de obra crece un
-leído-forma única. Una lima de cerradura aconsejable, el cual giraría "solo-escritor por convención" a
+leído-forma única. Una archivo de cerradura aconsejable, el cual giraría "solo-escritor por convención" a
 aplicación, es todavía abierto.
 
 Un upgrade es la excepción:  corre sólo. Abriendo un workspace detrás de la jefa está rechazada
@@ -476,28 +476,28 @@ cosas dicen tan:
 
 - El workspace el directorio está cerrado exclusivamente, sin esperar, para el entero upgrade, así que un
   segundo VisionSet upgrading el mismo workspace, o uno aguantando un interior de reserva de la exportación él,
-  está rechazado. La cerradura No crea ninguna lima y está liberado por el sistema operativo cuándo los fines
+  está rechazado. La cerradura No crea ninguna archivo y está liberado por el sistema operativo cuándo los fines
   de proceso, aun así  acaba;
 - SQLite él está pedido si cualquiera otra conexión tiene la base de datos abierta: cada conexión a
-  un WAL la base de datos mantiene una cerradura compartida en la lima para mientras  es abierto, idle o no y
-  whichever la complexión lo abrió, así que una conexión que no puede tomar una cerradura exclusiva dentro del ocupado
+  un WAL la base de datos mantiene una cerradura compartida en la archivo para mientras  es abierto, idle o no y
+  whichever la build lo abrió, así que una conexión que no puede tomar una cerradura exclusiva dentro del ocupado
   timeout tiene empresa. Un abierto `WorkspaceService` mantiene uno idle conexión para su vida entera por esta razón
    ;
 - el upgrade carreras de transacción en exclusivos cerrando modo, así que una conexión al WAL la base de datos
   abierta mientras la copia de seguridad era tomada, y aquello lo ha leído desde entonces, está rechazado también; uno aquello
   ha no leerlo todavía aguanta ninguna cerradura y no es visto. Los marcadores están leídos otra vez bajo la cerradura.
 
-Los límites son SQLite es y la #programa es. Una base de datos todavía en rollback-modo de revista no mantiene ninguna
-cerradura mientras idle, así que un holding de complexión más viejo un abierto entre las declaraciones no es vistas - cada
-VisionSet la complexión cambia un workspace a WAL cuándo  lo abre. En las ventanas allí es ninguna cerradura
-de directorio, y en un sistema de lima de la red la cerradura no puede ser concedida; ambos son logged y el upgrade
-confía en SQLite está cerrando sólo, el cual un sistema de lima de la red no hace fiable tampoco. Un
+Los límites son SQLite es y la programa es. Una base de datos todavía en rollback-modo de revista no mantiene ninguna
+cerradura mientras idle, así que un holding de build más viejo un abierto entre las declaraciones no es vistas - cada
+VisionSet la build cambia un workspace a WAL cuándo  lo abre. En las ventanas allí es ninguna cerradura
+de directorio, y en un sistema de archivo de la red la cerradura no puede ser concedida; ambos son logged y el upgrade
+confía en SQLite está cerrando sólo, el cual un sistema de archivo de la red no hace fiable tampoco. Un
 workspace pertenece en un disco local.
 
 ### Un servidor por workspace
 
 El modelo soportado es un proceso de servidor  por workspace.  Está documentado, no aplicado, y
-aquello es una limitación  de esta emisión:  hay ninguna lima de cerradura, arrendamiento o heartbeat, y añadiendo un es
+aquello es una limitación  de esta release:  hay ninguna archivo de cerradura, arrendamiento o heartbeat, y añadiendo un es
 una decisión arquitectónica aquello no ha sido tomado, no un descuido - así que la consecuencia de
 ignorar  está declarado aquí. Cuándo unos inicios de servidor, el expedidor de trabajo resuelve
 cada trabajo de fondo todavía marcado `running` como fallado ("izquierdo corriendo por un proceso anterior"),
@@ -523,7 +523,7 @@ está recogido en [Recuperando un workspace](recovery.md).
 
 ## Copia de seguridad, verifica y restaurar
 
-Una copia de seguridad es un directorio , y nada pero limas:
+Una copia de seguridad es un directorio , y nada pero archivos:
 
 ```
 <backup>/
@@ -535,12 +535,12 @@ Una copia de seguridad es un directorio , y nada pero limas:
                          relative path, size and SHA-256
 ```
 
-| | #Cli | MCP |
+| | Cli | MCP |
 | --- | --- | --- |
 | Posterior arriba del workspace | `visionset workspace backup DEST` | `backup_workspace` |
 | Control una copia de seguridad, o un workspace | `visionset workspace verify [PATH]` | `verify_workspace` |
 | Restaurar a un directorio fresco | `visionset workspace restore BACKUP DEST` | `restore_workspace` |
-| Decir si esta complexión abre un workspace | `visionset workspace check [PATH]` | - |
+| Decir si esta build abre un workspace | `visionset workspace check [PATH]` | - |
 | Recuperar un fue a la deriva workspace a un directorio fresco | `visionset workspace recover SOURCE DEST` | - |
 
 SDK Las visitas utilizan `WorkspaceService.backups()`, un `BackupService` compuestos con el default adaptador de base de datos.  hay sin descanso ruta: una copia de seguridad lee y escribe directorios
@@ -551,8 +551,8 @@ Copia de seguridad. Seguro mientras un servidor está corriendo: la base de dato
 API en una conexión que toma SQLite  cerraduras, así que el snapshot es compatible e incluye lo que
 el escribir-adelante controles de registro, y la copia tiene que pasar `PRAGMA quick_check` antes del manifestar está
 escrito (`BACKUP_VERIFICATION_FAILED` otherwise). Aquella conexión puede crear `-wal`/`-shm`
-junto a un cerró workspace para la #periodo de la copia y les saca cuándo  cierra. El
-workspace no es abierto y no emigrado, así que un workspace esta complexión emigraría puede ser reculado
+junto a un cerró workspace para la periodo de la copia y les saca cuándo  cierra. El
+workspace no es abierto y no emigrado, así que un workspace esta build emigraría puede ser reculado
 arriba como  es. Cada blob copiado está comprobado contra el digerir  está nombrado para, y un averiado uno
 rechaza la copia de seguridad, nombrándolo. A la izquierda fuera, porque ninguno de él es workspace contenido: `uploads/`
 (escenificando, reproducible del cargar), un pre-liberar `models/` directorio (pesos obsoletos;
@@ -564,7 +564,7 @@ rebautiza dejado lo como la copia única, así que  está reculado arriba, y el 
 en el restaurado workspace. Una exportación archiva un trabajo de exportación reemplaza mientras las carreras de copia de seguridad queda fuera.
 Un enlace simbólico, o algo aquello no puede ser leído, anywhere bajo `blobs/` o `exports/` residuos
 la copia de seguridad con `WORKSPACE_CORRUPT` más que ser silenciosamente skipped - reemplazar el enlace con las
-limas  señala en, o hacer el directorio legible. Un directorio ilegible en `blobs/` aquello no
+archivos  señala en, o hacer el directorio legible. Un directorio ilegible en `blobs/` aquello no
 es uno de su dos-dígito shards, como un volumen  `lost+found`, aguanta no blob y está ignorado. Un directorio de copia de seguridad
 no es un workspace y no puede ser reculado arriba como uno. El destino no
 tiene que existir o tiene que ser un directorio vacío, y no tiene que ser dentro del workspace. La copia de seguridad está
@@ -575,13 +575,13 @@ saca que sibling; uno cuyo proceso es asesinado lo deja, y nada lo barre (ve
 El destino es `WORKSPACE_DISK_FULL` o `WORKSPACE_NOT_WRITABLE`, nombrando el destino; cualquiera
 otra negativa del destino es `BACKUP_DESTINATION_REFUSED`.
 
-Verifica. Dado una copia de seguridad, cada lima es re-hashed contra el manifestar. Dado un workspace,
+Verifica. Dado una copia de seguridad, cada archivo es re-hashed contra el manifestar. Dado un workspace,
 cada blob es re-hashed contra el digerir  está nombrado para, cada blob los nombres de base de datos está
 buscado, y la base de datos corre `PRAGMA integrity_check` - en un leído-conexión única, así que el
 workspace es tampoco emigrado ni escrito, y un cerrado workspace obtiene no `-wal` o `-shm`. Un
 cerrado workspace está leído sin tomar una cerradura, así que un servidor que los inicios que escriben durante el control
 lo puede hacer el informe avería aquello no es allí; corrido lo otra vez para decir. Una copia de seguridad es manifestar nombres sólo
-`visionset.db`, un blob en su sharded ruta, o una lima bajo `exports/`, cada cual una vez - cualquier cosa más
+`visionset.db`, un blob en su sharded ruta, o una archivo bajo `exports/`, cada cual una vez - cualquier cosa más
 hace el manifestar ilegible - y cada blob la base de datos de la copia de seguridad refiere a tiene que ser en él.
 La respuesta es un informe  - `missing`, `mismatched`, `unexpected`, `database` y un derivado `ok` -
 nunca una negativa; `visionset workspace verify` salidas 1 cuando `ok` es falso. Entrada única que
@@ -592,17 +592,17 @@ Restaura. La copia de seguridad está verificada primero, y cualquier hallazgo r
 `BACKUP_VERIFICATION_FAILED` antes de que cualquier cosa está escrita. Una copia de seguridad tomada por un más tardío VisionSet es
 `WORKSPACE_FORMAT_TOO_NEW`. El destino no tiene que existir o tiene que ser vacío
 (`RESTORE_DESTINATION_REFUSED`): un restaurar nunca overwrites un workspace, incluyendo el la
-copia de seguridad provino - restaurar junto a él, entonces intercambio los directorios tú. Cada lima es
+copia de seguridad provino - restaurar junto a él, entonces intercambio los directorios tú. Cada archivo es
 re-hashed como  está copiado, y el resultado está construido en la misma clase de escondido sibling y rebautizado
 a colocar último. Una copia de seguridad más vieja está
 restaurada como  es, y emigra el primer tiempo  está abierto, después de su propio pre-copia de seguridad de migración.
 
 `backups/` Nunca es pruned. Como blobs y exportaciones, nada elimina un pre-copia de seguridad de migración:
 si una generación vieja es todavía necesitada es la llamada del usuario. En aquellas copias de seguridad, blobs y
-publicó las exportaciones son enlaces duros  al workspace  limas propias donde el sistema de lima deja (una
+publicó las exportaciones son enlaces duros  al workspace  archivos propias donde el sistema de archivo deja (una
 copia donde él  no), así que  costaron el disco poco allende la base de datos snapshot - y
  comparten que el destino del disco. Enlazando una exportación es segura porque un trabajo de exportación reemplaza una exportación
-publicada por rebautizar un nuevo uno a sitio, nunca por reescribir sus limas. Una orden corrida de dentro de una
+publicada por rebautizar un nuevo uno a sitio, nunca por reescribir sus archivos. Una orden corrida de dentro de una
 copia de seguridad encuentra la copia de seguridad, no un workspace, y está rechazado. Un pre-copia de seguridad de migración protege contra una migración;
 `visionset workspace backup` a otro disco protege en contra perdiendo el disco.
 

@@ -40,10 +40,10 @@ no puede ser inventado en un sitio de llamada y el CLI y MCP publicar el mismo u
 
 | Controles | de módulo |
 | --- | --- |
-| [`main.py`](../../../../src/visionset/server/main.py) | `create_app()`, el monte de fardo estático, el BALNEARIO profundo-enlazar fallback |
-| [`routes/`](../../../../src/visionset/server/routes/) | un módulo por recurso - proyectos, schemas, fuentes, ingest, importaciones de vídeo, vídeo ingests, lotes, trabajos, anotaciones, ventajas, datasets, emisiones, formatos y objetivos de exportación, preprocessing recetas, trabajos de fondo, inferencia, pistas, geometrías, el resumen de casa compuesto, el listado de proveedor, el leído-encuadres de proceso único - más `_prelabel.py`, el compartidos pre-etiquetar lógica lanzadora, el cual lleva no router |
+| [`main.py`](../../../../src/visionset/server/main.py) | `create_app()`, el monte de bundle estático, el BALNEARIO profundo-enlazar fallback |
+| [`routes/`](../../../../src/visionset/server/routes/) | un módulo por recurso - proyectos, schemas, fuentes, ingest, importaciones de vídeo, vídeo ingests, lotes, trabajos, anotaciones, ventajas, datasets, releases, formatos y objetivos de exportación, preprocessing recetas, trabajos de fondo, inferencia, pistas, geometrías, el resumen de casa compuesto, el listado de proveedor, el leído-encuadres de proceso único - más `_prelabel.py`, el compartidos pre-etiquetar lógica lanzadora, el cual lleva no router |
 | [`models.py`](../../../../src/visionset/server/models.py) | el pydantic petición y modelos de respuesta `openapi.json` está generado de, excepto la inferencia unos |
-| [`inference_models.py`](../../../../src/visionset/server/inference_models.py) | los modelos de cable de la inferencia: proveedores, conexiones, sugerencias, detecciones y el runtime perfil. Partido fuera de `models.py` así que el contrato de inferencia crece en su propio; el pre-modelos de cable de la #sello se deben a movimiento aquí cuándo #1490 a #1492 tierra, y `models.py` puede acaecer un envase más tarde |
+| [`inference_models.py`](../../../../src/visionset/server/inference_models.py) | los modelos de cable de la inferencia: proveedores, conexiones, sugerencias, detecciones y el runtime perfil. Partido fuera de `models.py` así que el contrato de inferencia crece en su propio; el pre-modelos de cable de la label se deben a movimiento aquí cuándo #1490 a #1492 tierra, y `models.py` puede acaecer un envase más tarde |
 | [`page.py`](../../../../src/visionset/server/page.py) | el `Page` envelope cada respuestas de colección con, compartidos por ambos cable-módulos de modelo |
 | [`errors.py`](../../../../src/visionset/server/errors.py) | `ERROR_RULES` - el estado de cada error de ámbito, con su código del kernel |
 | [`dependencies.py`](../../../../src/visionset/server/dependencies.py) | qué workspace una petición sirve, y el portador-token puerta |
@@ -61,7 +61,7 @@ de fiesta. Regenera él con
 uv run python scripts/export_openapi.py
 ```
 
-Y cometer el diff. Una CI puerta de drift falla cuándo la lima y la aplicación
+Y cometer el diff. Una CI puerta de drift falla cuándo la archivo y la aplicación
 discrepan, el cual es lo que  marcas un cable cambia un reviewable caso más que
 algo un cliente descubre.
 
@@ -71,6 +71,6 @@ de caso.
 
 ## Narrado
 
-[`docs/content/api.md`](../../api.md) Es el RESTO se emerge - las convenciones, el
+[`docs/content/api.md`](../../api.md) Es el REST se emerge - las convenciones, el
 ente de error, qué decide 404 / 409 / 422, y qué códigos valen retrying.
 [`docs/content/auth.md`](../../auth.md) Portadas tokens y el idéntico 401.

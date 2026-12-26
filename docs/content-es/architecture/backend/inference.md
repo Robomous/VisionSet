@@ -40,12 +40,12 @@ flowchart LR
 ```
 
 La familia proviene el config encima disco para una conexión local y de qué el endpoint era
-último pedido un `http` un. Una #motor grabada en la conexión bate un derivado uno; la familia
-está derivada sólo cuándo ninguno estuvo grabado. Qué la #motor entonces las respuestas es su declaró ofertas:
+último pedido un `http` un. Una motor grabada en la conexión bate un derivado uno; la familia
+está derivada sólo cuándo ninguno estuvo grabado. Qué la motor entonces las respuestas es su declaró ofertas:
 un texto o clase-detector de lista, un punto o boxear segmenter, un classifier, un semántico segmenter o una
 caja-estimador de pose apuntada.
 
-Las #motor están descubiertas a través del `visionset.providers` entrada-grupo de punto,
+Las motor están descubiertas a través del `visionset.providers` entrada-grupo de punto,
 como importers y los exportadores son a través de `visionset.formats`. Qué las cosechas de grupo
 es un `Provider` descriptor -  declara las familias  sirve y construye un
 corredor cuándo pedido - más que algo aguantando pesos, el cual es lo que  marcas él
@@ -53,29 +53,29 @@ registrable en absoluto: un adaptador que lleva un modelo, un aparato y una prec
 nada para ser instantiated de antes de que una conexión existe.
 
 La conexión se queda el registro de qué puede ser corrido - una fila que nombra una clase, un
-modelo y donde  corre - y el descubrimiento sólo suministra la resolución de mesa de la #motor
-consulta. Instalando una #motor fetches nada y carga nada, así que un workspace
+modelo y donde  corre - y el descubrimiento sólo suministra la resolución de mesa de la motor
+consulta. Instalando una motor fetches nada y carga nada, así que un workspace
 no puede adquirir la capacidad de pronosticar a través de un no relacionado `pip install`, el cual es
 lo que  "VisionSet nunca descarga un modelo en su propio" existe para impedir.
 
 La clase de la conexión dice dónde; el modelo  propio config dice qué familia.
-Un familiar esta complexión no sirve está rechazado más que adivinado en - un fallback
+Un familiar esta build no sirve está rechazado más que adivinado en - un fallback
 respuestas en el vocabulario del adaptador incorrecto, el cual es una frase segura  sobre un
 modelo el usuario no tiene.
 
 ## Un hecho, dos lecturas, un módulo
 
-Cada #motor declara las familias  sirve y lo que cada uno puede ser pedido
+Cada motor declara las familias  sirve y lo que cada uno puede ser pedido
  y qué  contesta en, en un mapeo, porque  son el mismo hecho
-leídos varios tiempo: qué #motor puede correr este modelo, el cual apunta una visita lo
+leídos varios tiempo: qué motor puede correr este modelo, el cual apunta una visita lo
 puede enviar, y qué formas una respuesta puede llegar como.  Son uno  declaration más que
  un conjunto y un mapa junto a él, así que un adaptador y su capacidad son uno edita - un
-familiar una #motor servida sin declarar qué  toma correría bien y declarar
+familiar una motor servida sin declarar qué  toma correría bien y declarar
 nada, y cada cliente que filtros en el declaration  pararía ofrecer lo.
 
 El vocabulario él es el kernel es (`ModelCapability`) y el mapeo no es:
 qué una herramienta puede pedir es una palabra de ámbito, mientras qué `model_type` valores esta
-instalación sirve es un hecho sobre las #motor  ha instalado, el cual el kernel
+instalación sirve es un hecho sobre las motor  ha instalado, el cual el kernel
 tiene ninguna vista de.
 
 ## La compatibilidad es una relación  sobre ofertas
@@ -104,18 +104,18 @@ el modelo, los pesos cache para si  está aguantado, evidencia de admisión para
 si un punto de asistencia está admitido - y una superficie que les asoma les lee junto a
 las ofertas, nunca a ellos.
 
-Nada está almacenado y nada emigra. Las ofertas están derivadas de la #motor
+Nada está almacenado y nada emigra. Las ofertas están derivadas de la motor
 declaration en tiempo leído. El hecho grabado  dependen encima es la columna que
 ya existió: `model_family`, el cual para una conexión local es el config
-`model_type` (capacitado por su arquitectura donde una #motor sirve uno encabeza del tipo, ve
+`model_type` (capacitado por su arquitectura donde una motor sirve uno encabeza del tipo, ve
 [`providers.md`](providers.md)) y para un `http` la conexión es lo que  el endpoint declarado - una
 capacidad nombra tan antes, o la ortografía canónica de un conjunto de oferta negociado,
-el cual el `http` la #motor lee atrás. Cada fila escrita antes de las ofertas existieron lee
+el cual el `http` la motor lee atrás. Cada fila escrita antes de las ofertas existieron lee
 tan  hizo.
 
 ## La familia está grabada, no sólo resolvió
 
-La resolución utilizó para pasar en cada complexión de proveedor y ser echado fuera. Una conexión
+La resolución utilizó para pasar en cada build de proveedor y ser echado fuera. Una conexión
 ahora almacena lo que su config declarado, escrito cuándo las llegadas de descarga - el
 primer momento la respuesta existe sin lograr una red, y la razón nada
 está leído en creación de conexión.
@@ -124,12 +124,12 @@ El backfill para las filas más viejas es en la ruta leída, y aquello es un lay
 Una migración sería la casa natural  y no puede ser uno: las migraciones corridas dentro del
 kernel, y el kernel no puede importar este envase o dirigir el modelo cache las
 vidas de respuesta en. Tan `with_families` llena una fila en en el primer leído de él, de
-limas ya en el disco, una vez - una fila que tiene una respuesta nunca es pedida otra vez,
-incluyendo cuándo la respuesta es "el config declaró nada". Una complexión sin el
+archivos ya en el disco, una vez - una fila que tiene una respuesta nunca es pedida otra vez,
+incluyendo cuándo la respuesta es "el config declaró nada". Una build sin el
 runtime graba nada más que grabar que  encontró nada,
-porque una complexión que puede no el cariz no ha mirado. Cada superficie lee una conexión a través de
+porque una build que puede no el cariz no ha mirado. Cada superficie lee una conexión a través de
 `read_connections`, el cual aplica este backfill y reúne las carreras más tardías y el cache estado,
-así que RESTO, el CLI y MCP publicar el mismo documento.
+así que REST, el CLI y MCP publicar el mismo documento.
 
 ## Importando este envase importa nada pesado
 
@@ -150,14 +150,14 @@ variable de entorno que mantiene el con-runtime medio sincero, está descrito en
 [CONTRIBUTING](../../../../CONTRIBUTING.md#the-two-halves-of-the-inference-matrix).
 
 El `local-inference` el extra todavía existe, como un alias vacío así que la orden las
-emisiones más viejas imprimieron mantiene obrar. Nada lo requiere y nada lo lee atrás.
+releases más viejas imprimieron mantiene obrar. Nada lo requiere y nada lo lee atrás.
 `_extra.py` Gira un desaparecido runtime a una frase que lleva el reinstall orden.
 
 ONNX Runtime Es el runtime aquello no es un default dependencia.  Corre RTMPose y proviene
  el optar-en `onnx` extra (`onnxruntime==1.29.0`), o como `onnxruntime-gpu==1.29.0` para CUDA.
-Las dos complexiones instalan el mismo `onnxruntime` módulo, tan `_extra.onnx_runtime()` residuos con
+Las dos builds instalan el mismo `onnxruntime` módulo, tan `_extra.onnx_runtime()` residuos con
 `BROKEN_RUNTIME_DEPENDENCY` cuándo ambos son presentes, y con `LOCAL_INFERENCE_UNAVAILABLE` cuándo
-tampoco es. La misma pruebadeintérprete fresco prueba que importando el RTMPose #motor y las hojas
+tampoco es. La misma pruebadeintérprete fresco prueba que importando el RTMPose motor y las hojas
 de tubería de la pose `onnxruntime` fuera de `sys.modules`. La puerta de linterna bajo carreras quietas primero para cada
 `local` conexión, RTMPose  incluido.
 
@@ -194,7 +194,7 @@ nothing downloaded, loaded or enqueued"]
 
 - El perfil lee metadata, no módulos. Las versiones provienen `importlib.metadata`, así que
   edificio uno importa nada pesado; la biblioteca de variedad está importada sólo para pedir qué aparatos
-  existen. La #programa es la intérprete  es, así que un x86_64 Pitón debajo Rosetta es profiled como un
+  existen. La programa es la intérprete  es, así que un x86_64 Python debajo Rosetta es profiled como un
   Intel Mac y el mensaje dice tan.
 - Cuatro tiers, uno runnable. `modern` (Linterna 2.10 o más nuevo, no 2.14.x, con transformadores 5.17 o más nuevos) corre
   modelos. `legacy` Es la linterna 2.2 / transformadores 4.57 stack: reconocido así que la negativa lo puede nombrar,
@@ -207,22 +207,22 @@ nothing downloaded, loaded or enqueued"]
   `probed`, `no_accelerator`, `runtime_not_installed`, `unsupported_platform`, `probe_failed`;
   `runtime.devices` es null en `probe_failed`). El descubrimiento no es readiness: `admit()` y el
   no-fallback la regla abajo es sin cambios.
-- Cada negativa es un kernel error con un código. `LOCAL_INFERENCE_UNAVAILABLE` (Una #programa
+- Cada negativa es un kernel error con un código. `LOCAL_INFERENCE_UNAVAILABLE` (Una programa
   soportada cuyo runtime falta) era ya allí; cinco es nuevo: `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY`,
   `INFERENCE_SECURITY_RESTRICTED` (por tier, y para una revisión sin safetensors pesos) y
   `INFERENCE_DEVICE_UNAVAILABLE` (aparato). Un puntual un modelo no puede tomar estancias `UNSUPPORTED_PROMPT`; una
-  negativa para un familiar aquello no contesta unas esperas de tarea para el multi-obra de adaptador de la tarea. Todos llevan igual estructuró detalles: #programa,
-  arquitectura, Pitón, runtime versiones, aparatos disponibles, modelo, revisión, tarea, aparato,
+  negativa para un familiar aquello no contesta unas esperas de tarea para el multi-obra de adaptador de la tarea. Todos llevan igual estructuró detalles: programa,
+  arquitectura, Python, runtime versiones, aparatos disponibles, modelo, revisión, tarea, aparato,
   razón, alternativas. Sus mensajes están publicados porque el mensaje es el remedio ; ve
   [error codes](../../error-codes.md).
 - La misma respuesta, listó. Resto `GET /inference/providers`, `visionset inference providers`
-  y MCP `list_providers` regresar el perfil y, por familiar y por modelo comisariado, la decisión
+  y MCP `list_providers` regresar el perfil y, por familiar y por modelo curated, la decisión
 Una carrera local cogería, así que un cliente ve una negativa antes de que  pide. Los aparatos están incluidos sólo
   después de una sonda.
 - No fallback. Un pedido `cuda` o `mps` aquello es ausente está rechazado; el CPU está escogido sólo
   cuándo la conexión dice `cpu`.
 - Por qué no el kernel. El kernel mantiene sólo los tipos de error. Envase de necesidades de la compatibilidad
-  metadata y un registro de #motor instaladas, y no tiene que importar un marco.
+  metadata y un registro de motor instaladas, y no tiene que importar un marco.
 
 ## Dónde  sienta
 
@@ -272,7 +272,7 @@ flowchart LR
   la conexión abajo. Averiado, incompleto y unverifiable es errores distintos.
 - La reparación es explícita y sienta en `fetch_weights(repair=True)`, el ente la descarga de cada
   superficie ya acciones, así que  necesitó no acción nueva, puerta o tipo de trabajo:
-  `integrity.repair_snapshot` re-fetches exactamente las limas de fallar de aquel
+  `integrity.repair_snapshot` re-fetches exactamente las archivos de fallar de aquel
   repositorio y revisión a través de la biblioteca  `force_download` y les verifica
   antes de que el veredicto está aclarado.
 - Coordinación. `fetch_weights` Y `check_integrity` aguantar el snapshot  cerradura
@@ -292,11 +292,11 @@ flowchart LR
 `setup_state` Es un workspace  récord que lo puesto una conexión arriba;  puede no
 también ser la respuesta a es este utilizable ahora, porque el cache debajo  cambia
 sin el workspace. Aquella respuesta está computada en `availability.py`, bajo cada
-superficie, de evidencia local sólo: el artefacto de una revisión comisariada manifiesta
+superficie, de evidencia local sólo: el artefacto de una revisión curated manifiesta
 ([backend punto de asistencia manifests](model-admission.md#backend-checkpoint-manifests)),
 más la biblioteca  cached listado del cometer (`get_cached_repo_tree`, el
 `trees/<commit>.json` un snapshot la descarga escribe), más el digiere VisionSet
-grabado, entonces la presencia de cada lima listada, con
+grabado, entonces la presencia de cada archivo listada, con
 un daño de estar veredicto outranking ambos. Ninguna red, ningún escribir, ninguna cerradura.
 
 ```mermaid
@@ -331,18 +331,18 @@ pre- and post-condition"]
   Y `WeightsCache` es kernel el ámbito valora tan `visionset.wire` y el servidor
   les puede proyectar; la lectura necesita el Hub biblioteca y estancias aquí.
   `weights.weights_cache_of` Es el la entrada señala cada llamadas de superficie, y
-   contesta `None` para un `http` conexión, una base instala, o una #motor cuya
+   contesta `None` para un `http` conexión, una base instala, o una motor cuya
   fuente de pesos no informa su cache (un opcional `inventory` método,
-  el cual el en-delegado de #motor del árbol a `HuggingFaceWeights`).  Cambia no
+  el cual el en-delegado de motor del árbol a `HuggingFaceWeights`).  Cambia no
   `allowed_actions`: un cliente etiqueta el estado, no deriva licitud
   de él.
 - El catalogar lee a través del mismo punto de entrada. `weights.curated_cache_of`
-  Pide la #motor que declara una entrada comisariada para el `inventory` una
-  conexión en aquel par cogería, tan `CuratedModelOut.weights_cache` (RESTO)
-  y `visionset.wire` está comisariado entrada (MCP, CLI) no puede discrepar con la
+  Pide la motor que declara una entrada curated para el `inventory` una
+  conexión en aquel par cogería, tan `CuratedModelOut.weights_cache` (REST)
+  y `visionset.wire` está curated entrada (MCP, CLI) no puede discrepar con la
   conexión creada de él. `WeightsCache.bytes_needed` Deriva lo que un conjunto-arriba
    todavía fetch. La obra por entrada es acotada por su revisión es listó
-  limas; nada anda el resto del cache, y nada logra la red.
+  archivos; nada anda el resto del cache, y nada logra la red.
 - Pone-arriba es gated en la misma lectura. Off-line, `fetch_weights` rechaza un
   snapshot la evidencia asoma parcial (`WeightsIncomplete`) o no puede listar
   (`WeightsUnverifiable`) antes de que cualquier cosa corre; después de cualquier traslado  rechaza
@@ -360,7 +360,7 @@ pre- and post-condition"]
   conexión `not_set_up`; creación él nunca falla encima lo, incluso en un
   error inesperado. Sólo una revisión clavó a una totalidad comete está pedido: una rama
 O etiqueta el cache resuelto más temprano puede haber movido, así que  mantiene la descarga
-  explícita. El estand-en #motor y tercer-fuentes de pesos de la fiesta no son pedidas,
+  explícita. El estand-en motor y tercer-fuentes de pesos de la fiesta no son pedidas,
   desde únicos embarcó las fuentes están sabidas para honrar el alcance.
 - El progreso cuenta el traslado, no la revisión. La medida es el publicado
   (o localmente listado) total menos lo que el cache aguantado cuándo la carrera empezó, y
@@ -369,16 +369,16 @@ O etiqueta el cache resuelto más temprano puede haber movido, así que  mantien
 
 ## Añadiendo una familia, y el valor de candidatos que añade
 
-Un modelo cuyo familiar y contrato de salida ya empareja una #motor instalada puede
-ser comisariada sin cambiar el resolver. Para una familia nueva, añadir su
-`model_type` a la #motor  `families` mapeo y verificar cómo su apunta y
+Un modelo cuyo familiar y contrato de salida ya empareja una motor instalada puede
+ser curated sin cambiar el resolver. Para una familia nueva, añadir su
+`model_type` a la motor  `families` mapeo y verificar cómo su apunta y
 partido queprocesaposte la capacidad declarada y geometrías de salida. Añadiendo una
 capacidad también requiere cambiar el kernel  vocabulario de capacidad y las
 visitas que lo consume.
 
 El familiar una conexión resuelve encima está leído literalmente fuera del snapshot
 `config.json`, no resuelto a través de `transformers`, los cuales sólo pueden nombrar un tipo
-se registra. Aquello es qué deja una #motor instalada de exterior esta
+se registra. Aquello es qué deja una motor instalada de exterior esta
 distribución sirve un familiar nada aquí ha oído de.
 
 Los puntos de asistencia de ejemplo abajo ilustran rutas de integración diferente. Sus
@@ -396,7 +396,7 @@ Una entrada está añadida sólo una vez su evidencia lo admite. Interior de pun
 `OpenGVLab/InternVL3-8B` declara `apache-2.0` mientras `OpenGVLab/InternVL3-78B`
 declara `other`, así que un veredictodenivel familiar habría sido mal para uno de ellos
 whichever manera  estuvo escrito. Segundo-resúmenes de mano discrepan con los repositorios
-también: una #estudio en circulación clasifica SAM 2 como hecho de encargo-autorizado, donde el
+también: una estudio en circulación clasifica SAM 2 como hecho de encargo-autorizado, donde el
 repositorio embarca apache sencillo-2.0.
 
 Los pesos provienen los editores originales, a través de `transformers`.
@@ -408,11 +408,11 @@ Copyleft Y licenciasdefuente empresarial nunca son bundled y nunca comisarió. C
   son reachable a través del modelo Hecho de encargo... Ruta un usuario los
 escribe, en el riesgo de conformidad propia de aquel usuario.
 
-Un gated el modelo puede ser comisariado, y nunca puede ser el default (2026-08-15,
+Un gated el modelo puede ser curated, y nunca puede ser el default (2026-08-15,
 superseding la regla más estrecha esto reemplaza, el cual excluyó gated licencias
 junto a copyleft unos). Nada es bundled cualquier manera: los pesos son fetched por
 el usuario, del editor, después de aquel usuario ha aceptado el editor es los
-denomina, el cual es la misma ley  si el id provino una lista comisariada o estuvo
+denomina, el cual es la misma ley  si el id provino una lista curated o estuvo
 escrito en. Qué curation añade es que el requisito está declarado - la entrada
 lleva la frase y la página donde el acceso está pedido, y la forma asoma
 ambos antes de una descarga está ofrecido. Dejando tal modelo fuera no ahorra cualquiera
@@ -429,11 +429,11 @@ de integración . Un candidato publicó sólo como crudo `.pt` o `.onnx` el punt
 propio loader y su adaptador propio, el cual es un orden diferente  de costado de una entrada
 de conjunto aun así pequeña el modelo es.
 
-Comisarió las entradas están declaradas por la #motor que les corre, como tuple de
+Comisarió las entradas están declaradas por la motor que les corre, como tuple de
 `CuratedModel` en su `curated` miembro, y el servidor entrega el conjunto instalado
 entero a una forma a través de `GET /inference/providers`. No son una constante en este
 repositorio  frontend, y no podría ser: la lista unos espectáculos de forma tiene que incluir las
-entradas de una #motor alguien instalado de en otro lugar.
+entradas de una motor alguien instalado de en otro lugar.
 
 Una entrada graba un modelo id, una revisión clavada, la familia  declara, una línea
 de pista, y - como par o en absoluto - el requisito de acceso y la página  está
@@ -447,7 +447,7 @@ compartió partes del cual vivo en `inference/evidence.py`, y su admisión está
 de aquella evidencia en la revisión propia de la entrada. Los viajes de requisito del acceso como
 datos también, en `access_note` y `access_url`, porque aquello es el medio una interfaz
 tiene que render. Las entradas añadieron antes de esta póliza estuvo revisada en contra él encima
-2026-12-03 y mantenido, cualquier cosa su veredicto, así que #ninguno cambios de conexión configurados;
+2026-12-03 y mantenido, cualquier cosa su veredicto, así que ninguno cambios de conexión configurados;
 los veredictos están publicados en [modelo admission](model-admission.md).
 
 ### Qué barcos hoy
@@ -471,9 +471,9 @@ los veredictos están publicados en [modelo admission](model-admission.md).
 La columna de capacidad es el puntual; las ofertas llenas cada familia declara es la
 matriz en [`providers.md`](providers.md#declaring-offers).
 
-`mm-grounding-dino` Está declarado por el texto embarcado-#motor puntual y por tanto
+`mm-grounding-dino` Está declarado por el texto embarcado-motor puntual y por tanto
 ya resuelve; qué
- carece de es una entrada comisariada. Resolvable versus Comisariado es la primera distinción para
+ carece de es una entrada curated. Resolvable versus curated es la primera distinción para
 comprobar sobre cualquier candidato abajo.
 
 ### `text_detect` - Ya resolvable, sólo uncurated
@@ -482,7 +482,7 @@ Ambos de estos declarar `model_type: mm-grounding-dino` y el
 `MMGroundingDinoForObjectDetection` arquitectura, así que  aterrizan en el conjunto
 familiar embarcado sin resolver cambio en absoluto. Ambas necesidad su firma
 queprocesaposte confirmado contra el cerró `transformers` antes de curation, el cual es
-la cosa  que #motor  declaration es estrecho aproximadamente.
+la cosa  que motor  declaration es estrecho aproximadamente.
 
 | Coste | de | Licencia | de Editor de candidato |
 | --- | --- | --- | --- |
@@ -496,7 +496,7 @@ de MM-Grounding-DINO, pero el punto de asistencia declara que familiar.
 
 | Candidato | `model_type` | Coste | de | Licencia del Editor |
 | --- | --- | --- | --- | --- |
-| `omlab/omdet-turbo-swin-tiny-hf` | `omdet-turbo` | OmLab | `apache-2.0` etiqueta; leído la lima de LICENCIA antes de comisariar | poste de + entrada familiar-procesando control |
+| `omlab/omdet-turbo-swin-tiny-hf` | `omdet-turbo` | OmLab | `apache-2.0` etiqueta; leído la archivo de LICENCIA antes de comisariar | poste de + entrada familiar-procesando control |
 
  Toma un poste diferente-procesador del Grounding DINO familiar - no
 `input_ids`, ningún `text_threshold` - cuál es exactamente el fallo el conjunto familiar
@@ -504,25 +504,25 @@ estrecho existe para impedir, así que no es una adicióndeuna líneas aun así 
 carices de interfaz.
 
 OWLv2 Y BÚHO-ViT es ya no candidatos:  embarcan como el `owlv2` y `owlvit`
-familias, en su #motor propia (`owl`) con su poste propio-procesando, porque OWLv2
+familias, en su motor propia (`owl`) con su poste propio-procesando, porque OWLv2
 tampones el cuadro a un cuadrado antes de que resizing lo y BÚHO-ViT  no, así que los dos
 restauran coordenadas de manera diferente. Imagen-guió las consultas no son ofrecidas.
-`google/owlvit-large-patch14` No es comisariado:  publica sólo `pytorch_model.bin`
+`google/owlvit-large-patch14` No es curated:  publica sólo `pytorch_model.bin`
 ([modelo admission](model-admission.md#verdicts-recorded-today)).
 
 ### `point_suggest` - Alternativas ligeras
 
 Evaluado en #1501, medido contra `sam2.1-hiera-tiny` y SlimSAM encima uno CPU y uno GPU
-([el numbers](model-admission.md#lightweight-promptable-alternatives-evaluated)). Ninguno está comisariado.
+([el numbers](model-admission.md#lightweight-promptable-alternatives-evaluated)). Ninguno está curated.
 
 | Licencia | de | Pesos de Editor de candidato | Cargas a través de | Resultado |
 | --- | --- | --- | --- | --- |
-| EfficientSAM-Ti, -S (`yunyangx/EfficientSAM`) | el repositorio del primer autor | `apache-2.0` en el Hub, permitted por el editor gobierna | un escabechado `.pt` y el envase del autor; ningún `transformers` la clase | no comisariada: más lento que `sam2.1-hiera-tiny` (Ti) o mucho más lento y más grande (S); puntos negativos unsupported; el pepinillo está rechazado por safetensors-único cargando |
-| MobileSAM (`ChaoningZhang/MobileSAM`) | los autores' repositorio | ninguno declaró; el Hub los espejos discrepan (`mit`, `apache-2.0`) | un escabechados `.pt`, el `mobile_sam` envase y timm; ningún `transformers` la clase | no comisariada: los pesos autorizan desconocidos. 1.7x más rápido que `sam2.1-hiera-tiny` en un CPU y 2.3x en CUDA, así que  es el  valor revisiting |
+| EfficientSAM-Ti, -S (`yunyangx/EfficientSAM`) | el repositorio del primer autor | `apache-2.0` en el Hub, permitted por el editor gobierna | un escabechado `.pt` y el envase del autor; ningún `transformers` la clase | no curated: más lento que `sam2.1-hiera-tiny` (Ti) o mucho más lento y más grande (S); puntos negativos unsupported; el pepinillo está rechazado por safetensors-único cargando |
+| MobileSAM (`ChaoningZhang/MobileSAM`) | los autores' repositorio | ninguno declaró; el Hub los espejos discrepan (`mit`, `apache-2.0`) | un escabechados `.pt`, el `mobile_sam` envase y timm; ningún `transformers` la clase | no curated: los pesos autorizan desconocidos. 1.7x más rápido que `sam2.1-hiera-tiny` en un CPU y 2.3x en CUDA, así que  es el  valor revisiting |
 
-Comisariando tampoco añadiría una #motor con su propio loader, un runtime dependencia (`timm`, o los
+Comisariando tampoco añadiría una motor con su propio loader, un runtime dependencia (`timm`, o los
 autores' envases, o `onnxruntime` para un ONNX ruta) y un formato de pesos nuevo que el
-safetensors-residuos de regla única hoy. Una entrada futura es una #motor nueva  junto a `sam`, no una fila en
+safetensors-residuos de regla única hoy. Una entrada futura es una motor nueva  junto a `sam`, no una fila en
 `SAM_FAMILIES`, porque tampoco es un `transformers` `SamModel`.
 
 ### Una capacidad nueva: `embed`
@@ -538,11 +538,11 @@ adaptador arriba del vocabulario él.
 SigLIP 2 base es ya no una candidata:  embarca como el `siglip` familia. Su
 `model_type: siglip` está compartido con SigLIP 1 y afinó jefas - la generación es en
 el nombre y no en el config, el cual es la trampa  el por-regla de punto de asistencia existe para, así que
-la #motor rechaza cualquiera otra arquitectura en carga.
+la motor rechaza cualquiera otra arquitectura en carga.
 
 ### Multi-Tarea VLM asiste - exploratorio
 
-Nada aquí mapas a una capacidad esta complexión tiene. Listado de modo que las licencias
+Nada aquí mapas a una capacidad esta build tiene. Listado de modo que las licencias
 son oficialmente si uno es nunca diseñado para ellos.
 
 | Licencia | de | Editor del candidato |
@@ -553,7 +553,7 @@ son oficialmente si uno es nunca diseñado para ellos.
 
 ### Vídeo
 
-`sam2_video` Está servido dos veces por el punto-#motor puntual: una imagen a la vez a través de
+`sam2_video` Está servido dos veces por el punto-motor puntual: una imagen a la vez a través de
 `Sam2Model`, y como [secuencia session](#a-sequence-session-carries-reviewed-seeds-through-frames)
 a través de `Sam2VideoModel` para el clavó las revisiones admitieron a aquella ruta. Familias de rastreador como
 ByteTrack (MIT) par con cualquier detector más que reemplazar un, así que  son una cuestión
@@ -589,12 +589,12 @@ veredicto puntual no lleva encima; la evidencia propia de la ruta de vídeo y su
 
 El modo de seguir `mask_propagation` es todavía rechazado (`TRACKING_MODE_UNSUPPORTED`).  Estuvo
 evaluado para [#1585](https://github.com/Robomous/VisionSet/issues/1585) y no construido: la ruta
-de propuesta de la pista llama ninguna sesión de secuencia, así que admitiendo la #motor para keyframe la propagación no cambia
+de propuesta de la pista llama ninguna sesión de secuencia, así que admitiendo la motor para keyframe la propagación no cambia
  lo que una carrera de propuesta de la pista acepta.
 
 ### La puerta un gated golpes de modelo
 
-El comisariado `facebook/sam3` el punto de asistencia requiere gated acceso. Su descarga utiliza
+El curated `facebook/sam3` el punto de asistencia requiere gated acceso. Su descarga utiliza
 el Hugging cliente de Cara, los cuales pueden leer `HF_TOKEN` del entorno del
 servidor o CLI después del usuario ha pedido y sido acceso concedido. La forma
 asoma el requisito de acceso antes de que descarga. La descarga-medida lookup usos
@@ -617,7 +617,7 @@ Sam3VideoConfig            model_type = sam3_video          <- what resolves
 +-- tracker_config         model_type = sam3_tracker_video  <- the promptable half
 ```
 
-Sólo `sam3_video` pertenece en el punto-#motor puntual  declaration. `sam3` Es el detector de concepto,
+Sólo `sam3_video` pertenece en el punto-motor puntual  declaration. `sam3` Es el detector de concepto,
 y admitiéndolo  ruta un modelo de texto al adaptador de punto. Un registro construido
 por razonar del `transformers` nombres de clase produce `sam3` y
 `sam3_tracker`, tampoco del cual cualquier punto de asistencia publicado declara, y la
@@ -648,13 +648,13 @@ sequenceDiagram
     Note over E,A: discarding a suggestion costs nothing
 ```
 
-Ambas rutas regresan las mismas tres cosas unas necesidades de #sello para nombrar su fuente, y tampoco escribe: una
+Ambas rutas regresan las mismas tres cosas unas necesidades de label para nombrar su fuente, y tampoco escribe: una
 sugerencia hecha y caído deja el workspace como  era. La ruta de navegador nunca llama la
 ruta de servidor; el editor envía igual acumulado señala cualquier manera, no un diff. Propuestas de lote toman la otra carretera, abajo, y llegar `pre_labeled`.
 
 ## Un schema la propuesta está comprobada, no almacenado
 
-`visionset.inference.propose` Carreras el pre-plan de #sello encima una ventaja y regresa
+`visionset.inference.propose` Carreras el pre-plan de label encima una ventaja y regresa
 `Proposal` valores con ids derivados de su origen y contenido; nada está escrito.
 `ProposalService.accept` En el kernel recomputes aquellos ids, compara el origen con la
 ventaja, el alfiler del lote y la conexión como  son ahora, y escribe la selección a través de
@@ -666,7 +666,7 @@ stateless, y qué aquello hace y no prueba, es en
 La reseña del editor de una propuesta es lugareña  hasta la persona lo acepta. Rehusado y discarded
 las propuestas nunca logran el servidor.
 
-Qué propuestas reafirman una #sello almacenada es un kernel regla,
+Qué propuestas reafirman una label almacenada es un kernel regla,
 [`already_labeled.py`](../../../../src/visionset/kernel/domain/already_labeled.py), y cada
 función de proponer llena `already_labeled` a través de él después de que las respuestas de modelo.  Es en el conjunto,
 no en una propuesta, porque una propuesta está enviada atrás entera de ser aceptado y su id no tiene que depender
@@ -699,8 +699,8 @@ conexiones y sus ofertas están resueltas, y el trabajo, ventaja, schema y la se
 antes de cualquier corredor está construido. El plan es `plan_for` encima uno composite oferta -
 `(segment, text_detect, polygon)` - así que las clases pedidas y su mapeo es un modelo solo  es,
 y los polígonos únicos están escritos. El segmenter está pedido una vez por ventaja con cada caja mantenida como uno
-`BoxPrompt`, y contesta uno `SegmentedMask` por cajas en orden de cajas: la #puesto es identidad , una caja
-no podría contestar mantiene su sitio con una máscara de ninguna fila, y una respuesta de otra #periodo es
+`BoxPrompt`, y contesta uno `SegmentedMask` por cajas en orden de cajas: la puesto es identidad , una caja
+no podría contestar mantiene su sitio con una máscara de ninguna fila, y una respuesta de otra periodo es
 `SegmenterAnswerMisaligned`. Cada máscara pasa por `masks.shapes_from`, la tubería de clic,
 centrado en su caja.
 
@@ -729,18 +729,18 @@ sequenceDiagram
 ```
 
 Una propuesta  `confidence` es el detector es y `mask_confidence` el segmenter es; el segundo es
-fuera del id, como `label`. El origen nombra el segmenter como el autor de la #sello y lleva
+fuera del id, como `label`. El origen nombra el segmenter como el autor de la label y lleva
 ambas fases, así que la aceptación de existir escribe el composite récord y va stale cuándo cualesquier
-movimientos de fase. Nada aquí está escrito. Pre-Carreras de #sello todavía piden un modelo.
+movimientos de fase. Nada aquí está escrito. Pre-Carreras de label todavía piden un modelo.
 
-Una vez aceptado, una #sello sólo puede ser escrita otra vez a través de `add`, cuándo un deshecho elimina lo trae
+Una vez aceptado, una label sólo puede ser escrita otra vez a través de `add`, cuándo un deshecho elimina lo trae
 atrás en el editor. Su `suggested_by` la reclamación entonces lleva las fases del origen como
 `SuggestionSource.components` (el mismo `OriginComponent` valores), y `AnnotationService.add`
 resuelve la conexión de cada fase en el escribir es transacción. `suggestion_inference` Controles cada
 fase al control `ProposalService` marcas en las fases de un origen - la conexión existe y
-todavía corre el modelo de la fase, revisión y #motor grabada - y residuos con
+todavía corre el modelo de la fase, revisión y motor grabada - y residuos con
 `InvalidAnnotation`, no `ProposalStale`, porque una reclamación no es una propuesta. El récord
-`components` es el alegó fases; su modelodenivel superior, la revisión y la #motor son todavía leídas de
+`components` es el alegó fases; su modelodenivel superior, la revisión y la motor son todavía leídas de
 la conexión de la última fase.
 
 ## Una secuencia está seguida por enlazar por-detecciones de marco
@@ -778,7 +778,7 @@ sequenceDiagram
     T-->>C: boxes (model, reviewed), tracks, observations: one transaction
 ```
 
-Por qué propuestas, no un corridos aquello escribe. Un pre-etiquetar corrido introduce unjudged #sello en
+Por qué propuestas, no un corridos aquello escribe. Un pre-etiquetar corrido introduce unjudged label en
 `pre_labeled`, y [una pista observa marco occurrences](../decisions/a-track-observes-frame-occurrences.md)
 resuelve que `pre_labeled` salida de modelo no lleva ninguna pista: observando es withheld allí. Así que una
 carrera de seguir escribe nada. Sus pistas logran la tienda sólo a través de la aceptación de una persona,
@@ -789,7 +789,7 @@ la carrera es el resultado de la fila de fondo, acotado por `MAX_TRACKING_OCCURR
 Determinismo. Los candidatos son canónicamente ordenados dentro de un marco. Los pares están tomados por
 descender IoU, entonces orden de creación de la pista, entonces orden de candidato. Ninguna iteración de conjunto decide
 cualquier cosa. Una caja  id está derivado de qué contestado (trabajo, alfiler, conexión, modelo, revisión,
-`model_ref`, #motor, clase puntual), la ocurrencia, el contenido de ventaja, la clase, la caja y su
+`model_ref`, motor, clase puntual), la ocurrencia, el contenido de ventaja, la clase, la caja y su
 marcador, y no de la gama o los parámetros de asociación. La misma detección propuesta por dos
 overlapping las carreras es por tanto una caja, y aceptando tanto no lo puede almacenar dos veces: la segunda
 aceptación lo cumple ya observó. Una pista  id está derivado del origen entero (añadiendo la
@@ -801,8 +801,8 @@ unlinked;  consta en el origen y ausente por default - ver
 [annotations](../../annotations.md#gated-association-motion-appearance-and-ambiguity).
 
 Revisó fronteras. Las parones de carrera antes de la primera ocurrencia cuya ventaja el trabajo no aguanta
- en `unannotated`, o cuál lleva cualquier #sello (un marco skipped y restaurado lee
-`unannotated` con las #sello de una persona todavía encima él). Aceptación re-aplica el escribir puertas: `require_writable`, y el
+ en `unannotated`, o cuál lleva cualquier label (un marco skipped y restaurado lee
+`unannotated` con las label de una persona todavía encima él). Aceptación re-aplica el escribir puertas: `require_writable`, y el
 `observe` withholding para `pre_labeled`. Un marco resuelto o pre-labeled después de la carrera rechaza la
 aceptación entera.
 
@@ -810,7 +810,7 @@ El contrato el editor de pista consume ([#1515](https://github.com/Robomous/Visi
 Entradas: `connection_id`, `source_id`, `start`, `end`, opcional `mode`, `prompt`, `association`
 (`iou_threshold`, `max_gap`, `minimum_track_length`) y `minimum_confidence`. Salidas:
 `TrackProposalSetOut` con `origin`, `tracks` (cada cual con `id`, `label_class` y `frames` de
-ocurrencia, #puesto, ventaja, contenido hash, anotación id, caja y confianza), `frames_run`,
+ocurrencia, puesto, ventaja, contenido hash, anotación id, caja y confianza), `frames_run`,
 `stopped_at`, `stopped_progress` y el discard cuentas. Una aceptación también rechaza una caja fuera de
 la gama del origen o bajo su piso (`PROPOSAL_MISMATCH`), y una caja almacenada editó desde entonces
 (`PROPOSAL_STALE`). El progreso es la fila de fondo
@@ -831,8 +831,8 @@ Un puertodeimagen sola no puede decir llevar este objeto adelante, así que la p
 y cada corredor embarcado son sin cambios.
 
 - Petición. Un `SequenceRequest` es una fuente  `FrameOccurrence` valores en estrictamente
-  #puesto creciente, cada cual con sus bytes y medida de píxel, y uno o más `SequenceSeed`
-  valores: un objeto id, la ocurrencia  está colocado encima, una #sello, y una caja o una máscarademarco entero
+  puesto creciente, cada cual con sus bytes y medida de píxel, y uno o más `SequenceSeed`
+  valores: un objeto id, la ocurrencia  está colocado encima, una label, y una caja o una máscarademarco entero
   en píxeles de ventaja. Un objeto puede ser sembrado en varios marcos, una vez en cada. La petición lleva
   `SequenceLimits`, como máximo `MAX_SEQUENCE_FRAMES` (la carrera de seguir  300) marcos y
   `MAX_SEQUENCE_SEEDS` (32) semillas.  Rechaza encima construcción, antes de que cualquier cosa carga:
@@ -841,7 +841,7 @@ y cada corredor embarcado son sin cambios.
   de caja de la semilla su marco o una máscara de semilla de otra medida.
 - Sesión. `open_session(request)` Regresos una sesión que aguanta nada hasta que introdujo.
   Dentro del `with` bloque, `propagate()` cede uno `OccurrencePrediction` por marco en
-  orden de #puesto, cada estampado con `model_ref`, aproximadamente sembró objetos sólo; `reset()` gotas
+  orden de puesto, cada estampado con `model_ref`, aproximadamente sembró objetos sólo; `reset()` gotas
   qué propagación acumulada e impulsos una anulación; `cancel()` es cooperativo,
   idempotente y el el método seguro de otro hilo. Dejando el bloque libera
   todo en cada ruta - fin normal, anulación, o una excepción en cualquier lado.
@@ -851,7 +851,7 @@ y cada corredor embarcado son sin cambios.
   cuándo su `should_stop` dice tan, y rechaza una respuesta fuera de orden, perdiendo, repetido o
   sobre un unseeded objeto con `SEQUENCE_ANSWER_MISALIGNED`.
 - Propuestas sólo. Las respuestas son valores ; nada en esta ruta escribe o edita una anotación,
-  y una semilla está leída, nunca cambió. Admitiendo una #motor a esta ruta es un separado runtime
+  y una semilla está leída, nunca cambió. Admitiendo una motor a esta ruta es un separado runtime
   admisión; [SAM 2.1](#video) es el admitió hoy. El weightless estand-en abre una sesión en
   revisión `sequence` y corre ningún modelo, tan  hay nada para admitir.
 
@@ -860,7 +860,7 @@ Propagación de keyframes es la primera visita. `propose_propagation` Planes con
 a través de `ProviderPool.get`, así que el runtime la puerta nunca es skipped, y angosta él con
 `require_sequence_segmenter`.  Pide una sesión sobre las ocurrencias contiguas las semillas logran,
 cada semilla bajo su propio `object_id` (`seed_object_id`), y filas overlapping respuestas en el
-kernel (`nearest_seed_v1`). Nada en la ruta es modelo-concreto: cualquier #motor que satisface el puerto
+kernel (`nearest_seed_v1`). Nada en la ruta es modelo-concreto: cualquier motor que satisface el puerto
 lo sirve. El contrato, sus negativas y la aceptación son en
 [Propagando de keyframes](../../annotations.md#propagating-from-keyframes). El modo de seguir
 `mask_propagation` las estancias rechazaron: la ruta de propuesta de la pista no utiliza este puerto.
@@ -908,27 +908,27 @@ sequenceDiagram
     end
 ```
 
-Una respuesta de otra #periodo, o una pose con otro número de puntos, es
+Una respuesta de otra periodo, o una pose con otro número de puntos, es
 `PoseAnswerMisaligned` (500). `confidence` Es el detector es; el por-la junta puntúa los regresos
 de estimador no son escritos y nunca decidir visibilidad. Un pasado de punto el marco es clamped a su
 borde y marcado `UNLABELED`, el resto entonces `VISIBLE`; con cada interior de punto, `visibility` queda
  unset, el cual los exportadores leídos como visibles. Una ventaja
 cuyo EXIF turnos de orientación o espejos  es `UnsupportedMedia` antes de cualquier corredor está construido: el
-RF-DETR, D-FINO y Grounding DINO #motor leído el almacenó píxeles mientras RTMPose aplica la
+RF-DETR, D-FINO y Grounding DINO motor leído el almacenó píxeles mientras RTMPose aplica la
 orientación, así que sus marcos diferirían. El origen nombra el estimador, así que la aceptación escribe el composite récord y va stale cuándo cualesquier
 movimientos de fase. Una petición que nombra tanto un segmenter y una conexión de pose es `UnsupportedTask`
-(`require_one_second_stage`). Pre-Carreras de #sello no ofrecen la tubería de pose: `resolve_offers`
+(`require_one_second_stage`). Pre-Carreras de label no ofrecen la tubería de pose: `resolve_offers`
 residuos una pose-modelo único con `UnsupportedPrompt` nombrando el detector y par de modelo de la pose.
 
 RTMPose  los pesos no son un Hugging Cara snapshot. OpenMMLab Publica el punto de asistencia como
-PyTorch `.pth`, el cual este repositorio no carga, así que la entrada comisariada es un ONNX lima esto
+PyTorch `.pth`, el cual este repositorio no carga, así que la entrada curated es un ONNX archivo esto
 proyecta convertido con `scripts/pose_models/rtmpose/export.py` y publica en
 `models.robomous.ai`. El punto de asistencia manifiesta clava su medida y SHA-256, y graba el
-río arriba el punto de asistencia es digerir y el mmpose comete. `pinned_artifacts.py` Mantiene una lima ya encima
+río arriba el punto de asistencia es digerir y el mmpose comete. `pinned_artifacts.py` Mantiene una archivo ya encima
 disco sólo cuándo su medida y SHA-256 partido, fetches lo otherwise bajo los mismos controles, informa un
 traslado que fines temprano tan `LocalInferenceUnavailable` más que `WeightsDamaged`, rechaza una
 descarga cuándo `HF_HUB_OFFLINE` está puesto, acepta sólo un https `VISIONSET_MODEL_HOST` y rechaza un
-redirigir a cualquier cosa más, y mantiene la lima junto al Hub cache más que en él. Esto enmienda
+redirigir a cualquier cosa más, y mantiene la archivo junto al Hub cache más que en él. Esto enmienda
 [los pesos pertenecen al user](../decisions/weights-belong-to-the-user-not-the-workspace.md) como
 declaró allí.
 
@@ -959,7 +959,7 @@ con una petición y nada almacena ([decision](../decisions/a-pipeline-is-a-speci
 | `parameters` | Replayable Valores sólo, en el composite las reglas del récord: ningún contenido puntual, texto libre o credentials. Un detector y un segmenter tomar `minimum_confidence` (0 a 1); un estimador de pose toma ninguno. |
 
 Cada función tiene escribió puertos: un detector lee `image` y escribe `boxes`; un segmenter lee `boxes`
-y escribe `masks`; un estimador de pose lee `boxes` y escribe `keypoints`. Esta complexión corre dos
+y escribe `masks`; un estimador de pose lee `boxes` y escribe `keypoints`. Esta build corre dos
 composiciones, un detector entonces un segmenter y un detector entonces un estimador de pose; `segmenter_connection_id`
 y `pose_connection_id` junto a un detector es taquigrafía  para exactamente estos
 (`PipelineSpec.detector_and_segmenter`, `PipelineSpec.detector_and_pose`), sin parámetros, así que
@@ -971,7 +971,7 @@ construye ningún corredor. En orden:
 1. Graph (`require_runnable_pipeline`, puro): único ids, cada `input` nombres `image` o una
    fase, una cadena de la imagen en el orden listado (ningún ciclo, ningún tenedor, nada unreachable),
    cada función una vez, partido de tipos portuarios, parámetros replayable y en gama - más
-   `INVALID_PIPELINE`; un parámetro el corredor de la fase  no leído, o una composición esta complexión
+   `INVALID_PIPELINE`; un parámetro el corredor de la fase  no leído, o una composición esta build
    no corre - `PIPELINE_STAGE_UNSUPPORTED`; una conexión encima dos fases -
    `PIPELINE_CONNECTION_REUSED`.
 2. Petición contra la composición: la tarea, puntual y la forma gobierna las dos tuberías siempre
@@ -987,14 +987,14 @@ Una fase  `minimum_confidence` es el piso la taquigrafía toma como una riña; l
 `minimum_confidence` es el detector es cuándo su fase pone ninguno, y está rechazado cuándo ambos están puestos
 y diferir. Una petición  `connection_id` está mirado arriba primero y tiene que ser la primera fase es, y una
 tubería junto a un segmenter o conexión de pose es `INVALID_PIPELINE`, como es un `pipeline` aquello no
-es un objeto. En el CLI una lima que no es JSON es un error de uso, antes de que cualquier cosa está leída.
+es un objeto. En el CLI una archivo que no es JSON es un error de uso, antes de que cualquier cosa está leída.
 
 Identidad. `pipeline_id` Es el SHA-256 del canónico JSON del parsed especificación:
 defaults llenado, los tonos ordenaron, enteros-el número flota escrito como enteros. El contenido igual es un igual
 id wherever  está escrito abajo; una conexión cambiada, alfiler, parámetro o escenificar id es otra
 tubería, y así que es un parámetro dejó fuera junto al mismo parámetro puesto al valor  tomaría
-: el id nombres qué estuvo escrito, no qué  resuelve a. No es grabado en una propuesta o una #sello: `origin.components` ya lleva la conexión de cada
-fase, modelo, revisión, #motor y parámetros, y añadiendo un campo al origen cambiaría
+: el id nombres qué estuvo escrito, no qué  resuelve a. No es grabado en una propuesta o una label: `origin.components` ya lleva la conexión de cada
+fase, modelo, revisión, motor y parámetros, y añadiendo un campo al origen cambiaría
  el id de cada composite propuesta. Las fases un escritos-fuera récords de tubería son
 byte -idénticos a la taquigrafía es, así que las mismas fases proponen las mismas propuestas, ids incluidos.
 
@@ -1005,7 +1005,7 @@ Protocolo de evaluación. Una tubería está aceptada cuándo, para sus fases:
    `pipeline_id`;
 - un escrito-fuera construido-en la tubería propone exactamente lo que su taquigrafía , y el origen de
   la taquigrafía, componentes y propuesta ids iguales los  grabó antes de las especificaciones existieron;
-- RESTO, el CLI y MCP acordar en el resultado y en cada código de negativa.
+- REST, el CLI y MCP acordar en el resultado y en cada código de negativa.
 
 `tests/kernel/test_pipeline_spec.py`, `tests/inference/test_pipeline_specs.py` y el
 `pipeline-*` escenarios de `tests/surfaces/families/pipelines.py` es que protocolo.
@@ -1039,7 +1039,7 @@ outcome.decisions  # one FusionDecision per candidate, in rank order
 Cuándo dos candidatos son uno  objeta. Ambos son axiales-alineó cajas de una clase, y su
 intersección encima la unión es estrictamente más suma que el umbral. Las cajas únicas están comparadas, porque
 sólo una caja es su alcance propio : dos polígonos cuyo bounding cajas overlap puede compartir ninguna área en absoluto.
-Cada otra forma - polígono, máscara, keypoints, rotated caja, ruta, etiqueta, 3D #sello - es siempre mantenido,
+Cada otra forma - polígono, máscara, keypoints, rotated caja, ruta, etiqueta, 3D label - es siempre mantenido,
 y una caja nunca es comparada con uno, el cual también mantiene ambas formas de un corridos aquello escribe una caja y
 un polígono para cada región. `class_iou_threshold` Reemplaza `iou_threshold` para las clases  nombra;
 ambos son en [0, 1]. Porque la comparación es estricta, `0.0` fusiona cualquier par que área de acciones -
@@ -1053,9 +1053,9 @@ confianza-weighted malo, manteniendo el más alto-ranked el tono del candidato, 
 grupo forma greedily alrededor de su más alto-ranked candidato y está comparado contra la caja propia de aquel
 candidato, nunca un fusionado uno.
 
-#Sello ya en la ventaja nunca es sacó. Una caja de candidato que overlaps una #sello de caja en
+label ya en la ventaja nunca es sacó. Una caja de candidato que overlaps una label de caja en
 `annotations` allende su umbral de clase, bajo la misma regla de clase, está caído tan `covered` por
-el primera tal #sello en id orden, y  absorbe nada. El resultado tiene ninguna manera de nombrar una #sello
+el primera tal label en id orden, y  absorbe nada. El resultado tiene ninguna manera de nombrar una label
 para traslado, así que una anotación revisada no puede ser perdida a través de este paso.
 
 El ranking es total. Confianza, más alto primero; entonces nombre de clase; entonces el superior y entonces el
@@ -1075,12 +1075,12 @@ el `iou` aquello superó el `threshold`. Cada `FusedCandidate` listas los tonos 
 punto de asistencia encima evidencia de admisión por
 [`recognition_admission_of`](../../../../src/visionset/inference/recognition.py), tan `depth` es en
 evidencia métrica: el grupo  `served` y `offers_for` tanto caer la oferta para una conexión cuyo
-punto de asistencia exacto no es un admitido, entrada comisariada , local. Ninguna #motor embarca uno y ningún punto de asistencia está
+punto de asistencia exacto no es un admitido, entrada curated , local. Ninguna motor embarca uno y ningún punto de asistencia está
 admitido ([modelo admission](model-admission.md#text-recognition-candidates)).
 
 Una carrera que lo pide (`task: text_recognize`) es el pre-etiquetar corrido, resuelto por `resolve_offers`: una
 carrera que nombra ninguna tarea nunca lo pide, así que un familiar ofreciendo ambos `text_detect` y el reconocimiento mantiene
-contestar palabras tan antes. La #motor construye un `TextRecognizer`, cuyo
+contestar palabras tan antes. La motor construye un `TextRecognizer`, cuyo
 `recognize` regresos `AssetRecognition`, cada `RecognizedText` un bbox, obb o polígono con su serie,
 confianza y un `legible` bandera. El plan pide sólo las clases que designa una transcripción
 (`prompt_plan`, con `not_a_text_class` para el resto), así que un schema con ninguno está rechazado antes de cualesquier
@@ -1089,7 +1089,7 @@ su forma, con la serie en el atributo de transcripción designado y el legibilit
 falso para un texto ilegible. Un texto ninguna clase, o más de una clase, admite es discarded y
 contado más que asignado, y un texto ilegible junto a una clase sin legibility el atributo es
 discarded también: no podría decir tan. El piso cae textosdeconfianza baja primero, y cada
-anotación graba el modelo, revisión, tarea y apuntar como cualquier pre-propuesta de #sello hace.
+anotación graba el modelo, revisión, tarea y apuntar como cualquier pre-propuesta de label hace.
 
 ## Uno lanzador, whichever la superficie pide
 
@@ -1129,7 +1129,7 @@ Pruebas: `tests/inference/test_prelabel_run.py` (preflight, une, conflicto, info
 migración 35), `tests/jobs/test_inline_tracking.py` (dueño y recuperación), y
 `tests/surfaces/test_pre_label_run_parity.py` (uno corre observado, y un conflicto, en cada puerta).
 
-## La #sello de un modelo logra una emisión sólo después de una persona lo juzgó
+## La label de un modelo logra una release sólo después de una persona lo juzgó
 
 ```mermaid
 sequenceDiagram
@@ -1152,12 +1152,12 @@ sequenceDiagram
 
 Un composite tubería, un detector cuyas cajas apuntan un segmenter, cambia nada en esta
 secuencia. Su origen de propuesta y el almacenado `InferenceProvenance` llevar `components`, las fases
-en orden corrido con el último ser el autor de la #sello, y una propuesta es stale cuándo la conexión de
+en orden corrido con el último ser el autor de la label, y una propuesta es stale cuándo la conexión de
 cualquier fase, el modelo o la revisión ha cambiado, no sólo el último. Ve
-[un composite la #sello graba cada stage](../decisions/a-composite-label-records-every-stage.md).
+[un composite la label graba cada stage](../decisions/a-composite-label-records-every-stage.md).
 
 Nada un modelo propuso puede completar un trabajo, promueve o publicar mientras  es `pre_labeled`; un
-skipped estancias de marco fuera de la emisión; un confirmado o editó uno llega todavía nombrando el modelo
+skipped estancias de marco fuera de la release; un confirmado o editó uno llega todavía nombrando el modelo
 y revisión que lo propuso, y la COCO exportación lleva ambos en su `visionset` objeto.
 `tests/inference/test_model_label_release_path.py` Carreras esta ruta con un grupo de proveedor de la falsificación y
 un `http`-conexión escrita, así que  prueba el lifecycle y el provenance campos, no cualquier modelo.
@@ -1165,15 +1165,15 @@ un `http`-conexión escrita, así que  prueba el lifecycle y el provenance campo
 ## Narrado
 
 [`model-admission.md`](model-admission.md) Es qué puede ser ofrecido: la póliza
-de admisión, el veredicto en cada punto de asistencia comisariado, y el artefacto manifiesta.
+de admisión, el veredicto en cada punto de asistencia curated, y el artefacto manifiesta.
 
-[`providers.md`](providers.md) Es lo que una #motor declara, cómo  registra, la
+[`providers.md`](providers.md) Es lo que una motor declara, cómo  registra, la
 versión lo clava tiene que llevar, y el conformance suite  tiene que pase.
 
 [`docs/content/inference.md`](../../inference.md) Es la superficie: las conexiones, por qué
 nada está descargado en vuestro behalf, las dos clases, por qué la revisión está clavada,
 y donde tierra de pesos.
 
-El `http` la #motor rechaza endpoint anfitriones bajo la póliza descrita en
+El `http` la motor rechaza endpoint anfitriones bajo la póliza descrita en
 [`docs/content/security.md`](../../security.md) y
 [Cuál anfitriones un endpoint poder be](../../inference.md#which-hosts-an-endpoint-may-be).

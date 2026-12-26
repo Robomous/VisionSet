@@ -3,7 +3,7 @@
 Estado: aceptado ([#1459](https://github.com/Robomous/VisionSet/issues/1459)). Implementado y en vigor.
 
 Un agente puede ofrecer para ayudar informar un VisionSet defecto, pero estancias editoriales la ley de la persona,
-actuado con sus herramientas propias en su máquina propia. Tampoco la distribución de Pitón ni el
+actuado con sus herramientas propias en su máquina propia. Tampoco la distribución de Python ni el
 MCP el servidor sabe GitHub existe.
 
 ## La regla
@@ -55,7 +55,7 @@ sequenceDiagram
 - Entregando un borrador la persona no ha visto en lleno, o reusing una aprobación para un borrador
   cambiado, un comentario, un editar, otro asunto o una petición de atracción.
 - Instalando, autenticando o configurando `gh` en la persona  behalf.
-- Un proveedor-copia concreta de la póliza: cada cliente lee lima proyectada igual.
+- Un proveedor-copia concreta de la póliza: cada cliente lee archivo proyectada igual.
 
 ## Por qué
 

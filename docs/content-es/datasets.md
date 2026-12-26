@@ -1,11 +1,11 @@
 # Datasets
 
-Un proyecto  dataset, o tronco, es la colección comisariada de las ventajas disponibles para emisión.
+Un proyecto  dataset, o tronco, es la colección curated de las ventajas disponibles para release.
 Cada inicios de proyecto con uno vacío dataset. Promueve completó lotes para añadir ventajas elegibles,
 y sacar ventajas individualmente como  comisarías la colección.
 
 `DatasetService` Cambios de afiliación de los récords en un anexar-registro único. Uso
-[releases](releases.md) para congelar un snapshot del tronco y sus #sello.
+[releases](releases.md) para congelar un snapshot del tronco y sus label.
 
 ```python
 from visionset.kernel.services import DatasetService, ProjectService, WorkspaceService
@@ -59,7 +59,7 @@ resuelto un - el ascenso sólo pasa de un lote completado - y una prueba afirma 
 
 ### El tronco lleva ventajas; paseo de anotaciones a lo largo de
 
- Hay ninguna fila de afiliación para una #sello, y  nunca habrá. Un `Annotation` cuelga de su
+ Hay ninguna fila de afiliación para una label, y  nunca habrá. Un `Annotation` cuelga de su
 `asset_id`, así que admitiendo la ventaja admite todo dibujado encima lo. `DatasetMember` Es
 `(dataset_id, asset_id)` y aquello es todo   es - una segunda mesa sería una segunda cosa  para mantener
 en paso con el primero, con nada obtuvo.
@@ -68,7 +68,7 @@ Dos consecuencias, ambas póliza resuelta (auditoría G5) y ambos obrado a trav�
 [lotes.md](batches.md#what-the-trunk-projects-one-set-per-asset-never-one-per-round):
 
 - El tronco proyecta una anotación puesta por ventaja, nunca uno por redondo. Un lote de corrección
-  sobre una ventaja promovida abre en las #sello ya allí y les edita en sitio, así que
+  sobre una ventaja promovida abre en las label ya allí y les edita en sitio, así que
    reemplaza más que acumular - y eliminando una caja es por tanto expresable. Dos
   completó lotes encima una ventaja aguanta cualquier cosa el último escritor dejó, en cualquier orden
   de ascenso.
@@ -80,11 +80,11 @@ Dos consecuencias, ambas póliza resuelta (auditoría G5) y ambos obrado a trav�
 
 ### Qué ventajas unen: revisado, no meramente labeled
 
-| Una ventaja en el lote | Une el tronco | En una emisión y una exportación |
+| Una ventaja en el lote | Une el tronco | En una release y una exportación |
 | --- | --- | --- |
-| `annotated` con #sello | sí | sus #sello |
-| `annotated` sin #sello - una persona lo revisó y dibujó nada | sí | un miembro con una lista de #sello vacía; los exportadores escriben él como negativo donde el formato tiene una manera de decir tan |
-| `accepted` | sí | sus #sello |
+| `annotated` con label | sí | sus label |
+| `annotated` sin label - una persona lo revisó y dibujó nada | sí | un miembro con una lista de label vacía; los exportadores escriben él como negativo donde el formato tiene una manera de decir tan |
+| `accepted` | sí | sus label |
 | `skipped` | ningún | ausentes |
 | `pre_labeled` - únicos un modelo  unreviewed etiqueta | no; también mantiene el lote de completar | ausente |
 | `unannotated` | no;  mantiene el lote de completar | ausente |
@@ -92,7 +92,7 @@ Dos consecuencias, ambas póliza resuelta (auditoría G5) y ambos obrado a trav�
 La mesa describe ascenso. Una ventaja ya en el tronco no es sacado cuándo una corrección
 más tardía lo marca `skipped` o `pre_labeled`:  se queda un miembro y está liberado.
 
-Una #sello no hace una ventaja promotable, y la carencia de uno no lo hace unpromotable:
+Una label no hace una ventaja promotable, y la carencia de uno no lo hace unpromotable:
 el progreso declara hace. Un formato  negativo-la muestra que maneja es su propio; si una ventaja
 vacía está escrita, y qué, está declarado por formato en [releases](releases.md#exporting).
 
@@ -123,88 +123,88 @@ no-op. `visionset dataset remove-asset ASSET_ID --project P` Toma una ventaja fu
 
 ### Qué superficie logra curation
 
-| Operación | SDK | Navegador | de RESTO | CLI | MCP |
+| Operación | SDK | Navegador | de REST | CLI | MCP |
 | --- | --- | --- | --- | --- | --- |
 | Promover un lote | `promote` | `POST /batches/{id}/promote` | sí | `batch promote` | `promote_batch` |
 | Sacar una ventaja | `remove_asset` | `DELETE /datasets/{id}/assets/{asset_id}` | sí | `dataset remove-asset ASSET_ID --project P` | ningún |
-| Leído el registro de afiliación | `changes` | `GET /datasets/{id}/changes` | la #panel de Cambios | `dataset changes --project P [--limit N] [--offset N]` | `list_dataset_changes` |
+| Leído el registro de afiliación | `changes` | `GET /datasets/{id}/changes` | la panel de Cambios | `dataset changes --project P [--limit N] [--offset N]` | `list_dataset_changes` |
 | Abrir un lote de corrección | `create_correction` | `POST /batches/{id}/corrections` | sí | `batch correct BATCH --name N` | `create_correction_batch` |
 | [Correcto un analytics selection](batches.md#correcting-an-analytics-selection) | `CorrectionService.create` | `POST /analytics/selections/{token}/corrections` | sí | `analytics correct TOKEN --name N` | `create_selection_corrections` |
 
 El traslado es intencionadamente no un MCP herramienta: qué un dataset tendría que contener es el juicio de una persona,
 no un paso en producir un, así que editando la afiliación del tronco no es un agente workflow
-([mcp.md](mcp.md#what-is-not-here-and-why)). Los #CLI y el RESTO sacan sin puntuales, porque
+([mcp.md](mcp.md#what-is-not-here-and-why)). Los CLI y el REST sacan sin puntuales, porque
 el traslado destruye nada. El CLI y MCP leído el registro más viejo primero, 100 entradas una página por
 default y como máximo 1000; `total` cuentas el registro entero. El navegador lo lee, más nuevo primero, en
-la #panel de Cambios de la copia laborable; no tiene ninguna vista de él más allá aquello.
+la panel de Cambios de la copia laborable; no tiene ninguna vista de él más allá aquello.
 
-### Qué una emisión ve del tronco
+### Qué una release ve del tronco
 
-Congelaciones editoriales las #sello vivas de cada miembro, así que una emisión tomada mientras un lote es abierto
+Congelaciones editoriales las label vivas de cada miembro, así que una release tomada mientras un lote es abierto
 podría contener etiqueta nadie ha revisado: una caja editada como editado, una caja eliminada como ido,
 y la propuesta de un modelo como  está. Editorial por eso residuos en aquel caso, con 409
 `RELEASE_HAS_UNREVIEWED_WORK` (CLI salida 1, MCP error envelope), a no ser que los consentimientos de visita. Un
-miembro cuyas #sello eran todos  eliminados en un lote abierto está rechazado francamente, consentimiento o no
+miembro cuyas label eran todos  eliminados en un lote abierto está rechazado francamente, consentimiento o no
 ([below](#a-member-emptied-under-open-work)).
 
 La regla. Cualquier lote en el dataset  proyecto que no es `completed` - una corrección o un
 lote normal - bloques cuándo uno de sus trabajos aguanta un miembro actual del dataset con un
-movimiento grabado: `annotation_job_asset.touched_at` está puesto, el cual una #sello salva, deletion, propuesta
+movimiento grabado: `annotation_job_asset.touched_at` está puesto, el cual una label salva, deletion, propuesta
 de modelo, skip, cambio de progreso o la pista editan (observa, inicio, unobserve, fusiona, ruptura,
 eliminar) escribe y la aprobación que siembra nunca hace. Nada más está leído. Un lote de borrador (ningún trabajo
 todavía), un aprobado o empezó uno nadie ha obrado, un completado uno, y no el lote abierto en absoluto
 bloquea nada. Un miembro
 sacado del dataset no cuenta. Un lote aquello ha sido obrado y entonces puesto atrás
-como  era bloques quietos , porque el récord de obra es qué está leído, no las #sello. Un movimiento
+como  era bloques quietos , porque el récord de obra es qué está leído, no las label. Un movimiento
 grabado antes de aquella columna existida (antes de que 0.0.1b3) lee tan untouched.
 
 La negativa  `detail` listas los lotes bloqueadores (`batch_id`, `batch_name`, `asset_count`, y hasta
  20 `asset_ids`), como máximo 20 lotes, con `batch_total`, el número de lotes bloqueadores, y
 `asset_total`, las ventajas distintas a través de todo de ellos; ambos totales son exactos. Nada está escrito:
-ninguna fila de emisión, ninguna etiqueta, ningún manifestar blob. Las carreras de control bajo la tienda es escribe cerradura, así que un
+ninguna fila de release, ninguna etiqueta, ningún manifestar blob. Las carreras de control bajo la tienda es escribe cerradura, así que un
 editar salvado mientras un publicar está decidiendo esperas para él en vez de resbalar en después.
 
 Remedio: llegada el lote y promoverlo, entonces publicar otra vez; o dejarlo untouched.
 
-Acabando impulsos el guardia, por diseño. El tronco es una proyección viva  de las #sello, y
-completando un lote es lo que  fines su reclamación en una emisión. Completando  lo para bloqueando incluso cuándo
+Acabando impulsos el guardia, por diseño. El tronco es una proyección viva  de las label, y
+completando un lote es lo que  fines su reclamación en una release. Completando  lo para bloqueando incluso cuándo
 la obra en él era skipped o nunca revisó: una propuesta de modelo movió a skipped antes de completar, o
-un editar nadie mirado en otra vez, estancias en el tronco como  está, y una emisión más tardía incluye él
+un editar nadie mirado en otra vez, estancias en el tronco como  está, y una release más tardía incluye él
 sin consentimiento. Esto es la póliza resuelta , no un pendiente un: la conclusión corre no control extra, y
-skipping gotas ninguna #sello. Reseña la obra antes de completar el lote.
+skipping gotas ninguna label. Reseña la obra antes de completar el lote.
 
 A snapshot la obra salvada como  está en todo caso, consentimiento: `allow_unreviewed: true` en `POST
 /datasets/{id}/releases`, *`--allow-unreviewed` en *`visionset release publish`, *`allow_unreviewed`
 en el MCP `publish_release` herramienta, o el Publicar en todo caso tick en el navegador es publica diálogo, el cual
 envía la misma bandera una vez y no lo recuerda.  Es la persona responsable   decisión, no un agente es. Las
-#sello congeladas es los publicando habría congelado sin el guardia, y el manifestar
+label congeladas es los publicando habría congelado sin el guardia, y el manifestar
 récords el consentimiento: cuándo consentimiento lifted el guardia,  lleva `unreviewed_consent.asset_ids`,
 cada miembro la negativa habría contado, uncapped y ordenado, y está escrito como manifiesta
-versión 14, así que la emisión  hash difiere de uno de las mismas #sello publicó sin él. La
-fila de emisión caches la cuenta como `unreviewed_asset_count` (`ReleaseOut`, el CLI y MCP documentos
-de emisión), y `verify` cruz-controles él. El consentimiento dado cuándo nada bloqueó graba nada, y
-el manifestar es qué  habría sido sin la bandera. Una emisión publicó más tarde, después del
-lote está completado y promovido, es una emisión diferente con un diferente manifestar hash; el
+versión 14, así que la release  hash difiere de uno de las mismas label publicó sin él. La
+fila de release caches la cuenta como `unreviewed_asset_count` (`ReleaseOut`, el CLI y MCP documentos
+de release), y `verify` cruz-controles él. El consentimiento dado cuándo nada bloqueó graba nada, y
+el manifestar es qué  habría sido sin la bandera. Una release publicó más tarde, después del
+lote está completado y promovido, es una release diferente con un diferente manifestar hash; el
 más temprano uno no cambia.
 
 #### Un miembro emptied bajo obra abierta
 
-Un miembro que llevó #sello cuándo un lote abierto empezó y lleva ninguno ahora sería congelado con una
-lista de #sello vacía, el cual lee como revisado negativo a pesar de que nadie ha revisado el deletion.
+Un miembro que llevó label cuándo un lote abierto empezó y lleva ninguno ahora sería congelado con una
+lista de label vacía, el cual lee como revisado negativo a pesar de que nadie ha revisado el deletion.
 El consentimiento no puede hacer que cierto, residuos tan editoriales él cualquier cosa `allow_unreviewed` dice, con
 409 `RELEASE_HAS_DELETED_LABELS` (CLI salida 1, MCP error envelope, ningún `retry_with`).
 
 La regla. Un lote que no es `completed` bloques cuándo uno de sus trabajos aguanta un miembro actual con
 un movimiento grabado (`touched_at`, tan encima), la ventaja llevó al menos una anotación cuándo aquel trabajo
 estuvo cortado encima él en aprobación (`annotation_job_asset.began_labeled`), y  lleva ninguno ahora. Cómo
-las #sello fueron no importa - una anotación elimina, o eliminando una pista con sus anotaciones -
+las label fueron no importa - una anotación elimina, o eliminando una pista con sus anotaciones -
 porque la regla compara lo que el trabajo empezó con en contra lo que los
 controles de ventaja en publicar. Un genuino negativo que alguien labeled y aclaró otra vez en el lote
 abierto empezó con nada, así que no es rechazado, y con consiente  está liberado como negativo
 otra vez. Este guardia está comprobado antes del guardia de consentimiento, y su `detail` tiene la misma forma.
 
 Remedio: llegada el lote, el cual confirma el deletion (impulsos de conclusión este guardia también, por la misma
- póliza resuelta); #sello la ventaja otra vez; o sacar él del dataset. Job rema escrito
+ póliza resuelta); label la ventaja otra vez; o sacar él del dataset. Job rema escrito
 antes de workspace formato 30 lleva no `began_labeled` y nunca bloquea aquí.
 
 ## Comisariando: `remove_asset`
@@ -219,7 +219,7 @@ el mismo leyendo `BatchService.remove_assets` da una afiliación edita aquello c
 La afiliación es todo  aquello va. Las estancias de ventaja, su estancia de anotaciones, y su blob estancias:
 el contenido es hash-dirigido y compartido, así que ningún dataset puede saber si  es el último dueño , y
 `BlobStore` tiene no `delete` en absoluto. Una Emisión que ya nombró la ventaja es untouched - una
-emisión es un snapshot, y comisariando el tronco después no logra atrás a él.
+release es un snapshot, y comisariando el tronco después no logra atrás a él.
 
 ###  hay no `confirm=` aquí
 
@@ -257,8 +257,8 @@ Manteniendo el lote en el promover la entrada es lo que  marcas la respuesta de 
 no sólo qué cambiado - sin una columna que sólo uno de las dos operaciones nunca podrían llenar.
 
 `DatasetOperation` (En `kernel/domain/dataset.py`) es el enum un escritor elige de.
-`DatasetChange.operation` Es intencionadamente un sencillo `str`, no que enum: un registro outlives la complexión
-que lo escribió, y angostando el campo haría una entrada que nombra una operación esta complexión nunca
+`DatasetChange.operation` Es intencionadamente un sencillo `str`, no que enum: un registro outlives la build
+que lo escribió, y angostando el campo haría una entrada que nombra una operación esta build nunca
 ha oído de fallar para cargar - girando un récordadelantecompatible a un ilegible un.
 
 `actor` Es cualquier cosa los pases de visita. Resto, el CLI y MCP pase su nombre de superficie - `rest`,
@@ -314,12 +314,12 @@ cincuenta mil elementos. El mismo caveat aplica: `limit`/`offset` atado la respu
 leído - `total` es la medida del tronco entero, así que unas páginas de cliente hasta que  ha visto `total`
 elementos más que hasta `total` movimientos, y un pasado de offset el fin es `200` con una lista vacía.
 
-Cada cual el miembro listado dice donde  provino. `class_counts` Es el por-cuenta de #sello de la clase en
+Cada cual el miembro listado dice donde  provino. `class_counts` Es el por-cuenta de label de la clase en
 aquella ventaja (`label_classes` estancias como el bare nombres). `promoted_by_batch_id` Y `promoted_at` está
 leído del `promote` entrada en el registro de cambio que trajo la ventaja en - el más tardío un, para una
 ventaja sacada y promovió otra vez - y es `null` cuándo ninguna entrada lo nombra, desde una fila de miembro
-lleva no timestamp de su propio. `release_tags` Listas, más viejos primero, las emisiones de quién manifestar
-nombres la ventaja; el coste es uno  manifiesta leído por emisión del dataset, no uno por miembro.
+lleva no timestamp de su propio. `release_tags` Listas, más viejos primero, las releases de quién manifestar
+nombres la ventaja; el coste es uno  manifiesta leído por release del dataset, no uno por miembro.
 
 `DELETE` Respuestas 204 si o no la ventaja era una miembro . Un id aquello nunca fue en las
 hojas de tronco él en exactamente el estatal la visita pidió, e informando que como 404 haría
@@ -333,7 +333,7 @@ authored. Una clase el schema declara pero nadie utilizó es ausente: qué clase
 hecho sobre el schema, y `GET /projects/{id}/schema` es dónde para  leerlo.
 
 `DatasetChangeOut.operation` Estancias un abiertos `str` en el cable así como en el ámbito. Una entrada
-escrita por un más tardío VisionSet, nombrando una operación esta complexión nunca ha oído de, mosto todavía ser
+escrita por un más tardío VisionSet, nombrando una operación esta build nunca ha oído de, mosto todavía ser
 legible; escribiéndolo como un enum aquí pondría el estrechamiento atrás una capa arriba.
 
 ## Errores

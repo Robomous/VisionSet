@@ -544,7 +544,7 @@ la misma escala de similitud que `confidence` de la etiqueta, nunca el piso del 
 Una etiqueta compuesta registra cada etapa. Cuando una tubería hizo la etiqueta: una caja de detector
 solicitando un segmentador, digamos: el registro lleva `components`: las etapas en el orden en que se ejecutaron,
 cada uno con su `role` (`detector` o `segmenter`), identificación y revisión del modelo, tarea, tipo de mensaje,
-controlador y `parameters`. La última etapa produjo el sello, por lo que debe coincidir con el propio disco.
+controlador y `parameters`. La última etapa produjo el label, por lo que debe coincidir con el propio disco.
 `model_id` y `model_revision`; un registro compuesto nombra al menos dos etapas y cada rol una vez.
 `parameters` solo contiene valores reproducibles (un umbral, un límite) bajo nombres que no son un
 mensaje, una credencial o texto libre, y sus valores de cadena son tokens cortos. un vacío
@@ -1199,8 +1199,8 @@ Cada identificación es la de una ejecución realizada antes de que existiera la
   el origen no registra qué modelo incrustado. Cuando un candidato y el último cuadro de su pista
   ambos llevan uno, su similitud de coseno debe ser al menos `min_appearance_similarity` (predeterminado
   0,5), y el par puntúa `(1 - appearance_weight) * overlap + appearance_weight * similarity`
-  (peso predeterminado 0,5); de lo contrario, puntúa su superposición, por lo que una ejecución sin incrustaciones es la
-  regla de movimiento y superposición. Una incrustación vacía, no finita o de longitud cero, o una de otra
+  (peso predeterminado 0,5); de lo contrario, puntúa su superposición, por lo que una ejecución sin embeddings es la
+  regla de movimiento y superposición. Una embedding vacía, no finita o de longitud cero, o una de otra
   dimensión que los demás de la carrera, es un `ValueError`, ya sea que el candidato sea o no
 vinculado. Las semillas no llevan ninguno: hasta su primer enlace, la pista de una semilla se marca por el movimiento y la superposición.
   en solitario, incluso ante rivales marcados con apariencia.
@@ -1219,7 +1219,7 @@ vinculado. Las semillas no llevan ninguno: hasta su primer enlace, la pista de u
 El protocolo de evaluación es `tests/kernel/test_tracking_gating.py`: dos coches cruzando a seis píxeles
 un marco, que la regla de superposición intercambia (dos cambios de identidad contra las identidades verdaderas) y
 la puerta no; dos parecidos superpuestos que intercambian lugares, diferenciados sólo por sus
-incrustaciones; coches que nunca se cruzan, unidos por igual por ambas reglas; y una caja igualmente cerca de dos
+embeddings; coches que nunca se cruzan, unidos por igual por ambas reglas; y una caja igualmente cerca de dos
 pistas, o una pista igualmente cerca de dos cajas, que la puerta deja sin vincular; y un auto estacionado
 detectado dos veces en un cuadro, lo que mantiene una pista. Los valores predeterminados
 están clavados allí.
@@ -1282,7 +1282,7 @@ llamado.
   predicho allí a la velocidad constante de sus últimas observaciones `motion_window`; el movimiento
   La puntuación es `1 - distance / (max_centre_distance * size)` (tamaños de caja predeterminados 2.0), y más
   el centro es rechazado. Cuando `appearance`, un mapa desde `annotation_id` de un marco propuesto a un
-  incrustación, mantiene el último fotograma de la pista anterior y el primero de la última, su coseno
+  embedding, mantiene el último fotograma de la pista anterior y el primero de la última, su coseno
   la similitud debe alcanzar VSPACEHOLDER8END (predeterminado 0.7) y la puntuación es
   `(1 - appearance_weight) * motion + appearance_weight * similarity`. Una puntuación inferior a `min_score`
   (predeterminado 0,5) no es candidato.
@@ -1308,7 +1308,7 @@ sus candidatos, el ofrecido primero y el resto mejor primero, cada uno con la oc
   como `ambiguous`. `needs_review` es verdadero para todos los estados excepto para `unambiguous`.
 - Rechazada. Una propuesta no propuesta contra el origen del conjunto es `PROPOSAL_MISMATCH`, y un conjunto
   de más de `MAX_REIDENTIFICATION_TRACKS` (1000) pistas es `INVALID_SEQUENCE_RANGE`. un
-  `reviewed` ID que el conjunto no propone, o una incrustación codificada por ningún marco propuesto, o vacío,
+  `reviewed` ID que el conjunto no propone, o una embedding codificada por ningún marco propuesto, o vacío,
   no finito, de longitud cero o de otra dimensión que los demás, es un `ValueError`.
 
 El protocolo de evaluación es `tests/kernel/test_tracking_reidentification.py`.
@@ -1319,9 +1319,9 @@ objeto), `false_merges` (ofrece unir dos objetos) y `held_for_review` (respuesta
 con `identity_recovery` la proporción de los dos primeros. La verdad falta una propuesta, o una respuesta.
 nombrar una pista que el conjunto no propone es `ValueError`. Los fijos son un coche escondido durante diez
 marcos, dos autos escondidos juntos en carriles separados, un auto reapareciendo a medio camino entre dos estacionados
-dobles (retenidos para revisión solo por movimiento, recuperados con incrustaciones) y un automóvil diferente
+dobles (retenidos para revisión solo por movimiento, recuperados con embeddings) y un automóvil diferente
 conducir donde se predice uno oculto, rechazado en apariencia, retenido para revisión cuando solo
-el automóvil oculto lleva una incrustación y cuenta como una fusión falsa solo por movimiento, razón por la cual
+el automóvil oculto lleva una embedding y cuenta como una fusión falsa solo por movimiento, razón por la cual
 Vale la pena proporcionar evidencia de apariencia.
 
 ### Descubriendo nuevos objetos y pistas perdidas
@@ -1528,9 +1528,9 @@ nunca mezclar.
 - Solo referencias. Una entrada positiva tiene forma de `PositiveExampleRef`: anotación, ocurrencia y
   la revisión de la anotación, más el hash del contenido del activo y, cuando se proporciona `embedding_model` y
   la tienda posee una, la clave y el modelo de identidad de la inserción de la región. Una negativa es explícita.
-  únicamente, codificado como arriba por ocurrencia y revisión negativa. Los vectores permanecen en el almacén de incrustación.
+  únicamente, codificado como arriba por ocurrencia y revisión negativa. Los vectores permanecen en el almacén de embedding.
 - Elegible. El activo del marco debe ser uno que haya sido confirmado por una persona y a quien nadie haya escrito desde (el
-  regla de incrustación); se excluye un marco que contiene cualquier trabajo `pre_labeled`, al igual que un marco no evaluado u omitido
+  regla de embedding); se excluye un marco que contiene cualquier trabajo `pre_labeled`, al igual que un marco no evaluado u omitido
   uno: `EXAMPLE_NOT_ELIGIBLE`, que también cubre una anotación de otra clase o versión de esquema.
   Un negativo sigue las reglas `select` anteriores.
 - Uno por anotación. Una anotación ya acumulada a través de otra ocurrencia de su activo se considera
@@ -1544,7 +1544,7 @@ Se acepta lo contenido en un objeto etiquetado.
   retenido se omite, por lo que agregarlo nuevamente mantiene la revisión. Las comprobaciones y escrituras ocurren bajo la escritura.
   lock, por lo que dos adiciones en el límite no pueden tener éxito.
 - Revisión. Un sha256 sobre el alcance y, por polaridad, la fuente de cada entrada, ocurrencia,
-  ID de anotación (vacío para un negativo), revisión, hash de activo y clave de incrustación, ordenados por ID de fuente,
+  ID de anotación (vacío para un negativo), revisión, hash de activo y clave de embedding, ordenados por ID de fuente,
   posición, identificación de ocurrencia, luego identificación de anotación o revisión negativa. No hay ningún reloj ni aleatoriedad en él.
 - Las ediciones se informan, no se siguen. `check` enumera cada entrada que es `edited`, `deleted`,
   `withdrawn` o `contradicted` (los tipos anteriores; un marco cuyo hash de activo o contenido cambió es
@@ -1569,7 +1569,7 @@ escrito: la respuesta son valores y una sugerencia se convierte en una etiqueta 
   Ya no es la de la instantánea.
 - Mismo modelo, misma regla o rechazado. La identificación del modelo registrado de cada positivo, la revisión y
   el hash de preprocesamiento debe ser igual a `model` y su clave debe ser la que produce `extraction`;
-  de lo contrario, `EXAMPLE_MODEL_MISMATCH` se genera antes de incrustar algo. Los vectores bancarios nunca son
+  de lo contrario, `EXAMPLE_MODEL_MISMATCH` se genera antes de embed algo. Los vectores bancarios nunca son
   reintegrado. Un banco que no tiene una participación positiva se niega a
   `EXAMPLE_BANK_NOT_EMBEDDED`.
 - Candidatos. Como máximo `MAXIMUM_SUGGESTION_CANDIDATES` (100) por llamada, de lo contrario
@@ -1589,7 +1589,7 @@ contado. El resto lo recorta `region_crop` en `extraction` y lo incrusta en una 
   El activo tiene el contenido del origen. El hash se mantiene fuera de la comparación por construcción y se cuenta en
   `entries_excluded_same_asset`; de lo contrario, un activo etiquetado coincidiría con su propia etiqueta en aproximadamente 1,0.
 Cuando eso no deja ningún resultado positivo, la llamada se rechaza con `EXAMPLE_BANK_NOT_EMBEDDED`. Positivos sin
-  La incrustación se omite y se cuenta en `positives_without_embedding`.
+  La embedding se omite y se cuenta en `positives_without_embedding`.
 - Un banco verificado. El banco aprobado debe llevar la revisión de su propio contenido, y el almacenado
   El banco se lee nuevamente dentro de una instantánea leída y debe tener esa revisión, de lo contrario
   `EXAMPLE_BANK_STALE`; el banco almacenado es lo que se puntúa y registra. El vector de un positivo es
@@ -1603,7 +1603,7 @@ Cuando eso no deja ningún resultado positivo, la llamada se rechaza con `EXAMPL
   no se le aplican: cada sugerencia lleva `scoring` (la regla de puntuación y `min_score`),
 que es parte de su identificación. `accept` lo guarda en ese `min_score` y la etiqueta lo registra como
   `inference.minimum_confidence` y en su `derivation` con el nombre de la regla. La revisión bancaria y
-  El modelo de incrustación se encuentra únicamente en el registro de sugerencias, no en la etiqueta. Aceptando tanto el
+  El modelo de embedding se encuentra únicamente en el registro de sugerencias, no en la etiqueta. Aceptando tanto el
   la propia propuesta del detector y la sugerencia para la misma geometría escribe el cuadro dos veces, ya que la confianza es parte del id; el
   la persona que llama elige uno. Lo mismo ocurre con la aceptación de `reviewed` de una sugerencia hecha nuevamente bajo otra
   `min_score`, en cuanto a la propuesta de un detector hecha nuevamente debajo de otro piso.

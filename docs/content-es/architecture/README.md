@@ -1,7 +1,7 @@
 # Arquitectura
 
-La Pitón SDK posee VisionSet  dataset modelo y workflows. El RESTO API,
-CLI, y MCP el servidor lo llama directamente. El navegador logra él a través del RESTO
+La Python SDK posee VisionSet  dataset modelo y workflows. El REST API,
+CLI, y MCP el servidor lo llama directamente. El navegador logra él a través del REST
 API y navegador de mangos-obra concreta como descodificación de vídeo local y encima-inferencia
 de aparato. Un servidor-vídeo de lado ingest descodifica con el sistema FFmpeg cuándo uno está instalado.
 
@@ -47,15 +47,15 @@ qué cargando el kernel de hecho importaciones.
 
 | Vidas | medias en | Barcos como | Página |
 | --- | --- | --- | --- |
-| distribución de Pitón | [`src/visionset/`](../../../src/visionset/) | un `pip` rueda | [backend/](backend/README.md) |
-| Frontend workspace | [`frontend/`](../../../frontend/) | npm envases, y un fardo dentro de la rueda | [frontend/](frontend/README.md) |
+| distribución de Python | [`src/visionset/`](../../../src/visionset/) | un `pip` rueda | [backend/](backend/README.md) |
+| Frontend workspace | [`frontend/`](../../../frontend/) | npm envases, y un bundle dentro de la rueda | [frontend/](frontend/README.md) |
 
-La rueda incluye el fardo de navegador compilado en `visionset/_static/`.
+La rueda incluye el bundle de navegador compilado en `visionset/_static/`.
 `visionset server` Lo sirve debajo `/app`.
 
 ## Dónde para ir luego
 
-- [Backend](backend/README.md) Mapas los envases de Pitón y sus contratos de importación.
+- [Backend](backend/README.md) Mapas los envases de Python y sus contratos de importación.
 - [Frontend](frontend/README.md) Portadas el cinco workspace envases y sus dependencias.
 - [Cross-tajante rules](cross-cutting.md) portada adaptadores anfitriones, capacidades, y el lote lifecycle.
 - [Surfaces](../surfaces.md) Listas lo que cada ofertas de superficie de la entrega y el pretendió vacíos entre ellos; [compatibility](../compatibility.md) portadas cómo las superficies públicas son snapshotted.

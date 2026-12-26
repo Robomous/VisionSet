@@ -1,6 +1,6 @@
 # Atrás compatibilidad
 
-Qué un usuario del SDK, el RESTO API, el CLI o MCP puede confiar encima a través de emisiones, lo que cuentas como
+Qué un usuario del SDK, el REST API, el CLI o MCP puede confiar encima a través de releases, lo que cuentas como
  romper cambio, y lo que un cambio debe antes de que  fusiona. El snapshots abajo hacer la póliza
 una prueba más que una promesa: un unannounced el cambio a una superficie pública falla CI.
 
@@ -9,14 +9,14 @@ una prueba más que una promesa: un unannounced el cambio a una superficie públ
 | Público | de superficie significa | Clavado por |
 | --- | --- | --- |
 | SDK | Las clases de servicio exportaron de `visionset.kernel.services` (`__all__`), sus métodos públicos y haciendas, las excepciones en `visionset.kernel.errors`, y `visionset.kernel.error_codes`. | `tests/fixtures/public_surface/sdk.json` |
-| Resto API | Las operaciones, parámetros, #ente de petición y #ente de respuesta en [`openapi.json`](../../openapi.json). | `openapi.json` Y `tests/server/test_openapi_contract.py` ([api.md](api.md)) |
-| #Cli | Cada ruta de orden, riña, opción, su tipo, default, elecciones y bandera-ness, tan `visionset --help` les lista. Códigos de salida, y el documento cada `--json` huellas de orden y su negativa, nested los campos incluidos. | `tests/fixtures/public_surface/cli.json` Y `cli_json.json` |
+| Resto API | Las operaciones, parámetros, ente de petición y ente de respuesta en [`openapi.json`](../../openapi.json). | `openapi.json` Y `tests/server/test_openapi_contract.py` ([api.md](api.md)) |
+| Cli | Cada ruta de orden, riña, opción, su tipo, default, elecciones y bandera-ness, tan `visionset --help` les lista. Códigos de salida, y el documento cada `--json` huellas de orden y su negativa, nested los campos incluidos. | `tests/fixtures/public_surface/cli.json` Y `cli_json.json` |
 | MCP | nombres de Herramienta y su entrada schemas, el default leído/escribir/destruir anotación, y el resultado estructurado entero cada herramienta declara: nested campos, sus tipos, nullability y requiredness, elementos de lista, y la alternativa de negativa. | `tests/fixtures/public_surface/mcp.json` Y `mcp_outputs.json` |
 | códigos de Error | El `code` en cada negativa, en cada superficie. | [Error-códigos.md](error-codes.md), El cual está generado |
 
-Cualquier cosa más no es pública y puede cambiar en cualquier emisión sin aviso: underscore-prefijó
+Cualquier cosa más no es pública y puede cambiar en cualquier release sin aviso: underscore-prefijó
 nombres, el resto de `visionset.kernel` (modelos de ámbito, puertos, adaptadores), `visionset.server`,
-`visionset.cli`, `visionset.mcp` y los otros envases como importaciones de Pitón, el wording de un
+`visionset.cli`, `visionset.mcp` y los otros envases como importaciones de Python, el wording de un
 mensaje de error o una descripción de herramienta, la aplicación de navegador  markup y rutas, y cualquier cosa no en el
 snapshots encima. Código que importaciones un módulo interno es en su propio.
 
@@ -42,20 +42,20 @@ es prosa  y puede ser reworded.
 El repositorio-arraigar `VERSION` es la fuente sola de verdad, en PEP 440 forma, y el npm
 los envases llevan el equivalentes semver (ve Contributing.md).
 
-- Antes de que 1.0.0 (hoy  `0.x` emisiones), un cambio de ruptura puede aterrizar en cualquier emisión.
-  Todavía tiene que ser anunciado: un [emisión-notar fragment](../../CONTRIBUTING.md#release-notes), un regeneró snapshot en el mismo cambio,
+- Antes de que 1.0.0 (hoy  `0.x` releases), un cambio de ruptura puede aterrizar en cualquier release.
+  Todavía tiene que ser anunciado: un [release-notar fragment](../../CONTRIBUTING.md#release-notes), un regeneró snapshot en el mismo cambio,
   y, donde un alias es barato, el deprecation ventana abajo.
 - De 1.0.0, unos barcos de cambio de la ruptura sólo en una versión importante, después de un deprecation ventana
-  en una emisión más temprana. Un menor añade, un parche fija.
+  en una release más temprana. Un menor añade, un parche fija.
 
 ## Deprecation
 
-Un nombre rebautizado o retirado mantiene obrar para uno libera después de la emisión que lo rebautiza,
-y dice tan: las #CLI huellas un deprecation línea en stderr nombrando el nombre actual. El
-`yolo` nombre de formato, ahora `ultralytics`, es el ejemplo obrado ([cli.md](cli.md), [emisiones.md](releases.md)).
+Un nombre rebautizado o retirado mantiene obrar para uno libera después de la release que lo rebautiza,
+y dice tan: las CLI huellas un deprecation línea en stderr nombrando el nombre actual. El
+`yolo` nombre de formato, ahora `ultralytics`, es el ejemplo obrado ([cli.md](cli.md), [releases.md](releases.md)).
 Resto y MCP las respuestas llevan ningún deprecation texto, porque una respuesta no tiene ningún campo para uno; su
 alias está documentado en la página que posee la ruta ([api.md](api.md)) Y en un `deprecated`
-emisión-fragmento de nota. La emisión siguiente saca el alias, anunciado en un `removed` fragmento.
+release-fragmento de nota. La release siguiente saca el alias, anunciado en un `removed` fragmento.
 
 ## Códigos de error
 
@@ -67,7 +67,7 @@ remisión que lo asoma.
 ## Persistencia
 
 Un workspace escrito por uno libera abre en cada más tardío un: las migraciones corridas adelante, en abiertos,
-después de una copia de seguridad de la lima.  hay no downgrade: un workspace una complexión más nueva ha
+después de una copia de seguridad de la archivo.  hay no downgrade: un workspace una build más nueva ha
 emigrado está rechazado por un más viejo uno con `WorkspaceFormatTooNew`
 ([qué aquello mira like](recovery.md#opening-a-migrated-workspace-with-an-older-visionset)). La manera
 atrás es el pre-copia de seguridad de migración ([rodando un upgrade back](recovery.md#rolling-an-upgrade-back)).
@@ -86,24 +86,24 @@ En `cli.json` un parámetro lista `secondary_opts`, `required`, `multiple`, `nar
 `is_flag` y `hidden` sólo cuándo el valor no es su default (`[]`, `false`, `1`, `null`), así que un
 tono ausente significa el default.
 
-Dos más las limas clavan lo que la respuesta de superficies:
+Dos más las archivos clavan lo que la respuesta de superficies:
 
 - `mcp_outputs.json` Controles la salida de cada herramienta schema como el servidor lo publica, con y
   sin las herramientas destructivas registraron. Una forma varias acción de herramientas está escrita una vez bajo
   `$defs` y referenced por nombre.
 - `cli_json.json` Controles el contrato de cada orden que ofertas `--json`, y la negativa
   documenta cada uno de ellos huellas.  Está derivado del tipo el documento de cada orden
-  ya tiene (un `visionset.wire` forma, el emparejando MCP resultado, o un documento sólo las #CLI
+  ya tiene (un `visionset.wire` forma, el emparejando MCP resultado, o un documento sólo las CLI
   huellas, declarados en `visionset.cli._shapes`), nombrados por orden en el guión  `CLI_JSON`.
   Una orden cuya salida no es un documento de su propio está listado con una razón en cambio: la
-  emisión manifiesta es streamed tan almacenado, así que  es `transport`. El pre-la #sello manda'
+  release manifiesta es streamed tan almacenado, así que  es `transport`. El pre-la label manda'
   el informe está listado como `undeclared` hasta que  tiene un tipo. Añadiendo `--json` a una orden que
   `CLI_JSON` no nombra falla generación.
 
 Ambas descripciones de gota, títulos y ejemplos, y listas de clase cuyo orden no lleva ningún significado,
 como `required`, `enum` y las alternativas de `anyOf`. Rewording Una descripción de herramienta o un
-docstring por tanto cambia tampoco lima. Una hacienda cuyo nombre es `description` o `title` es
-un campo y estancias. Porque cada prueba compara contra la lima comprometida más que contra un
+docstring por tanto cambia tampoco archivo. Una hacienda cuyo nombre es `description` o `title` es
+un campo y estancias. Porque cada prueba compara contra la archivo comprometida más que contra un
 schema generado ahora, una implementación y su tipo declarado que el cambio junto todavía fallar.
 
 Un cambio a una superficie pública por tanto:
@@ -115,7 +115,7 @@ Un cambio a una superficie pública por tanto:
    entrada o sacado de él en un resultado, un `null` la alternativa añadió a un campo de resultado, y un
    `enum` aquello pierde un miembro. Una forma compartida rebautizada bajo `$defs`, con el mismo ente, no es
    un cambio al cable.
-2. Añadir un [emisión-notar fragment](../../CONTRIBUTING.md#release-notes) en `changelog.d/` bajo
+2. Añadir un [release-notar fragment](../../CONTRIBUTING.md#release-notes) en `changelog.d/` bajo
    `added`, `changed`, `deprecated` o `removed`.
 3. Si  está rompiendo, seguir la versión y deprecation reglas en esta página, y decir en el
    fragmento lo que una visita tiene que hacer en cambio.

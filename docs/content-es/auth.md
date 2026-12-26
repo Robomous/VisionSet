@@ -29,7 +29,7 @@ visionset token list
 visionset token revoke ci
 ```
 
-Revocation Aplica en la petición próxima. Si  revocas un token otra vez, los #CLI informes el originales
+Revocation Aplica en la petición próxima. Si  revocas un token otra vez, los CLI informes el originales
 revocation tiempo. Uso `--yes` para confirmar revocation en un guión.
 
 ### En una terminal
@@ -47,7 +47,7 @@ también incluye el error estructurado. Orden-salida de errores de uso de línea
 Abierto la aplicación en localhost después de empezar `visionset server`. El navegador llama `GET /session`.
 Cuándo la petición es elegible, el endpoint regresos `{"issued": true}` y pone el
 `visionset_session` galleta. El secreto de sesión está almacenado en `<workspace>/.ui-session` con
-modo `0600` y persiste a través del servidor retoma. Eliminando que la lima invalida galletas
+modo `0600` y persiste a través del servidor retoma. Eliminando que la archivo invalida galletas
 excepcionales. Un navegador elegible puede pedir una sesión nueva.
 
 Encima protegido pide el servidor comprueba el portador token primero. Si ningún portador token valida,
@@ -110,7 +110,7 @@ WWW-Authenticate: Bearer
 
 Un workspace el fallo está informado por separado. Por ejemplo, la contienda puede regresar
 `503 WORKSPACE_BUSY` y una tienda ilegible puede regresar `500 WORKSPACE_CORRUPT`. Ve
-[error de RESTO handling](api.md#the-error-body).
+[error de REST handling](api.md#the-error-body).
 
 ## Qué workspace el servidor sirve
 

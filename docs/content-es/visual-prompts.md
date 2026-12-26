@@ -37,11 +37,11 @@ en todo, cada clase que toma un incluso acción. La respuesta lleva:
 | `entries_held_out` | Positives en la ventaja él, nunca asomado |
 | `entries_without_region` | Positives sin píxeles para asomar, como una etiqueta o una 3D forma |
 | `entries_unused` | Positives pasado la acción de su clase del 16 exemplars |
-| `already_labeled` | Ids de las propuestas que [reafirma una #sello ya en el asset](batches.md#proposing-before-writing) |
-| `regions_discarded`, `regions_out_of_bounds` | las respuestas cayeron: un unasked #sello o forma, o de la imagen |
+| `already_labeled` | Ids de las propuestas que [reafirma una label ya en el asset](batches.md#proposing-before-writing) |
+| `regions_discarded`, `regions_out_of_bounds` | las respuestas cayeron: un unasked label o forma, o de la imagen |
 
 Aceptar una selección con `ProposalService.accept`, exactamente como cualquier propuesta: una región aceptada es
-una #sello de modelo normal  que récords `visual_prompt` como su clase puntual.
+una label de modelo normal  que récords `visual_prompt` como su clase puntual.
 
 ### Qué modelos toman un visuales puntuales
 
@@ -51,7 +51,7 @@ barcos de distribución lo declara todavía: sólo el estand-en (`visionset/stub
 familia de modelo está admitida una vez un punto de asistencia de él ha sido corrido contra las imágenes reales y sus respuestas
 comprobaron; la imagen del BÚHO-la detección guiada no ha cumplido que barra, así que el BÚHO toma `text_detect` sólo.
 
-Una #motor que sirve un visual-el modelo puntual recibe un `RegionPrompt`: `exemplars`, cada cual con
+Una motor que sirve un visual-el modelo puntual recibe un `RegionPrompt`: `exemplars`, cada cual con
 `label`, `reference`, `content`, `media_type` y `box` tan `(x, y, width, height)` en los píxeles de
 aquella imagen.  Contesta regiones bajo un exemplar  `label`.
 
@@ -65,7 +65,7 @@ Cada negativa abajo viene antes de un modelo está cargado.
 | `LABEL_CLASS_NOT_IN_SCHEMA` | Una clase nombrada no es en el clavado schema versión |
 | `GEOMETRY_NOT_PRODUCED` | Una clase nombrada no admite ninguna forma las respuestas de modelo en |
 | `EXAMPLE_BANK_STALE` | Una entrada de banco estuvo editada, eliminado, retirado o contradijo desde entonces  estuvo amontonado |
-| `ASSET_NOT_IN_JOB`, `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED` | La ventaja o el trabajo no pueden tomar #sello de modelo |
+| `ASSET_NOT_IN_JOB`, `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED` | La ventaja o el trabajo no pueden tomar label de modelo |
 
 ## Frases mapped a clases
 
@@ -100,8 +100,8 @@ sin frases graba `null`, y su propuesta ids es los siempre tuvo.
 
 Las frases son parte  de cada propuesta  id: el mismo mapeo, en cualquier orden o deletreado con
 espacios circundantes diferentes, da el mismo ids, y otro mapeo da otro ids. Aceptando
-encima RESTO, el CLI o MCP envía el origen atrás con su `phrases`; un origen cuyo `phrases` estuvo
+encima REST, el CLI o MCP envía el origen atrás con su `phrases`; un origen cuyo `phrases` estuvo
 cambiado, caído o emptied es `PROPOSAL_MISMATCH`, como es uno grabando frases bajo un puntuales
-otro que `text_detect` o con fases de tubería. Una #sello aceptada graba la clase puntual, no
+otro que `text_detect` o con fases de tubería. Una label aceptada graba la clase puntual, no
 las frases, como [cualquier modelo label](annotations.md#provenance-is-the-models-own-rule-not-the-services)
 hace; su id es la propuesta es, derivado de ellos.

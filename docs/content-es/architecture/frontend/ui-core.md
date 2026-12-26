@@ -30,7 +30,7 @@ sólo obra dentro de un `react-router` árbol, el cual es una dependencia  la em
 futura UI tiene ninguna razón para compartir. Así que cada destino es un prop -
 `onOpenProject`, `onOpenGallery`, `onBack` - y [el app](app.md) gira cada cual a
 un URL. (`onOpenGallery` Es el annotator  nombre para "asomarme este lote":  es la flecha
-posterior  es y Corregir el destino de este lote, el cual los puntos de aplicación en la #panel del lote
+posterior  es y Corregir el destino de este lote, el cual los puntos de aplicación en la panel del lote
 en la Visión general. El nombre es más viejo que la página una vez significó.)
 
 La misma regla corre la otra manera y vale declarar porque  decide cuestiones
@@ -40,12 +40,12 @@ ningún control, más que un muerto un.
 ## Un segundo anfitrión-inyectó runtime, para importación de vídeo del navegador
 
 `data/port.ts` No es el sólo seam un anfitrión satisface. `media/port.ts` Declara
-`VisionSetMediaRuntime` - un `VideoMaterializer` aquello descodifica una lima a marcos y un
+`VisionSetMediaRuntime` - un `VideoMaterializer` aquello descodifica una archivo a marcos y un
 `createFrameSink` aquello dice donde aquellos marcos van - y `VisionSetMediaProvider` /
 `useMediaRuntime()` llevarlo la misma manera `VisionSetDataProvider` / `useApiClient()`
 llevar el cliente de dato. El envase depende en `@visionset/media`  raíz
 entrypoint sólo:  sabe la forma de un materializer y un fregadero, nunca qué
-concreto materializer descodifica una lima o cuál transportan un `FrameSink` escribe a.
+concreto materializer descodifica una archivo o cuál transportan un `FrameSink` escribe a.
 Nunca importa `@visionset/media/mediabunny`, el Mediabunny-adaptador de navegador reculado -
 que elección, como el transporte detrás de `VisionSetDataClient`, pertenece a whichever
 el envase compone la aplicación (ve [aplicación.md](app.md)).
@@ -53,7 +53,7 @@ el envase compone la aplicación (ve [aplicación.md](app.md)).
 A diferencia del cliente de dato, este runtime es opcional, y la razón es la misma regla
 ya declarado encima: un anfitrión que no puede honrar un control pasa no callback y
 coge ningún control. Importación de vídeo del navegador es una capacidad  algunos anfitriones no ofrecerán en absoluto
- - una complexión que corre a algún lugar `VideoDecoder` no existe, o un anfitrión con su propio
+ - una build que corre a algún lugar `VideoDecoder` no existe, o un anfitrión con su propio
 carga ruta enteramente - tan `useMediaRuntime()` ausencia de respuestas como sencillo, renderable
 `null` más que echar. Aquello es intencionadamente diferente de `useApiClient()`,
 el cual echa en un cliente desaparecido porque cada pantalla en este envase asume un cliente
@@ -111,7 +111,7 @@ imagen visible y que el arrendamiento regresa su descodificó RGB en el marco de
 
 Tela de navegador y la almohada pueden descodificar la misma fuente de manera diferente. Observó
 las diferencias incluyen redondear de parcialmente píxeles transparentes, automáticos EXIF
-rotación en el navegador, y conversión de color para AdobeRGB #ICC perfiles.
+rotación en el navegador, y conversión de color para AdobeRGB ICC perfiles.
 Tela de uso de sugerencias de navegador RGB, mientras sugerencias de servidor utilizan el servidor es
 descodifica. Estas diferencias pueden afectar la máscara para la misma ventaja y clic.
 
@@ -123,7 +123,7 @@ puntuales en placement orden, clases de geometría aceptada, y valores de ajusta
 El ejecutor ata la petición a una conexión de servidor u objetivo de navegador.
 
 `useServerSuggestionExecutor()` Regresos una función de una conexión aclarada id a un
-ejecutor que postes a `/inference/suggest`. Cuándo ninguna conexión es utilizable, la #panel
+ejecutor que postes a `/inference/suggest`. Cuándo ninguna conexión es utilizable, la panel
 renders el bloqueador de `usableConnection()`. Para un objetivo de navegador activo, los suministros anfitriones un ejecutor
 a través de `executorFor()`.  Lee la imagen mostrada a través del arrendamientodeventaja
 activa y adapta la salida de modelo local al mismo tipo de resultado.
@@ -149,7 +149,7 @@ proyecto en este navegador.
 - Siguiendo y la propagación corrida en el servidor sólo. Con un runtime alambrado, ambos Navegador de
   espectáculo de las formas inutilizado, porque ningún modelo de seguir para el navegador es disponible todavía.
 
-Una sugerencia de navegador aceptada está salvada con `suggested_in_browser`, así que la #sello
+Una sugerencia de navegador aceptada está salvada con `suggested_in_browser`, así que la label
 [récords que lo corrió there](../decisions/where-a-model-runs-is-not-where-it-came-from.md). La
 reclamación está fijada cuándo el modelo está pedido, así que cambiando el objetivo antes de aceptar no lo puede cambiar.
 
@@ -166,7 +166,7 @@ pide otra vez. Un pedir aguantado mientras la cuestión es abierta está enviado
 sesión, el objetivo o el endpoint ha cambiado.
 
 Estos guardias el editor sólo. El servidor no lo aplica, y pre-marcaje un lote, el CLI, MCP
-y el RESTO no pide.
+y el REST no pide.
 
 Los constreñimientos detrás todo de este está grabado debajo
 [Decisions](../decisions/README.md): [una conexión no es un
@@ -180,7 +180,7 @@ from](../decisions/where-a-model-runs-is-not-where-it-came-from.md).
 `data/port.ts` Declara `VisionSetDataClient`, el dato contrae un anfitrión satisface -
 una ruta, un init objeto, una respuesta shaped como `{ok, data}` o `{ok: false, error,
 failure}`. no hay ninguna base URL en él, ningún encabezamiento, ningún credential. *`openapi-fetch`
-Parece allí en #puesto de tipo sólo, describiendo las formas de petición el
+Parece allí en puesto de tipo sólo, describiendo las formas de petición el
 contrato generado declara; el envase nunca construye uno, y
 `tests/scripts/ui_core_boundary.test.mjs` controles que línea por escanear la fuente
 embarcada para una importación de valor.
@@ -248,7 +248,7 @@ tres funciones de prórroga `stage`, `origin-custom` y `progress` en `styles.css
 segunda casa.
 
 Tres puertas aguantan esto: `tokens.test.ts` afirma `styles.css` y `tokens.ts` acuerda, declaration
-para declaration; `tests/scripts/design_tokens.test.mjs` escáners cada seguidos frontend lima para un
+para declaration; `tests/scripts/design_tokens.test.mjs` escáners cada seguidos frontend archivo para un
 color crudo en una serie de clase, rechaza un segundo `tailwind.config.js` y limita `brand` a sus
 sitios de identidad; y `tests/scripts/docs_links.test.mjs` mantiene `DESIGN.md`  cruz propia-las remisiones
 sinceras.

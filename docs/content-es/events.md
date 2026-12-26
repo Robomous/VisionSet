@@ -27,7 +27,7 @@ el orden único que es reproducible, dicho fuera de fuerte así que nadie infier
 
 ## Dos reglas, y  son el contrato entero
 
-### La emisión pasa después del cometer
+### La release pasa después del cometer
 
 Cada emitting servicio de ámbito sigue el mismo patrón: la obra pasa dentro de `unit_of_work()`, el resultado
 está atado a un lugareño, las salidas de bloque - cuál es donde SQLite de hecho comete - y sólo entonces es
@@ -51,7 +51,7 @@ Dos cosas siguen, y ambos asunto más de ellos mira:
 
 `ReleaseService.publish` Publica después de su `except ConstraintViolated` cláusula, no meramente después del
  `with`: unas superficies de raza de etiqueta perdidas en cometer tiempo, así que anunciando cualquier más temprano anunciaría una
-emisión que no existe.
+release que no existe.
 
 ### Un suscriptor que cria está contenido, pero no silenced
 
@@ -65,7 +65,7 @@ en-la mayoría de-una vez es una hacienda de cada entrega, no un veredicto en el
 
 El registro es el kernel  único logger, `visionset.kernel.adapters.in_process_event_bus`. Nunca es
 configurado aquí - una biblioteca que llamadas `basicConfig` ha tomado una decisión que pertenece al
-programa embedding lo, así que el CLI, el servidor de RESTO y MCP cada conjunto arriba de handlers para ellos.
+programa embedding lo, así que el CLI, el servidor de REST y MCP cada conjunto arriba de handlers para ellos.
 
 ## Como máximo una vez
 
@@ -104,13 +104,13 @@ requiere un huso horario. Modelos de caso están congelados y serialize a JSON. 
 | `BackgroundJobFailed` | expedidor de trabajo De fondo | `job_id`, `job_type`, `error`, `attempt` |
 
 `AnnotationsWritten` Es uno por llamada, no uno por cajas: todo cuatro escribe es todo-o-nada
-sobre un entero payload, así que uno llama es una cosa que pasó. `enter_unreviewed` Informes `add` cuándo  escribe #sello y `delete` cuándo la sustitución sólo saca #sello. Su `asset_ids` es
+sobre un entero payload, así que uno llama es una cosa que pasó. `enter_unreviewed` Informes `add` cuándo  escribe label y `delete` cuándo la sustitución sólo saca label. Su `asset_ids` es
 deduplicated - muchos boxea encima una imagen es una ventaja  tocó.
 
 `ReleasePublished` Lleva `manifest_hash` así que un suscriptor puede leer el entero congelado snapshot
 fuera del blob tienda sin ser lo entregó.  Es también por qué publicando escribe ningún
 [dataset cambio-log](datasets.md) entrada: las mutaciones de récords del registro del tronco, y publicando
-muta nada en él. "Una emisión pasó" es un caso.
+muta nada en él. "Una release pasó" es un caso.
 
 `IngestCompleted.asset_count` Incluye ambas filas de ventaja crearon por la carrera y existiendo las ventajas
 emparejaron por contenido.  Cuenta las ventajas regresaron por la carrera, los cuales pueden completar sin
@@ -126,7 +126,7 @@ el API el proceso puede observar el resultadodetrabajo de fondo en el autobús d
 escritor por tanto puede no misspell uno, mientras un lector que aguanta un payload algún más tardío VisionSet
 emitted todavía puede cargar él como `DomainEvent` y ver qué  se apellidó.  Es la misma ruptura  como
 [`DatasetChange.operation` vs `DatasetOperation`](datasets.md), para la misma razón: un récord
-outlives la complexión que lo escribió.
+outlives la build que lo escribió.
 
 ## Composición
 

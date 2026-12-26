@@ -3,7 +3,7 @@
 Estado: aceptado ([#1774](https://github.com/Robomous/VisionSet/issues/1774), parte de
 [#1724](https://github.com/Robomous/VisionSet/issues/1724)). En vigor en
 `near_duplicates.py`, `QualityService.assess_near_duplicates` y el
-[cercano-duplicado report](../../quality.md#near-duplicates) encima RESTO, el CLI y MCP.
+[cercano-duplicado report](../../quality.md#near-duplicates) encima REST, el CLI y MCP.
 
 Dos imágenes, o dos regiones, es duplicados cercanos cuándo el cosine de su corriente almacenó
 vectores debajo un modelo es al menos un umbral. Un grupo es un conjunto  de los temas en qué
@@ -69,13 +69,13 @@ así que un hash viviría en un servicio, descodificar cada blob en cada informe
 - Como máximo 1,000 vectores están comparados en uno informa; más es `EMBEDDING_INVALID`, decidido del
    almacenó los descriptors antes de cualquier vector está leído, y sólo los vectores del alcance son indexed.
   Cada vector es una consulta  del alcance entero, así que cada par está puntuado de ambos fines y el coste
-  es cuadráticos: encima una máquina (Intel Núcleo i7-12700K, Pitón 3.13, solo-roscado) un informe en
+  es cuadráticos: encima una máquina (Intel Núcleo i7-12700K, Python 3.13, solo-roscado) un informe en
   el tapón, 1,000 vectores de imagen de 768 valores, tomó aproximadamente 22 s.
 - Un umbral no es una calibración. El default 0.95 partidos analytics' `split_leakage`; el
   [evaluation](../../quality.md#evaluating-near-duplicates) en las imágenes sintéticas asoma qué lejos los
   movimientos de valor derechos con la clase de duplicado cercano y con el modelo, y no fue medido en
   dato real.
-- Las regiones sobre una emisión están rechazadas, en cuanto a búsqueda de semejanza; los grupos exactos son para imágenes
+- Las regiones sobre una release están rechazadas, en cuanto a búsqueda de semejanza; los grupos exactos son para imágenes
   sólo.
 
 ## Qué  gobierna fuera

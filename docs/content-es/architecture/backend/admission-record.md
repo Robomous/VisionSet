@@ -1,12 +1,12 @@
 # Récord de admisión
 
-Una admisión estados récord, para uno revisión de punto de asistencia comisariado encima uno runtime, todo ya
-grabado aproximadamente él en uno coloca: el veredicto, los pesos' evidencia de licencia, si cada lima está
-clavada, los formatos de lima, los bytes los pesos pesan, las cuestiones el punto de asistencia estuvo verificado para
+Una admisión estados récord, para uno revisión de punto de asistencia curated encima uno runtime, todo ya
+grabado aproximadamente él en uno coloca: el veredicto, los pesos' evidencia de licencia, si cada archivo está
+clavada, los formatos de archivo, los bytes los pesos pesan, las cuestiones el punto de asistencia estuvo verificado para
 contestar, si un corrido en aquel runtime estuvo grabado, y la memoria de cumbre una carrera grabada midió
 allí o que ninguno hizo.  Está derivado, nunca escrito abajo:
 [`kernel/domain/admission_record.py`](../../../../src/visionset/kernel/domain/admission_record.py)
-lee la evidencia de la entrada comisariada y su [artefacto manifest](model-admission.md#the-artifact-manifest),
+lee la evidencia de la entrada curated y su [artefacto manifest](model-admission.md#the-artifact-manifest),
 y añade ningún campo a tampoco. Un manifestar de quién modelo id, revisión o revisión de fuente no es la
 entrada es está rechazado, nunca adosó.
 
@@ -21,12 +21,12 @@ en absoluto.
 | El campo | Derivado de |
 | --- | --- |
 | Modelo y revisión | El Veredicto de |
-| entrada comisariado | la admisión propia de La entrada, la profundidad incluida dónde  declara un |
+| entrada curated | la admisión propia de La entrada, la profundidad incluida dónde  declara un |
 | Pesos autorizan | El `weights_license` veredicto axial, leído en los pesos' revisión, y las licencias sus estados de evidencia |
 | Manifiestan | Si un [backend punto de asistencia manifest](model-admission.md#backend-checkpoint-manifests) existe para la revisión exacta |
-| Todo clavó | Cada lima listada lleva un entero SHA-256: 64 más bajo-caso caracteres hexadecimales, nada más. Un desaparecido manifiesta, o uno listando ninguna lima, clava nada |
+| Todo clavó | Cada archivo listada lleva un entero SHA-256: 64 más bajo-caso caracteres hexadecimales, nada más. Un desaparecido manifiesta, o uno listando ninguna archivo, clava nada |
 | Formatos | Los sufijosdecaso bajo del listados archiva |
-| bytes de Peso | Las medidas el manifestar listas para su `.safetensors` y `.onnx` limas, summed; un pepinillo-lima de moda añade nada. Nada está medido o descargado |
+| bytes de Peso | Las medidas el manifestar listas para su `.safetensors` y `.onnx` archivos, summed; un pepinillo-archivo de moda añade nada. Nada está medido o descargado |
 | Ofrece | El manifestar es `offers`: cada `task: prompt` cuestión sus pesos estuvieron verificados para contestar. Sin un manifestar, ninguno |
 | Declaró, no ofrecido | Las cuestiones la familia de la entrada declara, menos los el manifestar ofertas |
 | Runtime evidencia | `recorded` cuándo el manifestar es `runtimes` nombra el runtime, el cual dice que sus ofertas estuvieron verificadas en pesos reales allí; otherwise ninguna memoria |
@@ -36,14 +36,14 @@ Un récord está construido para cada runtime una forma ofrece una conexión de 
 para cualquier más allá runtime un manifestar récords. Un runtime con nada grabó nunca es asumido para
 pasar: su runtime el veredicto es al menos pendiente, con la razón `no evidence for this runtime`,
 y unas estancias de punto de asistencia negadas negaron. Un punto de asistencia admitido sin grabó corrido en un runtime es todavía
-ofrecido allí, porque la lista comisariada lee el veredicto del punto de asistencia; el récord sólo dice que
+ofrecido allí, porque la lista curated lee el veredicto del punto de asistencia; el récord sólo dice que
 nadie lo ha corrido allí.
 
 ## Qué un mosto récord admitido espectáculo
 
-Cada récord admitido en el embarcado cataloga tiene un manifestar, cada lima clavada por SHA-256, sólo
-confió en formatos - pesos como `safetensors` o `onnx`, y el `json`, `txt` y `model` limas de dato
-junto a ellos - y un no-cero huella de peso. Un pepinillo-lima de peso de la moda (`.bin`, `.pt`, `.pth`,
+Cada récord admitido en el embarcado cataloga tiene un manifestar, cada archivo clavada por SHA-256, sólo
+confió en formatos - pesos como `safetensors` o `onnx`, y el `json`, `txt` y `model` archivos de dato
+junto a ellos - y un no-cero huella de peso. Un pepinillo-archivo de peso de la moda (`.bin`, `.pt`, `.pth`,
 `.ckpt`, `.pkl`, `.pickle`) nunca es confió en. Su manifestar ofertas al menos una cuestión, su familia
 declara al menos uno, y cada cuestión la familia declara es uno el manifestar ofertas: una
 cuestión declarada nadie verificó sería servido unverified. Un récord aquello rompe uno de estos
@@ -65,12 +65,12 @@ corrido en cada punto de asistencia es clavó pesos, y el manifiesta oferta qué
 run](#box-and-click-to-box-evidence)). La prueba nombra cualquier entrada y cuestionar aquello rompe la regla,
 y aguanta este párrafo a ellos: un vacío cerrado dejó en la lista lo falla, y tan hace un nuevo un.
 
-SAM 3 está negado y tiene ningún manifestar, porque el Hub withholds su gated limas' digiere; su récord
+SAM 3 está negado y tiene ningún manifestar, porque el Hub withholds su gated archivos' digiere; su récord
 dice tan, y ninguna regla encima está relajada para él.
 
 ## El contrato de auditoría
 
-Un par habilitado es un servidor admitido -lado punto de asistencia comisariado en un runtime unas ofertas de forma, o un
+Un par habilitado es un servidor admitido -lado punto de asistencia curated en un runtime unas ofertas de forma, o un
 modelo de navegador en un runtime su manifestar récords. Cada uno tiene un récord, y estas pruebas aguantan cada
 récord y cada negativa detrás lo. Cada negativa es
 también probada con una entrada aquello tiene que ser rechazado.
@@ -78,14 +78,14 @@ también probada con una entrada aquello tiene que ser rechazado.
 | Qué es afirmó | Aguantado por |
 | --- | --- |
 | Un récord por entrada y runtime, y el catalogar no es vacío | `test_every_entry_has_one_record_per_offered_runtime` |
-| La revisión no puede mover: una totalidad 40-el carácter comete para un punto de asistencia; para un ONNX conversión, la revisión de contenido de sus limas, convertidos de una totalidad comete | `test_an_admitted_record_is_pinned_to_a_revision_that_cannot_move` |
+| La revisión no puede mover: una totalidad 40-el carácter comete para un punto de asistencia; para un ONNX conversión, la revisión de contenido de sus archivos, convertidos de una totalidad comete | `test_an_admitted_record_is_pinned_to_a_revision_that_cannot_move` |
 | La licencia de pesos está declarada, cada licencia los nombres de evidencia es permissive, y el veredicto axial es permitted | `test_an_admitted_record_names_the_permissive_weights_licence_it_rests_on`, `test_an_admitted_record_rests_on_pinned_trusted_weights` |
-| Cada lima está clavada por SHA-256, y aquellos digiere es exactamente lo que el control de integridad re-lee, así que nada cae atrás a un Hub listado | `test_an_admitted_record_rests_on_pinned_trusted_weights`, `test_an_admitted_records_digests_are_the_ones_an_integrity_check_reads` |
+| Cada archivo está clavada por SHA-256, y aquellos digiere es exactamente lo que el control de integridad re-lee, así que nada cae atrás a un Hub listado | `test_an_admitted_record_rests_on_pinned_trusted_weights`, `test_an_admitted_records_digests_are_the_ones_an_integrity_check_reads` |
 | Confió en formatos sólo. Los formatos de pepinillo los nombres récord son unos  una descarga skips y un manifestar residuos, y es en el no-bundled-lista de pesos, como es cada formato de peso una descarga skips pero `.tar` | `test_an_admitted_record_rests_on_pinned_trusted_weights`, `test_no_layer_trusts_a_format_that_can_run_code`, `test_every_format_a_download_skips_as_weights_is_never_bundled` |
 | Un runtime es `recorded` sólo dónde el manifestar récords una carrera, y es otherwise al menos pendiente | `test_a_runtime_without_a_recorded_run_is_never_admitted_on_it` |
 | Cada cuestión la familia declara está ofrecido. Un schema-apuntó corrido resuelve sólo ofreció cuestiones y rechaza el resto | `test_an_admitted_entry_declares_only_what_its_manifest_offers`, `test_a_schema_prompted_run_resolves_only_what_the_manifest_offers` |
 | Cada cumbre medida sienta en el récord de su revisión y un runtime con una carrera grabada, está declarado en la fila de la sección citada para aquel modelo, revisión y runtime, y cada otro récord dice `not measured` | `test_every_measured_figure_is_on_its_record_and_every_other_record_says_not_measured`, `test_every_measured_figure_cites_its_recorded_run` |
-| Cada navegador manifiesta tiene uno récord por runtime  graba; cada cual es en su revisión de contenido, convertido de una totalidad comete, cada lima clavó, confió en formatos sólo, y ningún hallazgo | `test_every_browser_manifest_has_one_record_per_recorded_runtime`, `test_a_browser_record_rests_on_pinned_trusted_weights_at_a_content_revision` |
+| Cada navegador manifiesta tiene uno récord por runtime  graba; cada cual es en su revisión de contenido, convertido de una totalidad comete, cada archivo clavó, confió en formatos sólo, y ningún hallazgo | `test_every_browser_manifest_has_one_record_per_recorded_runtime`, `test_a_browser_record_rests_on_pinned_trusted_weights_at_a_content_revision` |
 | Un modelo de navegador cuya licencia de pesos no es permitted nunca es admitido, y ninguno está negado | `test_unverified_browser_weights_are_never_admitted`, `test_efficient_sam_ti_names_no_weights_licence_and_stays_pending` |
 
 Estas pruebas alimentan en qué tiene que ser rechazado:
@@ -95,15 +95,15 @@ Estas pruebas alimentan en qué tiene que ser rechazado:
   (`test_a_restricted_weights_licence_is_denied_even_on_a_runtime_with_a_recorded_run`). Evidencia
   de licencia leída en otra revisión deja el punto de asistencia pendiente
   (`test_weights_licence_evidence_read_at_another_revision_leaves_the_record_pending`).
-- Pepinillo y otro untrusted limas. Cada cual uno es un hallazgo  (`test_a_pickle_format_is_a_finding`,
+- Pepinillo y otro untrusted archivos. Cada cual uno es un hallazgo  (`test_a_pickle_format_is_a_finding`,
   `test_an_untrusted_format_that_is_not_pickle_is_a_finding`). El manifestar residuos de modelo para listar
   uno, y una descarga rechaza una revisión sin safetensors pesos antes de que fetching cualquier cosa
   (`tests/kernel/test_artifact_manifest.py`, `tests/inference/test_safetensors_only.py`).
-- Unverified Pesos. La lima de un punto de asistencia cuyos bytes difieren del manifestar es SHA-256 sufre menoscabo
-  , un config la lima incluyó, donde el Hub da sólo un git objeto id. Una lima listada que
-  es ausente es incompleto. Una lima el manifiesta no lista es tampoco leído ni contó. El
+- Unverified Pesos. La archivo de un punto de asistencia cuyos bytes difieren del manifestar es SHA-256 sufre menoscabo
+  , un config la archivo incluyó, donde el Hub da sólo un git objeto id. Una archivo listada que
+  es ausente es incompleto. Una archivo el manifiesta no lista es tampoco leído ni contó. El
   manifestar gana sobre un digerir récord aquello discrepa (`tests/inference/test_backend_manifests.py`).
-  El Hub-listando ruta una revisión sin un manifestar toma, y una lima el Hub no digerirá,
+  El Hub-listando ruta una revisión sin un manifestar toma, y una archivo el Hub no digerirá,
   está cubierto en `tests/inference/test_integrity.py`.
 - Un unsupported capacidad. Un schema-cuestión apuntada el manifiesta no ofrece cria
   `UnsupportedTask` o `UnsupportedPrompt`. Un adaptador de navegador que respuestas una cuestión su manifiesta
@@ -113,10 +113,10 @@ Estas pruebas alimentan en qué tiene que ser rechazado:
 - Unverified Pesos de navegador. Unos pesos autorizan leídos en otra revisión deja el modelo
   pendiente, y un restringido uno lo niega encima su grabado runtime
   (`test_browser_weights_licensed_at_another_revision_stay_pending`,
-  `test_a_restricted_browser_weights_licence_is_denied_on_its_recorded_runtime`), y la #sello de licencia del
+  `test_a_restricted_browser_weights_licence_is_denied_on_its_recorded_runtime`), y la label de licencia del
    editor nombra unos pesos autorizan exactamente dónde los permisos récord un
-  (`test_the_browser_licence_label_agrees_with_the_record`). Una lima sin un
-  entero SHA-256, o una lima de pepinillo, es un hallazgo
+  (`test_the_browser_licence_label_agrees_with_the_record`). Una archivo sin un
+  entero SHA-256, o una archivo de pepinillo, es un hallazgo
   (`test_a_browser_file_without_a_whole_sha256_is_a_finding`, `test_a_browser_pickle_file_is_a_finding`),
   y un manifestar grabando ningún runtime está habilitado en ninguna parte
 (`test_a_browser_manifest_recording_no_runtime_enables_nothing`).
@@ -127,11 +127,11 @@ Estas pruebas alimentan en qué tiene que ser rechazado:
   `test_a_memory_figure_is_positive_and_says_how_and_where_it_was_measured`).
 
 Rechazado significa lo que el [policy](model-admission.md#curating-offering-and-running-are-three-things)
-dice. Un punto de asistencia que no es admitido nunca es ofrecido tan comisariado, nunca la forma  default,
+dice. Un punto de asistencia que no es admitido nunca es ofrecido tan curated, nunca la forma  default,
 y está inutilizado en el diálogo de modelo Nuevo cuándo negado. Un manifestar que reclamaciones `curated` para uno está
 rechazado, y un snapshot con un veredicto de daño grabado no carga. El daño está encontrado por un
 control de integridad, no en carga: un Hub el punto de asistencia no es re-hashed contra su manifestar cuándo  está
-descargado o cargado, mientras un comisariado ONNX la conversión es hashed como  es fetched. Una conexión
+descargado o cargado, mientras un curated ONNX la conversión es hashed como  es fetched. Una conexión
 alguien configuró carreras quietas.
 
 Corrido el contrato con:
@@ -144,8 +144,8 @@ uv run pytest tests/inference/test_admission_records.py tests/inference/test_cur
 ```
 
 Para añadir un modelo, récord su evidencia en cada eje en `inference/evidence.py`, con los pesos
-autorizan leídos en el clavados comete. Añadir la entrada comisariada en su #motor, clavado a una totalidad comete,
-y su manifestar bajo `inference/checkpoint_manifests/`, con la medida de cada lima y SHA-256. Añade
+autorizan leídos en el clavados comete. Añadir la entrada curated en su motor, clavado a una totalidad comete,
+y su manifestar bajo `inference/checkpoint_manifests/`, con la medida de cada archivo y SHA-256. Añade
 `offers` sólo para las cuestiones corridas en sus pesos reales, y `runtimes` sólo dónde aquella carrera estuvo
 grabada. Una memoria de cumbre entra `inference/memory_measurements.py` sólo cuándo una carrera publicada
 midió él en aquella revisión y runtime. Entonces corrido las pruebas encima.  Fallan hasta la entrada está admitida y su familia declara
@@ -156,7 +156,7 @@ sólo lo que su manifestar ofertas. También fallan hasta la mesa de esta págin
 
 Carrera grabada, 2026-12-14. `segment` De `box_suggest` y `detect` de `point_suggest` estuvo
 corrido en el cinco admitió SAM puntos de asistencia, off-line, del clavado snapshots ya en un Hugging
-Cara cache, a través del corredor propio del proveedor en el entorno del repositorio: Pitón 3.13.12, linterna
+Cara cache, a través del corredor propio del proveedor en el entorno del repositorio: Python 3.13.12, linterna
 2.15.0+cu132, transformadores 5.27.0, huggingface_hub 2.7.0, Linux x86_64, cada conexión en fp32.
 La linterna numeró un NVIDIA GeForce RTX 4070 como `cuda` y un NVIDIA GeForce RTX 5070 Ti tan `cuda:1`.
 Las imágenes son el fixture de [inferencia real, en
@@ -168,7 +168,7 @@ entregado atrás. El clic-a-las cajas apuntan es un clic en cada región  centro
 caja por el mismo paso sugiere usos para una clase que admite cajas únicas; aquella caja tiene que lograr IoU 0.95
 con el alcance de la región. `tests/inference/test_sam_prompts_real.py` Reestrena la mitaddealcance exacto
 y los clics en `cpu` y `cuda` donde `VISIONSET_REAL_WEIGHTS_CACHE` nombres un cache aguantando el
-clavó limas.
+clavó archivos.
 
 | Modelo, Resultado | de | Aparato de la revisión |
 | --- | --- | --- |
@@ -223,10 +223,10 @@ y la última columna da cada cual cumbre medida por runtime. Modelos de navegado
 
 ## Modelos de navegador
 
-Un modelo de navegador no ha comisariado entrada: su [manifest](model-admission.md#the-artifact-manifest),
+Un modelo de navegador no ha curated entrada: su [manifest](model-admission.md#the-artifact-manifest),
 bajo `frontend/app/src/data/browserInference/manifests/`, es su admisión entera.
 `manifest_admission_records` Construye uno récord por runtime el manifestar récords, con el
-manifestar es el veredicto propio leído en su revisión de fuente, las mismas limas, formatos, digiere y bytes
+manifestar es el veredicto propio leído en su revisión de fuente, las mismas archivos, formatos, digiere y bytes
 de peso como récord de servidor, y las cuestiones las respuestas de adaptador del navegador como el declarados unos.
 `BrowserModelAdmission` En `admissionCatalog.ts` fija aquellos a un esbozo de clics positivos, así que un
 manifestar aquello no ofrece `segment: point_suggest` es un hallazgo. Un manifestar aquello graba no
@@ -235,7 +235,7 @@ junto con los proveedores de ejecución su `onnx` nombres de bloque; cada cual e
 ([ejecución de navegador evidence](../../inference.md#browser-execution-evidence)).
 
 El navegador cataloga aplica el récord en tiempo corrido: la aplicación rechaza un hosted manifestar o graph
-cuya identidad, medida o SHA-256 difiere de la complexión es, rechaza puntos negativos con
+cuya identidad, medida o SHA-256 difiere de la build es, rechaza puntos negativos con
 `BROWSER_NEGATIVE_POINTS_UNSUPPORTED`, y nunca ofrece un manifestar de quién evidencia graba una
 restricción. La licencia los espectáculos de editor está derivado del manifestar es evidencia:  nombra la licencia de la
 implementación y declara que ninguna licencia de pesos está establecida hasta el

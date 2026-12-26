@@ -1,13 +1,13 @@
 # Curation Vistas
 
 Un curation la vista salva un curation cuestión así que  puede ser pedido otra vez, o así que su respuesta puede ser
-mantenida.  Nombra una computación VisionSet ya tiene, el alcance  lee, y #cada @knob que
+mantenida.  Nombra una computación VisionSet ya tiene, el alcance  lee, y cada @knob que
 la computación toma.  Pertenece a un proyecto y aguanta inmutable, numeró revisiones.
 
-Una vista sólo lee. Ahorro, corriendo, congelando o recensión uno nunca escribe una #sello, el progreso de
-una ventaja, un lote, un trabajo, un dataset o una emisión. El récord de decisión es
+Una vista sólo lee. Ahorro, corriendo, congelando o recensión uno nunca escribe una label, el progreso de
+una ventaja, un lote, un trabajo, un dataset o una release. El récord de decisión es
 [Una vista salvada graba su evidencia y nunca recomputes](architecture/decisions/a-saved-view-records-its-evidence-and-never-recomputes.md).
-Para cambiar las #sello detrás de un analytics selección, enviar su token a corrección
+Para cambiar las label detrás de un analytics selección, enviar su token a corrección
 ([lotes.md](batches.md#correcting-an-analytics-selection)); Una vista salvada él no es aceptado allí.
 
 ## El spec
@@ -16,14 +16,14 @@ Para cambiar las #sello detrás de un analytics selección, enviar su token a co
 | --- | --- |
 | `version` | El spec versión, `1`. Un almacenado spec mantiene significar qué  significó. |
 | `kind` | Qué está computado. Ve [el kinds](#the-kinds). |
-| `scope` | Un dataset  tronco o una emisión, por id, del proyecto propio de la vista. El CLI y MCP lo nombra tan analytics hacer: `--release TAG` o `tag`, más el tronco. |
+| `scope` | Un dataset  tronco o una release, por id, del proyecto propio de la vista. El CLI y MCP lo nombra tan analytics hacer: `--release TAG` o `tag`, más el tronco. |
 | `filters` | `classes`, `geometry_kinds` y `splits`, como un [analytics query](analytics.md) les toma. Sólo el analytics las clases les leyeron. |
 | `sort` | `ranked` Mantiene el orden propio de la computación; `asset` órdenes por ventaja, entonces ocurrencia, entonces tono. |
 | `thresholds` | Por nombre. Las clases de vector toman `similarity`. |
 | `weights` | La reseña queue  peso por razón. |
 | `seed` | La semilla del preestreno de subconjunto. |
 | `parameters` | Los parámetros propios de la clase. |
-| `embedding_model` | El modelo de quién almacenó los vectores están leídos. Encima RESTO, el CLI y MCP esto es el workspace  `curated` modelo; `subset_preview` y `near_duplicates` leído lo si o no  está nombrado. |
+| `embedding_model` | El modelo de quién almacenó los vectores están leídos. Encima REST, el CLI y MCP esto es el workspace  `curated` modelo; `subset_preview` y `near_duplicates` leído lo si o no  está nombrado. |
 
 Un spec leído atrás lleva el modelo  leyó como un objeto (`model_id`, `revision`,
 `preprocessing_hash`), el cual ninguna superficie acepta tan entrada: para enviar un leer spec otra vez, da
@@ -40,11 +40,11 @@ salvando que spec otra vez da el mismo `spec_digest`.
 
 | El | alcance amable | Lee vectores | Qué  aguanta |
 | --- | --- | --- | --- |
-| `analytics_selection` | dataset o emisión | cuándo el métrico hace | Las ocurrencias detrás un cubo de un analytics métrico, o detrás todo  contó |
+| `analytics_selection` | dataset o release | cuándo el métrico hace | Las ocurrencias detrás un cubo de un analytics métrico, o detrás todo  contó |
 | `review_queue` | dataset | no | El analytics reseña queue, re-ranked por peso |
 | `subset_preview` | dataset | sí | El elige de un [subconjunto diverso preview](quality.md) |
-| `near_duplicates` | dataset o emisión | sí | Los miembros de cada exactos y [cercanos-duplicate](quality.md#near-duplicates) grupo |
-| `split_leakage` | emisión | cuándo su `evidence` controles `near_duplicate`, o un modelo es nombró | Pares de las ventajas de una emisión que pliegues de cruz |
+| `near_duplicates` | dataset o release | sí | Los miembros de cada exactos y [cercanos-duplicate](quality.md#near-duplicates) grupo |
+| `split_leakage` | release | cuándo su `evidence` controles `near_duplicate`, o un modelo es nombró | Pares de las ventajas de una release que pliegues de cruz |
 
 El `review_queue` la clase salva el [analytics reseña queue](analytics.md#review-queue). No es
 el [reseña queue de calidad reports](quality.md#review-queues), el cual candidatos de filas unos suministros
@@ -61,8 +61,8 @@ Los parámetros de cada clase, con su defaults:
 | `split_leakage` | `candidates` 10, `limit` 50, `evidence` (todo de `exact_identity`, `shared_sequence`, `near_duplicate`) | `similarity` 0.95 | ninguno |
 
 Una reseña-queue el marcador del elemento es su peso cronometra el queue  señal propia (2 más el IoU de un
-duplicado, 2 minus la confianza de una #sellodeconfianza baja, 1 minus la confianza de un
-unreviewed #sello de modelo), redondeado a cuatro sitios. Un peso es 0 a 100; 0 gotas la razón, y
+duplicado, 2 minus la confianza de una sellodeconfianza baja, 1 minus la confianza de un
+unreviewed label de modelo), redondeado a cuatro sitios. Un peso es 0 a 100; 0 gotas la razón, y
 cayendo todo tres está rechazado. `near_duplicate` La evidencia compara almacenó vectores, así que un
 `split_leakage` vista que lo pide, como el default , necesita un `embedding_model`; sin
 uno, conjunto `evidence` a `exact_identity`, `shared_sequence` o ambos. La regla de región aplica a
@@ -108,7 +108,7 @@ Cuándo una revisión está computada él  graba qué  estuvo computado de:
 
 | Componente | valor Grabado |
 | --- | --- |
-| `scope` | la revisión de evidencia del alcance: un digerir de un dataset  miembros, sus #sello, estados de reseña y ocurrencias de marco, o una emisión  id. Una emisión cuyos miembros tienen ocurrencias de marco añade un digerir de ellos, así que un clip más tardío que espectáculos unas marcas de miembro él `stale` |
+| `scope` | la revisión de evidencia del alcance: un digerir de un dataset  miembros, sus label, estados de reseña y ocurrencias de marco, o una release  id. Una release cuyos miembros tienen ocurrencias de marco añade un digerir de ellos, así que un clip más tardío que espectáculos unas marcas de miembro él `stale` |
 | `algorithm` | Un digerir del algoritmo y su versión, y para una reseña queue el queue  umbrales. Un resultado que comparó vectores, otro que un preestreno de subconjunto, almacenado antes de unanswered las comparaciones estuvieron rechazadas lee `stale` aquí: corrido lo otra vez |
 | `vectors` | Para un amable aquello lee vectores, la identidad de la corriente almacenó vectores del alcance |
 
@@ -127,7 +127,7 @@ peor de ellos. Un stale la vista congelada todavía asoma el ids lo mantuvo; un 
 
 Cada elemento es `pending`, `reviewed` o `skipped`, con el tiempo  era último conjunto . `show` Les
 cuenta y filtros por uno. El estado es bookkeeping en la vista sólo: poniendo no cambia ninguna
-#sello, ningún progreso de ventaja, ningún trabajo y ninguna emisión. Cuándo una vista está corrida o congelado otra vez, un elemento con
+label, ningún progreso de ventaja, ningún trabajo y ninguna release. Cuándo una vista está corrida o congelado otra vez, un elemento con
 el mismo `key` toma el estado más recientemente puesto en aquel tono en cualquier revisión de la vista,
 `pending` incluido; un estado nadie pone no es llevado.
 
@@ -145,14 +145,14 @@ el mismo `key` toma el estado más recientemente puesto en aquel tono en cualqui
 | Elimina | `DELETE .../curation-views/{name}` | `curation view delete`, pide a no ser que `--yes` | `delete_curation_view`, con `--allow-destructive` |
 
 El SDK es `CurationViewService` (`create`, `list`, `show`, `revise`, `run`, `freeze`,
-`set_item_status`, `delete`). El CLI  `--json` y MCP  los resultados son tono  para claves los #ente
-de RESTO.
+`set_item_status`, `delete`). El CLI  `--json` y MCP  los resultados son tono  para claves los ente
+de REST.
 
 ### Ejemplos
 
 Cada bloque abajo hace la misma cosa: salva una vista de cada cuenta de clase, lo corre, asoma su
 frescura y elementos pendientes, y marca el primer un revisó. La vista está nombrada `every-class`,
-y `project_id` y `dataset_id` es el ids de un proyecto cuyo dataset #sello de controles.
+y `project_id` y `dataset_id` es el ids de un proyecto cuyo dataset label de controles.
 `tests/docs/test_executable_examples.py` Corre todo cuatro contra un sintético workspace.
 
 Con el SDK, `workspace` es un abierto `WorkspaceService`.
@@ -181,7 +181,7 @@ print(shown.freshness, [item.key for item in shown.items])
 views.set_item_status(project_id, "every-class", shown.items[0].key, CurationItemStatus.REVIEWED)
 ```
 
-Encima RESTO, `client` es un `httpx.Client` en el servidor que envía
+Encima REST, `client` es un `httpx.Client` en el servidor que envía
 `Authorization: Bearer <token>`.
 
 <!-- runnable-example: curation-rest -->
@@ -204,7 +204,7 @@ marked.raise_for_status()
 ```
 
 De una terminal, con `VISIONSET_WORKSPACE` nombrando el workspace, `$PROJECT` el nombre del proyecto
-o id, y una lima `spec.json` holding `{"parameters": {"metric": "class_counts"}}`. `$ITEM_KEY`
+o id, y una archivo `spec.json` holding `{"parameters": {"metric": "class_counts"}}`. `$ITEM_KEY`
 Es uno de los tonos listó en `pending.json`.
 
 <!-- runnable-example: curation-cli -->
@@ -216,7 +216,7 @@ visionset curation view show every-class --project "$PROJECT" --status pending -
 visionset curation view status every-class "$ITEM_KEY" reviewed --project "$PROJECT"
 ```
 
-De un MCP cliente, `session` es una sesión de cliente conectada del `mcp` Pitón SDK.
+De un MCP cliente, `session` es una sesión de cliente conectada del `mcp` Python SDK.
 
 <!-- runnable-example: curation-mcp -->
 ```python
@@ -252,7 +252,7 @@ navegador.
   elementos. Leyendo  computa nada; la carrera y La Congelación hacen.
 - Abierto en Analytics va a la versión la vista estuvo salvada para y restaura la misma cuestión.
    Es withheld, con la razón, para una vista Analytics no puede asomar exactamente: otra clase, varios
-  valores de uno filtran, otro `bins`, `mode` o uso de modelo, un filtro de ruptura en una emisión sin una
+  valores de uno filtran, otro `bins`, `mode` o uso de modelo, un filtro de ruptura en una release sin una
   ruptura, o una versión que está ido. Una barra salvada la respuesta ya no los controles está dicho, y todo
   contó está asomado.
 - Cada elemento es marcado pendiente, revisado o skipped en la revisión asomada.
@@ -267,7 +267,7 @@ Eliminando el proyecto elimina sus vistas.
 | 404 `PROJECT_NOT_FOUND` | El proyecto no existe |
 | 404 `CURATION_VIEW_NOT_FOUND` | Ninguna vista de aquel nombre en este proyecto, o ninguna revisión de aquel número. La vista de otro proyecto lee la misma manera |
 | 404 `CURATION_ITEM_NOT_FOUND` | Ningún elemento con aquel tono en la revisión |
-| 404 `DATASET_NOT_FOUND`, `RELEASE_NOT_FOUND` | El alcance no es un dataset o emisión de este proyecto |
+| 404 `DATASET_NOT_FOUND`, `RELEASE_NOT_FOUND` | El alcance no es un dataset o release de este proyecto |
 | 409 `CURATION_VIEW_NAME_TAKEN` | El proyecto ya tiene una vista de aquel nombre |
 | 409 `CURATION_VIEW_FROZEN` | `run` en una vista cuya revisión más nueva está congelada |
 | 409 `STALE_WRITE` | Otro escritor añadió una revisión después de este un leído la vista, o la evidencia cambiada mientras la vista estuvo computada; leído lo otra vez y retry |
@@ -279,7 +279,7 @@ para un presupuesto por encima de los vectores comparables.
 
 ## Evaluando una vista
 
-El protocolo el kernel las pruebas siguen, en imágenes sintéticas con mano-#sello y vectores colocados:
+El protocolo el kernel las pruebas siguen, en imágenes sintéticas con mano-label y vectores colocados:
 
 1. Viaje de ronda. Salvar un spec, leído lo atrás, salvar el leer spec bajo otro nombre: los
    bytes canónicos y `spec_digest` es igual.
@@ -287,10 +287,10 @@ El protocolo el kernel las pruebas siguen, en imágenes sintéticas con mano-#se
    de computación envueltos para las mismas entradas.
 3. Reproducibilidad. Corriendo evidencia sin cambios dos veces, y congelándolo, da igual
    `result_digest`, evidencia igual e igual ordenó tonos.
-4. Staleness. Añadiendo o sacando una #sello hace `scope` stale; almacenando un vector nuevo hace
+4. Staleness. Añadiendo o sacando una label hace `scope` stale; almacenando un vector nuevo hace
    `vectors` stale; cambiando la reseña queue  los umbrales hace `algorithm` stale; un revisado
    spec lee `missing` hasta que  está corrido. Ninguno de estos recompute la vista.
-5. Ningún escribir-a través de. Poniendo las #sello de hojas del estado de cada elemento, progreso de trabajo, lotes, el
-   dataset y cada emisión sin cambios, y una emisión es manifestar los bytes y la verificación intactos.
+5. Ningún escribir-a través de. Poniendo las label de hojas del estado de cada elemento, progreso de trabajo, lotes, el
+   dataset y cada release sin cambios, y una release es manifestar los bytes y la verificación intactos.
 6. Aislamiento. La vista de otro proyecto no es encontrado, y un spec nombrando otro proyecto
-   dataset o la emisión está rechazada.
+   dataset o la release está rechazada.

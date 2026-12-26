@@ -15,7 +15,7 @@ Estado: aceptado ([#1457](https://github.com/Robomous/VisionSet/issues/1457)). E
   contesta `NOT_A_WORKSPACE`, cuya pista nombra `init_workspace`, y una llamada hecha después del
   workspace existe obras sin retomar, porque el servidor abre el workspace por llamada.
 - El pre-vuelo estancias abiertas para todo aquello no es "nada allí". Un workspace aquello
-  existe es todavía abierto (y emigrado) antes de los inicios de servidor, y una ruta que es una lima, una
+  existe es todavía abierto (y emigrado) antes de los inicios de servidor, y una ruta que es una archivo, una
   copia de seguridad, una base de datos corrupta o un workspace de una versión más tardía fines quietos en una terminal con
   una sentencia en salida 1. `WorkspaceService.is_absent` Es el kernel  una prueba para "nada
   allí": una ruta desaparecida, o un directorio con tampoco una base de datos ni una copia de seguridad manifiestan.
@@ -24,7 +24,7 @@ Estado: aceptado ([#1457](https://github.com/Robomous/VisionSet/issues/1457)). E
   (`VISIONSET_WORKSPACE`, `--workspace`, o el directorio de proyecto), a través del mismo
   `WorkspaceService.init` que `visionset init` llamadas, así que el kernel  las negativas son sin cambios:
   cualquier cosa pero un directorio desaparecido o vacío es `WORKSPACE_NOT_EMPTY`, y un workspace aquello
-  existe es `WORKSPACE_ALREADY_EXISTS`. Un directorio de proyecto que limas de controles es por tanto
+  existe es `WORKSPACE_ALREADY_EXISTS`. Un directorio de proyecto que archivos de controles es por tanto
   rechazadas, y la persona señala `VISIONSET_WORKSPACE` en un directorio nuevo en cambio.
 
 ## Por qué la creación está dejada ahora

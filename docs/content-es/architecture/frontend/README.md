@@ -64,7 +64,7 @@ exponer un `test:browser` guión. El
 [control local runner](../../../../scripts/check.sh) y
 [CI workflow](../../../../.github/workflows/ci.yml) también corrido el navegador suites.
 
-El fardo los productos de aplicación está copiado a `src/visionset/_static/` y servidos por
+El bundle los productos de aplicación está copiado a `src/visionset/_static/` y servidos por
 `visionset server` bajo `/app`, el cual es por qué uno `pip install` es el producto
 entero.
 
@@ -80,7 +80,7 @@ entero.
 - [Temporal ONNX graphs En el browser](temporal-onnx-browser-evaluation.md) récords la evaluación de quesiguevídeo graphs.
 - [Visual baselines](visual-baselines.md) portadas screenshot comparación y baseline actualizaciones.
 
-[`DESIGN.md`](../../../../DESIGN.md) Es el contrato visual y la lima para leer
+[`DESIGN.md`](../../../../DESIGN.md) Es el contrato visual y la archivo para leer
 antes de construir cualquier pantalla; el producto  propio UI las reglas son
 [`docs/content/ui/product-principles.md`](../../ui/product-principles.md),
 [`docs/content/ui/navigation.md`](../../ui/navigation.md) y

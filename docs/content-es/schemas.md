@@ -1,7 +1,7 @@
 # Anotación schemas
 
 La anotación de un proyecto schema define las clases  puedes etiquetar, las geometrías cada clase
-deja, y los atributos una #sello puede llevar. Unos inicios de proyecto sin un schema. Uso
+deja, y los atributos una label puede llevar. Unos inicios de proyecto sin un schema. Uso
 `SchemaService` para publicar versión 1 y cualesquier versiones más tardías. Cada cual la versión publicada es inmutable.
 
 ```python
@@ -65,7 +65,7 @@ schema.classes[0].name = "x"  # ValidationError
 
 Aquello es el punto  del diseño entero. Cada `Annotation` récords el `schema_version` lo
 estuvo creado debajo, así que una versión leyó tres hitos de ahora todavía dice exactamente qué
- dijo cuándo la #sello estuvo hecha. Una versión que podría ser editado haría que récord una
+ dijo cuándo la label estuvo hecha. Una versión que podría ser editado haría que récord una
 suposición.
 
 Schema Las filas están eliminadas sólo tan parte de eliminar su proyecto, a través de la base de datos
@@ -171,13 +171,13 @@ pasando es la superficie la persona está utilizando. No es una puerta, no parec
 
 Ausente no es un tercer amable -  significa nadie dijo, y unos grupos de lector él con `curated`.
 Cada versión publicada antes de este campo existió es ausente y nada backfills les: ninguna
-complexión nunca grabó qué superficie publicó una versión, así que la alternativa es una suposición , y una
+build nunca grabó qué superficie publicó una versión, así que la alternativa es una suposición , y una
 historia que los grupos en una suposición es confiadamente mal aproximadamente exactamente los hitos alguien
 lo abrió para encontrar. Asomando una versión que mereció colapsar es el error más pequeño.
 
 > Dos cosas diferentes se apellidan provenance, y  son sobre entidades diferentes.
 > Esto uno es en un schema versión y dice si la versión estuvo diseñada o cayó
-> fuera de marcaje. [`Annotation.provenance`](annotations.md) Es en una #sello y dice
+> fuera de marcaje. [`Annotation.provenance`](annotations.md) Es en una label y dice
 > si la caja estuvo dibujada por una persona, producido por un modelo, o importó.  Comparten una
 > palabra y nada más; tampoco es derivable del otro.
 
@@ -198,7 +198,7 @@ consumidor río abajo entonces tiene que re-unificar.
 
 El orden está ordenado más que authored a propósito. `release.canonical_bytes` Vertederos estos
 rectos al documento él hashes, así que un conjunto cuyo orden dependió encima cómo una visita lo escribió
-haría dos idéntico schemas producto dos emisión diferente hashes. Orden de clase es
+haría dos idéntico schemas producto dos release diferente hashes. Orden de clase es
 authored y preservó; orden de geometría no lleva ningún significado y nadie puede leer uno a él.
 
 `GeometryType` Nombres nueve geometrías, y cada uno tiene un modelo en el `Geometry` unión -
@@ -214,13 +214,13 @@ mantener una copia: el schema editor  picker tiene ninguna lista de su propio.
 
 Un documento escrito antes de que esto era olas plurales  el campo `geometry` y singular.
 `LabelClass` Lee uno e impulsos él a un conjunto de uno, el cual es por qué #584 necesitó ninguna
-migración: schema las clases viven en un JSON la columna y la emisión manifiesta llevar estos
-verbatim, así que cada versión almacenada y cada emisión publicada cargas quietas. El ente de RESTO
+migración: schema las clases viven en un JSON la columna y la release manifiesta llevar estos
+verbatim, así que cada versión almacenada y cada release publicada cargas quietas. El ente de REST
 intencionadamente no acepta  el viejo clave - un envío de cliente  está dicho tan más que
 silenciosamente reinterpreted.
 
 Declarando una clase cuya geometría no tiene ninguna implementación crearía una clase nadie podría
-nunca #sello. Rechazando en el schema es mejor que descubriendo él en la primera anotación.
+nunca label. Rechazando en el schema es mejor que descubriendo él en la primera anotación.
 
 ### Un keypoints la clase puede nombrar sus puntos y unirles
 
@@ -243,13 +243,13 @@ publicado.  Está almacenado en el schema versión, así que  está clavado con 
 unset, así que un schema o manifestar escrito antes de que  mantiene sus bytes y hash.
 
 La regla de cuenta. Con un spec, un keypoints la anotación tiene que llevar exactamente `len(names)` puntos,
-punto `i` ser `names[i]`, o  está rechazado con `KEYPOINT_COUNT_MISMATCH` (422); la puerta de emisión
+punto `i` ser `names[i]`, o  está rechazado con `KEYPOINT_COUNT_MISMATCH` (422); la puerta de release
 re-controles la cuenta contra el activo schema. Sin un spec cualquier cuenta de al menos uno está aceptado. El annotator sitios y corrige poses sólo contra una clase que
 declara nombres, en aquel orden; una clase sin ellos está rechazada con la razón, y una pose almacenada cuya
 cuenta no es el spec es está asomado cerrado y mantenido como almacenó.
 Ve [annotations](annotations.md#keypoints-are-an-ordered-list-of-named-positions).
 
-Evolución. La #puesto es identidad , así que cambiando lo que una #puesto significa es destructivo para la
+Evolución. La puesto es identidad , así que cambiando lo que una puesto significa es destructivo para la
 clase  keypoints anotaciones y es guarded por el mismo control huérfano como sacando una geometría:
 
 | Cambio a una clase que aceptó `keypoints` | Amable |
@@ -260,42 +260,42 @@ clase  keypoints anotaciones y es guarded por el mismo control huérfano como sa
 | el spec aditivo | sacado |
 | el `keypoints` la geometría añadida junto con un spec | aditivo |
 
-El guardia es la clase  y la geometría, no la cuenta de punto: no pide si una #sello
+El guardia es la clase  y la geometría, no la cuenta de punto: no pide si una label
 de existir ya lleva tan muchos puntos como el nuevos spec nombres. Así que añadiendo un spec a una clase, o
 rebautizando, añadiendo, sacando o reordering su `names`, está rechazado con `SCHEMA_CHANGE_WOULD_ORPHAN`
-mientras cualquier `keypoints` la #sello de aquella clase existe, incluso uno cuya cuenta  apta, y
-`allow_destructive`  no impulso él. Una vez #ninguno tales restos de #sello, el cambio es un normal
+mientras cualquier `keypoints` la label de aquella clase existe, incluso uno cuya cuenta  apta, y
+`allow_destructive`  no impulso él. Una vez ninguno tales restos de label, el cambio es un normal
 angostando que necesidades `allow_destructive` y nada más. Elimina o re-dibujar aquellos etiqueta primero;
 un proyecto con ninguno cambia el spec libremente.
 
-`mask` (#1162): una carrera-la #periodo codificó raster sobre la ventaja entera. Una clase lo
+`mask` (#1162): una carrera-la periodo codificó raster sobre la ventaja entera. Una clase lo
 puede declarar, y `GET /geometries` lo lista, desde entonces  lee la unión; el CLI y MCP tener ningún
 listado de geometría de su propio, pero ambos lo aceptan wherever una clase nombra sus formas. Uno `mask`
 la anotación es un caso  de una clase; ve
 [annotations](annotations.md#a-mask-is-run-length-encoded-pixels-over-the-whole-asset).  Es una 2D
 forma : un escáner lo rechaza, y el annotator pinturas, borra y máscaras de reseñas con su pincel.
 
-`obb` (#1160) es un rotated caja en píxeles, un centro, dos #periodo de lado y un
+`obb` (#1160) es un rotated caja en píxeles, un centro, dos periodo de lado y un
 ángulo, almacenado en uno ortografía canónica (ve
 [annotations](annotations.md#a-rotated-box-is-a-centre-a-size-and-an-angle)).  Es una 2D forma
 como `bbox`, nunca un 3D un: los sorteos de navegador, movimientos, resizes y rotates lo encima una imagen, y un
 escáner lo rechaza. No es un axial-alineó `bbox` con un campo extra: una clase que declara `bbox`
 no acepta un `obb`, y ninguna superficie gira uno al otro sin decir tan.
 
-`polyline_3d` (#1038) y `cuboid_3d` (#1045) está dibujado en escáners sólo. Cada cual es una clase  como cualquier otro al SDK, RESTO, MCP y el CLI. En un punto-la nube
+`polyline_3d` (#1038) y `cuboid_3d` (#1045) está dibujado en escáners sólo. Cada cual es una clase  como cualquier otro al SDK, REST, MCP y el CLI. En un punto-la nube
 escanea los sorteos de navegador, edita y salva ambos (ve
 [el escáner editor](ui/annotator.md#editing-cuboids-and-polylines-on-a-scan)); en una imagen no tiene
 ninguna herramienta para cualquier, y carga un holding de trabajo un y lo salva untouched. El `kitti` y
-`nuscenes` importers escribe `cuboid_3d` #sello en los escáners  importan, y un proyecto sin
+`nuscenes` importers escribe `cuboid_3d` label en los escáners  importan, y un proyecto sin
 schema coge sus clases del dataset (ve [importación.md](import.md)). El schema ofertas de editor
 tanto como 3D caja y 3D polyline debajo Dibujado como (ve
 [el schema editor](ui.md#the-schema-editor-and-the-three-409s)), junto a las formas de imagen: una
-clase puede declarar 2D y 3#D geometrías juntas, y cuál de ellos una #sello puede tomar está decidido
+clase puede declarar 2D y 3D geometrías juntas, y cuál de ellos una label puede tomar está decidido
 por ventaja cuándo  está escrito. Ve
 [annotations](annotations.md#a-3d-polyline-is-read-against-a-calibration) y [el cuboid  fields](annotations.md#a-3d-cuboid-is-a-center-a-size-and-a-yaw).
 
 `polyline` Es fin completo para acabar.  Unió la
-unión en #223 de modo que camino datasets obra — el SDK, el RESTO API y MCP todos aceptan uno, y
+unión en #223 de modo que camino datasets obra — el SDK, el REST API y MCP todos aceptan uno, y
 `visionset.formats.lanes` exportaciones cinco formatos de camino de él — y su herramienta de
 dibujo interactiva seguida en #342, así que un camino está dibujado, golpe-probado y editado en la tela como cualquier otra
 forma. Un polyline la clase es una clase normal  whichever manera  está llenado en: a mano, por un
@@ -306,7 +306,7 @@ de vértice (#352) - el schema declara nada extra para él; ve
 `classification_tag` Ahora tiene una ruta de exportación también. Siempre podría ser declarado y etiquetado,
 pero hasta `visionset.formats.classification` existido  había en ninguna parte para él para ir en exportar —
 cada otro formato instalado tiene una rama que gotas una etiqueta francamente, habiendo en ninguna parte para poner una
-#sello sin ubicación. El nuevo plugin escribe él como multi-etiquetar CSV, una fila por anotación
+label sin ubicación. El nuevo plugin escribe él como multi-etiquetar CSV, una fila por anotación
 de etiqueta, con `classes.txt` nombrando la etiqueta-trozo capaz del schema.
 
 ### Regiones de texto
@@ -333,8 +333,8 @@ que nombra atributos la misma clase declara:
 
 Todo de él está rechazado como error de validación cuándo la clase está construida, en el kernel  wording. El
 señalamiento está clavado con el schema versión como cada otro campo de clase, y una clase sin
-uno serializes exactamente tan antes, así que existiendo las versiones y la emisión manifiesta mantener sus bytes. Una
-emisión cuyas clases designan el texto es manifiesta versión 18.
+uno serializes exactamente tan antes, así que existiendo las versiones y la release manifiesta mantener sus bytes. Una
+release cuyas clases designan el texto es manifiesta versión 18.
 
 Cómo el señalamiento está leído. El kernel  `read_text_region` es el leyendo de los atributos de una
 región: una transcripción es `None` cuándo unread y `""` cuándo leído como vacío, una región es
@@ -346,7 +346,7 @@ de navegador añade un campo de transcripción, un cambio ilegible y unas Necesi
 ([el annotator](ui/annotator.md)).
 
 Los exportadores lo leyeron. Un exportador que declara `writes_text` lleva la transcripción, y cada
-otro formato informa `transcription` uncarried y pide consentimiento siempre que una #sello  escribiría es
+otro formato informa `transcription` uncarried y pide consentimiento siempre que una label  escribiría es
 de tal clase ([releases](releases.md#the-icdar-2015-format)); `icdar2015` es el aquello ,
 y  lee uno atrás. Augmentation Residuos las operaciones que falsificaría una transcripción
 ([preprocessing](preprocessing.md)), y un texto-carrera de reconocimiento escribe al atributo
@@ -369,7 +369,7 @@ productos de tarea de imagen normales: `bbox`, `obb`, `polygon`, `mask`, `keypoi
 sólo no da tú - `polyline` para caminos, `polyline_3d` (#1038) y `cuboid_3d` (#1045).
 
 Las vidas de mapa en `frontend/ui-core/src/data/geometryCategory.ts`, total declarado sobre el
-generado `GeometryType` unión así que un décimo miembro falla el frontend complexión hasta que alguien
+generado `GeometryType` unión así que un décimo miembro falla el frontend build hasta que alguien
 categorises lo. Nada en el cable lleva una categoría, y la capacidad de un exportador
 declaration nunca nombra uno: `supported_geometries` es por geometría, porque un exportador de camino
 apoya `polyline` y ha dicho nada en absoluto sobre `cuboid_3d`.
@@ -391,7 +391,7 @@ La riña de seguridad entera es la sección  abajo: aditivo significa cada anota
 versión vieja es válida bajo el nuevo un, así que un contrato más ancho no puede invalidar cualquier cosa ya
 dibujado. Una versión de estrechamiento mueve nada, `allow_destructive` o no — que la bandera dice
 publicar esto, nunca y arrastrar cada lote abierto a través de él — y cruce uno es
-`BatchService.repin`, juzgado contra las #sello propias de un lote solo. Ve
+`BatchService.repin`, juzgado contra las label propias de un lote solo. Ve
 [lotes.md](batches.md).
 
 Publicando el contrato ya en vigor escribe nada y por tanto mueve nada: una
@@ -426,7 +426,7 @@ Las clases y los atributos están emparejados por nombre exacto, el cual es por 
 traslado más una adición. Aquello mira disipado hasta que  recuerdas que `Annotation.label_class`
 está emparejado por serie exacta también: un rebautizar realmente hace huérfano cada anotación bajo el nombre
 viejo. El kernel no puede ver intent, y adivinando en él  sería adivinar con alguien es
-#sello .
+label .
 
 Unas necesidades de versión publicadas al menos una clase: un vacío un (normalmente un equivocado `[]`) está rechazado como
 `InvalidSchema`. Un borrador todavía puede ser vacío; sólo publicando está rechazado.
@@ -434,14 +434,14 @@ Unas necesidades de versión publicadas al menos una clase: un vacío un (normal
 Dentro una versión, nombres de clase tienen que ser únicos ignorando caso, para la misma razón: `Car`
 junto a `car` es dos clases que leídos como uno a todo el mundo excepto el código. Aquella regla es también
 lo que marcas un re-casing el rebautiza de quién intent no es una suposición: una versión no puede aguantar ambos,
-tan `car` dejando tan `Car` llega sólo puede ser un rebautizar. El veredicto no mueve — las #sello
+tan `car` dejando tan `Car` llega sólo puede ser un rebautizar. El veredicto no mueve — las label
 todavía llevan `car` — pero el cambio  `detail` nombres el re-casing y su coste, así que una superficie
-explica él en vez de informar un traslado nadie hizo. Un re-casing con las #sello bajo el nombre
+explica él en vez de informar un traslado nadie hizo. Un re-casing con las label bajo el nombre
 viejo está rechazada como cualquier traslado; re-caso él antes marcaje, o mantener el casing.
 
 El classifier vidas en `kernel/domain/schema_diff.py` y es puro - dos secuencias en, un
 veredicto fuera. `preview` Carreras él contra la versión activa sin escribir, y añade el medio el
-classifier no puede saber - cuál de las clases que son caídos ya llevar #sello - así que una superficie puede
+classifier no puede saber - cuál de las clases que son caídos ya llevar label - así que una superficie puede
 advertir antes de que  pide:
 
 ```python
@@ -458,7 +458,7 @@ está contestado por pasar una bandera, el segundo por nada en absoluto. `blocke
 `SCHEMA_CHANGE_WOULD_ORPHAN` pone en su `detail`, así que uno renderer sirve el aviso y la
 negativa.
 
-El preestreno es aconsejable: nada está cerrado, así que una #sello escrita entre el preestreno y el publicar
+El preestreno es aconsejable: nada está cerrado, así que una label escrita entre el preestreno y el publicar
 marcas el publicar residuos, y que la negativa es el autoritario un. Qué  saca es la ronda
 tropieza aquello estuvo condenado antes de que  estuvo enviado.
 
@@ -479,11 +479,11 @@ habitual es "escribir una versión más ancha", no "decir sí más duro".
 
 Un lote abierto mantiene la versión  clavó, así que una versión destructiva puede ser publicada antes de aquel
 lote escribe otra anotación. Su anotación más tardía es válida bajo el alfiler de aquel lote, no bajo
-el más nuevo activo schema. Si aquel contenido está promovido, publicación de emisión lo valida en contra el
-activo schema y rechaza la emisión con cuentas de clase afectada hasta el contenido está reconciliada.
+el más nuevo activo schema. Si aquel contenido está promovido, publicación de release lo valida en contra el
+activo schema y rechaza la release con cuentas de clase afectada hasta el contenido está reconciliada.
 
 La segunda puerta No tiene ninguna bandera en absoluto cuándo el cambio propuesto  anotaciones huérfanas el schema
-#coto de mosto de ruta de publicación:
+coto de mosto de ruta de publicación:
 
 ```python
 # annotations already exist under 'lane'
@@ -492,22 +492,22 @@ schemas.create_version(project.id, without_lane, allow_destructive=True)
 ```
 
 Emigrando existiendo anotaciones a una versión nueva no existe todavía, y hasta que él  el
-kernel residuos más que dejar las #sello que señalan en una clase el contrato ya no
+kernel residuos más que dejar las label que señalan en una clase el contrato ya no
 describe. `SchemaChangeWouldOrphan` Es intencionadamente no una subclase de
 `DestructiveSchemaChange`: una visita que cogió la clase de base y retried con la bandera
  bucle para siempre.
 
-Los asuntos de orden - las #sello están contadas antes de la bandera desaparecida está informada. Una negativa
+Los asuntos de orden - las label están contadas antes de la bandera desaparecida está informada. Una negativa
 que pide `allow_destructive` nunca es seguido por un seguro `SchemaChangeWouldOrphan`
-una vez la bandera está pasada: cuándo las #sello ya dependen encima lo que las gotas de cambio, la primera
+una vez la bandera está pasada: cuándo las label ya dependen encima lo que las gotas de cambio, la primera
 negativa es la huérfana  un, y no ofrece ninguna bandera. El guardia dentro del escribir estancias el
-control autoritario, así que una #sello escrita entre las dos llamadas todavía rechaza el retry.
-Las clases únicas nombraron por un cambio destructivo está comprobado, tan #sello bajo una clase la
-versión meramente ensanchada nunca bloquear cualquier cosa, y tampoco hacer #sello en otro proyecto.
+control autoritario, así que una label escrita entre las dos llamadas todavía rechaza el retry.
+Las clases únicas nombraron por un cambio destructivo está comprobado, tan label bajo una clase la
+versión meramente ensanchada nunca bloquear cualquier cosa, y tampoco hacer label en otro proyecto.
 
 El control es en el grano propio del cambio, no el nombre de clase. Cada cambio destructivo dice
 exactamente qué anotaciones él  hebra — un `OrphanGuard` en el `SchemaChange` — y
-sólo aquellos lo bloquean, así que una clase que lleva las #sello se queda editables mientras el editar deja
+sólo aquellos lo bloquean, así que una clase que lleva las label se queda editables mientras el editar deja
 aquellos etiqueta válidos:
 
 | Anotaciones de | cambio destructivo que bloque él |
@@ -521,10 +521,10 @@ aquellos etiqueta válidos:
 
 Sacando un atributo opcional nadie nunca puesto, o una opción nadie nunca escogió, es por tanto un
 estrechamiento normal:  necesita la bandera y nada más. El guarded `INSERT` evalúa el mismo
-predicado en SQL que las cuentas evalúan en Pitón, así que la negativa y su cuenta son respuestas a
+predicado en SQL que las cuentas evalúan en Python, así que la negativa y su cuenta son respuestas a
 una cuestión.
 
-Contando aquellas #sello anda las ventajas del proyecto y lee cada cual uno es anotaciones , porque
+Contando aquellas label anda las ventajas del proyecto y lee cada cual uno es anotaciones , porque
 el puerto de persistencia no tiene ninguna cruz-consulta de mesa: `Repository.list` toma un solo `parent_id`,
 y el padre de una anotación es su ventaja. Aquello es N + 1 lee, e intencionadamente tan en la
 escala estas carreras en — cuándo  empieza para costar, el fijar es un método en el puerto, nunca un
@@ -561,7 +561,7 @@ a algún lugar más y en un tiempo diferente: en la anotación escribe tiempo, p
 contra la versión el lote de la anotación clavado en aprobación - no contra la versión activa del
  proyecto. El juicio él está compartido más que reimplemented: `Attribute.rejects`
 es el método que las respuestas "hace este atributo toma este valor", y ambos un default y
-una #sello lo pasa por. Ve [anotaciones.md](annotations.md).
+una label lo pasa por. Ve [anotaciones.md](annotations.md).
 
 ## En una terminal
 
@@ -570,7 +570,7 @@ visionset schema apply schema.json --project road-signs
 visionset schema list --project road-signs
 ```
 
-Para las clases sencillas allí es un inline forma, sin lima. Repite `--class NAME[:GEOMETRY[,GEOMETRY]]`:
+Para las clases sencillas allí es un inline forma, sin archivo. Repite `--class NAME[:GEOMETRY[,GEOMETRY]]`:
 
 ```bash
 visionset schema apply --project traffic --class car --class truck:bbox --class pedestrian:bbox
@@ -579,19 +579,19 @@ visionset schema apply --project traffic --class "vehicle:bbox,obb" --class "tra
 
 - Una clase sin `:GEOMETRY` es un `bbox`; `car` y `car:bbox` es la misma clase.
 - Las geometrías venidas después del último colon, coma-separado, y es el lowercase nombres los usos
-  de lima (`bbox`, `obb`, `polygon`, ...). Un nombre que contiene `:` necesidades la forma de lima.
+  de archivo (`bbox`, `obb`, `polygon`, ...). Un nombre que contiene `:` necesidades la forma de archivo.
 - Whitespace Alrededor del nombre y cada geometría está ignorado; whitespace dentro de un nombre está mantenido, así que
   cita él para la concha.
 - Un malformed spec (ningún nombre, una geometría vacía, una geometría desconocida) sale 2 y publica
-  nada; un nombre duplicado (caso-insensible) es la misma negativa de ámbito la lima coge, salida 1.
-- Dar una lima o `--class`, nunca ambos; dando tampoco sale 2.
+  nada; un nombre duplicado (caso-insensible) es la misma negativa de ámbito la archivo coge, salida 1.
+- Dar una archivo o `--class`, nunca ambos; dando tampoco sale 2.
 - Colores, atributos, keypoint specs y señalamientos de texto no pueden ser escritos inline y nunca es
-  inventó: un `keypoints` la clase aplicó de este modo tiene no keypoint spec. Uso la lima para aquellos.
+  inventó: un `keypoints` la clase aplicó de este modo tiene no keypoint spec. Uso la archivo para aquellos.
 
-Todo más está compartido con la forma de lima: la misma validación, idempotente re-aplicación,
+Todo más está compartido con la forma de archivo: la misma validación, idempotente re-aplicación,
 `--description`, `--provenance`, `--allow-destructive`, y la negativa a anotaciones huérfanas.
 
-La lima es JSON, y  es byte -para-byte el mismo documento
+La archivo es JSON, y  es byte -para-byte el mismo documento
 `POST /projects/{id}/schema/versions` toma:
 
 ```json
@@ -614,13 +614,13 @@ Aquello es una reclamación probada  más que una promesa: `tests/cli/test_json_
 `AttributeBody`  campos, y `tests/cli/test_schema_commands.py::test_the_same_document_is_a_valid_request_body` valida un schema documento (el ejemplo sin su `required` campo) como ente de petición.
 
 JSON Y no YAML. Un segundo formato significa un runtime dependencia en cada rueda, un segundo parser
-para mantener sincero, y dos formas que puede discrepar - mientras la superficie un schema la lima tiene que
+para mantener sincero, y dos formas que puede discrepar - mientras la superficie un schema la archivo tiene que
 interoperate con habla JSON ya. `yq . schema.yaml | visionset schema apply /dev/stdin` Es uno
 canaliza fuera para quienquiera quiere uno.
 
 El documento parses a través de los modelos de ámbito ellos, tan `LabelClass` es y `Attribute`
 propio validators hacer el rechazando y ninguna regla aquí está reafirmada en el CLI. Aquellas negativas son salida
-2, no 1: un pydantic `ValidationError` no es un `VisionSetError`, y un malformed la lima es un error
+2, no 1: un pydantic `ValidationError` no es un `VisionSetError`, y un malformed la archivo es un error
 de uso  en el mismo sentido un malformed ente de petición es un 422 . El mensaje lleva las
 palabras propias del ámbito y la ruta al campo de ofender (`classes.0.name`).
 
@@ -657,11 +657,11 @@ La sección de Clases es una mesa , una fila por clase en hotkey orden - su colo
 hotkey - y una fila abre que una clase en una capa en el borde de la página, puso fuera como un inspector: una
 fila por hacienda, y cada cual atribuye un grupo que abre a sus filas propias. La capa edita una copia
 y lo escribe al borrador una vez, encima Salvar; Anula deja el borrador como  era. Los tonos de flecha (y
-J/K) movimiento entre filas. La #puesto de una clase es su hotkey, elegido en la capa como su atajo, así que un
+J/K) movimiento entre filas. La puesto de una clase es su hotkey, elegido en la capa como su atajo, así que un
 movimiento es un unsaved cambio como cualquier otro. Una vez el borrador difiere de la versión en vigor, un
 cometer aumentos de barra como una isla sobre el pie de la mesa con qué ahorro publicaría, Discard
 y Salvar. Historia en la banda de la sección abre cada versión publicada, más nuevo primero,
-uno tacha cada cual en un graph de caminos - el contrato comisariado en el camino principal, un corrido de las versiones
+uno tacha cada cual en un graph de caminos - el contrato curated en el camino principal, un corrido de las versiones
 publicaron mientras anotando en una rama de su propio. Prensado uno lo abre leído-único en la misma
 mesa, marcado contra la versión antes de que lo: cada nuevo, clase cambiada o sacada dice tan junto a
 su nombre (un sacado uno mantiene su sitio, atacado a través de), las celdas que espectáculo movido qué estuvo
@@ -714,7 +714,7 @@ debilitada por aquel;  mueve al momento puede de hecho corrido. `publish` Convie
 de borrador a la cosa real y llama `create_version` exactamente como cualquier otra visita , así que cada
 negativa una versión puede dar - `InvalidSchema`, `UnsupportedGeometry`, `DestructiveSchemaChange`,
 `SchemaChangeWouldOrphan` - un borrador todavía puede dar, en la versión  está a punto de acaecido. Una clase
-que no convertirá está rechazado como `InvalidSchema`, nombrado por su #puesto (`classes.3`), el mismo
+que no convertirá está rechazado como `InvalidSchema`, nombrado por su puesto (`classes.3`), el mismo
  locator un malformed la clase coge a través de cada otra puerta.
 
 `revision` Las cuentas escribe, y un escribir decidido contra un stale uno está rechazado, no fusionado.
@@ -726,15 +726,15 @@ arriba  silenciosamente discard lo. `publish` Carreras el control idéntico cont
 `expected_revision`, así que un borrador no puede ser publicado fuera de bajo la persona aproximadamente para  salvarlo
 tampoco.  hay intencionadamente ninguna bandera que escribe o publica en todo caso - re-leyendo y decidiendo
 otra vez es la manera única pasada lo, la misma regla [Concurrency](#concurrency) por encima de estados para la raza propia de una
-versión. Cada superficie requiere que revisión para publicar: el ente del RESTO, MCP
+versión. Cada superficie requiere que revisión para publicar: el ente del REST, MCP
 `publish_schema_draft` y `visionset schema draft publish --revision N` igualmente.
 
 `based_on` Sobrevive un escribir aquello no lo menciona.  Es la versión  el borrador estuvo sembrado
 de, y un borrador cuyo `based_on` es detrás de la versión activa estuvo escrita contra un contrato
 aquello ha desde entonces movió. Las clases y la nota están reemplazadas totalidad  en cada escribir, pero un omitido
-`based_on` mantiene el valor almacenado - el RESTO está omitido campo , MCP `set_schema_draft` está omitido
+`based_on` mantiene el valor almacenado - el REST está omitido campo , MCP `set_schema_draft` está omitido
 el parámetro y el CLI es omitió `--based-on` igualmente - así que un reescribe puede no silenciosamente borrar aquella
-señal. Aclarando  es explícito: `null` en el ente de RESTO, `clear_based_on` en MCP,
+señal. Aclarando  es explícito: `null` en el ente de REST, `clear_based_on` en MCP,
 `--clear-based-on` en el CLI.
 
 Editorial pasa el borrador. Un exitoso `publish` discards la fila si o no una versión
@@ -774,7 +774,7 @@ Sacando un de las geometrías de una clase es destructivas — el contrato angos
 el grano una anotación de hecho tiene: una anotación lleva una clase y una forma, de modo que
 el par es qué lo decide.
 
-Un `car` aceptando `bbox · polygon` cuyas #sello son todas las  cajas  pierde nada cuando `polygon` va,
+Un `car` aceptando `bbox · polygon` cuyas label son todas las  cajas  pierde nada cuando `polygon` va,
 y el publicar pasa por. El mismo cambio está rechazado, por la negativa ninguna bandera overrides, el
 momento un `car` el polígono existe — y la cuenta en aquella negativa es el número de anotaciones
 que de hecho sería orphaned, no el número los controles de clase.
@@ -799,7 +799,7 @@ Un formato declara qué geometrías  puede llevar y cuál  lleva reducido, y cad
 ramas de exportador en la geometría unos controles de anotación - nunca en su clase. Así que una clase
 que acepta dos formas necesita ningún cambio de exportador: YOLO escribe su totalidad de cajas y escribe sus
 polígonos como bounding cajas, COCO lleva ambos, y el pre-informe de exportación nombra todo de él
-antes de que cualquier cosa está escrita. Ve [emisiones.md](releases.md).
+antes de que cualquier cosa está escrita. Ve [releases.md](releases.md).
 
 El cosa que hizo el movimiento es el informe   forma. Es ahora uno rema por `(class, geometry)`
 más que por clase, porque una clase que aguanta las cajas y los polígonos es dos respuestas  bajo unas

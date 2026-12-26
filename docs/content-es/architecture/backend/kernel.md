@@ -1,7 +1,7 @@
 # kernel
 
 [`src/visionset/kernel/`](../../../../src/visionset/kernel/) Es la parte de VisionSet
-aquello define proyectos, lotes, y emisiones y corre su workflows. Reglas
+aquello define proyectos, lotes, y releases y corre su workflows. Reglas
 de ámbito de coordenada de servicios y depender en puertos para operaciones como almacenamiento,
 tramitación de imagen, y exportación.
 
@@ -76,7 +76,7 @@ El contrato estático y runtime portada de prueba rutas de importación diferent
   los módulos prohibidos cargados durante inicialización.
 
 El kernel es también el envase `mypy` controles en modo estricto. Las banderas estrictas son
-por-configuración de módulo, tan `uv run mypy src/visionset` - qué #CI carreras - les aplica aquí
+por-configuración de módulo, tan `uv run mypy src/visionset` - qué CI carreras - les aplica aquí
 y el normal unos en todas partes más; `uv run mypy src/visionset/kernel` es el kernel-subconjunto
 único para iterar, y ve nada fuera del kernel.
 
@@ -93,5 +93,5 @@ Esta página es aproximadamente arreglo. Qué los servicios de hecho hacen tiene
 
 Rutas, órdenes, y las herramientas validan superficie-entrada concreta, compone llamadas
 de servicio, y formato el resultado. El kernel posee reglas empresariales y cria errores
-de ámbito. Envases de entrega traducen aquellos errores a estados de HTTP, #CLI códigos
+de ámbito. Envases de entrega traducen aquellos errores a estados de HTTP, CLI códigos
 de salida, o MCP resultados de error.

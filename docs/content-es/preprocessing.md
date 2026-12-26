@@ -2,7 +2,7 @@
 
 Uso un pre-procesando receta a resize exportó imágenes o crear aumentó variantes de
 entrenar imágenes. Salvar la receta en el proyecto, entonces seleccionar él por nombrar cuándo exportando
-una emisión. Esto aplica la receta a las limas de exportación y preserva la emisión manifiesta.
+una release. Esto aplica la receta a las archivos de exportación y preserva la release manifiesta.
 
 ```python
 from visionset.kernel.domain import AugmentOp, AugmentStep, RecipeSpec, ResizeStep, ResizeStrategy
@@ -52,7 +52,7 @@ Cada receta unos regresos de superficie lleva `used_by`: cuántos tuvo éxito la
 (`export_count`), y el más nuevos uno es `release_id`, `release_tag`, `target` y `format` -
 `target` es null para una exportación que nombró un formato más que un objetivo. `used_by` Es null cuándo
 ninguna exportación lo corrió. `PreprocessingRecipeService.usage(project_id)` Lo lee una vez para el proyecto
-entero, del workspace está tenido éxito `export.release` trabajos y las emisiones del proyecto, así que
+entero, del workspace está tenido éxito `export.release` trabajos y las releases del proyecto, así que
 su coste no crece con el número de recetas listó.
 
 La relación existe sólo en el lado de trabajo, y  está emparejado por nombre: la receta del trabajo
@@ -61,7 +61,7 @@ lo identifica. Tres consecuencias siguen, y todo tres es por diseño:
 
 - Una receta rebautizada deja las exportaciones  corrió bajo su nombre viejo detrás;
 - una receta nueva creada bajo el nombre de una receta eliminada hereda que las exportaciones de la receta;
-- una receta está utilizada por cada exportación tenida éxito de uno de las emisiones del proyecto que lo aplicó,
+- una receta está utilizada por cada exportación tenida éxito de uno de las releases del proyecto que lo aplicó,
   whichever la puerta lo corrió: `POST /releases/{id}/export` queues un `export.release` trabajo, y el CLI
   `export` y MCP  `export_release`, los cuales corren inline, récord cada cual exporta tan uno tal fila de
   su propio (ve [de fondo jobs](background-jobs.md#inline-exports)). Un fallado, exportación anulada
@@ -71,17 +71,17 @@ lo identifica. Tres consecuencias siguen, y todo tres es por diseño:
 
 | Campos | de paso | Qué él  |
 | --- | --- | --- |
-| `resize` | `strategy` (`letterbox`, `stretch`, `fill` o `center_crop`), `width`, `height` (32 a 8192), `pad_value` (0 a 255, default 114) | Cada imagen exportada, base y variante, tierras en `width × height`. `stretch` Balanza cada eje en su propio; `letterbox` mantiene el aspecto, balanza a apto, y acolcha el resto con `pad_value` - el gris YOLO entrenadores letterbox con ellos. `fill` Mantiene el aspecto, balanza por `max(W'/W, H'/H)` así que la imagen cubre la tela, y cosechas el desbordamiento, centró. `center_crop`  No escala:  corta un centrado `width × height` ventana fuera de la fuente, y tampones con `pad_value` a lo largo de un eje donde la fuente es más pequeña que la ventana. El dos cropping las estrategias pueden cortar #sello abajo o fuera - ver [Cropping](#cropping-what-survives-the-cut). |
+| `resize` | `strategy` (`letterbox`, `stretch`, `fill` o `center_crop`), `width`, `height` (32 a 8192), `pad_value` (0 a 255, default 114) | Cada imagen exportada, base y variante, tierras en `width × height`. `stretch` Balanza cada eje en su propio; `letterbox` mantiene el aspecto, balanza a apto, y acolcha el resto con `pad_value` - el gris YOLO entrenadores letterbox con ellos. `fill` Mantiene el aspecto, balanza por `max(W'/W, H'/H)` así que la imagen cubre la tela, y cosechas el desbordamiento, centró. `center_crop`  No escala:  corta un centrado `width × height` ventana fuera de la fuente, y tampones con `pad_value` a lo largo de un eje donde la fuente es más pequeña que la ventana. El dos cropping las estrategias pueden cortar label abajo o fuera - ver [Cropping](#cropping-what-survives-the-cut). |
 | `augment` | `op` (Uno el [registry](#the-augmentation-registry) controles), `amount` (encima 0 y como máximo 0.5, default 0.2), `version` (default 1), `params` (default ninguno) | Uno augmentation aplicado cuándo generando variantes. `amount` bounds El brillo y factores de contraste y significa nada al otros. `version` Nombres qué [registrados version](#the-augmentation-registry) del op carreras, y `params` controles los parámetros que la versión declara allende `amount` - `rotate`  `max_degrees` (0.01 a 45, default 15), cada más tardío op  propio (ve la mesa de parámetro del registro), y ninguno para `hflip`, `brightness_contrast`, `rot90`, `vflip` o `grayscale`. Un parámetro dejó fuera toma su declarado default, pero no es escrito al paso, así que un paso
-que hojas él fuera y uno aquello deletrea el default fuera de hash como dos recetas. El ente de RESTO, MCP  herramientas de receta y el CLI  `--spec FILE` aceptar y validar ambos, y cada superficie está leída-posterior lleva ambos, así que una receta escrita con ellos lee atrás como  estuvo escrito. La CLI forma de bandera escribe versión 1 sin params. |
+que hojas él fuera y uno aquello deletrea el default fuera de hash como dos recetas. El ente de REST, MCP  herramientas de receta y el CLI  `--spec FILE` aceptar y validar ambos, y cada superficie está leída-posterior lleva ambos, así que una receta escrita con ellos lee atrás como  estuvo escrito. La CLI forma de bandera escribe versión 1 sin params. |
 
 Cross-reglas de campo, rechazados con la regla nombró: como máximo uno `resize` paso, y  viene primero;
 cada `op` como máximo una vez; `coarse_dropout` después de `rotate`, `translate`, `zoom`, `shear`,
 `random_crop`, `random_resized_crop`, `object_safe_crop` y `perspective` cuándo unos controles de receta él con cualquier de ellos, porque lo que unos escondrijos
 de agujero está juzgado una vez y un corte más tardío podría cortar fuera la parte dejó asomar; `object_safe_crop`
-antes de cada paso que movimientos una #sello - cada op pero el fotométrico unos - porque  escoge su
-ventana de las #sello donde el resize les dejó; `mosaic` primero entre el `augment` pasos, siguió
-sólo por pasos que movimiento ninguna #sello o por `coarse_dropout`, porque  compone las imágenes donde
+antes de cada paso que movimientos una label - cada op pero el fotométrico unos - porque  escoge su
+ventana de las label donde el resize les dejó; `mosaic` primero entre el `augment` pasos, siguió
+sólo por pasos que movimiento ninguna label o por `coarse_dropout`, porque  compone las imágenes donde
 el resize les dejó, y un holding de receta  toma no `balance`; un `augment` el paso necesita `variants_per_asset` de al menos 1; y
 `variants_per_asset` (0 a 8) necesita al menos uno `augment` paso. `target` Récords las pistas de qué objetivo
 de exportación la receta estuvo escrita de y es informativo - nada lo resuelve, y una
@@ -110,16 +110,16 @@ Qué un augmentation es está declarado una vez, en `AUGMENT_OPERATIONS` (`augme
 | Campo | Qué  dice |
 | --- | --- |
 | `parameters` | Cada parámetro el paso lleva, con su tipo (`float`, `int` o `bool`), default y gama. `inert` Marca uno el paso valida pero la operación nunca lee: la operación es todavía aplicada, y `recipe operations` huellas tal parámetro como "ningún efecto en esta operación". |
-| `family` | `spatial` (Píxeles de movimientos, y tan #sello) o `photometric` (píxel de cambios valora único). |
+| `family` | `spatial` (Píxeles de movimientos, y tan label) o `photometric` (píxel de cambios valora único). |
 | `modalities` | Lo que la operación puede correr encima. `image` Sólo; un escáner está rechazado. |
 | `geometries` | Qué  puede transformar - leído de `AUGMENT_GEOMETRIES`, la mesa la geometría transforma residuos por, nunca reafirmó. |
 | `tasks` | Las tareas de entrenador  puede servir. Una tarea no listada es unsupported, no asumido. |
-| `semantics` | Qué  hace al significado de una #sello: `preserves`, `mirrors` (una clase nombrada para un lado ahora nombra el otro), `reorients` (una clase ligó a arriba o abajo no puede sobrevivir), `recolors` (una clase definida por su color no puede sobrevivir), `occludes` (la parte de qué unas portadas de #sello puede ser escondida) o `obscures` (una imagen-clase de nivel que nombra los tiempos o la visibilidad ya no pueden ser ciertos). |
-| `loss` | `lossless` (Nunca corta una #sello  apoya) o `lossy` (pide el mismo consentimiento explícito un cropping resize ). |
-| `drivers` | El construido-en #motor que lo aplica. |
-| `preview` | Si un preestreno  `showcase` puede asomar él en su fuerza declarada. `mosaic` Puede no:  compone otras imágenes de una emisión. |
-| `reads_donors` | Si  compone otras imágenes de tren de la emisión, sus donantes, así como la base. Único `mosaic` hace; ve [Componiendo cuatro images](#composing-four-images-what-survives-the-tiles). |
-| `reads_labels` | Si  escoge su sorteo de las #sello de la imagen así como la semilla. Único `object_safe_crop` hace; ve [Escogiendo la ventana del labels](#choosing-the-window-from-the-labels). |
+| `semantics` | Qué  hace al significado de una label: `preserves`, `mirrors` (una clase nombrada para un lado ahora nombra el otro), `reorients` (una clase ligó a arriba o abajo no puede sobrevivir), `recolors` (una clase definida por su color no puede sobrevivir), `occludes` (la parte de qué unas portadas de label puede ser escondida) o `obscures` (una imagen-clase de nivel que nombra los tiempos o la visibilidad ya no pueden ser ciertos). |
+| `loss` | `lossless` (Nunca corta una label  apoya) o `lossy` (pide el mismo consentimiento explícito un cropping resize ). |
+| `drivers` | El construido-en motor que lo aplica. |
+| `preview` | Si un preestreno  `showcase` puede asomar él en su fuerza declarada. `mosaic` Puede no:  compone otras imágenes de una release. |
+| `reads_donors` | Si  compone otras imágenes de tren de la release, sus donantes, así como la base. Único `mosaic` hace; ve [Componiendo cuatro images](#composing-four-images-what-survives-the-tiles). |
+| `reads_labels` | Si  escoge su sorteo de las label de la imagen así como la semilla. Único `object_safe_crop` hace; ve [Escogiendo la ventana del labels](#choosing-the-window-from-the-labels). |
 | `depth` | Qué  hace al mapa de profundidad de una imagen: `unchanged`, `resampled` más cercano-vecino con el cuadro, o `dropped` de sus variantes. Leído de `AUGMENT_DEPTH`; ve [mapas de Profundidad a través de un recipe](#depth-maps-through-a-recipe). |
 
 | op | La versión | familiar | `amount` | semantics | tareas | de pérdida |
@@ -131,28 +131,28 @@ Qué un augmentation es está declarado una vez, en `AUGMENT_OPERATIONS` (`augme
 | `rotate` | 1 | espacial | inerte; `max_degrees` bounds el ángulo | reorienta | disipado | detecta, segmento, clasifica, obb, semántico |
 | `rotate` | 2 | espacial | inerte; `max_degrees` bounds el ángulo, `fill` colores las esquinas | reorienta | disipadas | detecta, segmento, clasifica, obb, semántico |
 | `hue_saturation` | 1 | fotométrico | inerte | recolors | lossless | detecta, segmento, clasifica, pose, obb, semántico |
-| `gamma` | 1 | #coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
+| `gamma` | 1 | coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
 | `grayscale` | 1 | fotométrico | inerte | recolors | lossless | detecta, segmento, clasifica, pose, obb, semántico |
 | `channel_shift` | 1 | fotométrico | inerte | recolors | lossless | detecta, segmento, clasifica, pose, obb, semántico |
-| `autocontrast` | 1 | #coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
-| `gaussian_blur` | 1 | #coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
-| `motion_blur` | 1 | #coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
-| `noise` | 1 | #coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
-| `jpeg` | 1 | #coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
-| `downscale` | 1 | #coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
+| `autocontrast` | 1 | coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
+| `gaussian_blur` | 1 | coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
+| `motion_blur` | 1 | coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
+| `noise` | 1 | coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
+| `jpeg` | 1 | coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
+| `downscale` | 1 | coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
 | `coarse_dropout` | 1 | fotométrico | inerte | occludes | disipado | detecta, pose, obb |
-| `shadow` | 1 | #coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
-| `vignette` | 1 | #coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
-| `translate` | 1 | #coto | inertes | espaciales | disipadas | detecta, segmento, clasifica, pose, obb, semántico |
-| `zoom` | 1 | #coto | inertes | espaciales | disipadas | detecta, segmento, clasifica, pose, obb, semántico |
-| `shear` | 1 | #coto | inertes | espaciales | disipadas | detecta, segmento, clasifica, pose, obb, semántico |
-| `random_crop` | 1 | #coto | inertes | espaciales | disipadas | detecta, segmento, pose, obb, semántico |
-| `random_resized_crop` | 1 | #coto | inertes | espaciales | disipadas | detecta, segmento, pose, obb, semántico |
-| `object_safe_crop` | 1 | #coto | inertes | espaciales | disipadas | detecta, segmento, pose, obb, semántico |
-| `mosaic` | 1 | #coto | inertes | espaciales | disipadas | detectar |
+| `shadow` | 1 | coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
+| `vignette` | 1 | coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
+| `translate` | 1 | coto | inertes | espaciales | disipadas | detecta, segmento, clasifica, pose, obb, semántico |
+| `zoom` | 1 | coto | inertes | espaciales | disipadas | detecta, segmento, clasifica, pose, obb, semántico |
+| `shear` | 1 | coto | inertes | espaciales | disipadas | detecta, segmento, clasifica, pose, obb, semántico |
+| `random_crop` | 1 | coto | inertes | espaciales | disipadas | detecta, segmento, pose, obb, semántico |
+| `random_resized_crop` | 1 | coto | inertes | espaciales | disipadas | detecta, segmento, pose, obb, semántico |
+| `object_safe_crop` | 1 | coto | inertes | espaciales | disipadas | detecta, segmento, pose, obb, semántico |
+| `mosaic` | 1 | coto | inertes | espaciales | disipadas | detectar |
 | `fog` | 1 | fotométrico | inerte | oculta | lossless | detecta, segmento, clasifica, pose, obb, semántico |
-| `perspective` | 1 | #coto | inertes | espaciales | segmento | disipado, clasifica, pose, semántico |
-| `chromatic_aberration` | 1 | #coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
+| `perspective` | 1 | coto | inertes | espaciales | segmento | disipado, clasifica, pose, semántico |
+| `chromatic_aberration` | 1 | coto | inertes | fotométricas | lossless | detecta, segmento, clasifica, pose, obb, semántico |
 
 Los parámetros `rotate` y cada op después de que  declara, cada uno en `params`, cada sorteo acotado por ellos:
 
@@ -166,13 +166,13 @@ Los parámetros `rotate` y cada op después de que  declara, cada uno en `params
 | `channel_shift` | `max_shift` (0.1, 0.01 a 0.5) | Tres beneficios, rojo, verde y azul, cada cual en `[1 - max_shift, 1 + max_shift]` - un errordesaldo blanco. |
 | `autocontrast` | `cutoff` (1, 0 a 20 por ciento) | Nada: el más oscuro y más ligero `cutoff` el porcentaje es clipped y los tonos extendieron a la gama llena, manteniendo hue. Almohada  `ImageOps.autocontrast`; histograma equalization y CLAHE no es ofrecido. |
 | `gaussian_blur` | `max_radius` (2, 0.1 a 10 píxeles) | Un radio Gaussiano en `(0, max_radius]` píxeles. |
-| `motion_blur` | `max_length` (9, 3 a 63 píxeles) | Un smear #periodo en `[3, max_length]` píxeles y un eje, horizontal o vertical; diagonal smears no es ofrecido. |
+| `motion_blur` | `max_length` (9, 3 a 63 píxeles) | Un smear periodo en `[3, max_length]` píxeles y un eje, horizontal o vertical; diagonal smears no es ofrecido. |
 | `noise` | `max_sigma` (10, 0.5 a 50 niveles grises) | Una desviación estándar en `(0, max_sigma]` y un 32-mordió clave las muestras de ruido están derivadas de, independientemente por canal. |
 | `jpeg` | `min_quality` (30, 5 a 95) | Un JPEG calidad en `[min_quality, 95]`. |
 | `downscale` | `min_scale` (0.5, 0.1 a 0.9) | Un factor en `[min_scale, 1)`: el cuadro está encogido por él y scaled atrás a su medida propia. |
 | `coarse_dropout` | `holes` (4, 1 a 8), `max_size` (0.2, 0.02 a 0.5), `fill` (0, 0 a 255) | `holes` rectángulos, cada lado en `(0, max_size]` del cuadro es, colocado anywhere encima lo y llenado con el gris `fill`.  Pueden overlap. |
 | `shadow` | `max_strength` (0.5, 0.05 a 0.8) | Un oscurecimiento en `(0, max_strength]` en un lado del marco, apagándose linearly a ninguno en el otro, a lo largo de una dirección dibujada de un turno lleno. |
-| `vignette` | `max_strength` (0.4, 0.01 a 0.8) | Un oscurecimiento en `(0, max_strength]` aquello crece de nada en el centro a su acción llena en los bordes, a lo largo de un radiales falloff la almohada computa en enteros. Nada más está dibujado, y #ninguno movimientos de #sello. |
+| `vignette` | `max_strength` (0.4, 0.01 a 0.8) | Un oscurecimiento en `(0, max_strength]` aquello crece de nada en el centro a su acción llena en los bordes, a lo largo de un radiales falloff la almohada computa en enteros. Nada más está dibujado, y ninguno movimientos de label. |
 | `translate` | `max_translate` (0.1, 0.01 a 0.5), `fill` (0, 0 a 255) | Una acción del ancho y una acción de la cota, cada cual en `[-max_translate, max_translate]`, redondeado a píxeles enteros; la tela el cuadro deja bare está llenado con el gris `fill`. |
 | `zoom` | `max_zoom` (0.2, 0.01 a 0.5), `fill` (0, 0 a 255) | Un factor en `[1 - max_zoom, 1 + max_zoom]`, nunca 1, sobre el centro: encima 1 cosechas los bordes fuera, abajo 1 les acolcha con `fill`. |
 | `shear` | `max_shear` (10, 0.01 a 30 grados), `fill` (0, 0 a 255) | Un ángulo en `[-max_shear, max_shear]`, nunca 0, y un eje, horizontal o vertical, sobre el centro; el bare las esquinas están llenadas con `fill`. |
@@ -184,17 +184,17 @@ Los parámetros `rotate` y cada op después de que  declara, cada uno en `params
 | `perspective` | `max_distortion` (0.08, 0.01 a 0.25 del lado corto), `fill` (0, 0 a 255) | Un offset para cada de las cuatro esquinas, sus dos componentes cada en `[-max_distortion, max_distortion]` del lado corto del cuadro y estirado en al círculo de aquel radio cuándo  aterriza exterior lo; el cuadro es warped por el projective el mapa que toma sus esquinas al movidos unos, en una tela de su medida propia, el bare la tela llenada con `fill`. |
 | `chromatic_aberration` | `max_shift` (0.002, 0.0005 a 0.005 del ancho) | Una acción del ancho en `(0, max_shift]`, nunca más de 2 píxeles, y una dirección dibujada de un turno lleno: el canal rojo mueve que lejos a lo largo de él, el canal azul tan lejos la otra manera, y estancias verdes - color lateral fringing. Ve [canales de color Emotivo apart](#moving-colour-channels-apart). |
 
-Todo veintiocho corrido en imágenes y está aplicado por el construido-en #motor de Almohada; todo pero `mosaic` puede ser previewed. `pose` Es
+Todo veintiocho corrido en imágenes y está aplicado por el construido-en motor de Almohada; todo pero `mosaic` puede ser previewed. `pose` Es
 ausente de los espejos y turnos porque ningún keypoint la geometría todavía dice qué punto acaece cuál
 bajo un espejo, y los turnos estuvieron registrados antes de aquella cuestión estuvo separada de él; un movimiento,
 un zum, un shear, las cosechas y un urdimbre de perspectiva ni espejo ni re-axial el marco, así que cada
 keypoint mantiene su identidad y ellos sirven `pose`. `classify` Es ausente de las cosechas, porque una
 ventana puede dejar fuera lo que una imagen-nombres de clase del nivel. `detect` Y `obb` es ausente de
-`perspective`, el cual rechaza ambas clases de cajas. `depth` Es ausente de todo de ellos porque ninguna #sello el sistema lleva es un
+`perspective`, el cual rechaza ambas clases de cajas. `depth` Es ausente de todo de ellos porque ninguna label el sistema lleva es un
 mapa de profundidad y ningún objetivo entrena la tarea; qué un op hace al mapa de profundidad de una imagen es su `depth` regla. Diez ops es `lossy`: `rotate`, de quién giró la tela ya no cubre las esquinas de
-la fuente, así que una #sello cercana un borde puede ser cortado abajo o fuera - ver
+la fuente, así que una label cercana un borde puede ser cortado abajo o fuera - ver
 [Rotating: qué sobrevive el turn](#rotating-what-survives-the-turn) - `coarse_dropout`,
-cuyos agujeros pueden esconder un pasado de #sello que mantiene - ver [Escondiendo: qué sobrevive el holes](#hiding-what-survives-the-holes) - y
+cuyos agujeros pueden esconder un pasado de label que mantiene - ver [Escondiendo: qué sobrevive el holes](#hiding-what-survives-the-holes) - y
 `translate`, `zoom`, `shear`, `random_crop`, `random_resized_crop` y `object_safe_crop`, cuyo mapa puede llevar parte del
  cuadro de la tela - ver [Emotivo, zooming, cizallamiento y cropping](#moving-zooming-shearing-and-cropping-what-survives-the-map) -
 `mosaic`, cuyos azulejos cortados cada fuente - ver [Componiendo cuatro images](#composing-four-images-what-survives-the-tiles) -
@@ -210,11 +210,11 @@ para la regla y por qué  aguanta.
 
 Cada superficie publica el registro como el kernel serializes lo, una fila por `(op, version)` con
 cada campo encima: `GET /augmentation-operations`, `visionset recipe operations` (`--json` para el
-documento) y el MCP herramienta `list_augmentation_operations`.  Es una hacienda  de la complexión, no de un
-proyecto, y juzga nada; si una receta atropella las #sello de una emisión es el
+documento) y el MCP herramienta `list_augmentation_operations`.  Es una hacienda  de la build, no de un
+proyecto, y juzga nada; si una receta atropella las label de una release es el
 [receta assessment](#which-step-serves-which-label)  respuesta.
 
-## Qué paso sirve qué #sello
+## Qué paso sirve qué label
 
 Antes de una exportación transforma cualquier cosa, `resolve_augmentation(recipe, carried, target_tasks=,
 installed_step_kinds=)` jueces cada paso de la receta contra cada *`(class, geometry,
@@ -223,7 +223,7 @@ modality)` la exportación entregaría su plugin, y contesta uno *`StepCompatibi
 mosto del consentimiento) o `refused`, con cada razón que aplica y un mensajedeuna frases. Pre-Vuelo
 (`check_export`, `require_export_consent`) y la exportación él lo computa la misma manera, de
 las mismas entradas, y `ReleaseService.recipe_compatibility` lo regresa a un SDK visita sin
-rechazar cualquier cosa. Nada para en el primer problema: una emisión mixta coge una entrada  para cada
+rechazar cualquier cosa. Nada para en el primer problema: una release mixta coge una entrada  para cada
 clase y geometría que falla, así que una negativa nombra todo de ellos.
 
 `ReleaseService.assess_recipe(release_id, exporter, recipe, target=, drivers=)` Respuestas la misma
@@ -238,75 +238,75 @@ exportación lo entregaría y corrido a un directorio de arañazo, leyendo un es
 imagen, y cada imagen  lee está grabado. Tan `source_files` y `augmented_files` es las
 imágenes el formato lee - `classification-dir` hojas fuera de un untagged cuadro, y `mot` y
 `cvat-video` escribe sólo los marcos de una secuencia seguida - y `train_images`, `val_images` y
-`test_images` es aquellas limas por pliegue (null sin una ruptura). `dropped_labels` Y
+`test_images` es aquellas archivos por pliegue (null sin una ruptura). `dropped_labels` Y
 `clipped_labels` es lo que un cropping resize cortes fuera o abajo. Un formato que residuos el diseño
  está entregado, como una exportación de pose junto a cajas, está informado como la exportación lo criaría. Una
-emisión desconocida o un averiado manifiesta todavía cria. La evaluación transforma la totalidad manifiesta
+release desconocida o un averiado manifiesta todavía cria. La evaluación transforma la totalidad manifiesta
 y corre el formato encima lo, así que su resultado es [cached](#the-assessment-cache): un repetir de la misma
- emisión y la receta no corre el formato otra vez.
+ release y la receta no corre el formato otra vez.
 
 Qué la exportación lleva es `carried_by(manifest, folds)` sobre el manifestar la exportación entrega su
-plugin - después de que el formato y el objetivo lo han angostado, así que una #sello las gotas de exportación nunca es
-juzgó. Un resize cumple cada #sello; un augmentation cumple las #sello del pliegue de tren sólo,
-porque no otro pliegue está aumentado, y una emisión sin una ruptura está juzgada contra cada #sello
+plugin - después de que el formato y el objetivo lo han angostado, así que una label las gotas de exportación nunca es
+juzgó. Un resize cumple cada label; un augmentation cumple las label del pliegue de tren sólo,
+porque no otro pliegue está aumentado, y una release sin una ruptura está juzgada contra cada label
 y rechazado `requires_split` además.
 
-Falla cerrado. Un paso se mantiene para una #sello sólo dónde el registro lo declara: el op
+Falla cerrado. Un paso se mantiene para una label sólo dónde el registro lo declara: el op
 `modalities`, `geometries` y `tasks` para un augmentation, `RESIZE_GEOMETRIES` para un resize.
 Cualquier cosa más está rechazada, `unknown_combination` cuándo nada nombres más concretos por qué. Aquello es una
 hacienda  del resolver más que algo una exportación cumple hoy: una receta no puede nombrar un
-unregistered versión, desde el spec residuos un cuándo  está escrito, y cada #sello unos controles
-de emisión es de una geometría las reglas de registro encima.  Es qué mantiene una clase añadió más tarde - el gated filas
+unregistered versión, desde el spec residuos un cuándo  está escrito, y cada label unos controles
+de release es de una geometría las reglas de registro encima.  Es qué mantiene una clase añadió más tarde - el gated filas
 abajo - rechazados hasta que alguien lo declara.
 
 El objetivo es la exportación  es, nunca la receta es. Una receta  `target` récords únicos donde sus
 pistas provinieron. La tarea pone juzgada es que del objetivo la exportación está dirigida a; una exportación
 dirigió a un formato, o a un objetivo cuya familia no tiene ningún entrenador (su conjunto de tarea es vacío), está
-juzgado en el formato sólo, sin constreñimiento de tarea. Una #sello sirve las tareas de su geometría
+juzgado en el formato sólo, sin constreñimiento de tarea. Una label sirve las tareas de su geometría
 que el objetivo acepta - `bbox` alimenta `detect`, `polygon` `segment` y `detect`, `mask`
 `segment` y `semantic`, `obb` `obb`, `keypoints` `pose`, `classification_tag` `classify` - y
-una #sello que sirve ninguno de ellos está juzgado contra cada tarea del objetivo, desde entonces cuál
+una label que sirve ninguno de ellos está juzgado contra cada tarea del objetivo, desde entonces cuál
  alimenta no es algo la exportación puede decir. Tan `hflip` sobre una caja se mantiene para un objetivo que
 también entrena pose, y rechazado sobre su keypoints.
 
 | Veredicto de | código de la razón | Cuando |
 | --- | --- | --- |
-| `modality_unsupported` | rechazó | El paso lee imágenes y la #sello, o una ventaja, es en un escáner. |
+| `modality_unsupported` | rechazó | El paso lee imágenes y la label, o una ventaja, es en un escáner. |
 | `geometry_unsupported` | Rechazó | El paso no puede transformar la geometría - la mesa en [Dónde la geometría moves](#where-the-geometry-moves-and-where-the-pixels-do). |
-| `task_unsupported` | Rechazó | El objetivo entrena la #sello para una tarea el op no declara. |
-| `semantics_unrepresentable` | Rechazó | El op  el efecto semántico cambiaría lo que la #sello significa, y nada en el modelo de dato puede decir qué. |
+| `task_unsupported` | Rechazó | El objetivo entrena la label para una tarea el op no declara. |
+| `semantics_unrepresentable` | Rechazó | El op  el efecto semántico cambiaría lo que la label significa, y nada en el modelo de dato puede decir qué. |
 | `format_unsupported` | Rechazó | El paso compone imágenes - `mosaic` - y el formato de la exportación no declara `writes_composites`. El construido-en `ultralytics`, `coco` y `voc` los formatos hacen. |
-| `driver_unavailable` | Rechazó | No la #motor instalada aplica la clase del paso, o ninguno está declarado para el op. Juzgado sólo cuándo la visita entrega las #motor instaladas; la exportación siempre hace. |
-| `loss_requires_consent` | Condicional | El paso puede cortar una #sello abajo o fuera: un `fill` o `center_crop` resize, o un `lossy` op - `rotate`, `translate`, `zoom`, `shear`, `random_crop`, `random_resized_crop`, `mosaic`, o `coarse_dropout`, el cual esconde más que cortes - sobre cualquier geometría  apoya pero `classification_tag`. La pérdida está contada en el informe de compatibilidad y consentido a con `allow_lossy`. |
-| `requires_split` | Rechazó | La receta aumenta y la emisión no tiene ninguna ruptura. |
+| `driver_unavailable` | Rechazó | No la motor instalada aplica la clase del paso, o ninguno está declarado para el op. Juzgado sólo cuándo la visita entrega las motor instaladas; la exportación siempre hace. |
+| `loss_requires_consent` | Condicional | El paso puede cortar una label abajo o fuera: un `fill` o `center_crop` resize, o un `lossy` op - `rotate`, `translate`, `zoom`, `shear`, `random_crop`, `random_resized_crop`, `mosaic`, o `coarse_dropout`, el cual esconde más que cortes - sobre cualquier geometría  apoya pero `classification_tag`. La pérdida está contada en el informe de compatibilidad y consentido a con `allow_lossy`. |
+| `requires_split` | Rechazó | La receta aumenta y la release no tiene ninguna ruptura. |
 | `unknown_combination` | Rechazó | Nada declara la combinación apoyada. |
 
 La matriz para cada registrado op, juzgó encima uno etiqueta de cada amable - generado del
 resolver por `scripts/export_augmentation_matrix.py`, y aguantado a él por una prueba. Alimenta es las
-tareas una #sello de la clase puede ser entrenada para. Una celda es el veredicto  sin un objetivo, entonces lo que las tareas de un
-objetivo añaden: "cuándo entrenado para la pose" rechaza la celda cuándo el objetivo entrena que #sello
-para pose, y "bajo una formación de objetivo ..." Es el fallar-regla cerrada encima - una #sello de quién alimentó
-tareas el objetivo entrena ninguno de está juzgado contra cada tarea  entrena. Un camino o una 3D #sello
+tareas una label de la clase puede ser entrenada para. Una celda es el veredicto  sin un objetivo, entonces lo que las tareas de un
+objetivo añaden: "cuándo entrenado para la pose" rechaza la celda cuándo el objetivo entrena que label
+para pose, y "bajo una formación de objetivo ..." Es el fallar-regla cerrada encima - una label de quién alimentó
+tareas el objetivo entrena ninguno de está juzgado contra cada tarea  entrena. Un camino o una 3D label
 alimenta nada, así que una pose de formación del objetivo o la profundidad rechaza un espacial op encima lo. `depth` Está
-rechazado por cada op, porque ningún op lo declara y ninguna #sello lo alimenta.
+rechazado por cada op, porque ningún op lo declara y ninguna label lo alimenta.
 `panoptic` Es gated: ninguna geometría lo lleva todavía, y cada op lo rechaza hasta que uno  - con
 `semantics_unrepresentable` además dónde el op  el efecto cambiaría lo que un segmento significa, un agujero.
-`text` Es una #sello llevada por una clase que designa una transcripción, dibujado como cajas, un rotated caja
+`text` Es una label llevada por una clase que designa una transcripción, dibujado como cajas, un rotated caja
 o un polígono:  está juzgado como la caja en la mesa, y sobre la geometría la clase está llevada por en
 una receta. Un op que espejos, reorienta o occludes, o aquello puede cortar una región (cada disipado op: traduce,
 zum, shear, las cosechas, mosaico, perspectiva, y un `fill` o `center_crop` resize), está rechazado
 `semantics_unrepresentable` para él, porque cada cual deja la región válida y su transcripción
 falsa; cada op aquello mantiene cada totalidad de región está juzgada en cuanto a la región sencilla, y
 `allow_lossy` nunca impulsos la negativa. Operaciones fotométricas que oscuros (niebla, empaña, downscale)
-está dejado encima regiones de texto y puede hacer una región más duro de leer mientras su legibility estancias de #sello
+está dejado encima regiones de texto y puede hacer una región más duro de leer mientras su legibility estancias de label
 como anotó: legibility es el annotator  juicio, y un augmentation  no re-juzgarlo. Una visita cuyo formato escribe una
 geometría como un gated amable - las máscaras escritas como panoptic segmentos - pases
 `judged_as={GeometryType.MASK: LabelKind.PANOPTIC}`, y cada paso de la receta, un resize
-incluyó, es entonces rechazado sobre aquellas #sello con las razones el gated la fila publica, antes de que
+incluyó, es entonces rechazado sobre aquellas label con las razones el gated la fila publica, antes de que
 cualquier cosa está escrita. El resolver lo ofrece; qué formatos pasan  es el formato  es para declarar.
 
 <!-- augmentation-matrix:begin — generated by scripts/export_augmentation_matrix.py; do not edit -->
-| La #sello | Alimenta | `hflip` v1 | `brightness_contrast` v1 | `rot90` v1 | `vflip` v1 | `rotate` v1 | `rotate` v2 | `hue_saturation` v1 | `gamma` v1 | `grayscale` v1 | `channel_shift` v1 | `autocontrast` v1 | `gaussian_blur` v1 | `motion_blur` v1 | `noise` v1 | `jpeg` v1 | `downscale` v1 | `coarse_dropout` v1 | `shadow` v1 | `vignette` v1 | `translate` v1 | `zoom` v1 | `shear` v1 | `random_crop` v1 | `random_resized_crop` v1 | `object_safe_crop` v1 | `mosaic` v1 | `fog` v1 | `perspective` v1 | `chromatic_aberration` v1 |
+| La label | Alimenta | `hflip` v1 | `brightness_contrast` v1 | `rot90` v1 | `vflip` v1 | `rotate` v1 | `rotate` v2 | `hue_saturation` v1 | `gamma` v1 | `grayscale` v1 | `channel_shift` v1 | `autocontrast` v1 | `gaussian_blur` v1 | `motion_blur` v1 | `noise` v1 | `jpeg` v1 | `downscale` v1 | `coarse_dropout` v1 | `shadow` v1 | `vignette` v1 | `translate` v1 | `zoom` v1 | `shear` v1 | `random_crop` v1 | `random_resized_crop` v1 | `object_safe_crop` v1 | `mosaic` v1 | `fog` v1 | `perspective` v1 | `chromatic_aberration` v1 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Clasificación (`classification_tag` encima imagen) | clasifica | apoyado; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la pose o la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la pose o la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la pose o la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la pose o la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la pose o la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | rechazados: `geometry_unsupported`; `task_unsupported` cuándo entrenado para clasificar; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando segmento o semántico o la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | apoyo
 ed; `task_unsupported` Bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | rechazados: `geometry_unsupported`; `task_unsupported` cuándo entrenado para clasificar; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | rechazados: `geometry_unsupported`; `task_unsupported` cuándo entrenado para clasificar; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | rechazados: `geometry_unsupported`; `task_unsupported` cuándo entrenado para clasificar; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | rechazados: `geometry_unsupported`; `task_unsupported` cuándo entrenado para clasificar; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando segmento o pose o obb o semánticos o la profundidad o el texto_reconocen | condicionales: `loss_requires_consent`; `task_unsupported` bajo un Formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y la formación detecta o obb o la profundidad o el texto_reconocen | apoyados; `task_unsupported` bajo una formación de objetivo ninguno de clasificar y entrenando la profundidad o el texto_reconocen |
@@ -332,7 +332,7 @@ Rechazado: `semantics_unrepresentable`, `loss_requires_consent`; `task_unsupport
 <!-- augmentation-matrix:end -->
 
 Qué el modelo de dato no puede decir no es rechazado. Nada marca una clase como orientación-atado - un camino
-cuyo significado es su lado de conducción , un signo cuyo significado es su dirección de lectura , una #sello definida
+cuyo significado es su lado de conducción , un signo cuyo significado es su dirección de lectura , una label definida
 por un color - así que cada op trata tal clase como cualquier otro de su geometría. El registro dice
 cuál ops puesto tal clase en arriesgar en cambio: `hue_saturation`, `grayscale` y `channel_shift` es
 `recolors`, y el editor de receta dice tan junto a cada, así que un dataset cuyas clases son colores  - una
@@ -345,10 +345,10 @@ ningún metadata dice cuál señala espejo cada cual otro.
 Una negativa mantiene la clase  ha siempre tuvo, y el orden una exportación siempre les cumplió en. Un escáner
 es `ExportSourceUnreadable`; entonces una ruptura desaparecida es `AugmentationRequiresSplit`, una geometría un paso
 no puede mover `PreprocessingStepUnsupportedGeometry` y una medida de fuente el manifestar nunca grabó
-`ExportSourceUnreadable`, cada cual con su mensaje y primer infractor; entonces una #motor desaparecida es
+`ExportSourceUnreadable`, cada cual con su mensaje y primer infractor; entonces una motor desaparecida es
 `PreprocessingDriverNotFound`. Cada otra negativa es `AugmentationIncompatible`, el cual nunca
-nombra una #motor desaparecida y lleva cada entrada rechazada como `offenders` (`detail.offenders` encima
-RESTO, el CLI  `--json` negativa y el MCP envelope); su mensaje nombra el primer cinco y
+nombra una motor desaparecida y lleva cada entrada rechazada como `offenders` (`detail.offenders` encima
+REST, el CLI  `--json` negativa y el MCP envelope); su mensaje nombra el primer cinco y
 cuenta el resto. Un `conditional` la entrada rechaza nada:
 su pérdida es en el informe de compatibilidad y el consentimiento de existir decide.
 
@@ -356,7 +356,7 @@ su pérdida es en el informe de compatibilidad y el consentimiento de existir de
 
 El kernel posee cada coordenada una exportación escribe. `transform_manifest` Mueve las anotaciones -
 escala y offset para un resize, un espejo para `hflip` y `vflip`, un turno de barrio para `rot90`, un
-turno sobre el centro para `rotate`, nada para `brightness_contrast` - y la #motor de píxel mueve
+turno sobre el centro para `rotate`, nada para `brightness_contrast` - y la motor de píxel mueve
 los bytes, y los dos acuerdan porque ambos leídos la misma aritmética: `canvas_fit` es la ortografía
 sola de donde `letterbox`, `fill` y `center_crop` tierras de contenido - la escala, la medida
 de contenido `round(W·scale) × round(H·scale)`, y cada offset como el entero-floored mitad de
@@ -368,7 +368,7 @@ Un espacial op aquello no es una permutacióndepíxel entero es un mapa afín  d
 superior-esquina izquierda del superior-píxel izquierdo, píxel `(i, j)` portadas `[i, i+1) × [j, j+1)` con su centro
 en `(i + 0.5, j + 0.5)`, y un `W × H` el centro de la imagen es `(W / 2, H / 2)` cualquier cosa la paridad. Un
 contador de turnos de ángulo positivo-en el sentido de las agujas del reloj encima pantalla, el sentido `rot90` turnos. La geometría transforma
-#sello de movimientos a través del mapa; la #motor de píxel entrega el mapa  inverse a Almohada  afín
+label de movimientos a través del mapa; la motor de píxel entrega el mapa  inverse a Almohada  afín
 transformar (su perspectiva transforma para `perspective`  projective mapa), el cual centros de píxel de salida de muestras en el mismo marco, y una máscara es resampled
 más cercano-vecino a través del mismo inverse en el kernel.
 
@@ -392,7 +392,7 @@ más cercano-vecino a través del mismo inverse en el kernel.
 | rechazado | scaled a su azulejo exactamente como sus píxeles son, clipped al azulejo; caído bajo `min_visible` | rechazó | rechazado | rechazó | rechazado | rechazó | rechazó | la |
 | perspectiva rechazada | rechazó | puntos | de mapa rechazado, exactos, clipped; la pieza más grande mantuvo | tan `translate` | tan `translate` | tan `translate` | rechazado | sin cambios |
 
-`hflip` Espejos un keypoints las coordenadas de la #sello y nada más. Él  no intercambio los puntos una
+`hflip` Espejos un keypoints las coordenadas de la label y nada más. Él  no intercambio los puntos una
 clase  spec los nombres dejados y derechos, porque ningún metadata dice qué espejo de pares cada cual otro todavía - un
 `KeypointSpec` nombres de controles y un esqueleto, ningún par/derecho izquierdo - así que un flipped `left_eye` es todavía
 señalar `1` y ahora sienta en el derecho del cuadro. Un dataset cuyo keypoints está entregado (izquierdo y
@@ -410,27 +410,27 @@ rotated caja (`obb`) bajo `stretch`, el cual balanza las hachas aparte y gira un
 a un paralelograma, y bajo `fill` o `center_crop`, cuyo borde de tela corta uno a una forma
 que es ya no un rectángulo - único `letterbox` lo lleva, exactamente, desde su una escala mantiene
 cada ángulo; un `fill` o `center_crop` resize sobre
-`keypoints` (#1158), porque un keypoint el corte fuera mantiene su #hueco en la lista y nada en una cosecha
+`keypoints` (#1158), porque un keypoint el corte fuera mantiene su hueco en la lista y nada en una cosecha
 puede decir si  acaecía occluded o unlabeled - así que ningún paso nunca mueve un punto fuera del marco y
 un keypoint  la visibilidad nunca es reescrita; y `shear` y `random_resized_crop` sobre un rotated caja, el cual
  girarían a un paralelograma; `perspective` sobre una caja o un rotated caja, porque un
 projective el urdimbre tiene no caja fiel o rotated-imagen de rectángulo; `random_crop` y `random_resized_crop` sobre un
 `classification_tag`, porque una ventana puede dejar fuera lo que una imagen-nombres de clase del nivel y manteniendo
 la etiqueta lo alegaría sobrevivió; cada píxel-paso emotivo sobre una
-3D #sello: un resize cambios el
+3D label: un resize cambios el
 intrinsics  está leído a través de, y un espejo o un turno de barrio cambia el marco  handedness o
 hachas, así que cada cual necesitaría una calibración nueva por variante. Sólo `brightness_contrast` mantiene uno, y
-cada variante lleva la calibración de su fuente. Una exportación que no escribe la 3D #sello - cada
-formato instalado para una #sello en una imagen, con o sin un objetivo - gotas él antes cualesquier carreras
+cada variante lleva la calibración de su fuente. Una exportación que no escribe la 3D label - cada
+formato instalado para una label en una imagen, con o sin un objetivo - gotas él antes cualesquier carreras
 de paso, contados y detrás de consentimiento disipado, así que no puede hacer unos residuos de paso; sólo el preestreno, el cual
-asoma cada #sello, y un formato que escribe 3D cumple la negativa. `kitti`, el formato que
-escribe 3D, escribe escáners, y una receta está rechazada para una exportación que escribe escáners. La rutadeconsentimiento disipado es para un formato que no puede llevar una #sello; una #sello
+asoma cada label, y un formato que escribe 3D cumple la negativa. `kitti`, el formato que
+escribe 3D, escribe escáners, y una receta está rechazada para una exportación que escribe escáners. La rutadeconsentimiento disipado es para un formato que no puede llevar una label; una label
 que no puede seguir su imagen no es algo para consentir a.
 
 ### Cropping: Qué sobrevive el corte
 
-`fill` Y `center_crop` es el único resize pasos que pierde #sello; el `lossy` augmentations
-es abajo. Cada #sello está colocada en la tela por la misma aritmética como los
+`fill` Y `center_crop` es el único resize pasos que pierde label; el `lossy` augmentations
+es abajo. Cada label está colocada en la tela por la misma aritmética como los
 píxeles y entonces cortados al rectángulo de tela:
 
 - Una caja es clipped a la tela;
@@ -441,31 +441,31 @@ píxeles y entonces cortados al rectángulo de tela:
   derivada de los puntos, y ninguna piezadecero áreas es nunca escrita. Las áreas son unsigned, por pieza.
   Una red que se cruza es exterior lo que estas promesas: el schema no rechaza uno, y
    puede volver tan uno clipped red más que sus piezas separadas;
-- una #sello dejó con menos de medio su área en la tela (`CROP_KEEP_FRACTION`, un fijo 0.5
-  medido contra la #sello como scaled, antes del corte; para un polígono, la pieza mantenida) está
+- una label dejó con menos de medio su área en la tela (`CROP_KEEP_FRACTION`, un fijo 0.5
+  medido contra la label como scaled, antes del corte; para un polígono, la pieza mantenida) está
   caído, y así que es uno completamente fuera lo. Exactamente a medias está mantenido;
 - una máscara es resampled más cercano-vecino a la tela - cada píxel de salida toma el píxel
-  de fuente bajo su centro, así que la máscara se queda los píxeles de una #sello y dos máscaras de una imagen nunca
+  de fuente bajo su centro, así que la máscara se queda los píxeles de una label y dos máscaras de una imagen nunca
   venida para compartir un - y juzgado por su foreground píxeles' centros propios, como una máscara girada abajo:
   cortado cuándo uno aterriza de la tela, caído cuándo menos que estancia media encima lo. `stretch` Y
   `letterbox` resample una máscara también y nunca cortado uno; un letterbox está acolchando es de fondo;
 - un `classification_tag` tiene ninguna coordenada y siempre pases.
 
-Una #sello corta abajo y mantenido es informó degradado; una #sello corta fuera es informó caído. El
-resize carreras antes de cada augmentation, así que cada variante pierde exactamente las #sello su imagen de base
-, y las cuentas son de las #sello propias de la emisión. Ambos van al
+Una label corta abajo y mantenido es informó degradado; una label corta fuera es informó caído. El
+resize carreras antes de cada augmentation, así que cada variante pierde exactamente las label su imagen de base
+, y las cuentas son de las label propias de la release. Ambos van al
 informe de compatibilidad de la exportación junto a qué el formato pierde - `excluded_annotations` y `degraded_annotations` - y
-en filas de su propios: las #sello la cosecha corta fuera dejar su `(class, geometry)` fila para un
+en filas de su propios: las label la cosecha corta fuera dejar su `(class, geometry)` fila para un
 `dropped` fila, y los  cortó abajo para un `degraded` fila, cada cual con `cropped_by` nombrando la
 estrategia y la cuenta de la cosecha en su `reason`, mientras la clase es otras cuentas de fila  sólo lo que la
 cosecha dejó sólo. Summed Por estado, las filas entonces están de acuerdo con los totales, y una superficie puede decir la
-receta cortada una #sello más que culpar el formato o el objetivo. Una gota pide `allow_lossy`
+receta cortada una label más que culpar el formato o el objetivo. Una gota pide `allow_lossy`
 como cualquier otra pérdida. La geometría transforma escribe nada, así que  corre antes de que el consentimiento está pedido:
 pre-vuelo (`GET /releases/{id}/export-compatibility`, `export --check`, `check_export`) contesta
 200 con la pérdida en el informe, y una exportación sin `allow_lossy` está rechazado con
 `LossyExportNotConsented` antes de que cualquier cosa está escrita, llevando el mismo informe - la pérdida del
 formato y la cosecha  junto, tan lo que unos consentimientos de persona a es lo que la exportación escribe.
-Un corte-fuera la #sello es ninguna empresa  para una geometría solitaria: si la cosecha toma cada caja, un formato
+Un corte-fuera la label es ninguna empresa  para una geometría solitaria: si la cosecha toma cada caja, un formato
 que escribe etiquetas sólo cuándo  son sólo está informado escribiéndoles.
 
 ### Rotating: Qué sobrevive el turno
@@ -476,9 +476,9 @@ la tela y el uncovered las esquinas están llenadas - en los píxeles, bilinear,
 y el gris `fill` en versión 2, opaco donde la imagen tiene alfa; fondo en una máscara y ninguna
 distancia en un mapa de profundidad, ambos más cercano-vecino, cualquier `fill` es. Un paso que nombres ninguna versión
 es versión  1 y tiene no `fill`, así que puso `version` a 2 para  utilizarlo; el navegador añade un paso nuevo en
-versión 2 y deja un salvado uno en su propio. Cada #sello está girada por el mismo mapa
+versión 2 y deja un salvado uno en su propio. Cada label está girada por el mismo mapa
 y entonces juzgado contra la tela con las reglas de la cosecha y su `CROP_KEEP_FRACTION`, medidos
-contra la #sello girada:
+contra la label girada:
 
 - Una caja gira sus cuatro esquinas y es refitted al axial-la caja alineada que les aguanta. Aquella caja
   es más suelta que el objeto siempre que el ángulo no es un turno de barrio - la operación está declarada
@@ -490,51 +490,51 @@ contra la #sello girada:
 - un polígono gira sus vértices y es clipped como clips de cosecha un: de varias piezas el
   más grandes está mantenido, y está caído cuándo aquella pieza es menos de medio el polígono girado;
 - keypoints turno exactamente y está mantenido totalidad única: un keypoint llevado de la tela mantiene su
-  #hueco, y nada en un turno puede decir si  acaecía occluded o unlabeled, así que la anotación está
+  hueco, y nada en un turno puede decir si  acaecía occluded o unlabeled, así que la anotación está
   caída más que cualquier visibilidad reescrita. Un punto marcado `unlabeled` (visibilidad 0) tiene
-  ninguna #puesto para perder y nunca causa una gota;
+  ninguna puesto para perder y nunca causa una gota;
 - una máscara es resampled más cercano-vecino, pero lo que el corte de turno está juzgado por su foreground
   píxeles' centros propios, nunca por el resampled área: está cortado cuándo uno está llevado de la tela
   y caído cuándo menos que medio de ellos estancia encima lo. Resampling Sólo nunca gotas o corta una
   máscara; uno cuyo resample enciende nada a pesar de que su estancia de centros en la tela - un píxel solitario
   entre dos puntos de muestra - está escrito como los píxeles bajo su llevó centros;
-- un `classification_tag` siempre pases. Un polyline y cada 3D #sello está rechazada.
+- un `classification_tag` siempre pases. Un polyline y cada 3D label está rechazada.
 
 Cada coordenada mentiras escritas en la tela, así que ninguna caja, el polígono o el punto es nunca emitted fuera lo o
 sin área. A diferencia de una cosecha, las pérdidas de un turno difieren por variante, así que  están contados por copia
-de variante: cada lima de variante graba lo que su corte de turno, y las filas de beneficios de informe de compatibilidad de
+de variante: cada archivo de variante graba lo que su corte de turno, y las filas de beneficios de informe de compatibilidad de
 su propios - `dropped` y `degraded`, con `augmented_by` nombrando el op - contando las copias
-cortadas, nunca las #sello propias de la emisión, el cual la imagen de base siempre escribe.  Cuentan hacia
+cortadas, nunca las label propias de la release, el cual la imagen de base siempre escribe.  Cuentan hacia
 `excluded_annotations` y `degraded_annotations`, así que una receta que aguanta `rotate` pide
 `allow_lossy` siempre que un turno cortado cualquier cosa, antes de que cualquier cosa está escrita. El informe de exportación
 `preprocessing` lleva `augment_dropped_annotations` y `augment_clipped_annotations`, y una
 evaluación de receta  `counts` llevar `augment_dropped_labels` y `augment_clipped_labels`. Imágenes
-de base y el val y pliegues de prueba nunca son girados, así que sus bytes y las #sello son aquellos de la misma
+de base y el val y pliegues de prueba nunca son girados, así que sus bytes y las label son aquellos de la misma
  receta sin `rotate`.
 
 ### Escondiendo: qué sobrevive los agujeros
 
-`coarse_dropout` Llena sus rectángulos en los píxeles y mueve ninguna #sello. Cada agujero está dibujado como
+`coarse_dropout` Llena sus rectángulos en los píxeles y mueve ninguna label. Cada agujero está dibujado como
 fracciones de la tela  aterriza encima y colocado en bordes de píxel entero por `dropout_rects`, el cual la
-geometría transforma los jueces etiqueta en contra y la #motor de píxel llena, así que una #sello y los píxeles
-que lo esconden no puede discrepar por un redondeando. Cada #sello es entonces mantenida exactamente como  estuvo anotado, o
+geometría transforma los jueces etiqueta en contra y la motor de píxel llena, así que una label y los píxeles
+que lo esconden no puede discrepar por un redondeando. Cada label es entonces mantenida exactamente como  estuvo anotado, o
 cayó:
 
 - Una caja o rotated la caja está caída cuándo el escondrijo de agujeros más de medio su área
   (`CROP_KEEP_FRACTION`, la acción propia de la cosecha; exactamente a medias está mantenido), midió exactamente sobre la
   unión de los agujeros, así que dos overlapping los agujeros nunca son contados dos veces, y contra la parte de
-  la #sello en la tela, así que una caja mayoritariamente del cuadro está juzgado por qué los espectáculos de cuadro. Una caja el tacto de agujeros y
-  no esconde pasado manteniendo está mantenido entero e informó degradado: nada en la #sello dice qué
+  la label en la tela, así que una caja mayoritariamente del cuadro está juzgado por qué los espectáculos de cuadro. Una caja el tacto de agujeros y
+  no esconde pasado manteniendo está mantenido entero e informó degradado: nada en la label dice qué
   parte de él es todavía visible, y ninguna visibilidad o amodal la bandera está escrita;
 - keypoints está mantenido sólo completamente visible: un punto juzgó visible, o uno sin visibilidad
   grabó, bajo un agujero ahora sería occluded, y un paso nunca reescribe una visibilidad, así que la
   anotación está caída. Un punto ya `occluded` o `unlabeled` cambia nada;
 - un polígono o la máscara está rechazado: mantenido sobre un agujero, todavía nombraría los píxeles escondidos como
   el objeto, y la segmentación aprendería el llenar como el objeto. Un polyline, una
-  etiqueta de clasificación y cada 3D #sello están rechazadas demasiado - una ruta o una etiqueta tiene ninguna área para
+  etiqueta de clasificación y cada 3D label están rechazadas demasiado - una ruta o una etiqueta tiene ninguna área para
   juzgar, y una etiquetadeimagen entera no puede decir si el agujero escondió qué  nombra. Así que el op sirve
   `detect`, `obb` y `pose` sólo, y una formación de objetivo `segment`, `semantic` o `classify` de una
-  emisión lo rechaza.
+  release lo rechaza.
 
 Qué el coste de agujeros está contado como un turno es, por copia de variante, en `augmented_by` filas cuya razón
 dice el op escondrijos las copias más que cortes les, y  pide `allow_lossy` siempre que
@@ -546,14 +546,14 @@ alfa, como turno  uncovered las esquinas son.
 
 `translate`, `zoom`, `shear`, `random_crop`, `random_resized_crop` y `object_safe_crop` es cada cual uno mapa afín de
 la tela, `spatial_map(draw, width, height)` en el kernel: dónde  envía un punto, la tela
- aterriza encima, si  mueve píxeles enteros y el llenar. La geometría transforma mueve cada #sello
-a través de él; la #motor de píxel resamples a través de su inverse a aquella tela - más cercano para
+ aterriza encima, si  mueve píxeles enteros y el llenar. La geometría transforma mueve cada label
+a través de él; la motor de píxel resamples a través de su inverse a aquella tela - más cercano para
 `translate` y el dos cosechasdeventana sencilla, los cuales mueven píxeles enteros, así que la variante es una copia exacta  de los píxeles de la
 fuente, y bilinear para el resto. Una ventana de cosecha está dibujada como fracciones de la tela y
-colocado en bordes de píxel entero por `crop_rect`, la manera `dropout_rects` coloca un agujero, así que una #sello y
+colocado en bordes de píxel entero por `crop_rect`, la manera `dropout_rects` coloca un agujero, así que una label y
 los píxeles alrededor no puede discrepar por un redondeando. `random_crop` Es y `object_safe_crop`  la variante es la ventana   medida;
 cada otro mapa mantiene la medida de tela, y la tela  deja bare es el paso  `fill` en los
-píxeles y fondo en una máscara. Cada #sello es entonces juzgada por las reglas `rotate` jueces por,
+píxeles y fondo en una máscara. Cada label es entonces juzgada por las reglas `rotate` jueces por,
 [above](#rotating-what-survives-the-turn), con `CROP_KEEP_FRACTION`:
 
 - Unos mapas de caja sus esquinas y es refitted, exactamente para un movimiento, un zum o una cosecha y más suelto para un
@@ -563,12 +563,12 @@ píxeles y fondo en una máscara. Cada #sello es entonces juzgada por las reglas
   a la tela a lo largo de dos hachas aparte, gira un rotated rectángulo a un paralelograma;
 - un polígono es clipped, la pieza más grande mantuvo, caído bajo medio;
 - keypoints y un camino (`polyline`) mapa cada punto en su orden propio, cada visibilidad
-  llevada como  era, y está mantenido totalidad única: un punto con una #puesto llevada de la tela cae
+  llevada como  era, y está mantenido totalidad única: un punto con una puesto llevada de la tela cae
   la anotación, porque nada en una cosecha puede decir si  acaecía occluded o unlabeled, o
   qué pieza de un camino de corte es el camino. Un punto marcado `unlabeled` nunca cae uno. Ninguna regla
   de truncamiento nueva está presentada para un camino: uno los cortes de mapa está caído y contados, nunca clipped;
 - una máscara es resampled más cercano-vecino a la tela de salida, y corte o pasó por sus
-  píxeles' llevados centra; ningún valor pero la #sello  propio y el fondo es nunca escrito, y dos
+  píxeles' llevados centra; ningún valor pero la label  propio y el fondo es nunca escrito, y dos
   máscaras de una imagen nunca venida para compartir un píxel, así que un mapa de clase compuesto de ellos mantiene cada
   clase y caso id. Una máscara cuyo resample enciende nada está escrito como su llevó centros,
   como giró uno es, minus cada píxel otra máscara de la imagen ya controles, y está caído
@@ -576,8 +576,8 @@ píxeles y fondo en una máscara. Cada #sello es entonces juzgada por las reglas
 - una etiqueta de clasificación pasa un movimiento, un zum y un shear, y está rechazado por cada cosecha,
   el cual por tanto sirve ningún classifier.
 
-Cada paso juzga la acción dejó contra la #sello  estuvo entregado, no el anotó, así que una
-#sello cortada por varios pasos de una receta pueden ser mantenidos con menos de medios de su área original;
+Cada paso juzga la acción dejó contra la label  estuvo entregado, no el anotó, así que una
+label cortada por varios pasos de una receta pueden ser mantenidos con menos de medios de su área original;
  está informado corte  por el último paso que cortado lo. Qué unos cortes de mapa está contado por copia de variante, exactamente como el turno es es, en `augmented_by` filas, el
 informe de exportación  `augment_dropped_annotations` y `augment_clipped_annotations` y una evaluación
 de receta  `augment_dropped_labels` y `augment_clipped_labels`, y pide `allow_lossy`
@@ -588,8 +588,8 @@ antes de que cualquier cosa está escrita.
 `perspective` Mueve cada cual de las cuatro esquinas del cuadro por su offset propio, dibujado de la corriente del
  paso, y urdimbres el cuadro por el projective mapa - un que toma homografía las esquinas de
 la tela al movidos unos.  Extiende el mapa encima más que añadir un segundo mecanismo:
-`spatial_map` regresos le #gustar cualquiera otro, la geometría transforma mueve cada #sello a través de él, y
-la #motor de píxel resamples a través de su inverse con la perspectiva de la almohada transforma, bilinear, en una
+`spatial_map` regresos le gustar cualquiera otro, la geometría transforma mueve cada label a través de él, y
+la motor de píxel resamples a través de su inverse con la perspectiva de la almohada transforma, bilinear, en una
 tela de la medida propia del cuadro, el bare tela el paso  `fill`. Unos movimientos de esquina como máximo
 `max_distortion` del lado corto, y como máximo un barrio de él: dentro de aquel lograr el movido
 acorrala siempre formar un cuadrilátero convexo cuyas estancias de horizonte de la tela tanto maneras, así que el
@@ -599,7 +599,7 @@ Un projective el mapa mantiene directamente tacha directamente pero no paralelo 
 
 - Una caja y un rotated la caja está rechazada con `PreprocessingStepUnsupportedGeometry`: un
   warped el rectángulo es un cuadrilátero general , el cual tampoco es, y una caja de encerrar sería una
-  #sello más suelta  nadie pidió. `perspective` Sirve tampoco `detect` ni `obb`, así que un polígono
+  label más suelta  nadie pidió. `perspective` Sirve tampoco `detect` ni `obb`, así que un polígono
   exportó a un objetivo de detección está rechazado también, más que boxeado después del urdimbre;
 - unos mapas de polígono sus vértices, el cual es su imagen exacta  porque cada estancias de borde directamente,
   entonces es clipped como clips de movimiento un;
@@ -607,13 +607,13 @@ Un projective el mapa mantiene directamente tacha directamente pero no paralelo 
   llevó, y está mantenido totalidad única;
 - una máscara es resampled más cercano-vecino a través del mismo inverse, corte o pasó por sus píxeles'
   llevados centra;
-- una etiqueta de clasificación pasa sin cambios; una 3D #sello está rechazada, como por cada píxel-paso
+- una etiqueta de clasificación pasa sin cambios; una 3D label está rechazada, como por cada píxel-paso
   emotivo.
 
 Qué los cortes de urdimbre está contado por copia de variante en `augmented_by` filas y pide `allow_lossy`,
 exactamente como el movimiento es es.
 
-### Escogiendo la ventana de las #sello
+### Escogiendo la ventana de las label
 
 `object_safe_crop` Es `random_crop` con uno promete: los controles de ventana al menos uno de la totalidad de objetos de
 la imagen.  Es el  registró op que `reads_labels`, y el
@@ -621,17 +621,17 @@ la imagen.  Es el  registró op que `reads_labels`, y el
 dice lo que aquellos costes:
 
 - Un snapshot, leído una vez. Para cada imagen de formación el kernel lee un `ObjectSnapshot` de
-  la emisión está congelada manifiesta, angostado a las #sello la exportación lleva - su objetivo es, cuándo
-   nombra uno: la medida de tela después del resize, y cada #sello  bounding caja
+  la release está congelada manifiesta, angostado a las label la exportación lleva - su objetivo es, cuándo
+   nombra uno: la medida de tela después del resize, y cada label  bounding caja
   encima él - una caja  propio, un rotated las esquinas de la caja, un polígono es o los vértices del camino, cada keypoint con una
-  #puesto, una máscara  foreground - ordenado, así que las #sello de orden estuvieron escritas en nunca cambia un
-  sorteo. Una #sello sin #puesto, una imagen-etiqueta de nivel o un keypoint conjunto completamente `unlabeled`, no es un
-  objeto, y tampoco es una #sello lying en parte o completamente de la imagen, el cual ninguna totalidad de controles de la ventana;
-  una imagen cuya mentira de #sello única fuera  toma el `no_objects` fallback. Las carreras de paso antes de cualquier paso que movimientos una #sello, el cual el control de reglas de la receta, así que las
+  puesto, una máscara  foreground - ordenado, así que las label de orden estuvieron escritas en nunca cambia un
+  sorteo. Una label sin puesto, una imagen-etiqueta de nivel o un keypoint conjunto completamente `unlabeled`, no es un
+  objeto, y tampoco es una label lying en parte o completamente de la imagen, el cual ninguna totalidad de controles de la ventana;
+  una imagen cuya mentira de label única fuera  toma el `no_objects` fallback. Las carreras de paso antes de cualquier paso que movimientos una label, el cual el control de reglas de la receta, así que las
   cajas son donde los cortes de ventana.
 - Un plan. El plan es sampled de la receta, el contenido hash, el snapshot y `k`, y
-  lleva el snapshot. La geometría transforma, la #motor de píxel, el preestreno y la evaluación
-  leída que plan; la #motor de píxel está entregada el sorteo  y nunca una #sello.
+  lleva el snapshot. La geometría transforma, la motor de píxel, el preestreno y la evaluación
+  leída que plan; la motor de píxel está entregada el sorteo  y nunca una label.
 - La ventana. Cada intento lee cuatro palabras de la corriente del paso: la acción de la ventana en
   `[min_size, 1)`, los cuales objetan, y donde las mentiras de ventana entre el enteros-el píxel coloca que
   control que la caja del objeto. Una ventana demasiado pequeño para su objeto está dibujado otra vez, como máximo 10 tiempo, y
@@ -642,24 +642,24 @@ dice lo que aquellos costes:
   sampled los valores asoman todo tres. Debajo `showcase` la ventana es `min_size`, ensanchado si necesidad ser y
   centrado en el primer objeto.
 - Qué  promete. El objeto aguantado es dentro de la ventana al píxel, así que la cosecha nunca lo
-  corta; cada otra #sello está juzgada tan `random_crop` lo juzga, corte, caído y contado como la pérdida de
+  corta; cada otra label está juzgada tan `random_crop` lo juzga, corte, caído y contado como la pérdida de
   cualquier cosecha y consentido a con `allow_lossy`. Un paso después de que él - un corte más tardío, un turno, `coarse_dropout`
-  - puede todavía cortado o esconder el objeto aguantado, contado como la pérdida de aquel paso. Ninguna #sello está caída
+  - puede todavía cortado o esconder el objeto aguantado, contado como la pérdida de aquel paso. Ninguna label está caída
   silenciosamente y no regla de truncamiento nuevo viene con él.
 - Identidad. La semilla de variante es `sha256(f"{recipe_hash}:{content_hash}:{digest}:{k}")`, el
   digerir el sha256 del snapshot  bytes canónicos bajo su etiqueta de ámbito propia, y el tono de
   la variante es `<hash>-obj<digest>-aug<k>`. Dos ventajas que comparten una imagen bajo geometría de
-  #sello diferente es dos variantes con dos limas; bajo la misma geometría - una clase rebautizó, decir -
+  label diferente es dos variantes con dos archivos; bajo la misma geometría - una clase rebautizó, decir -
    son uno , porque los píxeles son. Cada receta sin el paso mantiene `<hash>-aug<k>`, su semilla,
   sus planes y su informe exactamente tan antes.
 - Negativas. Una imagen-etiqueta de nivel está rechazada, y no classifier está servido, como por cada cosecha; una
-  3D #sello está rechazada tan por cada paso espacial; un paso que movimientos una #sello antes de que  está rechazado por
+  3D label está rechazada tan por cada paso espacial; un paso que movimientos una label antes de que  está rechazado por
   la receta. El editor lo pone primero entre los pasos para aquella razón.
 
 ### Componiendo cuatro imágenes: qué sobrevive los azulejos
 
 `mosaic` v1 Es el registró op que `reads_donors`: cada variante es cuatro imágenes de tren  enladrilló
-a uno, la base y tres otros de la misma emisión.  Está embarcado para axial-alineó cajas
+a uno, la base y tres otros de la misma release.  Está embarcado para axial-alineó cajas
 (`bbox`, tarea `detect`) y para el `ultralytics`, `coco` y `voc` formatos, los cuales declaran
 `writes_composites` -  escriben las cajas de una imagen compuesta como los objetos sencillos  son, sin
 secuencia o identidad de pista. Cada otra geometría, la tarea o el formato está rechazado, nunca aproximó.
@@ -670,10 +670,10 @@ secuencia o identidad de pista. Cada otra geometría, la tarea o el formato est�
   cuadrantes por un sorteo sobre la corriente propia del paso, aritmética de entero sólo. Cada fuente - después de que el mismo
    resize - es scaled uniformemente para cubrir su azulejo y cortado en su centro. Los récords de sorteo, por
   azulejo, la fuente (0 es la base, 1 a 3 los donantes en el snapshot  orden), el azulejo, el scaled
-  medida y el offset de cosecha, así que la #motor está entregada el placement y nunca escoge uno.
-- Los donantes. El grupo es cada contenido distinto  hash del pliegue de tren de la misma emisión,
+  medida y el offset de cosecha, así que la motor está entregada el placement y nunca escoge uno.
+- Los donantes. El grupo es cada contenido distinto  hash del pliegue de tren de la misma release,
   imágenes de base sólo y nunca una variante, la base  propio hash dejó fuera; una imagen aguantada bajo varias
-  ventajas cuenta una vez, y sus #sello son aquellas  del primera tal ventaja en el manifestar es orden.
+  ventajas cuenta una vez, y sus label son aquellas  del primera tal ventaja en el manifestar es orden.
   `select_donors` Ordena el grupo por contentar hash, así que ningún conjunto u orden de mapa logra la elección, y
   toma los primeros tres sitios de un Fisher-Yates shuffle cuyas palabras son las primeras palabras  de la corriente del
   paso, él sembrado de la semilla de variante. Validación e imágenes de prueba nunca son
@@ -685,18 +685,18 @@ secuencia o identidad de pista. Cada otra geometría, la tarea o el formato est�
   `augment_dropped_annotations` aguantarles encima cada variante escrita, y la pérdida está consentida a
   con `allow_lossy` siempre que una caja es clipped o discarded, antes de cualquier salida existe. Las cajas de
   un donante están juzgadas contra la medida propia del donante, así que la caja de un donante nunca es aguantado a la base es.
-- Anotación ids. La #sello de una variante compuesta es `"{annotation id}-mos{k}-{base asset id}"`
-  dónde la anotación id es la fuente  propio, base o donante. Cada rastros de #sello al manifestar
-  anotación  provino, la #sello de un donante colocado en dos bases' las variantes es dos #sello , y el
+- Anotación ids. La label de una variante compuesta es `"{annotation id}-mos{k}-{base asset id}"`
+  dónde la anotación id es la fuente  propio, base o donante. Cada rastros de label al manifestar
+  anotación  provino, la label de un donante colocado en dos bases' las variantes es dos label , y el
   ids es igual en cada exportación.
 - Ordenando. `mosaic` Es el primer `augment` paso, precedió sólo por el resize. Después de que sólo da un paso
-   que movimiento ninguna #sello y `coarse_dropout` puede correr; cualquiera otro paso espacial está rechazado
-  por la receta, desde entonces  movería #sello el mosaico ya ha colocado. Un holding de receta
-   toma no `balance`, el cual cuenta una variante como copia de las #sello de una imagen, y una variante de mosaico
+   que movimiento ninguna label y `coarse_dropout` puede correr; cualquiera otro paso espacial está rechazado
+  por la receta, desde entonces  movería label el mosaico ya ha colocado. Un holding de receta
+   toma no `balance`, el cual cuenta una variante como copia de las label de una imagen, y una variante de mosaico
   aguanta cuatro imágenes'.
 - Negativas. Un pliegue de tren de menos que cuatro imágenes distintas - menos que tres junto a la base -
   es `AugmentationDonorsInsufficient`; una imagen de tren que es un marco de una secuencia, la observación de
-  una pista o la #puesto de marco de una fuente, es `AugmentationTracksUnsupported`; ambos están criados en
+  una pista o la puesto de marco de una fuente, es `AugmentationTracksUnsupported`; ambos están criados en
   pre-vuelo y otra vez en exportación, antes de que cualquier cosa está escrita. Un formato sin `writes_composites`
   está rechazado tan `format_unsupported`, una geometría otro que una caja como `geometry_unsupported`, y un
   objetivo que entrena no `detect` tarea como `task_unsupported`. Un preestreno de una variante de un holding
@@ -707,8 +707,8 @@ secuencia o identidad de pista. Cada otra geometría, la tarea o el formato est�
   imágenes de tren - menos la base, e informa un `mismatch` para donantes otro que aquellos, en aquel
   orden, para uno ningún `sources` récords de entrada, o para un placement aquello no sigue del
   sorteo. No
-  embarcado: polígono, máscara, rotated-cajas, keypoint, camino y #sello de etiqueta, una verja otro que 2×2, una
-  escala aleatoria o aspecto jitter por azulejo, y donantes de otra emisión o de un pliegue
+  embarcado: polígono, máscara, rotated-cajas, keypoint, camino y label de etiqueta, una verja otro que 2×2, una
+  escala aleatoria o aspecto jitter por azulejo, y donantes de otra release o de un pliegue
   de validación.
 
 #### Donante y contrato de apellido
@@ -727,9 +727,9 @@ Qué un más tarde op aquello lee más de una imagen podría construir encima, y
 - El tono de contenido lleva el snapshot es digiere, `<hash>-mos<digest>-aug<k>`, así que dos bases que
   bytes de acción comparten una variante sólo mientras  comparten los donantes, y `source_of_content_hash`
   todavía nombra la base.
-- Cada #sello de salida mantiene el id de la anotación  provino, ensanchado por la variante y la
+- Cada label de salida mantiene el id de la anotación  provino, ensanchado por la variante y la
   base, y un formato declara que  puede escribir una imagen compuesta antes de un paso puede componer uno.
-- Una #motor que no puede tomar los donantes está rechazado para el op con `PreprocessingDriverNotFound`: el
+- Una motor que no puede tomar los donantes está rechazado para el op con `PreprocessingDriverNotFound`: el
   opcional `donors` la palabra clave es introspected tan `draw` es.
 
 Qué más tardío multi-operaciones de imagen este contrato admite, y que lo  no, está decidido en
@@ -739,8 +739,8 @@ Ninguno de ellos está registrado.
 ### Cambiando valores de píxel: color, tono y cámara
 
 El ops que valores de píxel del cambio mantienen cada píxel donde  es, así que cada
-#sello - una 3D #sello y su calibración inclusivamente - está escrito exactamente como la imagen de base es, y ninguna
-#sello es nunca perdió. `fog` blends Cada píxel hacia una calima gris ligera uniforme por una densidad dibujada
+label - una 3D label y su calibración inclusivamente - está escrito exactamente como la imagen de base es, y ninguna
+label es nunca perdió. `fog` blends Cada píxel hacia una calima gris ligera uniforme por una densidad dibujada
 de una corriente, con Almohada  `Image.blend`. La alfa está llevada untouched, y un cambio de color (`hue_saturation`,
 `channel_shift`, `grayscale`) deja un cuadro gris como  es, porque  tiene ningún color para cambiar.
 `noise` Está derivado del sorteo sólo: cada muestra es el malo de cuatro bytes de SACUDIDA-256 salida
@@ -752,7 +752,7 @@ así que los artefactos sobreviven losslessly. `downscale` Encoge por cajas aver
 bilinearly.
 
 El cámara ops puede esconder cosas pequeñas. Un empañar, un smear, ruido, la compresión pesada o una resolución
-baja pueden dejar un objeto pequeño o una línea del texto ilegible en una variante mientras su #sello es
+baja pueden dejar un objeto pequeño o una línea del texto ilegible en una variante mientras su label es
 todavía escrita, porque nada en los píxeles está juzgado. Mantener su bounds modesto para datasets de
 objetos pequeños, y preestreno el encuadre más fuerte antes de exportador.
 
@@ -762,7 +762,7 @@ imagen-clase de nivel puede nombrar el tiempo o visibilidad los cambios de calim
 fogged la variante mantiene está grabado como un `AugmentLoss` mantenido, no caído: el resolver jueces `fog`
 encima `classification` `conditional` con `loss_requires_consent`, el informe de exportación da aquellos
 copia un `degraded` fila de su propio con `augmented_by: fog`,  cuentan en
-`augment_clipped_annotations`, y las necesidades de exportación `allow_lossy`. Cada otra #sello está escrita
+`augment_clipped_annotations`, y las necesidades de exportación `allow_lossy`. Cada otra label está escrita
 como la imagen de base es, en cuanto a cualquier op aquí, así que un dataset de las cajas o las máscaras nunca es pidió. Un dataset
 cuyas etiquetas son tiempo o visibilidad  tendría que dejar `fog` fuera más que consentimiento.
 
@@ -774,15 +774,15 @@ estancias verdes. El movimiento es bilinear y sub-píxel, la fila de borde o col
 repetida más que llenados, y la alfa está llevada untouched; un cuadro gris tiene ningún color para
 separar y está mantenido como  es. El atado es doble: `max_shift` es como máximo 0.5% del ancho, y
 el movimiento es capped en 2 píxeles cualquier el ancho, porque un canal movió más allá ya no sentaría
-  bajo las #sello dibujadas encima lo. #Ninguno movimientos de coordenada, así que cada 2D #sello está escrita exactamente
-como la imagen de base es y el op es lossless. Una 3D #sello está rechazada
+  bajo las label dibujadas encima lo. Ninguno movimientos de coordenada, así que cada 2D label está escrita exactamente
+como la imagen de base es y el op es lossless. Una 3D label está rechazada
 (`geometry_unsupported`): su calibración dice donde cada proyectos de punto, y dos canales de la
-variante ya no sienta allí. Desde entonces no mueve ninguna #sello,  puede correr antes de `object_safe_crop` y
+variante ya no sienta allí. Desde entonces no mueve ninguna label,  puede correr antes de `object_safe_crop` y
 después de que `mosaic`, como el ops que valores de píxel del cambio pueden.
 
-Las #motor son plugins en el `PreprocessingDriver` puerto, descubierto sobre el
+Las motor son plugins en el `PreprocessingDriver` puerto, descubierto sobre el
 `visionset.preprocessing` entrada-el punto agrupa los exportadores de manera son, y el kernel toma casos
-de #motor más que nombres. El construido-en Almohada de usos del par, la dependencia de imagen única: un JPEG
+de motor más que nombres. El construido-en Almohada de usos del par, la dependencia de imagen única: un JPEG
 vuelve un JPEG en calidad 95 con su chroma subsampling mantenido, un PNG un lossless PNG, y cualquiera
 otro codificando un PNG. Ningún metadata viajes.
 
@@ -794,7 +794,7 @@ nunca infirió: un op  `depth` en el registro, y `resampled` para cada resize es
 
 | La regla | Da un paso | Lo que el mapa acaece |
 | --- | --- | --- |
-| `unchanged` | `brightness_contrast`, `hue_saturation`, `gamma`, `grayscale`, `channel_shift`, `autocontrast`, `gaussian_blur`, `motion_blur`, `noise`, `jpeg`, `downscale`, `coarse_dropout`, `shadow`, `vignette`, `fog`, `chromatic_aberration` | El mapa como  era. #Ninguno movimientos de píxel, o, para `chromatic_aberration`, ninguna #sello hace; un `coarse_dropout` el agujero esconde el cuadro, no la escena, así que la distancia debajo  es todavía midió. |
+| `unchanged` | `brightness_contrast`, `hue_saturation`, `gamma`, `grayscale`, `channel_shift`, `autocontrast`, `gaussian_blur`, `motion_blur`, `noise`, `jpeg`, `downscale`, `coarse_dropout`, `shadow`, `vignette`, `fog`, `chromatic_aberration` | El mapa como  era. Ninguno movimientos de píxel, o, para `chromatic_aberration`, ninguna label hace; un `coarse_dropout` el agujero esconde el cuadro, no la escena, así que la distancia debajo  es todavía midió. |
 | `resampled` | Cada resize estrategia, `hflip`, `vflip`, `rot90`, `rotate`, `translate`, `zoom`, `shear`, `random_crop`, `random_resized_crop`, `object_safe_crop` | El mapa llevado a través del mapa propio del paso, más cercano-vecino. |
 | `dropped` | `perspective`, `mosaic` | Ningún mapa: las variantes del paso están escritas sin uno. |
 
@@ -805,8 +805,8 @@ distancia escrita es uno el mapa midió, copió mordió para mordió, y ninguna 
 con otro o con un desaparecido un. Un espejo, un turno de barrio, un movimientodepíxel entero y una cosecha permute
 o píxeles de corte y es copias exactas; un zum, un turno, un shear, un resized cosecha y un scaling resize
 repetir o skip píxeles de fuente, así que una superficie más delgada que un píxel puede adelgazar o espesar, como la máscara es
-puede. Cada paso resamples en su propio, en el orden de la receta, como la #motor resamples el cuadro.
-El mapa utiliza la geometría transforma es mapa, así que dónde el filtro de la #motor lee el barrio de
+puede. Cada paso resamples en su propio, en el orden de la receta, como la motor resamples el cuadro.
+El mapa utiliza la geometría transforma es mapa, así que dónde el filtro de la motor lee el barrio de
 un píxel el mapa puede sentar hasta medio un píxel de él; para un mapadepíxel entero los dos acuerdan
 exactamente.
 
@@ -821,8 +821,8 @@ cuadro, así que ambos son `dropped`.
 
 Qué una exportación escribe. Un mapa llevado está nombrado por el sha256 de su almacenó bytes y salió
  otra vez de su mapa de fuente y el plan de la variante cuándo el formato lo lee, así que la misma receta
-sobre la misma emisión escribe los mismos bytes. Sólo augmentations caer un mapa, y  atropellan
-variantes sólo, así que las imágenes de base mantienen el suyo cualquier cosa los controles de receta. Una emisión que aguanta un mapa
+sobre la misma release escribe los mismos bytes. Sólo augmentations caer un mapa, y  atropellan
+variantes sólo, así que las imágenes de base mantienen el suyo cualquier cosa los controles de receta. Una release que aguanta un mapa
 y una receta que aguanta un `dropped` informes de paso `depth` en `uncarried`, y la exportación pide
 consentimiento; una receta que lleva cada mapa pide nada y dice tan en `format_notes`. Un op unos registros
 de versión más tardíos sin nombrar una regla cae el mapa: desconocido es unsupported. La evaluación
@@ -833,14 +833,14 @@ Un preestreno asoma ningún mapa de profundidad.
 ## Determinismo, y su alcance
 
 Variante `k` de una ventaja está sembrada por `sha256(f"{recipe_hash}:{content_hash}:{k}")`, y cada
-sorteo - el brillo y factores de contraste, cuántos turnos de barrio `rot90` marcas - lee una #puesto
+sorteo - el brillo y factores de contraste, cuántos turnos de barrio `rot90` marcas - lee una puesto
 fija de aquel digerir: palabra de brillo 1, palabra de contraste 2, `rot90` palabra 3. Los sorteos son
 sampled una vez a un plan, `sample_plan(spec, content_hash=, variant=k)`: un congelado
 `VariantPlan` holding un sorteo por augmentation paso en orden de receta.  Es una función  de la
 receta, la imagen y `k` sólo - y, para un holding de receta `object_safe_crop`, de la imagen es
-[#sello snapshot](#choosing-the-window-from-the-labels), el cual entonces une la semilla, o para una receta que aguanta `mosaic` de su
+[label snapshot](#choosing-the-window-from-the-labels), el cual entonces une la semilla, o para una receta que aguanta `mosaic` de su
 [donante snapshot](#composing-four-images-what-survives-the-tiles), el cual  no - y ambos la
-geometría transforma y la #motor de píxel lo leyó, tan tampoco sorteos para él. Una operación registrada después de estos tres lee su propios
+geometría transforma y la motor de píxel lo leyó, tan tampoco sorteos para él. Una operación registrada después de estos tres lee su propios
 `StepStream` en cambio - un índice-la secuencia dirigida de palabras derivó de la semilla de variante y el
 paso  `(op, version)` bajo una etiqueta de ámbito - tan debajo una semilla de variante el sorteo de un paso nunca depende
 en qué otros pasos los controles de receta: `rotate` lee su magnitud de palabra 0 como
@@ -857,23 +857,23 @@ en todas partes. Esto es la exportación   ruta; el preestreno  `showcase` modo,
 
 Estabilidad de byte está prometida dentro un entorno sólo. Los píxeles un resize o unos
 productos de trucaje dependen en el codec y resampling código que les produjo, así que dos
-máquinas con complexiones de Almohada diferente pueden escribir bytes diferentes para la misma variante. Los récords
+máquinas con builds de Almohada diferente pueden escribir bytes diferentes para la misma variante. Los récords
 de informe `pillow_version` para exactamente esta razón, y un digerir en el informe  `mapping` es un
 hecho aproximadamente uno corrido más que una promesa sobre el próximo.
 
 Un informe puede ser replayed. `replay_export_report(report, environment)` En el kernel re-deriva
 cada plan los récords de informe con `sample_plan`, del informe  propio spec, y compara él
 con el grabado uno. Un plan depende en el spec, la fuente hash y `k` sólo - y en la
-#sello snapshot una versión-4 récords de plan, y el donante snapshot una versión-6 récords de plan, el cual el replay lee atrás del plan él - así que un
+label snapshot una versión-4 récords de plan, y el donante snapshot una versión-6 récords de plan, el cual el replay lee atrás del plan él - así que un
 plan que difiere, o un plan de una receta que lee etiqueta grabar ningún snapshot, es un `mismatch`
 wherever el replay carreras, y así que es un `recipe_hash` el spec no produce
  o una variante fuera de `1..variants_per_asset` - o, en una versión-3 informe de una receta
 de equilibrar, fuera de `1..n` para el `variants` sus récords de fuente. Los planes también tienen que nombrar cada fila de variante
-de `mapping` exactamente una vez: un plan que pierde, repetido, o nombrando una lima la exportación no escribió es
+de `mapping` exactamente una vez: un plan que pierde, repetido, o nombrando una archivo la exportación no escribió es
 un `mismatch`, listado en `missing_plans`, `duplicate_plans` o `unexpected_plans`. Aquello incluye un
 vacío `plans` junto a filas de variante en una versión-2 informe, el cual se contradice más que
-registro nada; una receta que escribió ninguna variante replays tan `match` con nada comprobó. El codec y las #motor deciden los bytes,
-nunca el plan: cuándo cada partidos de plan pero `pillow_version` o el nombre o la versión de una #motor
+registro nada; una receta que escribió ninguna variante replays tan `match` con nada comprobó. El codec y las motor deciden los bytes,
+nunca el plan: cuándo cada partidos de plan pero `pillow_version` o el nombre o la versión de una motor
 difiere del entorno el replay carreras en (`export_environment(drivers)`), el resultado es
 `environment_differs`, con cada diferencia listó, no un mismatch. Otherwise  Es `match`. Una
 versión-1 informe, o uno sin una receta, graba ningún plan, y su resultado es `unrecorded`.
@@ -883,9 +883,9 @@ movimientos, zums, cizalla, cosechas, color, cámara y operaciones de oclusión 
 original tres , y un informe escrito antes de que les todavía lee y replays.
 
 `visionset recipe replay PATH` Y el MCP herramienta `replay_export_report` replay un informe contra
-las #motor instaladas dónde  corren, sin inaugurales un workspace: `PATH` es el informe él
+las motor instaladas dónde  corren, sin inaugurales un workspace: `PATH` es el informe él
 o el directorio la exportación escribió él a. Ambas respuesta el resultado y cada lista encima; las
-#CLI salidas 1 en `mismatch` sólo. El [preview](#previewing-a-recipe) de variante `k` de una imagen
+CLI salidas 1 en `mismatch` sólo. El [preview](#previewing-a-recipe) de variante `k` de una imagen
 de formación es que variante misma, dibujado del mismo plan, así que una variante grabada puede ser mirada en
 otra vez sin exportador.
 
@@ -895,7 +895,7 @@ Un preset es un listo-receta hecha para una tarea de entrenador común, para emp
 normal `RecipeSpec` construido del [registry](#the-augmentation-registry): escogiendo una copias
 su spec a un borrador, el cual está editado y salvado como cualquier receta, y nada recuerda cuál
 preset una receta salvada provino. Una prueba aguanta que cada preset es un válido spec y que el
-[resolver](#which-step-serves-which-label) apoyos cada paso sobre cada clase de #sello el preset
+[resolver](#which-step-serves-which-label) apoyos cada paso sobre cada clase de label el preset
 reclamaciones, bajo cada tarea  alega.
 
 | Preset | Clases | de tareas | Da un paso | Variantes |
@@ -940,9 +940,9 @@ la misma lista.
 ## Equilibrando clases
 
 Sin un `balance`, cada imagen de formación coge `variants_per_asset` variantes. Con uno, la
-exportación planea una cuenta por entrenar imagen en cambio, así que una clase los controles de pliegue del tren pocas #sello de
+exportación planea una cuenta por entrenar imagen en cambio, así que una clase los controles de pliegue del tren pocas label de
 beneficios más copias que uno  aguanta muchos de. Equilibrando carreras sólo cuándo una receta lo pide, y
-sólo sobre el pliegue de tren, y sobre las anotaciones una exportación es [clase selection](releases.md#class-selection) retiene, y un `class_target` el saldo que nombra una clase la selección saca está rechazado con `INVALID_CLASS_SELECTION`: validación e imágenes de prueba, la emisión y sus imágenes de fuente nunca
+sólo sobre el pliegue de tren, y sobre las anotaciones una exportación es [clase selection](releases.md#class-selection) retiene, y un `class_target` el saldo que nombra una clase la selección saca está rechazado con `INVALID_CLASS_SELECTION`: validación e imágenes de prueba, la release y sus imágenes de fuente nunca
 son tocadas, y cada variante está dibujada del mismo [plan](#determinism-and-its-scope) lo
 sería dibujado de sin un saldo.
 
@@ -957,15 +957,15 @@ sería dibujado de sin un saldo.
 
 | Significado | de campo |
 | --- | --- |
-| `policy` | `uniform` cria cada clase hacia la clase más grande del pliegue de tren, contado en #sello. `class_target` Cria las clases `targets` nombres hacia las cuentas de #sello  nombra, y objetivos en ninguna otra clase. |
-| `targets` | `class_target` Sólo: un nombre de clase y su cuenta de #sello del objetivo, al menos 1. Un `uniform` el saldo nombra ninguno. |
+| `policy` | `uniform` cria cada clase hacia la clase más grande del pliegue de tren, contado en label. `class_target` Cria las clases `targets` nombres hacia las cuentas de label  nombra, y objetivos en ninguna otra clase. |
+| `targets` | `class_target` Sólo: un nombre de clase y su cuenta de label del objetivo, al menos 1. Un `uniform` el saldo nombra ninguno. |
 | `max_variants` | Opcional: el más variantes los sorteos de exportación enteros. |
 
 `variants_per_asset` Acaece el más variantes cualquiera la imagen coge, y tiene que ser al menos 1. El
-plan es una función pura  del manifestar la exportación entrega su formato, los pliegues de la emisión y el
-spec, así que la misma emisión, formato, el objetivo y la receta siempre planean las mismas cuentas:
+plan es una función pura  del manifestar la exportación entrega su formato, los pliegues de la release y el
+spec, así que la misma release, formato, el objetivo y la receta siempre planean las mismas cuentas:
 
-1. Las #sello de cada clase están contadas en las imágenes de base del pliegue de tren, sobre las #sello la exportación
+1. Las label de cada clase están contadas en las imágenes de base del pliegue de tren, sobre las label la exportación
    escribe: aquellos su objetivo lleva, o sin un objetivo aquellos su formato escribe entero o
    degradó. Una clase las gotas de exportación tampoco pone un objetivo ni dibuja una variante.
 2. Cada imagen de formación está conducida por una clase: de las clases  aguanta aquello tiene un objetivo, el
@@ -973,21 +973,21 @@ spec, así que la misma emisión, formato, el objetivo y la receta siempre plane
    tal clase coge ninguna variante .
 3. En rondas, cada imagen cuya clase de conducción es todavía corta de su objetivo coge uno  más variante,
    en manifestar orden, hasta ninguna imagen capacita, `variants_per_asset` las rondas han corrido, o
-   `max_variants` está logrado. Cada variante cuenta cada #sello los controles de imagen hacia su clase.
+   `max_variants` está logrado. Cada variante cuenta cada label los controles de imagen hacia su clase.
 
-Una variante copia cada #sello en su imagen, así que una clase que comparte imágenes con unos aumentos de clase raros
-con él: equilibrando no puede criar una clase sólo dónde #sello co-ocurrir, y el plan dice tan
-más que esconderlo. Una clase sin #sello en el pliegue de tren no puede obtener muy -  hay
+Una variante copia cada label en su imagen, así que una clase que comparte imágenes con unos aumentos de clase raros
+con él: equilibrando no puede criar una clase sólo dónde label co-ocurrir, y el plan dice tan
+más que esconderlo. Una clase sin label en el pliegue de tren no puede obtener muy -  hay
 nada para copiar - y estancias en 0 cualquier cosa su objetivo; un objetivo que nombra una clase el schema no
 aguanta, como un misspelt un, está informado la misma manera más que rechazó. La última imagen concedió puede overshoot un
-objetivo por sus #sello propias, y un tapón puede dejar una clase corta.
+objetivo por sus label propias, y un tapón puede dejar una clase corta.
 
 El plan está informado, nunca asumió. Un [receta assessment](#previewing-a-recipe) lleva
 `balance` - la póliza, `variants`, `images` (entrenando las imágenes dadas al menos una variante) y
 por clase `before`, `after` y `target` - si o no la exportación rechazaría, y los
 récords de informe de la exportación igual bajo `preprocessing.balance`. `after` Cuenta las copias las
 variantes previstas llevan, antes de cualquier pérdida unas causas de paso disipadas, el cual las cuentas junto a él informan.
-El [exportación budget](#the-export-budget), las cuentas de lima de la evaluación y las limas escritas toda
+El [exportación budget](#the-export-budget), las cuentas de archivo de la evaluación y las archivos escritas toda
 suma igual por-cuentas de imagen. Un [preview](#previewing-a-recipe) espectáculos cualquier variante
 `1..variants_per_asset` de una imagen, dibujado bajo la receta equilibrada  propio hash, si o no
 el plan da que imagen tantos.
@@ -995,9 +995,9 @@ el plan da que imagen tantos.
 ## El pliegue de tren, y nada más
 
 Aumentó las variantes están generadas para el pliegue de tren sólo: un modelo nunca tiene que validar en una
-variante de una imagen  entrenó encima. Los pliegues son la emisión   receta de ruptura propia sobre su congelado
+variante de una imagen  entrenó encima. Los pliegues son la release   receta de ruptura propia sobre su congelado
 manifestar - el mismo corte `GET /releases/{id}/assignment` respuestas - así que unas tierras de variante exactamente
-dónde su fuente hace. Una receta que aumenta por tanto requiere una emisión publicada con una
+dónde su fuente hace. Una receta que aumenta por tanto requiere una release publicada con una
 ruptura, y uno sin está rechazado con `AugmentationRequiresSplit` en pre-vuelo y otra vez en
 exportación. Imágenes de base están escritas para cada ventaja cualquier cosa su pliegue, resized cuándo la receta dice
 tan.
@@ -1014,8 +1014,8 @@ negativa viene antes de cualquier salida existe.
 
 ## Nombrando, contando, y el informe
 
-Una imagen de base mantiene su original-hash-nombre derivado; variante `k` es `<hash>-aug<k>`, con su lima
-de #sello nombró la misma manera junto a él - o `<hash>-obj<digest>-aug<k>` bajo una receta cuyos planes
+Una imagen de base mantiene su original-hash-nombre derivado; variante `k` es `<hash>-aug<k>`, con su archivo
+de label nombró la misma manera junto a él - o `<hash>-obj<digest>-aug<k>` bajo una receta cuyos planes
 [leídos labels](#choosing-the-window-from-the-labels), `<digest>` el snapshot  enteros digerir - o
 `<hash>-mos<digest>-aug<k>` debajo uno que [compone images](#composing-four-images-what-survives-the-tiles),
 `<digest>` el donante snapshot es. Dentro del kernel que clave es lo que el
@@ -1023,12 +1023,12 @@ lector de contenido de la exportación resuelve: el plugin ve uno manifiesta ven
 hash y cada variante bajo su `-aug` tono, compartiendo la fuente  `asset_id` así que el plugin  pliegue
 propio lookup mantiene él con su fuente.
 
-`ExportResult` Separa lo que la emisión aguantada de qué la receta añadió: `source_file_count`
+`ExportResult` Separa lo que la release aguantada de qué la receta añadió: `source_file_count`
 y `augmented_file_count` contar las imágenes el plugin leídos y escribió, y el par de anotación
-cuenta las #sello la misma manera; `file_count` se queda el total de todo escrito, las #sello
+cuenta las label la misma manera; `file_count` se queda el total de todo escrito, las label
 y los descriptors incluyeron. `visionset-export-report.json` Obtiene un `preprocessing` bloque - `null` para
-una exportación que aplicó ninguna receta. `dropped_annotations` Y `clipped_annotations` contar las #sello de la
-emisión un cropping resize cortados fuera, y cortados abajo y mantuvo; ambos son 0 para cualquier otra
+una exportación que aplicó ninguna receta. `dropped_annotations` Y `clipped_annotations` contar las label de la
+release un cropping resize cortados fuera, y cortados abajo y mantuvo; ambos son 0 para cualquier otra
 receta. `augment_dropped_annotations` Y `augment_clipped_annotations` contar la variante copia un
 disipado augmentation - `rotate`, o `coarse_dropout` - cortado fuera o escondido pasado manteniendo, y cortado abajo o
 escondido en parte, sobre cada variante escrita:
@@ -1079,16 +1079,16 @@ después:
 | --- | --- |
 | `plans` | El plan cada cual la variante escrita estuvo transformada por: su `content_hash`, `variant` y uno dibuja por augmentation paso, en orden de receta. La receta hash es el informe  propio `recipe_hash`, así que un plan no lo repite. Ordenado por fuente hash, entonces numéricamente por variante. |
 | `sources` | Cada fuente hash las imágenes escritas estuvieron leídas de, con el `asset_ids` del manifestar ventajas que control aquellos bytes. Ids Sólo: una ventaja  `uri` nunca es grabó. |
-| `drivers` | La #motor que aplicó cada clase de paso: su clase capacitada por módulo, y su `version` cuándo la #motor declara uno. El construido-en las #motor declaran la versión de la distribución. |
+| `drivers` | La motor que aplicó cada clase de paso: su clase capacitada por módulo, y su `version` cuándo la motor declara uno. El construido-en las motor declaran la versión de la distribución. |
 | `steps` | Por paso de receta, en orden: `index`, `kind`, `name`, `version` (augmentations único), cuántos imágenes escritas  era `applied` a, y cuántos él `skipped`, por `reason`. Hoy el razona es `base_image`: un augmentation atropella variantes `1..n` sólo. |
 
 Versión 3 añade lo que un [balancing](#balancing-classes) la receta planeada, y nada para uno aquello
 no equilibra: `preprocessing.balance` aguanta la póliza, las variantes dibujadas, las imágenes
 de formación dadas al menos uno y cada clase  `before`, `after` y `target`, y cada `sources`
 beneficios de entrada `variants`, la cuenta sus bytes estuvieron dados - la mayoría de cualquier ventaja aguantándoles cogía.
-Ambos quedan fuera de la lima cuándo la receta no equilibra.
+Ambos quedan fuera de la archivo cuándo la receta no equilibra.
 
-Versión 4 está escrito sólo por una exportación cuya receta aguanta un paso que lee #sello, si o no
+Versión 4 está escrito sólo por una exportación cuya receta aguanta un paso que lee label, si o no
  escribió una variante, y cada otra exportación todavía
 escribe versión 3, byte para byte tan antes: cada cual tales beneficios de plan `objects`, el snapshot lo era
 sampled de, grabado entero así que un replay re-deriva el plan del informe sólo, y cada
@@ -1103,31 +1103,31 @@ variante, como en versión 4. Cada otra exportación escribe la versión siempre
 
 `read_export_report` En el kernel lee un informe de cualquier versión a uno valor
 escrito, con los campos más tardíos vacíos para un informe más temprano. Un informe que nombra un `report_version` más nuevo que
-la complexión lee está rechazado con `EXPORT_REPORT_VERSION_UNSUPPORTED`, llevando `report_version` y
+la build lee está rechazado con `EXPORT_REPORT_VERSION_UNSUPPORTED`, llevando `report_version` y
 `supported_version` en su detalle; un documento que no es un informe está rechazado con
 `EXPORT_REPORT_UNREADABLE`, cuyo mensaje nombra cuántos problemas estuvieron encontrados y donde el primero
 es, nunca el valor de ofender. `visionset recipe replay` Y MCP  `replay_export_report` leído un
-informe y contestar ambas negativas por código; el RESTO no tiene ninguna ruta que lee uno.
+informe y contestar ambas negativas por código; el REST no tiene ninguna ruta que lee uno.
 
 El CLI  `--json` y MCP  `export_release` el resultado lleva `sources`, `drivers` y `steps` tan
 escrito, pero en sitio de `plans` sólo `plan_count`: un plan por variante es la parte más grande del
-informe, y la lista llena es en la lima la exportación escribió.
+informe, y la lista llena es en la archivo la exportación escribió.
 
 ## Previewing Una receta
 
 `POST /projects/{id}/preprocessing-preview` Toma un spec, una ventaja y un índice de variante y contesta
 la imagen y sus anotaciones colocadas, rendered en la exportación  propio kernel ruta sobre un un-la ventaja
 manifiesta con la ventaja en el pliegue de tren - así que cada variante un spec declara puede ser mirado en
-si o no una emisión existe. La geometría es `transform_manifest` es y los píxeles
+si o no una release existe. La geometría es `transform_manifest` es y los píxeles
 `transformed_bytes`', ambos leyendo la variante' `sample_plan`, así que ninguna operación tiene un preestreno de
 su propio: variante `k` de una imagen de formación, previewed sin `showcase` y bajo el tapón, es los mismos
- sorteos y los mismos bytes la exportación escribe para él. Sus #sello son la ventaja  es tan  están
-ahora, colocados por el mismo plan, así que  emparejan la exportación  único mientras las #sello de la ventaja son todavía
-los la emisión congeló y el objetivo de la exportación les mantiene todo. El ente  opcional `target`
-nombres el objetivo de exportación a preestreno para: las #sello son entonces angostadas a qué  lleva por la
+ sorteos y los mismos bytes la exportación escribe para él. Sus label son la ventaja  es tan  están
+ahora, colocados por el mismo plan, así que  emparejan la exportación  único mientras las label de la ventaja son todavía
+los la release congeló y el objetivo de la exportación les mantiene todo. El ente  opcional `target`
+nombres el objetivo de exportación a preestreno para: las label son entonces angostadas a qué  lleva por la
 función la exportación angosta por, así que un paso que [lee labels](#choosing-the-window-from-the-labels)
 escoge del mismo unos y el preestreno es que la variante de la exportación. Escogiendo la imagen y `k`
-por tanto escoge uno de las semillas deterministas propias de la exportación. La imagen es capped a 512 píxeles en su lado más largo, #sello
+por tanto escoge uno de las semillas deterministas propias de la exportación. La imagen es capped a 512 píxeles en su lado más largo, label
 scaled para emparejar - un rotated caja por la una proporción del tapón en ambas hachas, así que  se queda un rectángulo y
 puede sentar bajo medio un píxel fuera en el eje corto, donde el capped la medida estuvo redondeada, y una
 máscara es resampled más cercano-vecino al capped medida, el cual es disipado y un preestreno-único
@@ -1144,12 +1144,12 @@ La respuesta también dice lo que la variante dibujó y perdió. `content_hash`,
 debajo, y `draws` es que plan: una entrada por augmentation paso, en orden de receta, con el
 paso  `op`, `version` y sampled `values` - un nested el valor nombrado por su ruta, una cosecha
 `window.x` o el segundo agujero  `holes.2.width` - y vacío para la imagen de base. `losses` Nombra
-cada #sello un paso corta fuera (`dropped`) o cortado abajo y continuó la imagen asomada, con su
+cada label un paso corta fuera (`dropped`) o cortado abajo y continuó la imagen asomada, con su
 `label_class` y el `step`: `resize` para un cropping resize, el cual cada imagen de la ventaja
 pierde igualmente, o el op que cortado esta variante sólo; uno etiqueta puede tener una entrada para cada. Bajo
-las mismas dos afecciones, las entradas un op hechos, summed sobre las imágenes de formación de una emisión y
+las mismas dos afecciones, las entradas un op hechos, summed sobre las imágenes de formación de una release y
 variantes, es el informe  `augment_dropped_annotations` y `augment_clipped_annotations`.
-Porque las #sello están tomadas antes del objetivo de una exportación les angosta, una #sello el objetivo caería
+Porque las label están tomadas antes del objetivo de una exportación les angosta, una label el objetivo caería
  en todo caso todavía puede ser listado; si el objetivo acepta la receta en absoluto es la respuesta de la
 evaluación de receta, el cual los espectáculos de navegador junto al preestreno.
 
@@ -1164,7 +1164,7 @@ sombra en el borde izquierdo, el rojo movió derecho y azul dejado por `max_shif
 la ventana centrada de `min_size` o de `min_area` en la proporción propia del cuadro - así que el cuadro asoma lo que un paso hace más que uno sorteo
 sembrado de él. Aquello es un preestreno   preocupación sólo: una exportación siempre toma la ruta sembrada encima, y
 el kernel olas los sorteos fijos como uno sentinel semilla (`SHOWCASE_SEED`) que cada sorteo
-reconoce, sampled a un plan con `showcase` conjunto, así que la #motor de píxel y la geometría
+reconoce, sampled a un plan con `showcase` conjunto, así que la motor de píxel y la geometría
 transforman todavía acordar a través del mismo código. La respuesta  `showcase` es cierto sólo para tal
 plan, nunca para la imagen de base: un cuadro de escaparate es una ilustración , y ninguna exportación lo escribe.
 
@@ -1173,8 +1173,8 @@ plan, nunca para la imagen de base: un cuadro de escaparate es una ilustración 
 En el [grabado baseline](performance.md#the-recorded-baseline), exportando una emisiónde5,000 imágenes
 con `letterbox` 640x640, `hflip` y `brightness_contrast` en dos variantes escribieron 12,000 imágenes en
 93 s, aproximadamente 31 ms por imagen de fuente y piso de 500 a 5,000. Con la cremallera la exportación de fondo
-añade,  tomó 153 s y peaked en 4.1 GiB de disco extra para una 594 emisión de MB. Una exportación de receta está
-aguantada a un [budget](#the-export-budget) aquello está comprobado antes de que cualquier cosa está escrita. Una evaluación de receta de la misma emisión
+añade,  tomó 153 s y peaked en 4.1 GiB de disco extra para una 594 release de MB. Una exportación de receta está
+aguantada a un [budget](#the-export-budget) aquello está comprobado antes de que cualquier cosa está escrita. Una evaluación de receta de la misma release
 tomó 1.7 s en aquel baseline, el cual predates el [evaluación cache](#the-assessment-cache).
 
 Un `mosaic` la variante no es encima que baseline. Cada cual uno lee, descodifica y resizes sus tres donantes
@@ -1184,7 +1184,7 @@ otra vez, sin cache compartidos entre variantes, así que  cuesta aproximadament
 ## La evaluación cache
 
 Evaluando una receta corre el formato, así que  es el diálogo   llamada repetida más lenta. Medido a través de
-`assess_recipe` sobre un real workspace encima uno desktop núcleo, una emisión de 20,000 ventajas en el tapón de
+`assess_recipe` sobre un real workspace encima uno desktop núcleo, una release de 20,000 ventajas en el tapón de
 ocho variantes tomó 18.8 a 19.6 s frío, y un repetir de la misma evaluación toma 1.06 a 1.64
 s. El repetir no es gratis:  lee y parses el manifestar otra vez, juzga las negativas abajo,
 construye el clave y stats cada fuente blob una vez. Qué él skips es el transformar y la carrera seca del
@@ -1192,29 +1192,29 @@ construye el clave y stats cada fuente blob una vez. Qué él skips es el transf
 se quedan exactos e iguales a una exportación es.
 
 Qué está mantenido. El resultado del transformar y la carrera seca del formato: cualquiera la negativa de receta
- crió, o las cuentas (limas, pliegues, caídos y clipped #sello) y, para cada imagen distinta
-el formato leído, su contenido hash y cuántas limas  estuvo leído para. Nada más está mantenido, y
+ crió, o las cuentas (archivos, pliegues, caídos y clipped label) y, para cada imagen distinta
+el formato leído, su contenido hash y cuántas archivos  estuvo leído para. Nada más está mantenido, y
 el transformado manifiesta no es.
 
-Qué está contestado en cada llamada. Las negativas que leídos las #motor instaladas, el
-[exportación budget](#the-export-budget) o blob medidas: una #motor desaparecida, un paso incompatible, un
+Qué está contestado en cada llamada. Las negativas que leídos las motor instaladas, el
+[exportación budget](#the-export-budget) o blob medidas: una motor desaparecida, un paso incompatible, un
 escáner en la exportación, una exportación sobre el presupuesto, y un blob cuya medida no puede ser leída.  Corren
-antes del cache está consultado, así que cambiando las #motor o el presupuesto toma efecto inmediatamente.
+antes del cache está consultado, así que cambiando las motor o el presupuesto toma efecto inmediatamente.
 `estimated_bytes` Es summed del blob tienda cada vez, así que un blob aquello va perder después de unas
 marcas de evaluación él null más que repetir su medida vieja. Cada blob es stat-ed una vez por llamada.
 Una receta que uno de estos residuos está rechazado afresh cada vez, y para una negativa de resolución que
 incluye correr el transformar primero, porque  tiene que informar el mismo primer infractor una exportación
-; un repitió la evaluación rechazada de una emisión muy grande es por tanto no barato.
+; un repitió la evaluación rechazada de una release muy grande es por tanto no barato.
 
-El tono. La emisión id, su manifestar hash y receta partida, la receta  canónico hash
+El tono. La release id, su manifestar hash y receta partida, la receta  canónico hash
 (`recipe_hash`), el nombre de formato, la clase del exportador y la geometría y la modalidad pone la
 exportación entrega su plugin está leído de, y la definición de objetivo entera más que su nombre. Una
-emisión es inmutable y una receta está nombrada por su contenido, así que una entrada sólo contesta las entradas
- estuvo hecho de. Las #motor y el presupuesto no son separar del clave porque nada mantuvo depende encima
+release es inmutable y una receta está nombrada por su contenido, así que una entrada sólo contesta las entradas
+ estuvo hecho de. Las motor y el presupuesto no son separar del clave porque nada mantuvo depende encima
 les;  están juzgados primero, tan encima.
 
 Propiedad. Uno cache por abierto workspace, aguantado por `WorkspaceService.recipe_assessments`. El
-servidor de RESTO abre uno workspace para la aplicación entera y construye un `ReleaseService` por petición, así que
+servidor de REST abre uno workspace para la aplicación entera y construye un `ReleaseService` por petición, así que
 cada petición comparte el cache. MCP Abre un fresco workspace para cada llamada de herramienta y el CLI para
 cada orden, tan tampoco nunca lo pega: su repite corrido el formato otra vez. El cache vidas en
 memoria sólo y es vacío después de un retomar.
@@ -1234,24 +1234,24 @@ servidor.
 
 Una receta es donde una exportación multiplica: cada imagen de tren está escrita otra vez para cada variante, hasta
 ocho. Una exportación que carreras una receta es por tanto aguantada a un presupuesto, y una exportación sin uno no
-es. El defaults es 100,000 limas y 64 GiB. La cuenta de lima es el número  de limas distintas la
+es. El defaults es 100,000 archivos y 64 GiB. La cuenta de archivo es el número  de archivos distintas la
 exportación entrega su formato: uno por ventaja, plus uno más por variante cada tren-ventaja de pliegue coge -
 `variants_per_asset`, o la cuenta un [balance](#balancing-classes) planes para él -
 con ventajas que acción un contenido hash contado una vez. Un formato que hojas una imagen fuera escribe menos,
-así que  es un superior atado, y la negativa dice "hasta". La medida es una estimación  sobre las mismas limas:
+así que  es un superior atado, y la negativa dice "hasta". La medida es una estimación  sobre las mismas archivos:
 cada cual está contado en la medida de la fuente blob  está hecho de, una variante en su fuente es, leído
-del workspace  blob tienda porque una emisión manifiesta graba ninguna medida. Un resize o un
-augmentation re-codifica, así que las limas escritas puede ser más grande o más pequeño. La evaluación
-`estimated_bytes` sumas las mismas medidas sobre las limas el formato de hecho leído, así que  es la
+del workspace  blob tienda porque una release manifiesta graba ninguna medida. Un resize o un
+augmentation re-codifica, así que las archivos escritas puede ser más grande o más pequeño. La evaluación
+`estimated_bytes` sumas las mismas medidas sobre las archivos el formato de hecho leído, así que  es la
 negativa   cifra menos cualquier cosa las hojas de formato fuera.  Es null cuándo una fuente blob falta; el
 presupuesto entonces residuos quietos si las medidas sabidas sólo son sobre el límite de byte, y otherwise los
 residuos de exportación en el desaparecidos blob cuándo  corre.
 
 Sobre cualquier límite la exportación está rechazada con `ExportBudgetExceeded` (`EXPORT_BUDGET_EXCEEDED`, 409)
-antes de que cualquier cosa está escrita. El mensaje da la cuenta de lima, la estimación y ambos límites, y
+antes de que cualquier cosa está escrita. El mensaje da la cuenta de archivo, la estimación y ambos límites, y
 nombra el remedio: menos `variants_per_asset`, o un presupuesto más grande, y para una receta de equilibrar su
 `max_variants` también. El control sienta en el transformar
-cada acciones de punto de la entrada, así que el SDK, RESTO, el CLI y MCP acuerda, y una evaluación de receta lo
+cada acciones de punto de la entrada, así que el SDK, REST, el CLI y MCP acuerda, y una evaluación de receta lo
 informa como su `refusal` con el mismo código y frase.
 
 Un servidor, el CLI y MCP leído `VISIONSET_EXPORT_MAX_FILES` y `VISIONSET_EXPORT_MAX_BYTES`, cada cual
@@ -1265,15 +1265,15 @@ no son listados por `GET /settings`.
 Una exportación rechazada No deja ninguna salida: el presupuesto y cada negativa de receta están contestados antes de `dest`
 está creado. Un plugin o escribir fallo después de que aquello saca, esfuerzo mejor, lo que la llamada añadió a
 `dest`: el directorio él cuando la llamada lo creó, otherwise rutas únicas que no fue allí
-antes de que. Una lima que era allí y que el plugin overwrote mantiene su contenido nuevo, archiva logrado
+antes de que. Una archivo que era allí y que el plugin overwrote mantiene su contenido nuevo, archiva logrado
 a través de un symlinked el subdirectorio no es sacado, y directorios de padre crearon para `dest` estancia.
 Una ruta que no puede ser sacado es logged y no reemplaza el fallo original. Un trabajo
 de exportación está anulado entre imágenes: el kernel llamadas un opcionales `checkpoint(done, total)` antes de cada
 imagen el formato lee, y el punto de asistencia del trabajo cria para parar, el cual saca la salida como cualquier
 otro fallo. Memoria mientras exportando no crece con medida de imagen, porque cada imagen está
-transformada y escrito antes del próximo está leído;  crece con el número de limas, a través del
-manifestar el formato está entregado y el récord mantenido de cada lima para el informe, el cual es metadata
-y no píxeles. `done` Cuentas las limas distintas leídas y `total` es el superior atado las cuentas de presupuesto. Un plugin aquello coge cada excepción tragaría la parón, así que un formato lo deja pase.
+transformada y escrito antes del próximo está leído;  crece con el número de archivos, a través del
+manifestar el formato está entregado y el récord mantenido de cada archivo para el informe, el cual es metadata
+y no píxeles. `done` Cuentas las archivos distintas leídas y `total` es el superior atado las cuentas de presupuesto. Un plugin aquello coge cada excepción tragaría la parón, así que un formato lo deja pase.
 
 ## Negativas
 
@@ -1283,24 +1283,24 @@ y no píxeles. `done` Cuentas las limas distintas leídas y `total` es el superi
 | `PreprocessingRecipeNameTaken` | Otra receta del proyecto lleva que nombre, o un rebautizar tierras encima uno. Comprobado antes de escribir y rechazado por un índice único, el `ReleaseTagTaken` forma. 409. |
 | `InvalidName` | El nombre no es una babosa: lowercase letras, dígitos, puntos, guiones y underscores, empezando con una letra o dígito, como máximo 64 caracteres. 422. |
 | `VALIDATION_ERROR` | El spec pausas la gramática: dos resize pasos, un resize después de un augmentation, un augmentation repetidos, augmentation pasos con `variants_per_asset` 0, variantes sin augmentation paso, un desconocido `op`, un `version` el registro no aguanta para él, o un `params` tono la versión no declara o un valor del tipo incorrecto o fuera de su gama; un `mosaic` aquello no es el primer augmentation, está seguido por un paso espacial o comparte una receta con un `balance`; un `balance` con `variants_per_asset` 0, un `uniform` el saldo que nombra objetivos, un `class_target` el saldo que nombra ninguno, un nombre de clase vacío, o un objetivo o `max_variants` abajo 1. La regla que estuvo roto es el mensaje, en las palabras encima. Rechazado por el spec modelo él, así que cada superficie dice la misma cosa. 422. |
-| `AugmentationRequiresSplit` | La receta aumenta y la emisión estuvo publicada sin una receta de ruptura. Criado en pre-vuelo y en exportación. 409. |
-| `AugmentationDonorsInsufficient` | La receta aguanta `mosaic` y los controles de pliegue del tren de la emisión menos que cuatro imágenes distintas. Criado en pre-vuelo y en exportación, antes de que cualquier cosa está escrita. 409. |
+| `AugmentationRequiresSplit` | La receta aumenta y la release estuvo publicada sin una receta de ruptura. Criado en pre-vuelo y en exportación. 409. |
+| `AugmentationDonorsInsufficient` | La receta aguanta `mosaic` y los controles de pliegue del tren de la release menos que cuatro imágenes distintas. Criado en pre-vuelo y en exportación, antes de que cualquier cosa está escrita. 409. |
 | `AugmentationPreviewUnsupported` | Un preestreno pidió una variante aumentada de una receta que aguanta `mosaic`, el cual compone otras imágenes de tren una ventaja no aguanta; su variante de base todavía renders. 422. |
 | `AugmentationTracksUnsupported` | La receta aguanta `mosaic` y una imagen de tren es un marco  de una secuencia, una observación de pista o una ocurrencia de fuente. Criado en pre-vuelo y en exportación, antes de que cualquier cosa está escrita. 409. |
-| `AugmentationIncompatible` | El [compatibilidad resolver](#which-step-serves-which-label) residuos un paso para una #sello la exportación lleva, para una razón ninguno de las negativas alrededor  nombra. Hoy aquello es uno  causa: el objetivo de la exportación entrena la #sello para una tarea el op no sirve - un espacial op sobre keypoints unos trenes de objetivo para pose, o cualquier op bajo un objetivo que profundidad de trenes. Lleva cada entrada rechazada como `offenders`. Criado en pre-vuelo y en exportación. 409. |
-| `PreprocessingStepUnsupportedGeometry` | Un paso cumplió una geometría fuera del puesto  lo declara puede transformar - cada paso declara `supported_geometries` la manera un exportador , y hoy las exclusiones son aquellas  la mesa por encima de marcas rechazó: un `stretch` resize sobre un rotated caja, cada resize sobre una máscara, un `fill` o `center_crop` resize sobre un rotated caja, un polyline o keypoints, `rot90` o `rotate` sobre un polyline, y cada paso que movimientos una #sello sobre una 3D #sello (un paso que cambios valores de píxel único pasa uno a través de sin cambios). Lleva `step`, `geometry` y el primer `asset_id`. 409. |
-| `LossyExportNotConsented` | Un `fill` o `center_crop` resize cortes una #sello abajo o fuera, o un `rotate`, o un `mosaic` azulejo, cortes o discards la copia de una variante de uno, y `allow_lossy` es falso - la misma negativa, y el mismo informe, como formato que no puede llevar una #sello. Criado por `POST /releases/{id}/export` (antes del trabajo es queued), el CLI  `export` y MCP  `export_release`, antes de que cualquier cosa está escrita; `GET /releases/{id}/export-compatibility` y `--check` respuesta 200 con el informe en cambio. 409. |
+| `AugmentationIncompatible` | El [compatibilidad resolver](#which-step-serves-which-label) residuos un paso para una label la exportación lleva, para una razón ninguno de las negativas alrededor  nombra. Hoy aquello es uno  causa: el objetivo de la exportación entrena la label para una tarea el op no sirve - un espacial op sobre keypoints unos trenes de objetivo para pose, o cualquier op bajo un objetivo que profundidad de trenes. Lleva cada entrada rechazada como `offenders`. Criado en pre-vuelo y en exportación. 409. |
+| `PreprocessingStepUnsupportedGeometry` | Un paso cumplió una geometría fuera del puesto  lo declara puede transformar - cada paso declara `supported_geometries` la manera un exportador , y hoy las exclusiones son aquellas  la mesa por encima de marcas rechazó: un `stretch` resize sobre un rotated caja, cada resize sobre una máscara, un `fill` o `center_crop` resize sobre un rotated caja, un polyline o keypoints, `rot90` o `rotate` sobre un polyline, y cada paso que movimientos una label sobre una 3D label (un paso que cambios valores de píxel único pasa uno a través de sin cambios). Lleva `step`, `geometry` y el primer `asset_id`. 409. |
+| `LossyExportNotConsented` | Un `fill` o `center_crop` resize cortes una label abajo o fuera, o un `rotate`, o un `mosaic` azulejo, cortes o discards la copia de una variante de uno, y `allow_lossy` es falso - la misma negativa, y el mismo informe, como formato que no puede llevar una label. Criado por `POST /releases/{id}/export` (antes del trabajo es queued), el CLI  `export` y MCP  `export_release`, antes de que cualquier cosa está escrita; `GET /releases/{id}/export-compatibility` y `--check` respuesta 200 con el informe en cambio. 409. |
 | `ExportSourceUnreadable` | Un paso necesita la medida de píxel de la fuente y el manifestar nunca grabó un, o los bytes de la ventaja están idos. 409. |
-| `ExportBudgetExceeded` | La exportación de receta entregaría su formato más limas, o una medida estimada, que el [exportación budget](#the-export-budget) deja. Criado en pre-vuelo y en exportación, antes de que cualquier cosa está escrita; lleva las cuentas y límites. 409. |
-| `PreprocessingDriverNotFound` | Ninguna #motor instalada aplica una clase de paso los controles de receta. Criado en pre-vuelo cuándo la superficie entrega sus #motor - RESTO, el CLI y MCP todo  - y en exportar antes de que cualquier cosa está escrita. Un hecho sobre la instalación, no la petición. 500. |
+| `ExportBudgetExceeded` | La exportación de receta entregaría su formato más archivos, o una medida estimada, que el [exportación budget](#the-export-budget) deja. Criado en pre-vuelo y en exportación, antes de que cualquier cosa está escrita; lleva las cuentas y límites. 409. |
+| `PreprocessingDriverNotFound` | Ninguna motor instalada aplica una clase de paso los controles de receta. Criado en pre-vuelo cuándo la superficie entrega sus motor - REST, el CLI y MCP todo  - y en exportar antes de que cualquier cosa está escrita. Un hecho sobre la instalación, no la petición. 500. |
 
 ## En cada superficie
 
 | | |
 | --- | --- |
-| UI | En la sección de Exportación de una emisión, escoger una receta salvada o crear uno de la lista de Receta, empezando de un preset si te gusta; turno encima la clase que equilibra en el editor para ver las #sello de cada clase antes de que y después de que. El diálogo asoma el nombre, modelo, resize, y augmentation controles encima una página. Cuándo una imagen de formación es disponible, los espectáculos de preestreno cómo la receta lo transforma y estima las cuentas de salida para cada pliegue: escoge uno de las primeras imágenes de formación y una variante para ver exactamente lo que los sorteos de exportación para él, con el sampled valores y cualesquier #sello cortadas, o cambio a fuerza llena para una ilustración ninguna exportación escribe. Selecciona Crea receta o Salvar cambios para mantener el borrador. El uso Edita o Eliminar junto a la receta seleccionada para dirigirlo. Ve [exportando en el browser](ui.md#the-dataset-its-releases-and-getting-the-data-out). |
+| UI | En la sección de Exportación de una release, escoger una receta salvada o crear uno de la lista de Receta, empezando de un preset si te gusta; turno encima la clase que equilibra en el editor para ver las label de cada clase antes de que y después de que. El diálogo asoma el nombre, modelo, resize, y augmentation controles encima una página. Cuándo una imagen de formación es disponible, los espectáculos de preestreno cómo la receta lo transforma y estima las cuentas de salida para cada pliegue: escoge uno de las primeras imágenes de formación y una variante para ver exactamente lo que los sorteos de exportación para él, con el sampled valores y cualesquier label cortadas, o cambio a fuerza llena para una ilustración ninguna exportación escribe. Selecciona Crea receta o Salvar cambios para mantener el borrador. El uso Edita o Eliminar junto a la receta seleccionada para dirigirlo. Ve [exportando en el browser](ui.md#the-dataset-its-releases-and-getting-the-data-out). |
 | Resto | `GET /recipe-presets`; `POST`/`GET /projects/{id}/preprocessing-recipes`, `GET`/`PUT`/`DELETE /projects/{id}/preprocessing-recipes/{name}`, `POST /projects/{id}/preprocessing-preview`; `recipe=` en `POST /releases/{id}/export` y `GET /releases/{id}/export-compatibility`; `POST /releases/{id}/recipe-assessment` jueces un borrador spec. El trabajo lleva la receta como snapshot. |
-| #Cli | `visionset recipe create NAME -p P --spec FILE` o `--resize letterbox:640x640 --augment hflip,brightness_contrast --variants 2 --target yolo11`; `--preset detection`, `--balance uniform` o `--balance class_target:car=500`, `--max-variants N`; `recipe presets`, `recipe list`, `show`, `update`, `delete`; `recipe assess`; `export --recipe NAME`; `recipe replay PATH` replays el informe de una exportación. Ve [cli.md](cli.md#visionset-release-and-visionset-export). |
+| Cli | `visionset recipe create NAME -p P --spec FILE` o `--resize letterbox:640x640 --augment hflip,brightness_contrast --variants 2 --target yolo11`; `--preset detection`, `--balance uniform` o `--balance class_target:car=500`, `--max-variants N`; `recipe presets`, `recipe list`, `show`, `update`, `delete`; `recipe assess`; `export --recipe NAME`; `recipe replay PATH` replays el informe de una exportación. Ve [cli.md](cli.md#visionset-release-and-visionset-export). |
 | MCP | `list_recipe_presets`, `create_preprocessing_recipe`, `list_preprocessing_recipes`, `get_preprocessing_recipe`, `update_preprocessing_recipe`, `delete_preprocessing_recipe` (sólo con `--allow-destructive`); `assess_recipe` para un borrador; `recipe` en `export_release` y `check_export`; `replay_export_report` replays el informe de una exportación. Ve [mcp.md](mcp.md#datasets-releases-and-export). |
 
-La mitad de exportación está descrita con el resto de exportador en [emisiones.md](releases.md#exporting).
+La mitad de exportación está descrita con el resto de exportador en [releases.md](releases.md#exporting).

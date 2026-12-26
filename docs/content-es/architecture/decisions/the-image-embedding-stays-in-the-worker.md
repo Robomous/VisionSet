@@ -18,7 +18,7 @@ reproduce, así que leído les como un orden de magnitud, no un benchmark. La me
 `onnxruntime-web` en WASM, solo-roscado: el primer `prepareImage` - carga de modelo y codificar,
 fusionado - toma 6,546.8 ms; el primero descodificar toma 135.7 ms; cinco refinamientos más lejanos cada descodificar
 en aproximadamente 110-112 ms, piso. Carga de modelo y codificar contra un tibio descodifica es una proporción de aproximadamente 60x.
-Pitón ORT en CPU, corriendo el mismo dos graphs fuera de un navegador enteramente, asoma la misma forma:
+Python ORT en CPU, corriendo el mismo dos graphs fuera de un navegador enteramente, asoma la misma forma:
 encoder 620-648 ms, descodificador 14-22 ms. Dos runtimes, dos órdenes de magnitud aparte en tiempo
 absoluto, y la misma proporción - cuál es qué lo hace una hacienda del modelo más que un artefacto
 de WASM siendo lento.
@@ -41,7 +41,7 @@ trabajador: una visita que quiere una máscara llama `suggest()`, y el valor por
 `prepareImage()`  la promesa es un `PreparedImage` - ancho, cota, un mango opaco - nunca el
 tensor él.
 
-## Una #hueco, no un cache
+## Una hueco, no un cache
 
 Los controles de trabajador exactamente uno imagen preparada. Llamando `prepareImage()` otra vez lo reemplaza, y el
 mango viejo contesta nada después - un `suggest()` en contra  falla con `image-superseded`
@@ -51,9 +51,9 @@ satisfecho con la máscara de la imagen actual, porque una visita que lee que la
 alguien más  segmentación a la imagen  pidieron aproximadamente.
 
 Un cache de varios embeddings, keyed por imagen, es un paso próximo quesuenarazonable y exactamente
-el estas disminuciones de página para tomar pre-emptively. Cada #hueco es otra  4 MiB retenido para la
+el estas disminuciones de página para tomar pre-emptively. Cada hueco es otra  4 MiB retenido para la
 vida del runtime, arriba de dos sesiones cargadas, para un workflow - preparando varias imágenes y
-flipping entre ellos - que nada en este codebase hace todavía. Una #hueco es la totalidad  de qué el
+flipping entre ellos - que nada en este codebase hace todavía. Una hueco es la totalidad  de qué el
 actual workflow necesidades; un segundo es un costado esta decisión es poco dispuesta de llevar hasta un real
 workflow, medido, dice  paga para él.
 
@@ -67,13 +67,13 @@ derecho un, con nada en la respuesta para decir tan.
 La misma negativa, para una razón más aguda, aplica a cualquier punto negativo. `PointPrompt` Lleva un
 `negative` campo porque un promptable-modelo de segmentación en general puede tener una clase de fondo,
 pero EfficientSAM-Ti no define uno: su puntual encoder da un tipo aprendido embedding a
-#sello `-1`, `1`, `2` y `3`, y ninguno a `0`. Un punto enviado como negativo llega llevar ninguna
+label `-1`, `1`, `2` y `3`, y ninguno a `0`. Un punto enviado como negativo llega llevar ninguna
 polaridad en absoluto, y el graph tiene ninguna manera de representar exclusión. Qué   en cambio estuvo
 medido más que asumido - la máscara creció en vez de retroceso - cuál dice el comportamiento no
 es exclusión sin hacer `0` malo positivo; el modelo lo asigna ningún significado para leer. Envío
 uno en todo caso, en las tierras que el campo existe en el tipo, contestaría una cuestión la visita
 no pidió mientras mirando exactamente como una respuesta al  hicieron. El modelo rechaza el
-puntual en vez de adivinar en una #sello no puede representar.
+puntual en vez de adivinar en una label no puede representar.
 
 ## Qué esto prohíbe
 
@@ -82,7 +82,7 @@ puntual en vez de adivinar en una #sello no puede representar.
 - aguantando más embeddings que el anfitrión está declarado presupuesto de byte , o más de uno sin un presupuesto;
 - contestando un puntual contra un superseded mango con la máscara de la imagen actual;
 - trimming un puntual a cabido el límite de punto del modelo en vez de rechazarlo;
-- enviando un punto negativo a un modelo que define no #sello negativa, en las tierras que el
+- enviando un punto negativo a un modelo que define no label negativa, en las tierras que el
   campo existe;
 - presentando EfficientSAM-Ti como sustitución completa para el servidor  `point_suggest`
   interacción mientras  contesta sólo la mitad positiva de él.
@@ -106,7 +106,7 @@ embedding falla con `image-superseded` para la misma razón un superseded uno ha
 
 Un workflow que sinceramente necesidades más de uno la imagen preparada vive inmediatamente, con una medida de
 qué que costes en memoria retenida contra qué  salva en re-codificando - no la existencia del
- workflow sólo, desde entonces el-póliza de #hueco ya tolera preparar una imagen nueva siempre que una
+ workflow sólo, desde entonces el-póliza de hueco ya tolera preparar una imagen nueva siempre que una
 visita quiere uno, sólo no dos inmediatamente. Nada aquí es aproximadamente si un segundo modelo nunca podría
 tener un real de fondo embedding; un modelo que hace coge un `negative` campo que significa algo,
 sin esta página necesitando ser reabierto.

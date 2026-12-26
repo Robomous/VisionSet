@@ -25,7 +25,7 @@ destinos; las secciones de un proyecto son los tabuladores de su barra, dibujado
 (`src/shell/railState.ts`, leído una vez en un perezoso initializer y escrito en toggle); los tabuladoresdeproyecto abierto, cuya lista persiste a través de
 `src/shell/openProjects.ts` y cuyo estatal los controles de concha en `ProjectTabs.tsx`
 `OpenProjectsProvider`; y la barra de estado, `src/shell/StatusBar.tsx`, el cual sólo
-lee `ui-core`  consultas públicas y aguanta `ui-core`  `PageStatusOutlet`, la #hueco una
+lee `ui-core`  consultas públicas y aguanta `ui-core`  `PageStatusOutlet`, la hueco una
 pantalla  `PageStatus` escribe sus hechos propios a - así que una pantalla habla en la barra sin
 saber la concha existe, y un anfitrión sin el outlet sencillamente asoma ninguno de ellos. Un anfitrión montando VisionSet  las pantallas trae su navegación
 global propia, así que nada necesidades reutilizables para leer el standalone concha  chrome.
@@ -48,9 +48,9 @@ de tiendas en su destino propio. Ve [UI core](ui-core.md) para el puerto.
 
 El navegador-sistema de adquisición del modelo está compuesto aquí para la misma razón. El registro
 público e inmutable manifiesta es dato de descubrimiento, no una ancla de confianza. La aplicación valida
-su schema y les cruza con una complexión-la admisión poseída cataloga aquello clava el modelo ID,
+su schema y les cruza con una build-la admisión poseída cataloga aquello clava el modelo ID,
 revisión, graph contrato, fuente y autorizar metadata, funciones de artefacto, cuentas de byte y SHA-256
-digiere. Entradas de registro la complexión no puede ejecutar no es ofrecido. Registro metadata no puede
+digiere. Entradas de registro la build no puede ejecutar no es ofrecido. Registro metadata no puede
 nombrar código, importaciones dinámicas, preprocessing funciones, o rutas fuera de la base de
 modelo pública configurada.
 
@@ -74,7 +74,7 @@ Cache El almacenamiento es un navegador -capa de persistencia dirigida, no una g
 verificada no puede ser escrita, la aplicación puede correr él para aquella sesión mientras declarando que no fue salvado
 . Un admitido cached el modelo puede ser verificado y activado cuándo registro y rutas de artefacto
 son inutilizables, mientras inferencia de Servidor queda independiente del catalogar y fuente de
-modelo público. Ningún trabajador de servicio, Pitón-navegador de lado cache, o actualización de revisión automática participa
+modelo público. Ningún trabajador de servicio, Python-navegador de lado cache, o actualización de revisión automática participa
 en este flujo.
 
 ## Qué una ruta hace

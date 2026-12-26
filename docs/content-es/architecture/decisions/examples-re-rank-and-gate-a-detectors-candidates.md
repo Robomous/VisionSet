@@ -24,7 +24,7 @@ los objetos podrían ser, pero no si  son el amables este proyecto significa. Lo
   marcador, ids derivado contra el origen los suministros de visita, más un récord del modelo, revisión
   de banco, cuentas y los ejemplos más cercanos de cada sugerencia. Vectores de candidato nunca son persistió.
   Aceptando es el existiendo `ProposalService.accept`, así que una sugerencia aceptada es un normal
-  `pre_labeled` #sello y no el estado nuevo existe.
+  `pre_labeled` label y no el estado nuevo existe.
 - Aguantó fuera, y comprobó. Una ventaja nunca es puntuada contra sus ejemplos propios: entradas en la
   ventaja, o con su contenido hash, está excluido y contado, y un banco dejó sin positivo está
   rechazado (`EXAMPLE_BANK_NOT_EMBEDDED`). El banco pasado está verificado contra sus contenidos propios y
@@ -34,7 +34,7 @@ los objetos podrían ser, pero no si  son el amables este proyecto significa. Lo
 - Dos balanza, nunca comparó. Los pisos del origen son cortes en el marcador del detector. Una sugerencia
   nombra su regla propia y `min_score` en `Proposal.scoring`, parte de su id, y aceptando  comprueba
   que piso y no el detector es.
-- Provenance. La #sello de una sugerencia aceptada `confidence` es el marcador de banco. La #sello
+- Provenance. La label de una sugerencia aceptada `confidence` es el marcador de banco. La label
   `derivation` nombres la regla y `min_score`, y `inference.minimum_confidence` es que
   `min_score`; la revisión de banco y estancia de modelo en el récord de sugerencia. Aceptando tanto la propuesta del
   detector y la sugerencia para una geometría lo escribe dos veces (la confianza es en el id), así que la visita elige uno; los mismos

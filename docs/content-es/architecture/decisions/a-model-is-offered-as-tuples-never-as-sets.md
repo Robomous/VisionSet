@@ -129,13 +129,13 @@ la familia no es ofrecida, con una razón escrita, y nada está adivinado.
 
 Un endpoint aquello declara varias ofertas está grabada la manera  una capacidad sola siempre era - en
 la conexión  `model_family`, como lo que el endpoint que utiliza declarado una ortografía canónica de
-sus ofertas que el `http` la #motor lee atrás. Ninguna columna está añadida y ninguna fila emigra; las ofertas son
+sus ofertas que el `http` la motor lee atrás. Ninguna columna está añadida y ninguna fila emigra; las ofertas son
 todavía derivadas de aquel declaration en cada leídos y nunca almacenados como segundo hecho. Los clientes
-leen `offers` ahora y emparejar una cuestión en contra uno ofrece a la vez. El `http` la #motor todavía
+leen `offers` ahora y emparejar una cuestión en contra uno ofrece a la vez. El `http` la motor todavía
 comparte uno apunta a través de un endpoint  ofertas, hasta un cliente maneja un endpoint aquello contesta
 muchos apunta correctamente; el `capabilities` y `produces` las listas publicaron junto a las ofertas
 son uniones , exactos para uno puntual y un emparejamiento falso a través de dos, así que ningún cliente les lee para
-decidir cualquier cosa. Las familias propias de una #motor no son limitado de este modo.
+decidir cualquier cosa. Las familias propias de una motor no son limitado de este modo.
 
 ## Admisión y artefactos
 
@@ -144,20 +144,20 @@ Hugging Cara cache y el navegador `admissionCatalog`.  Hay ningún segundo regis
 cache.
 
 - `AdmissionState`: `admitted`, `pending`, `denied`, `unreviewed`. Sólo `admitted` puede parecer en
-  una ofrenda comisariada. `unreviewed` Es lo que una conexión de existir o un escrito-en modelo id
+  una ofrenda curated. `unreviewed` Es lo que una conexión de existir o un escrito-en modelo id
   tiene:  mantiene correr (las conexiones nunca son destruidas o silenciosamente inutilizados) y es flagged,
   el cual es la diferencia  entre comisariar un modelo y permitting uno.
 - Los veredictos están grabados por punto de asistencia, por revisión, nunca por familiar, con evidencia separada para
   licencia de implementación, licencia de peso, base-plazos de modelo, formación-plazos de datos, runtime
   licencias de dependencia, redistribución, provenance e integridad. Desconocido es `pending`; nunca es
   leído como admitió.
-- Un manifestar alfileres un llenos cometer SHA, lista cada lima con su digerir, y lista el tuples y
+- Un manifestar alfileres un llenos cometer SHA, lista cada archivo con su digerir, y lista el tuples y
   runtimes lo ha sido verificado para. Una vez un servidor-el lado manifiesta existe, un tuple no lista
    no es ofrecido para aquel punto de asistencia (el deferred estrechamiento encima). Un `.onnx` el artefacto además lleva graph
   descripciones/de salida de la entrada, opset, dtype, proveedores de ejecución y conversión provenance.
-- Un stale, mismatched o restringido manifiesta no puede ser comisariado; esto está comprobado por una prueba sobre
+- Un stale, mismatched o restringido manifiesta no puede ser curated; esto está comprobado por una prueba sobre
   cada entrada, así que una entrada nueva no puede aterrizar sin un veredicto.
-- Enmendó 2026-12-03. Un servidor comisariado-punto de asistencia de lado es manifiesta es lo que su plan de descarga,
+- Enmendó 2026-12-03. Un servidor curated-punto de asistencia de lado es manifiesta es lo que su plan de descarga,
   medida, off-line readiness, control de integridad y cargar leído, y una entrada admitida tiene que tener uno.
   El runtime-eje de dependencia cubre las bibliotecas que ejecuta un punto de asistencia; permissive licencias
   (apache-2.0, MIT, MIT-CMU, BSD variantes, CC0-1.0 y equivalentes) necesita no por-decisión
@@ -176,17 +176,17 @@ cache.
 - Un plan describe ejecución exactamente. `PreLabelPlan` Y un plandepropuesta de ventaja sola nuevo está
   construido del mismo resuelto ofrece los usos de carrera, así que el plan no puede prometer lo que los residuos
   de carrera. Un unsupported tarea, puntual o la geometría falla antes de un modelo es cargado y antes de
-  cualquier escribir, y runtime y negativas de aparato están criadas antes de cualquier complexión. La admisión no es una
+  cualquier escribir, y runtime y negativas de aparato están criadas antes de cualquier build. La admisión no es una
   negativa para una conexión que ya existe.
 - Una propuesta no es una anotación. Las predicciones son valores efímeros  hasta una persona o un agente
   acepta seleccionados unos; la aceptación es una  atómico escribir en el schema versión el lote está clavado
-  a, `provenance=model`, con remisión de modelo, confianza y el puntual grabó. Una #sello
+  a, `provenance=model`, con remisión de modelo, confianza y el puntual grabó. Una label
   revisada nunca es reemplazó; aquellas estancias de regla donde  es
   (`dataset-lifecycle-safety`), y la ruta nueva introduce el mismo `enter_unreviewed` puerta.
-- El existiendo `point_suggest` y `text_detect` endpoints y el pre-flujos de #sello mantienen su
+- El existiendo `point_suggest` y `text_detect` endpoints y el pre-flujos de label mantienen su
   petición y formas de respuesta. Tarea nueva-los campos conscientes son opcionales y default al comportamiento
   que ya existe.
-- SDK, RESTO, CLI y MCP llamada los mismos servicios de aplicación y la misma relación. Estado de HTTP,
+- SDK, REST, CLI y MCP llamada los mismos servicios de aplicación y la misma relación. Estado de HTTP,
   código de salida y herramienta-forma de resultado es el único legítimo por-diferencias de superficie. Inferencia
   de navegador logra la relación a través del anfitrión-puerto inyectado;  declara tuples para su
   admitió modelos en el mismo vocabulario y está proyectado por la misma función.
@@ -197,35 +197,35 @@ cache.
   `ProviderPool.served` resuelve - nunca construido - y `plan_for` deriva el plan de él. La
   ruta de plan, el trabajo handler, `propose` y cada CLI y MCP la lancha logra que par, así que un plan
   y el corrido con la misma selección pide bajo la misma clase puntual, tareas y por-formas de clase.
-  Runtime Y negativas de aparato están criadas allí también, antes de cualquier complexión: `ProviderPool.served`
-  resuelve la conexión a través de la #motor  propio `require()` y `admit()`. Qué una carrera no
-  consulta es el veredicto de admisión, por diseño: la admisión decide que qué puede ser comisariado
+  Runtime Y negativas de aparato están criadas allí también, antes de cualquier build: `ProviderPool.served`
+  resuelve la conexión a través de la motor  propio `require()` y `admit()`. Qué una carrera no
+  consulta es el veredicto de admisión, por diseño: la admisión decide que qué puede ser curated
   y ofrecido, y no es una negativa para una conexión una persona ya ha puesto arriba. Tarea, puntual,
   geometría, trabajo, ventaja, schema y por-selección de clase es todo  rechazado antes de un corredor está construido.
 - Dos clases más puntuales. `class_list` (Nombres de lista de clase cerrada propia del modelo) y
   `unprompted` (nada pidió; las respuestas de modelo sobre la imagen entera) une `text_detect` como las
   clases un schema puede ser girado a. `point_suggest` Estancias un un-el clic puntual y está rechazado para
   un schema-apuntó corrido.
-- Unos récords de #sello cómo  estuvo hecho (superseding el primer corte, el cual almacenó sólo
+- Unos récords de label cómo  estuvo hecho (superseding el primer corte, el cual almacenó sólo
   `provenance=model`, `model_ref` y `confidence`). Un pre-etiquetar corrido y una propuesta aceptada también
   escribe un récord de inferencia: el modelo de la conexión id y revisión exacta, la tarea, la clase
-  puntual y la #motor (`runtime`) - nunca el puntual  contenidos. La tarea es el  cuya oferta
+  puntual y la motor (`runtime`) - nunca el puntual  contenidos. La tarea es el  cuya oferta
   produce la forma de la región; una forma dos ofreció las tareas tanto el producto está atribuido a tampoco
-  (`null`), nunca adivinados, y así que es una #motor la conexión nunca grabó. Una propuesta lleva su
+  (`null`), nunca adivinados, y así que es una motor la conexión nunca grabó. Una propuesta lleva su
   tarea y su origen el runtime, ambos dentro de su id, así que la aceptación escribe exactamente qué estuvo
-  propuesto. #Sello un cliente escribe a través de la anotación endpoints, y cada #sello más vieja que
+  propuesto. label un cliente escribe a través de la anotación endpoints, y cada label más vieja que
   migración 33, leído `inference: null`. Un editar mantiene el récord almacenado, como  mantiene `model_ref`.
-  Enmendado (#1552): un cliente puede nombrar la conexión que sugirió una #sello (`suggested_by`:
+  Enmendado (#1552): un cliente puede nombrar la conexión que sugirió una label (`suggested_by`:
   conexión, clase puntual, tarea opcional); el récord es entonces resuelto de la conexión almacenada
   dentro del escribir, comprobado contra sus ofertas y su modelo actual como el origen de la propuesta es,
-  y nunca tomado del cliente. Una #sello que nombra ninguno todavía lee `inference: null`.
-- Almacenó una vez, no por #sello. El récord es una fila  de `inference_provenance` cuyo id es un
+  y nunca tomado del cliente. Una label que nombra ninguno todavía lee `inference: null`.
+- Almacenó una vez, no por label. El récord es una fila  de `inference_provenance` cuyo id es un
   UUIDv5 de su contenido, y `annotation.inference_id` lo nombra; un corrido aquello escribe diez mil
-  #sello la misma manera escribe uno rema. Las alternativas eran peores: columnas en `annotation` copia
-  las mismas cuatro series a cada #sello; una remisión a la conexión o al trabajo rompe
+  label la misma manera escribe uno rema. Las alternativas eran peores: columnas en `annotation` copia
+  las mismas cuatro series a cada label; una remisión a la conexión o al trabajo rompe
   provenance el día una conexión es re-apuntado o eliminado, el cual es por qué `model_ref` era
-  denormalised en primer lugar. El récord no es un campo de una emisión manifiesta, así que ningún manifestar
-  hash, y ninguna verificación de emisión, cambios.
+  denormalised en primer lugar. El récord no es un campo de una release manifiesta, así que ningún manifestar
+  hash, y ninguna verificación de release, cambios.
 - Una propuesta es stateless. Nada sobre una propuesta está almacenado entre `propose` y
   `accept`. Su id es un UUIDv5 de su origen (trabajo, ventaja, contenido hash, clavado schema versión,
   conexión, modelo id y revisión, `model_ref`, clase puntual, tarea, runtime) y su clase,
@@ -233,14 +233,14 @@ cache.
   editada está rechazada (`PROPOSAL_MISMATCH`); compara el origen con los píxeles de la ventaja, el alfiler del
   lote y el modelo de la conexión como  son ahora, así que una propuesta hecha contra cualquier de
   ellos antes de que  cambió está rechazado (`PROPOSAL_STALE`); y skips un id ya almacenado, así que
-  aceptando dos veces escribe una vez. Aquello aguanta sólo mientras la #sello está almacenada: aceptando otra vez
+  aceptando dos veces escribe una vez. Aquello aguanta sólo mientras la label está almacenada: aceptando otra vez
   después de una persona eliminó  lo escribe otra vez. Dos regiones idénticas son una  id, así que  están
   propuestos una vez. Una mesa de propuesta almacenada compraría autoría - prueba el servidor
-  hizo él - y nada más: cualquier cliente ya puede escribir un modelo-provenance #sello a través de
+  hizo él - y nada más: cualquier cliente ya puede escribir un modelo-provenance label a través de
   `add`, así que el digerir es integridad y frescura, no potestad.
 - La aceptación nunca reemplaza. `unreviewed` Introduce a través de `enter_unreviewed` y aterriza
   `pre_labeled` en untouched ventajas sólo; `reviewed` es la aceptación explícita de una persona a través de
-  `add` y aterriza `annotated`. Tampoco ruta supersedes una #sello almacenada, y la selección entera
+  `add` y aterriza `annotated`. Tampoco ruta supersedes una label almacenada, y la selección entera
   está escrita en una unidad de obra o en absoluto.
 
 ```mermaid
@@ -276,10 +276,10 @@ flowchart LR
 
 - Secuencias y pistas. `modality` Es `image`. Un modelo de seguir es una oferta  sobre una
   secuencia, cuyo puntual es una pista, no puntos o palabras; ningún consumidor existe, así que ninguno está declarado.
-- Calibró 3#D entradas (calibración de + nube del punto) así mismo. Actual 3D comportamiento está
+- Calibró 3D entradas (calibración de + nube del punto) así mismo. Actual 3D comportamiento está
   preservado untouched y el `modality` el eje es donde lo adosaría.
 - Profundidad y reconocimiento de texto son puertas de diseño  para inferencia. `Task.DEPTH` Está ofrecido sólo para un punto de asistencia
-  comisariado admitió tan métrico, y uno es, TIPSv2 B/14 DPT
+  curated admitió tan métrico, y uno es, TIPSv2 B/14 DPT
   ([#1714](a-depth-map-is-a-per-asset-raster-not-an-annotation.md#inference-admission-decided-in-1714)).
   Reconocimiento de texto es una tarea definida  y clase puntual sin punto de asistencia admitido, así que  tiene ninguna
   oferta de inferencia.
@@ -292,7 +292,7 @@ flowchart LR
   `compatible_offers` sobre las ofertas de la familia, ellos  no par conjuntos independientes;
 - una vez un servidor-el lado manifiesta angosta un punto de asistencia, un modelo listado bajo una tarea porque la familia
   lo apoya cuándo el punto de asistencia es manifiesta  no;
-- una ofrenda comisariada sin un `admitted` veredicto, o un veredicto inferido (la
+- una ofrenda curated sin un `admitted` veredicto, o un veredicto inferido (la
   licencia de código de un repositorio no es sus pesos' licencia);
 - un segundo registro de modelo, un segundo cache, o un código de error nuevo sin sitio de criar;
 - leyendo runtime disponibilidad, disponibilidad de peso o admisión como parte de "es este modelo

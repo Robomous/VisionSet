@@ -1,6 +1,6 @@
 # Cross-tajante
 
-Estas reglas aplican a través de VisionSet  Pitón SDK y sus clientes.
+Estas reglas aplican a través de VisionSet  Python SDK y sus clientes.
 
 ## La dos máquina-aplicó fronteras
 
@@ -136,7 +136,7 @@ Dos consecuencias siguen, y ambos son queaguantancarga:
   cable sólo en el mismo cambio como la ruta, la herramienta y el control que lo
   honra. [`tests/architecture/test_capability_reachability.py`](../../../tests/architecture/test_capability_reachability.py)
   Resuelve cada lote declarado, trabajo y acción de ventaja contra el publicados OpenAPI
-  documento, y contra las #CLI órdenes y MCP herramientas las ofertas de mesa de cobertura de superficie.
+  documento, y contra las CLI órdenes y MCP herramientas las ofertas de mesa de cobertura de superficie.
 
 La potestad es
 [`kernel/domain/capabilities.py`](../../../src/visionset/kernel/domain/capabilities.py).
@@ -179,7 +179,7 @@ stateDiagram-v2
 ```
 
 `pre_labeled` Es donde un unattended el modelo escribe tierras, y  es intencionadamente writable pero
-no promotable: #sello ninguna persona ha juzgado no tiene que lograr el tronco cuándo el lote
+no promotable: label ninguna persona ha juzgado no tiene que lograr el tronco cuándo el lote
 completa. [`annotations.md`](../annotations.md) Tiene la mesa de borde y qué puerta escribe cada cual.
 
 Y un trabajo corre `pending → in_progress → completed`.
@@ -193,7 +193,7 @@ dimensiones.
 no hay ninguna ruta atrás de `completed`, en cualquier nivel. Corrigiendo la obra acabada es
 un lote nuevo , no un reabierto uno.
 
-Una corrección logra una emisión sólo a través del tronco, y una emisión más vieja nunca movimientos:
+Una corrección logra una release sólo a través del tronco, y una release más vieja nunca movimientos:
 
 ```mermaid
 sequenceDiagram
@@ -216,7 +216,7 @@ sequenceDiagram
     R-->>P: refused (RELEASE_TAG_TAKEN)
 ```
 
-[`batches.md`](../batches.md#what-the-trunk-projects-one-set-per-asset-never-one-per-round) Estados la proyección y [`releases.md`](../releases.md) lo que unas congelaciones de emisión.
+[`batches.md`](../batches.md#what-the-trunk-projects-one-set-per-asset-never-one-per-round) Estados la proyección y [`releases.md`](../releases.md) lo que unas congelaciones de release.
 
 El modelo está resuelto, y no re-peleado en una tarea de implementación.
 [`docs/content/batches.md`](../batches.md) Y [`docs/content/jobs.md`](../jobs.md) es las

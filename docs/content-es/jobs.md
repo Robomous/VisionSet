@@ -2,7 +2,7 @@
 
 Un trabajo cubre un subconjunto de las ventajas en un lote aprobado y sigue el progreso de cada ventaja.
 `BatchService.approve` Crea los trabajos. Uso `JobService` para empezar un trabajo, progreso récord, o
-completarlo. Las mismas #sello pueden parecer en una ventaja en trabajos múltiples. Cada trabajo mantiene su progreso
+completarlo. Las mismas label pueden parecer en una ventaja en trabajos múltiples. Cada trabajo mantiene su progreso
 propio para aquella ventaja.
 
 ```python
@@ -38,8 +38,8 @@ Debajo lo, cada movimientos de ventaja a través de `ASSET_PROGRESS_TRANSITIONS`
 
 | De | Puede acaecer | Por qué |
 | --- | --- | --- |
-| `unannotated` | `annotated`, `skipped`, `pre_labeled` | Lo era labeled, marcado revisado con nada para etiquetar (una muestra negativa - ver [anotaciones.md](annotations.md#a-frame-can-be-reviewed-and-hold-nothing)), decidió en contra, o un modelo escribió unjudged #sello a él. |
-| `pre_labeled` | `annotated`, `unannotated`, `skipped` | Una persona es edita lo tomó encima; su última #sello estuvo eliminada;  estuvo decidido en contra. |
+| `unannotated` | `annotated`, `skipped`, `pre_labeled` | Lo era labeled, marcado revisado con nada para etiquetar (una muestra negativa - ver [anotaciones.md](annotations.md#a-frame-can-be-reviewed-and-hold-nothing)), decidió en contra, o un modelo escribió unjudged label a él. |
+| `pre_labeled` | `annotated`, `unannotated`, `skipped` | Una persona es edita lo tomó encima; su última label estuvo eliminada;  estuvo decidido en contra. |
 | `annotated` | `unannotated`, `skipped`, `review_pending`, `pre_labeled` | Su última anotación estuvo eliminada;  estuvo decidido en contra después de todo;  estuvo entregado; la aceptación que lo tomó encima de `pre_labeled` estuvo deshecho. |
 | `skipped` | `unannotated` | La decisión estuvo revocada mientras el trabajo es abierto. |
 | `review_pending` | `annotated`, `accepted` | Un reviewer lo envió atrás, o lo tomó. |
@@ -48,8 +48,8 @@ Debajo lo, cada movimientos de ventaja a través de `ASSET_PROGRESS_TRANSITIONS`
 Cualquier cosa fuera de la mesa cria `InvalidTransition`, nombrando lo que la ventaja puede acaecer.
 
 `mark` Paseos cada borde de aquella mesa pero uno: no puede mover una ventaja a `pre_labeled`.
-Aquel estado dice que un modelo escribió etiqueta nadie ha juzgado, y sólo las #sello lo pueden hacer ciertas -
-un unjudged escribir (un pre-etiquetar corrido), una aceptación deshecha abajo a las #sello  encontró, o un lote cortado sobre una ventaja cuyas #sello son todo
+Aquel estado dice que un modelo escribió etiqueta nadie ha juzgado, y sólo las label lo pueden hacer ciertas -
+un unjudged escribir (un pre-etiquetar corrido), una aceptación deshecha abajo a las label  encontró, o un lote cortado sobre una ventaja cuyas label son todo
 modelo -hechos ([lotes.md](batches.md)) - Tan `mark` lee `MARK_TRANSITIONS` - la misma mesa sin aquel borde
 de entrada - y residuos él con `InvalidTransition` en cada superficie (#953).
 
@@ -60,14 +60,14 @@ de página. Seis bordes encima son consecuencias quietas de un escribir, no de `
 anotación en un untouched la ventaja lo mueve `unannotated → annotated`, y eliminando sus últimos un
 movimientos él atrás - el par normal, hecho por `AnnotationService.add`, `update` y `delete`. Un
 tercio, hecho por `AnnotationService.enter_unreviewed`, mueve un `unannotated` ventaja directamente a
-`pre_labeled` cuándo las #sello de un modelo aterrizan encima él unattended. Un reemplazando pre-etiquetar corrido escribe a
+`pre_labeled` cuándo las label de un modelo aterrizan encima él unattended. Un reemplazando pre-etiquetar corrido escribe a
 un `pre_labeled` marco y lo deja `pre_labeled` — quedándose no es un borde — o, hallazgo nada,
 lo regresa a `unannotated` por el mismo borde de eliminar. Dos más es la misma forma un
 estatal encima: una persona es primero editar en un `pre_labeled` el marco lo toma encima, moviéndolo a
-`annotated`, y eliminando su última #sello lo regresa a `unannotated` - ambos hechos por el mismo
+`annotated`, y eliminando su última label lo regresa a `unannotated` - ambos hechos por el mismo
 `add`, `update` y `delete`, no una puerta nueva. El sexto,
 `annotated → pre_labeled`, es una aceptación deshecha; un deshacer aquel empties el marco antes de poner una
-#sello atrás monta `unannotated → pre_labeled` en cambio. Ve
+label atrás monta `unannotated → pre_labeled` en cambio. Ve
 [anotaciones.md](annotations.md#undoing-an-acceptance-returns-the-frame-to-review). Todo seis comete en la misma transacción como el
 escribir aquello les causa, así que ninguna visita tiene que recordar a `mark` después de que marcaje.
 
@@ -87,9 +87,9 @@ WRITABLE_PROGRESS  # {unannotated, annotated, pre_labeled}
 en cualquier de las otras tres respuestas `AssetNotWritable` (409 `ASSET_NOT_WRITABLE`), nombrando el estado
  es en.
 
-Almacenando la #sello y dejando el progreso sólo era la respuesta más vieja, y  era peor que
+Almacenando la label y dejando el progreso sólo era la respuesta más vieja, y  era peor que
  miraba. Nada dijo el escritor su obra había ido en ninguna parte - y para `skipped`  fue más allá
-que en ninguna parte: `PROMOTABLE_PROGRESS` hojas que estatales fuera, así que las #sello estuvieron aceptadas, mantenidos, y
+que en ninguna parte: `PROMOTABLE_PROGRESS` hojas que estatales fuera, así que las label estuvieron aceptadas, mantenidos, y
 entonces silenciosamente caídos en ascenso. La negativa es lo que  marcas que unreachable.
 
 El remedio es la mesa de transición . `skipped → unannotated` Es el tomar-él-borde posterior, así que un skip
@@ -105,7 +105,7 @@ OPEN_JOB_STATES  # {pending, in_progress}
 La tercera puerta, y el aquello llegó dura (#439). `JobService.complete` No completa
 el lote - `BatchService` deriva que por separado cuándo pedido - así que el estado normal de un
 trabajo acabado es dentro de un lote que es todavía abierto. La puerta de lote por tanto tuvo nada para decir
-aproximadamente lo, y hasta que esto existió un trabajo completado fue en aceptar #sello y movimientos de progreso: la
+aproximadamente lo, y hasta que esto existió un trabajo completado fue en aceptar label y movimientos de progreso: la
 palabra "acabó" describir nada, y aterrizaje de obra donde nadie lo buscaría.
 
 `AnnotationService.add`, `enter_unreviewed`, `update` y `delete` consultarlo, y tan hace
@@ -131,7 +131,7 @@ jobs.mark(job.id, asset.id, AssetProgress.ANNOTATED)  # fine, changes nothing
 ```
 
 Una excepción escribe: marcando `annotated` un marco que una aceptación resolvió es una persona que está
-detrás todas sus #sello, así que [deshaciendo el acceptance](annotations.md#undoing-an-acceptance-returns-the-frame-to-review)
+detrás todas sus label, así que [deshaciendo el acceptance](annotations.md#undoing-an-acceptance-returns-the-frame-to-review)
 ya no lo regresa a `pre_labeled`.
 
 El progreso es un marcador  conducido por qué annotators , y re-declarando no es un movimiento. Esto es
@@ -171,10 +171,10 @@ movimiento no es en la mesa en absoluto, esto uno significa  era en la mesa de d
 y el estado ha movido desde entonces. Un escritor de perder cuyo objetivo es ya almacenado no es rechazado -
 el no-op la regla encima no para significando qué  significa porque alguien más cogido allí primero.
 
-Escribiendo las #sello toma el mismo guardia, para la misma razón: `AnnotationService` progreso de movimientos
+Escribiendo las label toma el mismo guardia, para la misma razón: `AnnotationService` progreso de movimientos
 a través de `progress_after_annotating`, y dos annotators marcaje dos ventajas de un trabajo utilizaron para
 poner atrás cada cual otro es progreso. Aquel servicio es todo -o-nada, así que un guardia que falla allí rueda
-las #sello atrás con él - cuál es el resultado sincero , desde el movimiento  implicaron estuvo derivado
+las label atrás con él - cuál es el resultado sincero , desde el movimiento  implicaron estuvo derivado
 de un estatal nadie es en.
 
 El trabajo  propio `state` toma el mismo guardia: `start` y `complete` escribir a través de
@@ -183,13 +183,13 @@ la llamada leyó. Un trabajo que estuvo completado mientras uno de ellos decidí
 cria `StaleWrite`.
 
 Un guardia en la fila una llamada escribe no puede ver una fila él sólo leído, así que las dos decisiones que giró
-las filas están aguantadas explícitamente. Una vez su pase de controles propio, un escribir a un trabajo - `mark` y cada #sello
+las filas están aguantadas explícitamente. Una vez su pase de controles propio, un escribir a un trabajo - `mark` y cada label
 escribe - reescribe el estado del trabajo a él, guarded, el cual toma el escribir la cerradura en un trabajo
 confirmó abierta; un `complete` que comprometido en entre marcas  cria `JobFinished`. Un `mark` aquello
-cambia nada regresa antes de que aquello y toma ninguna cerradura, y tan hace un `add` de ninguna #sello.
+cambia nada regresa antes de que aquello y toma ninguna cerradura, y tan hace un `add` de ninguna label.
 
-Empezando un trabajo dentro del escribir. `JobService.starting_on_write(job_id)` Es una #gerente de contexto
-para una superficie que inicios un trabajo en su visita  behalf (MCP hace; el RESTO y el CLI mantienen un explícito
+Empezando un trabajo dentro del escribir. `JobService.starting_on_write(job_id)` Es una gerente de contexto
+para una superficie que inicios un trabajo en su visita  behalf (MCP hace; el REST y el CLI mantienen un explícito
 `start`). Interior él, el guarded escribir por encima de movimientos el trabajo nombrado de `pending` a `in_progress`
 en vez de a él, a través del mismo `JOB_TRANSITIONS` borde, y `complete` marcas tanto hops en
 su una transacción. El inicio por tanto comete o corros atrás con el escribir: un rechazado escribir -
@@ -261,23 +261,23 @@ acabado empties la columna la misma manera, dentro de un lote que es todavía ab
 `OPEN_JOB_STATES`, así que la mesa encima es lo que una ventaja dice mientras su trabajo es `pending` o
 `in_progress`, y `completed` es nada, cualquier cosa la columna de progreso  otherwise deja.
 
-`annotate` No es un movimiento de progreso:  es el derecho de añadir, cambio o sacar #sello, el cual es
+`annotate` No es un movimiento de progreso:  es el derecho de añadir, cambio o sacar label, el cual es
 `WRITABLE_PROGRESS` y el dos lifecycle las puertas juntas. El seis otros cada nombre un borde de
 `ASSET_PROGRESS_TRANSITIONS`. Seis bordes legales están derivados más que listados junto a un nombre. El
 primeros dos son `unannotated ↔ annotated`, el par una anotación que parece o desapareciendo marcas en
 su propios. Tres más es la misma forma un estatal encima: `unannotated → pre_labeled` es lo que un
-modelo  unattended escribir marcas en la misma transacción como sus #sello, `pre_labeled → annotated` es
-una persona es edita tomar el marco encima, y `pre_labeled → unannotated` es aquello edita eliminar la última #sello del
+modelo  unattended escribir marcas en la misma transacción como sus label, `pre_labeled → annotated` es
+una persona es edita tomar el marco encima, y `pre_labeled → unannotated` es aquello edita eliminar la última label del
 modelo. El sexto, `annotated → pre_labeled`, es una aceptación deshecha. Cinco de los seis no tienen ningún nombre en absoluto, y nadie clics les:  son la
 consecuencia  de `annotate`, el cual está declarado en ambos `unannotated` y `pre_labeled`, y el borde
-de entrada a `pre_labeled` es la consecuencia de un trabajo-nivelar pre-acción de #sello más que un
+de entrada a `pre_labeled` es la consecuencia de un trabajo-nivelar pre-acción de label más que un
 por-ventaja un. `pre_labeled → annotated` Es el borde con dos maneras para  montarlo:
-un editar, el cual está derivado como el otro cinco, y `confirm`, el cual unos clics de persona para mantener las #sello de un
-modelo como el marco  propio sin editarles - las #sello existen cualquier manera, el juicio
+un editar, el cual está derivado como el otro cinco, y `confirm`, el cual unos clics de persona para mantener las label de un
+modelo como el marco  propio sin editarles - las label existen cualquier manera, el juicio
 de récords del marcador. Ofreciendo muy del otro cinco como control  significaría cambiar un marcador mientras
-las #sello se quedan puestas.
+las label se quedan puestas.
 
-`observe` No es un movimiento de progreso tampoco:  es el derecho de añadir uno de las #sello de la ventaja a un
+`observe` No es un movimiento de progreso tampoco:  es el derecho de añadir uno de las label de la ventaja a un
 [track](annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks), el cual es
 `annotate` menos el progreso declara `ASSET_WITHHOLDINGS` nombres para él. Hoy aquello es `pre_labeled`,
 cuya salida de modelo un reemplazando pre-etiquetar corrido elimina sin pedir. Un writable la ventaja dice por qué él
@@ -288,19 +288,19 @@ aquel código, leído de la misma mesa. La lista es vacía wherever `annotate` n
 la ventaja está leída-único, y el lote, el trabajo y el progreso ya dicen por qué.
 
 Un keyframe no es una acción:  es un leído de una anotación en una ventaja cuyo progreso en este
-trabajo graba que una persona juzgó sus #sello, así que nunca es declarado en una ventaja. `KEYFRAME_WITHHOLDINGS`
+trabajo graba que una persona juzgó sus label, así que nunca es declarado en una ventaja. `KEYFRAME_WITHHOLDINGS`
 Nombres el progreso declara aquello lo rechaza y la negativa: `unannotated` y `pre_labeled` es
 `ASSET_NOT_JUDGED`, `skipped` es `ASSET_NOT_WRITABLE`, y `annotated`, `review_pending` y
 `accepted` capacita. La regla es sobre el progreso de este trabajo en el tiempo del leído: otro lote
-abierto que aguanta la misma ventaja todavía puede cambiar sus #sello después, y un frescos leídos a través de
-este trabajo entonces puede regresar una #sello nadie juzgó. Un consumidor detecta que por comparar la
+abierto que aguanta la misma ventaja todavía puede cambiar sus label después, y un frescos leídos a través de
+este trabajo entonces puede regresar una label nadie juzgó. Un consumidor detecta que por comparar la
 anotación id y el `revision` lo almacenado, desde la revisión sólo no cubre una
 sustitución con el mismo contenido; la comparación es un leído, así que  angosta la ventana y no
 lo saca. Ve
 [Keyframes](annotations.md#keyframes-a-judged-annotation-at-an-occurrence).
 
 `observe` Es un derecho el lote, el trabajo y la beca de progreso, no una promesa que la ventaja es una
-#puesto  de una secuencia: un quieto de un directorio de imagen o un punto-escáner de nube lo declara demasiado, y un
+puesto  de una secuencia: un quieto de un directorio de imagen o un punto-escáner de nube lo declara demasiado, y un
 observar allí está rechazado para qué la ventaja es, como las reglas de pista dicen.
 
 ## Resuelto, no terminal
@@ -323,22 +323,22 @@ En el navegador, el azulejo de la reseña de trabajo para unas ofertas de marco 
 ventaja deja la acción.
 
 Un reviewer es "ningún" es `return_to_annotator`, el `review_pending → annotated` borde.  Mantiene
-cada #sello y hace el marco writable otra vez; mientras las esperas de marco en `review_pending`, cada
-#sello escribe está rechazado con `ASSET_NOT_WRITABLE`. El navegador lo ofrece tan Regreso a annotator
+cada label y hace el marco writable otra vez; mientras las esperas de marco en `review_pending`, cada
+label escribe está rechazado con `ASSET_NOT_WRITABLE`. El navegador lo ofrece tan Regreso a annotator
 en el azulejo de la reseña de trabajo para un marco que lo declara.
 
-Un pre-la #sello tiene ningún rehusar verbo. `pre_labeled` Declara `annotate`, `skip` y `confirm` y
-nada aquel discards: rehusando las #sello de un modelo significa eliminar les, y eliminando los últimos un
+Un pre-la label tiene ningún rehusar verbo. `pre_labeled` Declara `annotate`, `skip` y `confirm` y
+nada aquel discards: rehusando las label de un modelo significa eliminar les, y eliminando los últimos un
 regresos el marco a `unannotated`. Un marco en aquel estado no es un revisado negativo; todavía bloquea
  el trabajo hasta una persona lo marca `annotated` (revisado, nada para etiquetar) o skips lo.
 
 ### Confirmando un trabajo  pre-labeled marcos al por mayor
 
-`JobService.confirm_pre_labeled(job_id, min_confidence=None)` Mantiene las #sello de un modelo en cada
+`JobService.confirm_pre_labeled(job_id, min_confidence=None)` Mantiene las label de un modelo en cada
 `pre_labeled` marco de un trabajo, en una transacción. Cada marco monta el `confirm` borde
 (`pre_labeled → annotated`), el mismo movimiento unas marcas de persona encima uno enmarca; nada aterriza `accepted`,
 el cual es un reviewer tomando obra entregada, así que esto no es una reseña y graba ninguno. Las
-#sello no son tocadas y mantener `provenance: "model"`, su `model_ref` y su confianza.
+label no son tocadas y mantener `provenance: "model"`, su `model_ref` y su confianza.
 
 Él skips reseña humana, y dice así que dónde el marco está listado. Cada fila  mueve es estampó
 `bulk_confirmed` en el mismo guarded escribir como el movimiento, y `BatchAssetOut.bulk_confirmed` lee
@@ -346,15 +346,15 @@ cierto hasta el movimiento próximo del marco, el cual lo aclara. La marca dice 
 su ausencia no prueba que alguien miraba, desde un guión looping `job mark` sobre los mismos
 marcos graba nada de la clase. La confirmación cuentas quietas como
 la confirmación de la persona para la cruz-regla de lote en
-[lotes.md](batches.md#pre-labeling): Alguien escogió estar detrás de aquellas #sello. Por qué el récord
+[lotes.md](batches.md#pre-labeling): Alguien escogió estar detrás de aquellas label. Por qué el récord
 es un por-marca de marco más que un estado de progreso nuevo es en
 [Un bulk la confirmación está grabada como one](architecture/decisions/a-bulk-confirmation-is-recorded-as-one.md).
 
-`min_confidence` Confirma marcos únicos cuya cada #sello de modelo marcadores en o encima lo. Un marco
-que lleva una #sello de modelo sin marcadora está pasada encima, porque ningún umbral vouches para él. Un
-`pre_labeled` marco sin etiquetar en absoluto, o con una #sello un modelo no escribió, está pasado sobre
+`min_confidence` Confirma marcos únicos cuya cada label de modelo marcadores en o encima lo. Un marco
+que lleva una label de modelo sin marcadora está pasada encima, porque ningún umbral vouches para él. Un
+`pre_labeled` marco sin etiquetar en absoluto, o con una label un modelo no escribió, está pasado sobre
 cualquier el umbral: una persona es editar en otro lote abierto puede dejar uno allí, y confirmándolo
- grabaría un revisado negativo, o la #sello de una persona, nadie juzgado en este trabajo. La
+ grabaría un revisado negativo, o la label de una persona, nadie juzgado en este trabajo. La
 respuesta, `PreLabelConfirmation`, nombra los marcos  confirmó y cuenta los un umbral dejó
 `pre_labeled` (`below_threshold`, `unscored`, `not_model_labeled`). Un trabajo con nada `pre_labeled` confirma nada y
 no es rechazado. Un trabajo completado es `JobFinished`, un lote no `in_annotation` es
@@ -365,7 +365,7 @@ confirmó.
 
 `BatchService.complete` Deriva que de sus trabajos cuándo pedidos. Cascading Arriba de ahí pondría
  la máquina del lote en dos sitios, y el dos finalmente discreparía. El fin de la
-#fragmento encima es el bucle entero: llegada los trabajos, entonces pedir el lote para cerrar.
+fragmento encima es el bucle entero: llegada los trabajos, entonces pedir el lote para cerrar.
 
 Al revés es la llamada del lote, no este servicio es: `BatchService.finish` cierra cada
 trabajo inacabado y entonces el lote en una transacción, una vez cada ventaja está resuelta - empezando un
@@ -376,7 +376,7 @@ guión que resuelve ventajas al por mayor y nunca abre unas necesidades de traba
 ## La obra sólo pasa dentro de un lote abierto
 
 Cada escribir aquí requiere el lote para ser del trabajo `in_annotation`, más `BatchNotInAnnotation`.
-Antes que el lote todavía está siendo comisariado o sólo ha sido sólo aprobado; después de que lo, la obra
+Antes que el lote todavía está siendo curated o sólo ha sido sólo aprobado; después de que lo, la obra
 está cerrada.
 
 `AnnotationService` Cria el mismo error para el mismo que escribe razón una anotación a un
@@ -435,7 +435,7 @@ visionset job complete "$JOB"
 
 Cada cual es uno  `JobService` llamada, salva `pre-label`, el cual llama inferencia compartida inline porque una
 terminal tiene ningún expedidor para alegar un queued carrera - `visionset batch pre-label`  patrón, uno
-nivela abajo, y el manda aquí aquello escribe #sello más que grabar que alguien
+nivela abajo, y el manda aquí aquello escribe label más que grabar que alguien
 más  ([`visionset annotation`](cli.md#visionset-annotation) les escribe de un payload). `next` Y `mark` es qué marca el lifecycle drivable de un guión
 en absoluto - un lote no puede ser completado hasta cada ventaja ha resuelto, y nada más resuelve uno.
 `job next` Ofertas sólo untouched ventajas, así que el ids de `pre_labeled`, `skipped` o
@@ -448,8 +448,8 @@ carrera de correr cuyo dueño no puede ser asomado vivo. `--run` Y `--owner` es 
 y `pre_label_run.owner` de `job list --json`, exactamente tan leído.  Imprime ambos y pide primero;
 `--yes` skips la cuestión, y residuos decrecientes `CONFIRMATION_REQUIRED`.
 
-`--progress annotated` Récords que alguien labeled una ventaja y escribe ninguna #sello. Las #sello provienen
- `pre-label`, `inference accept` o `visionset annotation`. Una emisión publicada de un lote conducido sólo con
+`--progress annotated` Récords que alguien labeled una ventaja y escribe ninguna label. Las label provienen
+ `pre-label`, `inference accept` o `visionset annotation`. Una release publicada de un lote conducido sólo con
 `mark` lleva `annotation_count: 0`, y su manifestar honestamente dice tan.
 
 `--progress` Ofertas sólo los estados `mark` puede aterrizar, leído de `MARK_TRANSITIONS`, y su ayuda

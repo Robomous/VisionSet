@@ -5,7 +5,7 @@ en vigor. El comportamiento está documentado en [inference](../../inference.md#
 cache  internals en [la inferencia backend](../backend/inference.md#shared-weights-checks-repair-and-coordination),
 y el workspace diseño en [workspaces](../../workspaces.md).
 
-Esto supersedes el pre-decisión de emisión que el modelo cache vidas bajo el workspace, en
+Esto supersedes el pre-decisión de release que el modelo cache vidas bajo el workspace, en
 `<workspace>/models/`, grabados en el módulo docstring de `visionset/inference/weights.py` y en
 [workspaces](../../workspaces.md) hasta que 0.1.0. Su riña era que un workspace cuyo modelo
 llega con  es uno  aquello abre y obras. En practica él  no: una copia de seguridad ya dejó
@@ -32,7 +32,7 @@ usuario.
 - Utilizable ahora está leído del cache, cada vez. `weights_cache` Está computado de evidencia
   local y nunca almacenó; `setup_state` dice lo que este workspace , no qué los controles de disco.
 - El cache está compartido, tan VisionSet es un inquilino prudente. Un control de integridad está leído-único;
-  la reparación es explícita y reemplaza sólo las limas de fallar de uno snapshot; eliminando una conexión,
+  la reparación es explícita y reemplaza sólo las archivos de fallar de uno snapshot; eliminando una conexión,
   un proyecto o un workspace nunca elimina pesos.
 
 ```mermaid
@@ -65,7 +65,7 @@ flowchart LR
 Una copia de seguridad, un restaurar o un directorio copiado lleva las remisiones y ninguno de los pesos. En la
 máquina  aterriza encima, cada conexión local está puesta arriba otra vez. Aquel conjunto-arriba transfiere nada cuando el
 cache allí ya aguanta la revisión clavada, y  puede correr off-line (`HF_HUB_OFFLINE=1`) sólo
-cuándo el cache controles el completos snapshot y la evidencia local lista cada lima de él - la
+cuándo el cache controles el completos snapshot y la evidencia local lista cada archivo de él - la
 biblioteca  cached listado del cometer, o digiere VisionSet grabó. Otherwise  Necesita el hub,
 y para un gated modelo, acceso y un token en aquella máquina. Nada aquí promete que un
 workspace  viaje de pesos con él.
@@ -75,7 +75,7 @@ workspace  viaje de pesos con él.
 Un envase  runtime el usuario tiene un cache de su propio. El desarrollo stack monta uno volumen
 persistente en el api  `HF_HOME`, poseído por el uid las carreras de envase como y separar del
 workspace monte, tan `hub/` y `visionset-meta/` sobrevive retoma y reconstruye junto, y los
-trabajadores de trabajo el api las huevas ven el mismo cache. Imágenes, ruedas, copias de seguridad y artefactos de emisión nunca
+trabajadores de trabajo el api las huevas ven el mismo cache. Imágenes, ruedas, copias de seguridad y artefactos de release nunca
 contienen pesos o credentials; `HF_TOKEN` está leído del entorno en tiempo corrido.
 
 ## Qué esto prohíbe
@@ -87,7 +87,7 @@ contienen pesos o credentials; `HF_TOKEN` está leído del entorno en tiempo cor
 - eliminando o la reescritura compartió cache contenidos de un control, un lifecycle eliminar o un cleanup;
 - almacenando cache disponibilidad como workspace estado;
 - poniendo `visionset-meta/` encima almacenamiento con un diferente lifetime que el Hub cache  describe;
-- cociendo pesos o tokens a una imagen, una rueda, una copia de seguridad o un artefacto de emisión;
+- cociendo pesos o tokens a una imagen, una rueda, una copia de seguridad o un artefacto de release;
 - documentación que promesas un workspace  movimiento de pesos con él.
 
 ## Por qué
@@ -102,8 +102,8 @@ más que recordó.
 ## Enmienda (#1506): una conversión clavada que no es un Hub snapshot
 
 RTMPose  el punto de asistencia está publicado como PyTorch `.pth`, el cual VisionSet no carga, así que su entrada
-comisariada es un ONNX lima esto proyecta convertido y publica en `models.robomous.ai`. No es un Hub
-snapshot y no puede vivir en el Hub cache. Tal lima está almacenada en `visionset-meta/<cache key>/artifacts/<model>/<revision>/`,
+curated es un ONNX archivo esto proyecta convertido y publica en `models.robomous.ai`. No es un Hub
+snapshot y no puede vivir en el Hub cache. Tal archivo está almacenada en `visionset-meta/<cache key>/artifacts/<model>/<revision>/`,
 junto a los récords que ya sentar allí. La regla por encima de otherwise estands:
 
 -  Es igual por-ubicación de usuario con el mismo lifetime como el Hub cache, nunca un workspace, y
@@ -112,7 +112,7 @@ junto a los récords que ya sentar allí. La regla por encima de otherwise estan
   el guión que lo reproduce, así que la identidad unos récords de conexión es tan fijados como Hub comete;
 - las descargas necesitan el mismo consentimiento, honor `HF_HUB_OFFLINE`, y aceptar sólo un `https` anfitrión
   (`VISIONSET_MODEL_HOST` puede nombrar otro) y sólo `https` redirige;
-- una descarga mantiene una lima ya en colocar sólo cuándo su medida y SHA-256 es el clavado unos;
+- una descarga mantiene una archivo ya en colocar sólo cuándo su medida y SHA-256 es el clavado unos;
 - los controles están leídos-únicos y eliminando una conexión elimina nada aquí.
 
 "Un segundo cache" en la lista encima por tanto significa una segunda casa para Hub snapshots. Clavó

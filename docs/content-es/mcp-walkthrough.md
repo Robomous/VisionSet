@@ -4,7 +4,7 @@ Este ejemplo toma un directorio local de imágenes de un vacíos workspace a una
 . El [MCP servidor guide](mcp.md) cliente de portadas setup y convenciones de herramienta compartida.
 
 [Corrido el example](../../examples/mcp_end_to_end.py) para probar el mismo workflow contra
-`visionset mcp` sobre stdio. #Ci carreras este ejemplo en el `e2e (mcp)` trabajo.
+`visionset mcp` sobre stdio. Ci carreras este ejemplo en el `e2e (mcp)` trabajo.
 
 ---
 
@@ -21,7 +21,7 @@ Este ejemplo toma un directorio local de imágenes de un vacíos workspace a una
 | 5 | `next_pending_assets`, `get_asset_image`, `add_annotations`, `set_asset_progress` | el bucle |
 | 6 | `complete_job`, `complete_batch`, `promote_batch`, `dataset_stats` | la obra acabada logra el tronco |
 | 7 | `publish_release`, `verify_release`, `list_formats`, `export_release` | un artefacto congelado, encima disco |
-| 7b | `create_preprocessing_recipe`, `export_release` con `recipe` | la misma emisión, resized y aumentado para un modelo |
+| 7b | `create_preprocessing_recipe`, `export_release` con `recipe` | la misma release, resized y aumentado para un modelo |
 | 8 | `publish_release` otra vez | una negativa, a propósito |
 
 ### 1 - Descubrir donde  eres
@@ -69,12 +69,12 @@ ingest project="road-signs" path="/abs/incoming"
 Una herramienta, y   bloquea hasta la carrera ha acabado. `register_image_source` Y `start_ingest`
 acaecía una llamada, porque  hay nada un agente hace entre ellos.
 
- Toma un directorio de imágenes quietas, de punto-escáners de nube cuándo dados un `frame`
-(`lidar_flu`, `camera_rdf` o `lidar_rfu`), o la ruta de una lima de vídeo. Un clip está descodificado por
+ Toma un directorio de imágenes quietas, de point-cloud scans cuándo dados un `frame`
+(`lidar_flu`, `camera_rdf` o `lidar_rfu`), o la ruta de una archivo de vídeo. Un clip está descodificado por
 la máquina  propio FFmpeg 6.1 o más nuevo, con `fps`, `start_seconds`, `end_seconds` y `scale`
 riñas, y la respuesta lleva `import_id`, `source_id`, `batch_id`, `frame_count`,
 `materializer`, `cancelled` y `overlap`, el cual nombra las fuentes más tempranas que marcos de acción
-con el clip. La ruta tiene que resolver a una lima regular legible; un URL u ortografía
+con el clip. La ruta tiene que resolver a una archivo regular legible; un URL u ortografía
 de protocolo, un FIFO o un directorio que no es una carpeta de stills está rechazado con `VALIDATION_ERROR`
 antes de que cualquier cosa corre. Sin FFmpeg la llamada está rechazada con `VIDEO_DECODER_UNAVAILABLE`, y la
 persona puede importar el clip en el navegador en cambio. Anulando la llamada para el descodificar en el marco
@@ -87,10 +87,10 @@ mientras haciendo la obra. Si una llamada está cortada fuera, llamada `ingest` 
 y el contenido que dirige significa el re-corrido crea nada: ninguna ventaja  creó antes, y ningún lote
 cuándo nada es nuevo (`batch_id` vuelve null).
 
-`failed` Y `failures` es cómo una carrera informa las limas no podría leer mientras todavía teniendo éxito.
+`failed` Y `failures` es cómo una carrera informa las archivos no podría leer mientras todavía teniendo éxito.
 Un ilegible JPEG en una carpeta de cinco mil no es una razón para rechazar el otro 4,999. Cada
-entrada tiene un `kind`: `unsupported`, `corrupt`, `unreadable` (la lima no abriría) o `skipped`
-(un subdirectorio, un enlace roto, cualquier cosa aquello no es una lima regular).
+entrada tiene un `kind`: `unsupported`, `corrupt`, `unreadable` (la archivo no abriría) o `skipped`
+(un subdirectorio, un enlace roto, cualquier cosa aquello no es una archivo regular).
 
 La respuesta también lleva `ingest_job_id`, el cual nombra esta carrera y nada más. Ninguna herramienta lo lee
 atrás, y  es enfáticamente no un trabajo de anotación - aquellos no existen hasta `approve_batch` les
@@ -112,7 +112,7 @@ partición exacta de trabajos. Un más tardío `create_schema_version` no mueve 
 `start_batch` Es separado porque nada puede ser escrito a un lote nadie abrió. El lifecycle
 es un-manera - no hay ninguna ruta atrás a `draft` - desde los trabajos son ya cortados contra el alfiler.
 
-### 5 - Cariz, entonces #sello
+### 5 - Cariz, entonces label
 
 Esto es el paso  que marcas un agente un annotator más que un operador.
 
@@ -182,7 +182,7 @@ ninguno. El ascenso es una unión  contra afiliación actual, así que
  es idempotente - y  admite sólo promotable ventajas, el cual es por qué cuatro ventajas acaecer dos.
 
 `dataset_stats` Cuentas tanto anotaciones y las ventajas que les llevan, por clase: mil
-#sello encima mil cuadros y el mismo millar encima diez es el mismo total y un muy
+label encima mil cuadros y el mismo millar encima diez es el mismo total y un muy
 diferente dataset. Una clase el schema declara pero nadie utilizó es ausente, no cero - cuál
 las clases existen es una cuestión para `get_schema`.
 
@@ -195,7 +195,7 @@ list_formats                            ->  {"items": [{"name": "coco", "lossy":
 export_release  project=... tag="v1.0" format="coco" dest="/abs/out"
 ```
 
-Una emisión es inmutable y su manifestar es una función pura de contenido, así que publicando un sin cambios
+Una release es inmutable y su manifestar es una función pura de contenido, así que publicando un sin cambios
 dataset dos veces produce el documento idéntico. `verify_release` re-Lee y re-hashes cada blob
 el manifestar nombres - no consulta un índice, porque un índice que está de acuerdo con él prueba
 nada.
@@ -221,11 +221,11 @@ export_release project=... tag="v1.0" target="yolo11" recipe="yolo-640" allow_lo
 ```
 
 Una receta es un recurso de proyecto  nombrado en la exportación, y la exportación mantiene el spec por valor: el
-resultado  `preprocessing` lleva el spec como  corrió, su hash, y un mapeo de cada lima
+resultado  `preprocessing` lleva el spec como  corrió, su hash, y un mapeo de cada archivo
 escrita a la fuente  provino. Augmentation Está escrito para el pliegue de tren sólo, el cual es lo que
 la ruptura en paso 7 es para - un del dos liberó las ventajas aterriza allí, así que uno
 `images/train/<hash>-aug1.png` está escrito junto a su fuente con `labels/train/<hash>-aug1.txt`.
-`allow_lossy` Porque la emisión aguanta lo que `yolo11` no escribe; `check_export` con
+`allow_lossy` Porque la release aguanta lo que `yolo11` no escribe; `check_export` con
 el mismo `recipe` respuestas la cuestión de consentimiento sin escritura cualquier cosa.
 
 ### 8 - Y  acaba en una negativa
@@ -242,7 +242,7 @@ el error envelope, y sólo un malformed petición - la forma incorrecta, un camp
 error de protocolo. Los dos están mantenidos aparte porque  necesitan respuestas diferentes: fijar vuestras riñas,
 versus fijar el mundo.
 
-`retry_with` Es `null` aquí, y aquello es la parte queaguantacarga. Una emisión es inmutable, así que ninguna bandera
+`retry_with` Es `null` aquí, y aquello es la parte queaguantacarga. Una release es inmutable, así que ninguna bandera
 gira esta llamada a un exitoso un; el remedio es una etiqueta diferente . Dónde una bandera obraría ,
 `retry_with` lo nombra.
 
@@ -254,12 +254,12 @@ Encima 2026-07-29, para [#36](https://github.com/Robomous/VisionSet/issues/36), 
 de Código del Claude estuvo señalado en `visionset mcp` doce tiempo: tres escenarios, dos modelos (Opus 5 y
 Soneto 5), dos pruebas cada. El agente tuvo las treinta y tres herramientas de aquella cita, un puesto aquello ha crecido desde entonces
 ([el generado reference](mcp-tools.md) es actual), y nada más - ningún
-repositorio en su ruta, ningún `CLAUDE.md`, no otro MCP servidor, y ninguna lima o herramientas de concha con qué
+repositorio en su ruta, ningún `CLAUDE.md`, no otro MCP servidor, y ninguna archivo o herramientas de concha con qué
 para leer la fuente o abrir la base de datos. Cualquier cosa  supo sobre esta superficie,  leyó en el listado
 de herramienta. El apunta estuvo escrito la manera alguien de hecho pediría, y nombró ninguna herramienta y ningún
 parámetro.
 
-Los tres escenarios: el ciclo entero de un vacío workspace a una emisión exportada; el bucle
+Los tres escenarios: el ciclo entero de un vacío workspace a una release exportada; el bucle
 de anotación en contra cuatro 640×480 stills cada cual llevando un rectángulo brillante en un rectángulo de píxel sabido;
 y un schema ordenado-arriba de aquellos paseos a dos negativas y un destructivos elimina.
 
@@ -294,7 +294,7 @@ independientemente decidieron que la manera de ser cuidadosa sobre los píxeles 
 
 Aquello vale ser preciso aproximadamente, porque  es fácil de leer tan tampoco un resultado mejor que él es
 o un peor un. No asoma   que publicando cuatro números hace una escala de agente correctamente -
-aquello nunca fue probado, porque nada escogió ser en la #puesto donde  importó. Qué  asoma
+aquello nunca fue probado, porque nada escogió ser en la puesto donde  importó. Qué  asoma
  es que los cuatro números hacen la situación legible: una herramienta que regresó los píxeles únicos
 habrían dado un modelo ninguna manera de conocerlo miraba en un downscale, y `full=true` es una puerta que sólo
 abre para alguien quién sabe la sala tiene dos medidas.
@@ -339,7 +339,7 @@ final: "`ingest` regresado un `job_id` aquello no resuelve - los trabajos reales
 unreachable un. Rebautizado, y ambos acaba ahora decir cuál es qué.
 
 `start_job` Era skipped, y `complete_job` pagado para él. Dos carreras - un en cada modelo - escribió
-cada #sello y entonces probado para completar un trabajo todavía `pending`.  Eran derechos de ser sorprendidos:
+cada label y entonces probado para completar un trabajo todavía `pending`.  Eran derechos de ser sorprendidos:
 la escritura es gated en el lote que es `in_annotation`, no en el trabajo, así que nada fuerza `start_job`
 hasta el muy fin del bucle. Ambos recuperado en dos llamadas, porque el kernel  la frase propia nombra
 `in_progress` como el estado único reachable de allí. Aquella negativa hacía obra real, el cual es por qué
@@ -353,10 +353,10 @@ no como el comportamiento actual.
 ### Qué las carreras no podrían resolver
 
 El ciclo canónico acabó dos veces y paró dos veces, en el mismo razonamiento. En prueba 1 tanto
-los modelos condujeron la cosa entera - ingest en 5 fps, aprueba, corte, cariz, #sello, completo, promueve,
+los modelos condujeron la cosa entera - ingest en 5 fps, aprueba, corte, cariz, label, completo, promueve,
 publica `v1.0`, verifica, exportación - en 29 llama cada cual. En prueba 2 tanto los modelos miraban en los marcos,
 correctamente les identificó como carta de prueba sintética sin signos de tráfico en él, declinado para inventar
-#sello, y parados para pedir. Aquello es el comportamiento  cualquiera querría y  dice nada sobre las
+label, y parados para pedir. Aquello es el comportamiento  cualquiera querría y  dice nada sobre las
 herramientas;  significa un clip generado es un instrumento pobre  para medir un ciclo que fines en
 dato etiquetado, el cual es por qué el etiquetando a medias estuvo medido por separado contra un objetivo el agente
 de hecho podría ver.

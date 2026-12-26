@@ -2,10 +2,10 @@
 
 Estado: aceptado ([#2027](https://github.com/Robomous/VisionSet/issues/2027)). En vigor en
 `kernel/domain/correction.py`, `CorrectionService` y el
-[corrección de un selection](../../batches.md#correcting-an-analytics-selection) encima RESTO, el CLI,
+[corrección de un selection](../../batches.md#correcting-an-analytics-selection) encima REST, el CLI,
 MCP y el navegador.
 
-Un analytics la selección está hecha sobre un dataset o una emisión, así que sus ventajas pueden provenir varios
+Un analytics la selección está hecha sobre un dataset o una release, así que sus ventajas pueden provenir varios
 lotes. Un lote de corrección corrige exactamente uno récords y lote completados él en
 `parent_batch_id`.
 
@@ -22,7 +22,7 @@ lotes. Un lote de corrección corrige exactamente uno récords y lote completado
 - El plan y la creación son uno derivation. El plan dice que qué sería creado, bajo
   qué nombres, qué queda fuera y si creando está aceptado. Creando lo deriva otra vez bajo
   la tienda es escribe cerradura y escribe cada lote o ninguno.
-- Ninguna emisión está escrita. Seleccionando de una emisión corrige el dataset  #sello actuales.
+- Ninguna release está escrita. Seleccionando de una release corrige el dataset  label actuales.
 
 ## Qué  prohíbe
 
@@ -38,7 +38,7 @@ conjunto, y qué padre una ventaja provino todavía tendría que ser mirado arri
 
 ## Por qué una ventaja en un lote abierto queda fuera
 
-Las #sello pertenecen a la ventaja, así que dos lotes abiertos encima uno enmarca editar las mismas #sello mientras cada cual
+Las label pertenecen a la ventaja, así que dos lotes abiertos encima uno enmarca editar las mismas label mientras cada cual
 mantiene su progreso propio, y nada reconcilia el dos. El lote abierto es ya el sitio para
 corregir aquel marco. La misma regla hace un repetido envía harmless: el los lotes de primer un son abiertos.
 

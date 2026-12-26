@@ -9,9 +9,9 @@ es dado un `setup_state`, y no es escrito al workspace en absoluto.
 
 ## Qué el tipo posee
 
-`local` No es una #sello.  Es el punto de entrada  a un ente de servidor-estado de lado:
+`local` No es una label.  Es el punto de entrada  a un ente de servidor-estado de lado:
 
-- donde Los pesos #se mantienen disco, y el cache aquello les mantiene;
+- donde Los pesos se mantienen disco, y el cache aquello les mantiene;
 - la descarga que les pone allí, y la integridad comprueba aquello dice que llegaron intacto;
 - `setup_state`, el cual es cómo cada superficie pide si la conexión puede ser utilizada todavía;
 - aparato y precisión;
@@ -43,7 +43,7 @@ incorrecta tampoco esconde una capacidad laborable u ofrece un control que no pu
 - cualesquiera escriben al servidor que graba lo que un navegador tiene o puede hacer;
 - leyendo `setup_state` como una respuesta aproximadamente cualquier cosa otro que el servidor.
 
-Registro en una #sello que su modelo corrió en un navegador es un hecho  sobre aquella #sello, y dice nada
+Registro en una label que su modelo corrió en un navegador es un hecho  sobre aquella label, y dice nada
 aproximadamente lo que cualquier navegador tiene o puede hacer.
 
 ## Qué controles en cambio

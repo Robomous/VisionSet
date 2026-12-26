@@ -330,7 +330,7 @@ vista de curación (`GET /projects/{id}/curation-views/{name}`, como máximo 500
 una selección de análisis (`GET /analytics/selections/{token}/occurrences`, como máximo 200). Analítica
 consultas y página de búsqueda de similitudes mediante el cursor ([analytics](analytics.md#a-query),
 [búsqueda de similitud ](quality.md#pages-and-cursors)). En otros lugares, `limit` no tiene un tamaño de página: cerca
-duplica, cubre los hallazgos enumerados y, en la proyección de incrustación, los vectores muestreados. Otro
+duplica, cubre los hallazgos enumerados y, en la proyección de embedding, los vectores muestreados. Otro
 Las colecciones se responden en su totalidad y reciben localización cuando la persona que llama lo necesita.
 
 Las puertas son parámetros de consulta; los cuerpos llevan contenido. Destruir datos o abandonar un proceso en ejecución
@@ -608,7 +608,7 @@ porque `totals.projects` ya lo responde.
 Los lotes se clasifican según la última vez que alguien los trabajó: la única marca de tiempo de fecha de trabajo en el
 formato de almacenamiento. Los que nadie ha trabajado desde que se convirtieron en el último rango registrable, ordenados entre
 ellos mismos por qué tan avanzados están, que es cada lote en un espacio de trabajo creado antes de la
-El sello existió: se añadió sin relleno, porque un momento que nunca fue registrado no puede ser
+El label existió: se añadió sin relleno, porque un momento que nunca fue registrado no puede ser
 reconstruido. Un espacio de trabajo así se comporta como antes y converge tan pronto como alguien lo utiliza.
 
 Un campo más es honesto acerca de un límite que el formato de almacenamiento aún impone, y un cliente debería
@@ -774,7 +774,7 @@ Dieciocho errores optan por no participar y exponen su mensaje real, cada uno po
 | --- | --- |
 | `WORKSPACE_BUSY` | Nombra la disputa; y el punto es que un reintento funciona. |
 | `WORKSPACE_FORMAT_TOO_NEW` | Dice cuál de las dos cosas sucedió: lo escribió un VisionSet posterior o uno que numeró sus generaciones de manera diferente, y solo una de ellas tiene una solución. |
-| `WORKSPACE_SCHEMA_MISMATCH` | Nombra lo que le falta al esquema: la tabla y la columna que falta en un espacio de trabajo con el sello actual, o la migración que encontró que faltaba una en uno anterior. Para un espacio de trabajo 0.0.1b1 o 0.0.1b2, enumera las tablas y columnas que escribieron esas compilaciones que faltan y las que no se llevarían, o lo que una conversión no pudo llevar intacta. Una actualización rechazada también indica que el archivo no se migró. Opaco, este es un 500 sin causa en una ruta sin conexión a ella, y la respuesta solo está en el registro del servidor. |
+| `WORKSPACE_SCHEMA_MISMATCH` | Nombra lo que le falta al esquema: la tabla y la columna que falta en un espacio de trabajo con el label actual, o la migración que encontró que faltaba una en uno anterior. Para un espacio de trabajo 0.0.1b1 o 0.0.1b2, enumera las tablas y columnas que escribieron esas compilaciones que faltan y las que no se llevarían, o lo que una conversión no pudo llevar intacta. Una actualización rechazada también indica que el archivo no se migró. Opaco, este es un 500 sin causa en una ruta sin conexión a ella, y la respuesta solo está en el registro del servidor. |
 | `WORKSPACE_DISK_FULL` | El disco que contiene el espacio de trabajo está lleno y el mensaje es la solución: libere espacio y luego repita. Un 500 en lugar de un 507 o un 503: se tendría que documentar un nuevo estado en cada ruta, y 503 es solo de `WORKSPACE_BUSY`. Nombra lo que se estaba escribiendo y nunca un camino. |
 | `WORKSPACE_NOT_WRITABLE` | El sistema operativo rechazó una escritura (un error de permiso o un sistema de archivos de solo lectura). Nombra la parte del área de trabajo que se negó (base de datos, almacén de blobs, exportaciones o cargas) y nunca una ruta. |
 | `LOCAL_INFERENCE_UNAVAILABLE` | Lleva el `pip install` que restaura el tiempo de ejecución de inferencia, que es una dependencia predeterminada. |

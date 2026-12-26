@@ -25,7 +25,7 @@ cuestión que es pedido es la misma cuestión cualquier manera.
 `useServerSuggestionExecutor()` Regresos una función que toma una conexión aclarada id y da
 atrás un ejecutor posting a `/inference/suggest`. Un aclarado id es uno aquellas imágenes
 [puede ser enviado through](../frontend/ui-core.md#agreeing-before-images-leave). Sin la
-conexión utilizable allí es nada para aclarar, y la #panel asoma el bloqueador informado por
+conexión utilizable allí es nada para aclarar, y la panel asoma el bloqueador informado por
 [`usableConnection()`](../frontend/ui-core.md). Para un objetivo de navegador listo, el
 standalone el anfitrión suministra un ejecutor reculado por su local runtime. Ambos uso la misma
  sesión de editor.
