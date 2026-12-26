@@ -165,6 +165,8 @@ interface World {
   failSecondTracks: boolean;
   /** The job's frames, in its order. */
   jobAssets: string[];
+  /** How many assets the job says it holds; more than `jobAssets` when the read stopped short. */
+  jobAssetCount: number;
   /** Observations of this frame's labels by tracks this page has not read. */
   foreign: { annotation_id: string; track_id: string; label_class: string }[];
   /** When set, the first frame's declaration is this, whatever the tracks now say: a stale read. */
@@ -205,6 +207,7 @@ function freshWorld(): World {
     failSourceNames: false,
     failSecondTracks: false,
     jobAssets: [A1, A2],
+    jobAssetCount: 2,
     foreign: [],
     staleObserved: null,
     propagation: false,
@@ -334,7 +337,7 @@ function answer(method: string, path: string, body: unknown): Response {
       id: JOB,
       batch_id: BATCH,
       state: "in_progress",
-      asset_count: 2,
+      asset_count: world.jobAssetCount,
       allowed_actions: jobActions("in_progress", { batchState, settled: false }),
       assignee: null,
       pre_label_run: null,
@@ -1397,7 +1400,7 @@ describe("a propagation under review, on the page", () => {
     await open();
     await focusTrack("track-1");
     await userEvent.click(screen.getByTestId("propagation-toggle"));
-    await userEvent.click(within(await screen.findByTestId("propagation-seed-occ-5")).getByRole("checkbox"));
+    await waitFor(() => expect(within(screen.getByTestId("propagation-seed-occ-5")).getByRole("checkbox").getAttribute("aria-checked")).toBe("true"));
     await userEvent.click(screen.getByTestId("propagation-direction-backward"));
     await userEvent.click(screen.getByTestId("propagation-fit"));
     await waitFor(() => expect(screen.getByTestId("propagation-launch").getAttribute("data-reason")).toBeNull());
@@ -1406,13 +1409,25 @@ describe("a propagation under review, on the page", () => {
     await waitFor(() => expect(reviewReads()).toBeGreaterThan(0));
   }
 
+  it.each([
+    [3, "This frame is not loaded here"],
+    [2, "Another job holds this frame."],
+  ])("reads from a job of %i whether a frame missing from its two loaded ones is another job's", async (count, words) => {
+    world.propagation = true;
+    world.jobAssetCount = count;
+    await open();
+    await focusTrack("track-1");
+    await userEvent.click(screen.getByTestId("propagation-toggle"));
+    expect((await screen.findByTestId("propagation-seed-occ-3")).textContent).toContain(words);
+  });
+
   it("answers Escape on the remote question with no, and keeps the popover and its focus", async () => {
     world.propagation = true;
     world.connection = { ...SAM_CONNECTION, connection_type: "http", endpoint_url: "https://models.example.com/v1", device: null };
     await open();
     await focusTrack("track-1");
     await userEvent.click(screen.getByTestId("propagation-toggle"));
-    await userEvent.click(within(await screen.findByTestId("propagation-seed-occ-5")).getByRole("checkbox"));
+    await waitFor(() => expect(within(screen.getByTestId("propagation-seed-occ-5")).getByRole("checkbox").getAttribute("aria-checked")).toBe("true"));
     await userEvent.click(screen.getByTestId("propagation-direction-backward"));
     await userEvent.click(screen.getByTestId("propagation-fit"));
     const launch = screen.getByTestId("propagation-launch");

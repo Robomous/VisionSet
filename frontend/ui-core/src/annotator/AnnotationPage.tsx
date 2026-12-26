@@ -947,6 +947,7 @@ function JobScreen({
       // already holding for the navigator and the `n/m` counter — the overlay
       // costs no request.
       assets={assets.data}
+      assetsComplete={job.data !== undefined && assets.data.length >= job.data.asset_count}
       asset={asset}
       schema={schema.data}
       schemaVersion={batch.data.schema_version ?? null}
@@ -1012,6 +1013,8 @@ interface WorkspaceProps {
    * fact the day a job pages.
    */
   readonly assets: readonly BatchAsset[];
+  /** `assets` holds every frame the job counts; the read stops at one page. */
+  readonly assetsComplete: boolean;
   readonly asset: {
     readonly id: string;
     readonly width: number | null;
@@ -1133,6 +1136,7 @@ function Workspace({
   assetIndex,
   assetCount,
   assets,
+  assetsComplete,
   asset,
   schema,
   schemaVersion,
@@ -3253,6 +3257,7 @@ function Workspace({
         sequences={trackSequences}
         jobAssetIds={jobAssetIds}
         timelineAssets={timelineAssets}
+        jobAssetsComplete={assetsComplete}
         schemaVersion={schemaVersion}
         run={trackRun}
         onRun={onTrackRun}

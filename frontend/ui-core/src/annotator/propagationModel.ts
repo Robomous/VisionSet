@@ -24,6 +24,7 @@ import { REFUSAL_PROSE, refusalProse } from "../data/refusals";
 import type { components, KnownMembers } from "../generated/api";
 import type { AcceptHistory, KnownRun, PropagationRefreshLaunch } from "./propagationCorrection";
 import type { FrameOccurrence, Track } from "./trackQueries";
+import { PROGRESS_LABEL } from "../screens/batchState";
 import { byPosition, frameName, frameNameIn, LOW_SCORE_MIN_PROPOSALS, LOW_SCORE_MIN_SPREAD, STALE_CAUSES, type SequenceMark, type TimelineAsset } from "./trackTimelineModel";
 
 export type SequenceRun = components["schemas"]["SequenceRunOut"];
@@ -71,9 +72,11 @@ export interface SeedCandidate {
 
 export const seedKey = (occurrenceId: string, annotationId: string): string => `${occurrenceId}|${annotationId}`;
 
-export function seedProblem(asset: TimelineAsset | undefined, geometry: string | null): string | null {
+export const NOT_LOADED = "This frame is not loaded here, so it cannot start a run.";
+
+export function seedProblem(asset: TimelineAsset | undefined, geometry: string | null, complete = true): string | null {
   if (geometry !== null && !SEED_GEOMETRIES.has(geometry)) return "Only a box or a mask can seed propagation.";
-  if (asset === undefined) return "Another job holds this frame.";
+  if (asset === undefined) return complete ? "Another job holds this frame." : NOT_LOADED;
   if (asset.progress === null || !KEYFRAME_PROGRESS.has(asset.progress)) {
     return asset.progress === "pre_labeled"
       ? "A model's labels here have not been judged — confirm or edit them first."
@@ -99,6 +102,7 @@ export function seedCandidates(
   track: Track | null,
   selected: SelectedSeed | null,
   jobAssets: ReadonlyMap<string, TimelineAsset>,
+  complete = true,
 ): readonly SeedCandidate[] {
   const seeds: SeedCandidate[] = [];
   const seen = new Set<string>();
@@ -114,7 +118,7 @@ export function seedCandidates(
       labelClass: selected.labelClass,
       geometry: selected.geometry,
       from: "selection",
-      unusable: seedProblem(jobAssets.get(selected.occurrence.asset_id), selected.geometry),
+      unusable: seedProblem(jobAssets.get(selected.occurrence.asset_id), selected.geometry, complete),
     });
   }
   for (const observation of track?.observations ?? []) {
@@ -129,7 +133,7 @@ export function seedCandidates(
       labelClass: track.label_class,
       geometry: track.geometry_kind ?? null,
       from: "track",
-      unusable: seedProblem(jobAssets.get(observation.asset_id), track.geometry_kind ?? null),
+      unusable: seedProblem(jobAssets.get(observation.asset_id), track.geometry_kind ?? null, complete),
     });
   }
   return inSeedOrder(seeds);
@@ -143,12 +147,14 @@ export function inSeedOrder<T extends { readonly position: number; readonly key:
 export interface PropagationForm {
   readonly start: string;
   readonly end: string;
-  /** No default: the kernel has none, so a person always says which way. */
+  /** Null until a person chooses one; `resolvedForm` fills it in. */
   readonly direction: PropagationDirection | null;
   readonly connectionId: string | null;
   /** The chosen seeds as they were offered, so a selected object stays chosen after stepping away from its frame. */
   readonly seeds: ReadonlyMap<string, SeedCandidate>;
-  /** The range was edited, so what is wrong with it may be said. */
+  /** A person ticked or unticked a keyframe, so no default replaces the choice. */
+  readonly seedsChosen: boolean;
+  /** The range was edited, so it no longer follows the keyframes and direction. */
   readonly touched: boolean;
 }
 
@@ -162,6 +168,7 @@ export const DEFAULT_PROPAGATION_FORM: PropagationForm = {
   direction: null,
   connectionId: null,
   seeds: NO_SEEDS,
+  seedsChosen: false,
   touched: false,
 };
 
@@ -177,13 +184,14 @@ export function seedList(
   candidates: readonly SeedCandidate[],
   form: PropagationForm,
   jobAssets: ReadonlyMap<string, TimelineAsset>,
+  complete = true,
 ): readonly SeedCandidate[] {
   const offered = new Set(candidates.map((one) => one.key));
   const kept = [...form.seeds.values()]
     .filter((one) => !offered.has(one.key))
     .map((one) => ({
       ...one,
-      unusable: one.from === "selection" ? seedProblem(jobAssets.get(one.assetId), one.geometry) : NO_LONGER_OFFERED,
+      unusable: one.from === "selection" ? seedProblem(jobAssets.get(one.assetId), one.geometry, complete) : NO_LONGER_OFFERED,
     }));
   return inSeedOrder([...candidates, ...kept]);
 }
@@ -260,6 +268,76 @@ export function fitRange(
   return { start: ordered[startAt]!.position, end: ordered[endAt]!.position };
 }
 
+/** The keyframe a run starts from by default: the open frame's, the selected object's first, else the only usable one. */
+export function defaultSeed(candidates: readonly SeedCandidate[], currentPosition: number | null): SeedCandidate | null {
+  const usable = candidates.filter((one) => one.unusable === null);
+  const here = usable.filter((one) => one.position === currentPosition);
+  return here.find((one) => one.from === "selection") ?? here[0] ?? (usable.length === 1 ? usable[0]! : null);
+}
+
+/**
+ * The open form with a default keyframe until a person chooses one. A default
+ * stays while it can still seed a run, so stepping to another frame keeps it,
+ * and gives way to another object selected on its own frame.
+ */
+export function withDefaultSeed(
+  session: PropagationSession,
+  occurrences: readonly FrameOccurrence[],
+  candidates: readonly SeedCandidate[],
+  jobAssets: ReadonlyMap<string, TimelineAsset>,
+  currentPosition: number | null,
+): PropagationSession {
+  const { form } = session;
+  if (!session.open || form.seedsChosen) return session;
+  const seed = defaultSeed(candidates, currentPosition);
+  const held = seedList(candidates, form, jobAssets).find((one) => form.seeds.has(one.key));
+  if (held === undefined && seed === null) return session;
+  if (held !== undefined && held.unusable === null && occurrences.some((one) => one.id === held.occurrenceId)) {
+    const reselected =
+      seed?.from === "selection" && held.position === currentPosition && !candidates.some((one) => one.key === held.key);
+    if (!reselected) return session;
+  }
+  return { ...session, form: { ...form, seeds: seed === null ? NO_SEEDS : new Map([[seed.key, seed]]) } };
+}
+
+/** Forward, or backward where no frame of the sequence follows the keyframes. */
+function defaultDirection(occurrences: readonly FrameOccurrence[], seeds: readonly SeedCandidate[]): PropagationDirection {
+  const last = Math.max(...seeds.map((one) => one.position));
+  return seeds.length === 0 || occurrences.some((one) => one.position > last) ? "forward" : "backward";
+}
+
+/** From the keyframes up to the object's next keyframe, which it leaves out, or as far as one run covers. */
+function defaultRange(
+  occurrences: readonly FrameOccurrence[],
+  seeds: readonly SeedCandidate[],
+  candidates: readonly SeedCandidate[],
+  direction: PropagationDirection,
+): SequenceRange {
+  const positions = seeds.map((one) => one.position);
+  const first = Math.min(...positions);
+  const last = Math.max(...positions);
+  const others = candidates
+    .filter((one) => (one.unusable === null || one.unusable === NOT_LOADED) && seeds.some((seed) => seed.labelClass === one.labelClass))
+    .map((one) => one.position);
+  const before = Math.max(-Infinity, ...others.filter((one) => one < first));
+  const after = Math.min(Infinity, ...others.filter((one) => one > last));
+  const between = occurrences.filter((one) => one.position > before && one.position < after);
+  return fitRange(between, positions, direction) ?? { start: first, end: last };
+}
+
+/** The form as it is shown and run: what a person has not chosen follows the keyframes. */
+export function resolvedForm(
+  form: PropagationForm,
+  occurrences: readonly FrameOccurrence[],
+  candidates: readonly SeedCandidate[],
+): PropagationForm {
+  const seeds = [...form.seeds.values()];
+  const direction = form.direction ?? defaultDirection(occurrences, seeds);
+  if (form.touched || seeds.length === 0) return { ...form, direction };
+  const range = defaultRange(occurrences, seeds, candidates, direction);
+  return { ...form, direction, start: String(range.start), end: String(range.end) };
+}
+
 function wholeNumber(text: string): number | null {
   return /^\s*\d+\s*$/.test(text) ? Number(text) : null;
 }
@@ -273,10 +351,12 @@ export type PropagationCheck =
       readonly seeds: readonly SeedCandidate[];
       /** Reached occurrences that take a proposal. */
       readonly targets: number;
-      /** At most this many proposals: one per keyframe reaching each target frame. */
+      /** At most this many proposals: one per keyframe reaching each frame that takes or may take one. */
       readonly proposals: number;
       /** Reached occurrences the server will skip: settled, unjudged or another job's. */
       readonly skipped: number;
+      /** Reached occurrences missing from a job list not read whole, so only the server knows whether they take one. */
+      readonly unread: number;
     }
   | { readonly ok: false; readonly reason: string };
 
@@ -286,14 +366,55 @@ const WAY: Readonly<Record<PropagationDirection, string>> = {
   bidirectional: "on either side of",
 };
 
-/** Whether the form names a run the kernel would plan, and if not, the one thing to fix first. */
+/** The seed at the end of the sequence `direction` walks towards, past which there is no frame. */
+function seedAtEdge(
+  occurrences: readonly FrameOccurrence[],
+  seeds: readonly SeedCandidate[],
+  direction: PropagationDirection,
+): SeedCandidate | undefined {
+  if (direction === "bidirectional") return undefined;
+  const beyond = (seed: SeedCandidate) => (one: FrameOccurrence) =>
+    direction === "forward" ? one.position > seed.position : one.position < seed.position;
+  return seeds.find((seed) => !occurrences.some(beyond(seed)));
+}
+
+const BLOCKED_ORDER: readonly string[] = ["pre_labeled", "review_pending", "accepted", "skipped"];
+
+function blockedState(progress: string, one: boolean): string {
+  if (progress === "pre_labeled") return `still ${one ? "has" : "have"} unreviewed model labels`;
+  return `${one ? "is" : "are"} ${progress === "skipped" ? "marked skipped" : (PROGRESS_LABEL[progress] ?? progress)}`;
+}
+
+/** Why none of the frames reached takes a proposal, counted by the state each one is in. */
+function blockedReason(reached: readonly FrameOccurrence[], jobAssets: ReadonlyMap<string, TimelineAsset>): string {
+  const counts = new Map<string, number>();
+  for (const { asset_id } of reached) {
+    const asset = jobAssets.get(asset_id);
+    const state = asset === undefined ? "outside this job" : (asset.progress ?? "in an unknown state");
+    counts.set(state, (counts.get(state) ?? 0) + 1);
+  }
+  const rank = (state: string): number => (BLOCKED_ORDER.includes(state) ? BLOCKED_ORDER.indexOf(state) : BLOCKED_ORDER.length);
+  const parts = [...counts]
+    .sort(([a], [b]) => rank(a) - rank(b))
+    .map(([state, count], at) => `${at === 0 ? frames(count) : count} ${blockedState(state, count === 1)}`);
+  const said = parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)!}`;
+  const fix = counts.has("pre_labeled") ? "Confirm or clear those labels first." : "Choose another range or direction.";
+  return `No frame reached can take a proposal: ${said}. ${fix}`;
+}
+
+/**
+ * Whether the form names a run the kernel would plan, and if not, the one thing
+ * to fix first. With `complete` false `jobAssets` is not the whole job, so a
+ * frame missing from it is the server's to judge, never one that blocks a run.
+ */
 export function checkPropagation(
   occurrences: readonly FrameOccurrence[],
   form: PropagationForm,
   candidates: readonly SeedCandidate[],
   jobAssets: ReadonlyMap<string, TimelineAsset>,
+  complete = true,
 ): PropagationCheck {
-  const seeds = seedList(candidates, form, jobAssets).filter((one) => form.seeds.has(one.key));
+  const seeds = seedList(candidates, form, jobAssets, complete).filter((one) => form.seeds.has(one.key));
   if (seeds.length === 0) return { ok: false, reason: "Choose a reviewed keyframe to start from." };
   if (seeds.length > MAX_SEEDS) return { ok: false, reason: `At most ${MAX_SEEDS} keyframes seed one run.` };
   const unusable = seeds.find((one) => one.unusable !== null);
@@ -322,6 +443,13 @@ export function checkPropagation(
   const range = { start, end };
   const reach = [...reachEach(occurrences, seeds, range, form.direction).values()];
   if (reach.length === 0) {
+    const edge = seedAtEdge(occurrences, seeds, form.direction);
+    if (edge !== undefined) {
+      return {
+        ok: false,
+        reason: `No frame comes ${WAY[form.direction]} ${frameNameIn(edge.position, jobAssets.get(edge.assetId)?.index)}, the ${form.direction === "forward" ? "last" : "first"} of the sequence — change direction.`,
+      };
+    }
     return {
       ok: false,
       reason: `No frame of source frames ${start}–${end} lies ${WAY[form.direction]} the keyframes before another keyframe — widen the range or change direction.`,
@@ -331,18 +459,22 @@ export function checkPropagation(
     const progress = jobAssets.get(occurrence.asset_id)?.progress ?? null;
     return progress !== null && TARGET_PROGRESS.has(progress);
   });
-  const proposals = taking.reduce((sum, one) => sum + one.seeds, 0);
-  return { ok: true, range, count, direction: form.direction, seeds, targets: taking.length, proposals, skipped: reach.length - taking.length };
+  const unread = complete ? [] : reach.filter(({ occurrence }) => !jobAssets.has(occurrence.asset_id));
+  if (taking.length === 0 && unread.length === 0) return { ok: false, reason: blockedReason(reach.map((one) => one.occurrence), jobAssets) };
+  const proposals = [...taking, ...unread].reduce((sum, one) => sum + one.seeds, 0);
+  return { ok: true, range, count, direction: form.direction, seeds, targets: taking.length, proposals, skipped: reach.length - taking.length - unread.length, unread: unread.length };
 }
 
 const frames = (count: number): string => `${count} ${count === 1 ? "frame" : "frames"}`;
 
 /** The range check in words: frames, and proposals where a frame gets one from each of two keyframes. */
 export function checkWords(check: PropagationCheck & { readonly ok: true }): string {
-  const parts = [`${frames(check.count)} in range`, `${frames(check.targets)} to propagate into`];
+  const parts = [`${frames(check.count)} in range`];
+  if (check.targets > 0 || check.unread === 0) parts.push(`${frames(check.targets)} to propagate into`);
   if (check.skipped > 0) parts.push(`${frames(check.skipped)} skipped: submitted, accepted, unjudged or another job's`);
+  if (check.unread > 0) parts.push(`${frames(check.unread)} not loaded here, for the server to check`);
   const words = parts.join(" · ");
-  if (check.proposals <= check.targets) return `${words}.`;
+  if (check.proposals <= check.targets + check.unread) return `${words}.`;
   return `${words}. Up to ${check.proposals} proposals: a frame between two keyframes gets one from each.`;
 }
 
@@ -460,10 +592,17 @@ export function propagationDiscarded(session: PropagationSession): PropagationSe
   return { ...session, launch: null, cancelAsked: false, selected: NONE, rejected: NONE, lastRejected: NONE, pointed: null, focused: null, outcome: null, refresh: null };
 }
 
+/** Open or close the form. Opening again picks the default keyframe afresh, unless `keep` or a person chose one. */
+export function toggledPanel(session: PropagationSession, keep: boolean): PropagationSession {
+  const open = !session.open;
+  if (!open || keep || session.form.seedsChosen) return { ...session, open };
+  return { ...session, open, form: { ...session.form, seeds: NO_SEEDS } };
+}
+
 export function toggledSeed(session: PropagationSession, seed: SeedCandidate): PropagationSession {
   const seeds = new Map(session.form.seeds);
   if (!seeds.delete(seed.key)) seeds.set(seed.key, seed);
-  return { ...session, form: { ...session.form, seeds } };
+  return { ...session, form: { ...session.form, seeds, seedsChosen: true } };
 }
 
 export function toggledProposal(session: PropagationSession, id: string): PropagationSession {
@@ -674,11 +813,15 @@ export function propagationStanding(run: SequenceRun, cancelAsked: boolean): Pro
       if (cancelAsked) return { tone: "working", text: `Stopping after the frame in hand${of === null ? "" : ` — ${of}`}…` };
       return { tone: "working", text: of === null ? "Counting the frames…" : `Propagating — ${of}…` };
     case "succeeded": {
+      if ((run.proposals?.proposals.length ?? 0) === 0) return { tone: "done", text: "Done — the run proposed nothing. Nothing was written." };
       return { tone: "done", text: `Done — ${spreadWords(run.proposals?.proposals ?? [])}. Nothing is stored until you accept.` };
     }
     case "cancelled": {
       if (run.proposals === null) return { tone: "cancelled", text: "Cancelled before it started — nothing was proposed and nothing was written." };
       const count = run.proposals.proposals.length;
+      if (count === 0) {
+        return { tone: "cancelled", text: `Cancelled — nothing was proposed; ${plural(run.unanswered, "frame was", "frames were")} never asked. Nothing was written.` };
+      }
       return {
         tone: "cancelled",
         text: `Cancelled — ${plural(count, "proposal", "proposals")} from the frames answered are kept for review; ${plural(run.unanswered, "frame was", "frames were")} never asked. Nothing was written.`,

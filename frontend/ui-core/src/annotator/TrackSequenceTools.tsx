@@ -76,6 +76,8 @@ export interface TrackSequenceToolsProps {
   readonly label: (track: Track) => string;
   readonly currentPosition: number | null;
   readonly jobAssets: ReadonlyMap<string, TimelineAsset>;
+  /** `jobAssets` holds every frame of the job; false when the job counts more than were read. */
+  readonly jobAssetsComplete: boolean;
   /** Open the job's asset at that index, saving first, then run `then`. */
   readonly openAsset: (index: number, then: () => void) => void;
   readonly onFocus: (focus: TrackFocus | null) => void;
@@ -218,6 +220,7 @@ export function TrackSequenceTools(props: TrackSequenceToolsProps): JSX.Element 
           track={track}
           selectedSeed={props.selectedSeed ?? null}
           jobAssets={props.jobAssets}
+          jobAssetsComplete={props.jobAssetsComplete}
           currentPosition={props.currentPosition}
           session={session.propagation}
           onSession={onPropagation}

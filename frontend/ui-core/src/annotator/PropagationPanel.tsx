@@ -55,6 +55,8 @@ export interface PropagationPanelProps {
   readonly jobAssets: ReadonlyMap<string, TimelineAsset>;
   /** Every seed to list: those offered now and the chosen ones no longer offered (`seedList`). */
   readonly candidates: readonly SeedCandidate[];
+  /** The form with its defaults filled in (`resolvedForm`). */
+  readonly form: PropagationForm;
   readonly check: PropagationCheck;
   readonly session: PropagationSession;
   readonly onSession: Dispatch<SetStateAction<PropagationSession>>;
@@ -75,14 +77,17 @@ export interface PropagationPanelProps {
 const DIRECTION_ICON = { backward: ArrowLeft, bidirectional: ArrowLeftRight, forward: ArrowRight } as const;
 
 export function PropagationPanel(props: PropagationPanelProps): JSX.Element {
-  const { session, onSession, models, check } = props;
+  const { session, onSession, models, check, form } = props;
   const ids = useId();
-  const form = session.form;
   const setForm = (patch: Partial<PropagationForm>): void => onSession((now) => ({ ...now, form: { ...now.form, ...patch } }));
   const connection = form.connectionId === null ? models.candidates[0] : models.candidates.find((one) => one.id === form.connectionId);
   const busy = props.launching || runInFlight(session, props.run, props.runError);
   const launchReason =
     props.withheld ?? (busy ? "A run is in progress" : props.accepting ? "Accepting…" : connection === undefined ? "Choose a model" : check.ok ? null : check.reason);
+
+  // Quiet only while nothing is filled in: a form with a keyframe says at once why it cannot run.
+  const speak = form.seeds.size > 0 || form.touched || session.attempted;
+  const saidBelow = !check.ok && launchReason === check.reason && speak;
 
   const action = (
     <div className="ml-auto">
@@ -103,6 +108,7 @@ export function PropagationPanel(props: PropagationPanelProps): JSX.Element {
             size="sm"
             className="h-8 text-xs pointer-coarse:h-10"
             data-testid="propagation-launch"
+            {...(saidBelow ? { "aria-describedby": `${ids}-check` } : {})}
             onClick={() => {
               if (launchReason === null && connection !== undefined) props.onLaunch(connection);
               else onSession((now) => ({ ...now, attempted: true }));
@@ -135,7 +141,7 @@ export function PropagationPanel(props: PropagationPanelProps): JSX.Element {
         busy={busy}
         occurrences={props.occurrences}
         currentPosition={props.currentPosition}
-        speak={form.touched || session.attempted}
+        speak={speak}
         setForm={setForm}
         direction={<DirectionField ids={ids} form={form} busy={busy} setForm={setForm} />}
         action={action}
@@ -240,7 +246,9 @@ function DirectionField({
         size="sm"
         value={form.direction ?? ""}
         disabled={busy}
-        onValueChange={(value) => setForm({ direction: value === "" ? null : (value as PropagationDirection) })}
+        onValueChange={(value) => {
+          if (value !== "") setForm({ direction: value as PropagationDirection });
+        }}
         aria-labelledby={`${ids}-direction`}
         data-testid="propagation-direction"
       >
@@ -276,7 +284,7 @@ function RangeFields({
   readonly busy: boolean;
   readonly occurrences: readonly FrameOccurrence[];
   readonly currentPosition: number | null;
-  /** The range was edited or a launch was pressed, so what is wrong may be said. */
+  /** What is wrong with the form may be said. */
   readonly speak: boolean;
   readonly setForm: SetForm;
   /** The direction, at the start of the frames' row. */
@@ -285,7 +293,7 @@ function RangeFields({
   readonly action: JSX.Element;
 }): JSX.Element {
   const chosen = [...form.seeds.values()].map((one) => one.position);
-  const edit = (patch: Partial<PropagationForm>): void => setForm({ ...patch, touched: true });
+  const edit = (patch: Partial<PropagationForm>): void => setForm({ start: form.start, end: form.end, ...patch, touched: true });
   const fitted = form.direction === null ? null : fitRange(occurrences, chosen, form.direction);
   return (
     <div className="flex flex-col gap-1">
@@ -299,7 +307,7 @@ function RangeFields({
         {action}
       </div>
       <div className="flex flex-wrap items-center gap-1">
-        <Withheld reason={fitted === null ? "Choose keyframes and a direction first" : null}>
+        <Withheld reason={fitted === null ? "Choose a keyframe first" : null}>
           <Button
             variant="outline"
             size="xs"
@@ -331,7 +339,7 @@ function RangeFields({
           To this frame
         </Button>
       </div>
-      <p className={cn("text-xs", check.ok ? "text-muted-foreground" : "text-destructive")} data-testid="propagation-check" role="status">
+      <p className={cn("text-xs", check.ok ? "text-muted-foreground" : "text-destructive")} id={`${ids}-check`} data-testid="propagation-check" role="status">
         {check.ok ? checkWords(check) : speak ? check.reason : ""}
       </p>
     </div>

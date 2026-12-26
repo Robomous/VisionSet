@@ -177,9 +177,7 @@ async function fillForm(page: Page, world: World): Promise<void> {
   } else {
     await expect(otherModel).toContainText("Only the SAM 2.1 checkpoints");
   }
-  await page.getByTestId(`propagation-seed-${world.keyframeOccurrence}`).getByRole("checkbox").click();
-  await page.getByTestId("propagation-direction-forward").click();
-  await page.getByTestId("propagation-fit").click();
+  await expect(page.getByTestId(`propagation-seed-${world.keyframeOccurrence}`).getByRole("checkbox")).toBeChecked();
   await expect(page.getByTestId("propagation-check")).toHaveText(
     `${world.frames - KEYFRAME} frames in range · ${world.reached.length} frames to propagate into.`,
   );

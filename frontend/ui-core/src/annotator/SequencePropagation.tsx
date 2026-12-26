@@ -44,10 +44,13 @@ import {
   propagationModels,
   propagationPreviews,
   propagationRefusal,
+  resolvedForm,
   runInFlight,
   seedCandidates,
   seedList,
   statusesOf,
+  toggledPanel,
+  withDefaultSeed,
   type PropagationPreview,
   type PropagationProposal,
   type PropagationProposalSet,
@@ -68,6 +71,7 @@ import type { FrameOccurrence, Track } from "./trackQueries";
 import { frameNamer, type TimelineAsset } from "./trackTimelineModel";
 
 const NOTHING: readonly never[] = [];
+const NO_CHOICE: ReadonlySet<string> = new Set();
 
 export const REFRESHING = "Repropagating — wait for it or cancel it";
 
@@ -147,6 +151,8 @@ export interface SequencePropagationProps {
   readonly track: Track | null;
   readonly selectedSeed: SelectedSeed | null;
   readonly jobAssets: ReadonlyMap<string, TimelineAsset>;
+  /** `jobAssets` holds every frame of the job; false when the job counts more than were read. */
+  readonly jobAssetsComplete: boolean;
   readonly currentPosition: number | null;
   readonly session: PropagationSession;
   readonly onSession: Dispatch<SetStateAction<PropagationSession>>;
@@ -161,11 +167,16 @@ export interface SequencePropagationProps {
 export function SequencePropagation(props: SequencePropagationProps): JSX.Element {
   const { session, onSession, answer } = props;
   const candidates = useMemo(
-    () => seedCandidates(props.track, props.selectedSeed, props.jobAssets),
-    [props.track, props.selectedSeed, props.jobAssets],
+    () => seedCandidates(props.track, props.selectedSeed, props.jobAssets, props.jobAssetsComplete),
+    [props.track, props.selectedSeed, props.jobAssets, props.jobAssetsComplete],
   );
-  const listed = seedList(candidates, session.form, props.jobAssets);
-  const check = checkPropagation(props.occurrences, session.form, candidates, props.jobAssets);
+  const { occurrences, jobAssets, currentPosition } = props;
+  useEffect(() => {
+    onSession((now) => withDefaultSeed(now, occurrences, candidates, jobAssets, currentPosition));
+  }, [onSession, session, occurrences, candidates, jobAssets, currentPosition]);
+  const form = resolvedForm(session.form, occurrences, candidates);
+  const listed = seedList(candidates, form, jobAssets, props.jobAssetsComplete);
+  const check = checkPropagation(occurrences, form, candidates, jobAssets, props.jobAssetsComplete);
   const connections = useConnections(session.open || session.launch !== null);
   const items = connections.data?.items ?? NOTHING;
   const models = useMemo(() => propagationModels(items), [items]);
@@ -193,7 +204,10 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
         className="self-start pointer-coarse:h-10"
         aria-expanded={session.open}
         data-testid="propagation-toggle"
-        onClick={() => onSession((now) => ({ ...now, open: !now.open }))}
+        onClick={() => {
+          const running = runInFlight(session, answer.run.data, answer.run.error);
+          onSession((now) => toggledPanel(now, running));
+        }}
       >
         <Waypoints className="size-3.5" aria-hidden="true" />
         Propagate from keyframes
@@ -205,6 +219,7 @@ export function SequencePropagation(props: SequencePropagationProps): JSX.Elemen
           currentPosition={props.currentPosition}
           jobAssets={props.jobAssets}
           candidates={listed}
+          form={form}
           check={check}
           session={session}
           onSession={onSession}
@@ -290,7 +305,7 @@ function usePropagationActions(
   const cancelled = useCancelledRun(jobId);
   const acceptMutation = useAcceptSequenceProposals(jobId, batchId);
   const set = answer.set;
-  const refreshSeedList = set === null ? [] : refreshSeeds(set.origin, track, listed, session.form.seeds);
+  const refreshSeedList = set === null ? [] : refreshSeeds(set.origin, track, listed, session.form.seedsChosen ? session.form.seeds : NO_CHOICE);
   const jobs = useMemo(
     () => sequenceJobs(jobsRead.data ?? [], { jobId, sourceId, known: session.runs }),
     [jobsRead.data, jobId, sourceId, session.runs],

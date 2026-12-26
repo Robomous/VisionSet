@@ -87,6 +87,8 @@ export interface TrackRegionProps {
   readonly jobAssetIds: readonly string[];
   /** The job's assets by id, with where each sits in the job and why it cannot be written, for the timeline. */
   readonly timelineAssets: ReadonlyMap<string, TimelineAsset>;
+  /** `timelineAssets` holds every frame of the job; false when the job counts more than were read. */
+  readonly jobAssetsComplete: boolean;
   readonly schemaVersion: number | null;
   /** A tracking run and its review, held above the frame. */
   readonly run: TrackRunSession;
@@ -245,6 +247,7 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
           label={label}
           currentPosition={view.currentPosition}
           jobAssets={props.timelineAssets}
+          jobAssetsComplete={props.jobAssetsComplete}
           openAsset={props.openAsset}
           onFocus={onFocus}
           session={props.run}

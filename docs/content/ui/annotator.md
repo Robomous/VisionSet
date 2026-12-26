@@ -685,8 +685,13 @@ routes](../surfaces.md#sequence-auto-labeling-over-rest). The seeds are offered 
 track's observations and the object selected on this frame once it is saved; one on a frame nobody
 judged here, on another job's frame, or that is not a box or a mask is listed disabled with why. The
 seeds are listed by position, so choosing one or selecting an object never moves a row.
-The direction — *Backward*, *Both ways*, *Forward* — has no default, as the kernel has none. The
-range is a first and last frame (*Fit to the keyframes* fills at most 300 occurrences on the side
+The form opens filled in. The keyframe is the open frame's when it can seed a run (the selected object's
+first), else the only one that can; with several to choose from, none is ticked. The direction —
+*Backward*, *Both ways*, *Forward* — starts at *Forward*, or at *Backward* where no frame follows the
+keyframe. The range runs up to the object's next listed keyframe, which it leaves out, or as far as one
+run covers. These defaults are the panel's: a request still names each one. A keyframe ticked or
+unticked, a direction or a range set by hand is never replaced, and a range nobody edited follows the
+keyframes and the direction. The range is a first and last frame (*Fit to the keyframes* fills at most 300 occurrences on the side
 the direction names, or *From this frame* / *To this frame*), and the panel counts the frames the
 seeds reach — a walk stops before another keyframe or a seed's own picture — those the server will
 skip, and, since each keyframe answers for itself, how many proposals at most when a frame between
@@ -694,18 +699,23 @@ two keyframes gets one from each. The keyframes and the model share the panel's 
 direction, the range and *Propagate* its second, so the launch stays in reach on a short screen. A chosen selected object stays chosen after stepping to another
 frame; a chosen track keyframe that is no longer offered stays listed and blocks the launch until it
 is unchecked. *Propagate* is withheld, with the first thing to fix, for no keyframe, keyframes of two
-classes, no direction, a range that does not hold every keyframe, runs off the sequence or spans more
-than 300 frames, and a range in which the seeds reach nothing; what is wrong is said politely once
-the range was edited or a launch pressed. Propagation does not write the frame on screen, so it is
+classes, a range that does not hold every keyframe, runs off the sequence or spans more
+than 300 frames, a range in which the seeds reach nothing, and one in which no frame reached takes a
+proposal, counting those frames by what blocks each: unreviewed model labels, in review, accepted,
+skipped or outside this job. Where the job counts more frames than the page loaded, a frame missing
+from the list is not judged: the launch stays open, the range says how many the server is to check, and
+the default range still stops before a keyframe on one. What is wrong is said politely under the range as soon as a keyframe is
+ticked, the range was edited or a launch pressed. Propagation does not write the frame on screen, so it is
 gated on the job, not the frame: it is withheld while the job does not declare `pre_label` — the
 job's declaration for an unattended model run into it, an open batch and an unfinished job, as no
-action declares propagation itself — and whether each frame takes a proposal is the server's.
+action declares propagation itself — and the server judges again whether each frame takes a proposal.
 *Propagate* saves first, so a seed drawn or edited on this frame is read as stored. The model list puts the SAM 2.1
 checkpoints first; no model capability declares a sequence session, so another model stays offered
 with a note and its run fails as `SEQUENCE_SESSION_UNSUPPORTED`, said in words. The built-in
 stand-in at revision `sequence` runs, so it carries no note. The run's progress
 is a bar and `done` of `total` frames; *Cancel the run* asks the queue to stop it, and a cancelled
 run keeps the proposals of the frames it answered for review and says how many were never asked.
+A run that proposed nothing says so and offers only *Dismiss*, with nothing to accept or reject.
 The review counts `N proposals on M frames` — where the two differ it says that a frame between two
 keyframes gets one proposal from each — and its status counts are of proposals. It lists every proposal with its frame, its keyframe, its score and the kernel's status
 (`POST .../sequence-proposals/review`, reread after every write to the job); a rejection is sent
