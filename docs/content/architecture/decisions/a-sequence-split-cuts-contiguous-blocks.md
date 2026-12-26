@@ -23,7 +23,7 @@ a unit of its own. Identical bytes join every unit they appear in, as they alway
 - **Blocks are fixed by position, not by what the release holds.** Adding or removing a frame never
   moves another block's boundary. Which fold a block lands in can still change when the number of
   units changes, exactly as a group's can, because the fractions are apportioned over the count.
-- **`block_size` is required and has no default.** The block that keeps neighbours apart depends on
+- **`block_size` is required and has no default.** The block that keeps neighbours together depends on
   the extraction rate and on how fast the footage changes; a default would be a guess applied
   silently to every clip.
 - **A cut that cannot be honest is refused at publication**, with `SEQUENCE_SPLIT_REFUSED`: one
@@ -71,5 +71,5 @@ Neighbouring pairs at block boundaries still cross folds; the report counts them
 dropping frames to open a gap. A clip's source is a per-project id, so a re-import into a fresh
 workspace is a new sequence and can be cut differently.
 
-See [Releases](../../releases.md#keeping-a-sequences-neighbours-apart) for the behaviour and the
+See [Releases](../../releases.md#keeping-a-sequences-neighbours-together) for the behaviour and the
 report.

@@ -376,8 +376,8 @@ names - see [import.md](import.md#formats).
 - **No delete.** A source disappears with its project's cascade and no sooner. The question ingest
   raised does now have an answer, though: an asset **outlives** the receipt it came from. Deleting
   a source must not take the asset, its annotations, its dataset membership or the releases naming
-  it, so a future `SourceService.delete` clears `asset.source_id` rather than cascading through it
- - and it has to do that itself, because that column is deliberately not a foreign key (see
+  it, so a future `SourceService.delete` clears `asset.source_id` rather than cascading through it,
+  and it has to do that itself, because that column is deliberately not a foreign key (see
   `adapters/_tables.py` for why, and what it costs).
 - **No event.** Registering a source announces nothing. `IngestCompleted` is the event this area
   emits, and [the ingest pipeline](ingest.md) owns it.

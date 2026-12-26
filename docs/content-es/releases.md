@@ -108,7 +108,7 @@ secuencia de imágenes o una observación de momento desconocido, **10** una `ma
 activo de una secuencia de nubes de puntos o un track que observa un escaneo, **12** una etiqueta
 `keypoints` o clases con especificación de puntos clave, **13** una publicada con receta de
 partición, **14** si al publicar se consintió trabajo sin revisar, **15** una publicada con una
-receta que [corta secuencias](#keeping-a-sequences-neighbours-apart), **16** si tenía un activo con
+receta que [corta secuencias](#keeping-a-sequences-neighbours-together), **16** si tenía un activo con
 mapa de profundidad antes de registrarse los orígenes, **17** si tiene ahora un mapa de
 profundidad o dejó fuera uno estimado, y **18** si sus clases designan los
 [atributos de una región de texto](schemas.md#text-regions).
@@ -583,8 +583,8 @@ fotogramas que tenga la escena.
 **Lo que esto no garantiza.** Solo se mantienen juntos los duplicados exactos y los grupos
 declarados. Los casi duplicados (una copia recodificada o redimensionada, una ráfaga de fotogramas
 similares) tienen bytes distintos y no se detectan, y los activos correlacionados a los que nadie
-dio etiqueta de grupo se separan. Los fotogramas de una fuente de video solo se mantienen separados
-con una [partición por secuencia](#keeping-a-sequences-neighbours-apart) o una etiqueta de grupo
+dio etiqueta de grupo se separan. Los fotogramas de una fuente de video solo se mantienen juntos
+con una [partición por secuencia](#keeping-a-sequences-neighbours-together) o una etiqueta de grupo
 declarada. Un reporte limpio significa que ningún duplicado exacto cruza particiones, no que no
 haya fuga. El [reporte de fuga entre particiones](quality.md#split-leakage) lista, para que una
 persona los revise, los pares entre particiones que vincula una secuencia, una etiqueta de grupo o

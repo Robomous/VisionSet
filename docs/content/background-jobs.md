@@ -127,8 +127,8 @@ Release verification, publication, and batch promotion complete within the reque
 **`spawn`, pinned.** `fork` is disqualified rather than discouraged: the metadata
 store keeps a live pooled SQLite connection, and a forked child that inherits an
 open handle can corrupt the file. Pinning the context also makes Linux behave
-like macOS and Windows - and like Python 3.14, where `spawn` becomes the default
- - so CI exercises what a laptop runs.
+like macOS and Windows - and like Python 3.14, where `spawn` becomes the default -
+so CI exercises what a laptop runs.
 
 **One worker by default.** SQLite has a single writer and a run writes progress
 as it goes. `VISIONSET_JOB_WORKERS` takes a larger number and the contention

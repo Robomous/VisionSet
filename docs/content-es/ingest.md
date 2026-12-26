@@ -19,7 +19,7 @@ Para entrenar sobre un clip con particiones honestas, impórtalo de cualquiera d
 (cada fotograma conserva su fuente, posición y marca de tiempo) y luego publica con
 `visionset release publish --split 0.7,0.15,0.15 --group-by sequence --block-size N`, que mantiene
 cada bloque de N fotogramas vecinos en una misma partición (consulta
-[releases.md](releases.md#keeping-a-sequences-neighbours-apart)). Los fotogramas extraídos fuera de
+[releases.md](releases.md#keeping-a-sequences-neighbours-together)). Los fotogramas extraídos fuera de
 VisionSet e importados como imágenes fijas no llevan posición: importa cada tramo del clip con su
 propio `--group-label` y publica, en cambio, con `--group-by group_label`.
 
@@ -563,7 +563,7 @@ extracciones de un mismo video son un flujo de trabajo legítimo, así que el re
 no un rechazo. La razón por la que vale la pena leerlo es la partición de la release: bytes
 idénticos que abarcan dos bloques de secuencia ponen esos bloques en una misma partición, lo que
 puede alejar las particiones de las fracciones pedidas. Consulta [Evitar que los vecinos de una
-secuencia queden en particiones distintas](releases.md#keeping-a-sequences-neighbours-apart) y previsualiza el resultado con
+secuencia queden en particiones distintas](releases.md#keeping-a-sequences-neighbours-together) y previsualiza el resultado con
 [`release split-preview`](releases.md#previewing-a-split) antes de publicar.
 
 Una importación cancelada o fallida no confirma nada y no lleva reporte (`overlap` es `null` cuando
@@ -638,7 +638,7 @@ los mismos fotogramas; no se promete nada entre decodificadores o versiones.
 Con `group_by: "sequence"`, `block_size` en una fuente por cantidad es un número de posiciones con
 el espaciado propio de ese rango, no de segundos. Los bloques mantienen cada bloque en una misma
 partición, pero no eliminan la fuga temporal: fotogramas adyacentes aún pueden caer a ambos lados de
-un límite de bloque. Consulta [releases](releases.md#keeping-a-sequences-neighbours-apart).
+un límite de bloque. Consulta [releases](releases.md#keeping-a-sequences-neighbours-together).
 
 La línea de tiempo del navegador ofrece varios rangos a una frecuencia común y ninguna cantidad
 exacta; las cantidades exactas son una capacidad de la ingesta en el servidor y no se ofrece una UI

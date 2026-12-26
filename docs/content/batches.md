@@ -216,8 +216,8 @@ batches.complete(batch.id)  # BatchNotComplete: 2 of 5 jobs still unfinished
 
 `complete` reads the jobs and refuses if any is outstanding. In the browser the batch's **Complete**
 button is disabled, with the number of frames still to annotate or skip as its reason, rather than
-offered and refused; the API refuses the same move with 409. Derived does not mean automatic
- - it means the service recomputes rather than taking the caller's word, because a completed
+offered and refused; the API refuses the same move with 409. Derived does not mean automatic:
+it means the service recomputes rather than taking the caller's word, because a completed
 batch is what lets its annotated assets be promoted into the Dataset. `complete` is declared
 only while every asset is settled, so a declared `complete` means every job can be closed; the
 service still refuses until each has been. Moving a job to

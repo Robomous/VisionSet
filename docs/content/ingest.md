@@ -18,7 +18,7 @@ To train on a clip with honest folds, ingest it either way - each frame keeps it
 position and timestamp - then publish with
 `visionset release publish --split 0.7,0.15,0.15 --group-by sequence --block-size N`, which keeps
 each block of N neighbouring frames in one fold (see
-[releases.md](releases.md#keeping-a-sequences-neighbours-apart)). Frames extracted outside
+[releases.md](releases.md#keeping-a-sequences-neighbours-together)). Frames extracted outside
 VisionSet and ingested as stills carry no position: ingest each stretch of the clip under its own
 `--group-label` and publish with `--group-by group_label` instead.
 
@@ -524,7 +524,7 @@ renumbered or removed, and the earlier batches stay as they are; different extra
 video are a legitimate workflow, so the report is information, not a refusal. The reason it is worth
 reading is the release split: identical bytes spanning two sequence blocks put those blocks in one
 fold, which can move the folds away from the requested fractions. See [Keeping a sequence's
-neighbours apart](releases.md#keeping-a-sequences-neighbours-apart) and preview the result with
+neighbours together](releases.md#keeping-a-sequences-neighbours-together) and preview the result with
 [`release split-preview`](releases.md#previewing-a-split) before publishing.
 
 A cancelled or failed import commits nothing and carries no report (`overlap` is `null` when
@@ -594,7 +594,7 @@ identity and request give the same frames; nothing is promised across decoders o
 With `group_by: "sequence"`, `block_size` on a count source is a number of positions at that
 range's own spacing, not of seconds. Blocks keep each block in one fold but do not remove temporal
 leakage: adjacent frames can still fall either side of a block boundary. See
-[releases](releases.md#keeping-a-sequences-neighbours-apart).
+[releases](releases.md#keeping-a-sequences-neighbours-together).
 
 The browser's timeline offers several ranges at a common rate and no exact counts; exact counts are
 a server-ingest capability and the browser UI for them is not provided.

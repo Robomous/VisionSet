@@ -696,8 +696,8 @@ they die on a reload, on navigating away, and on the machine they were typed on.
 not a method added to `SchemaService`: that service states as doctrine that it has no `update`
 and no `delete`, and a draft needs both.
 
-**One draft per project per `kind`, and nothing more specific.** `kind` is a `SchemaProvenance`
-- `curated` for the Classes section, `annotation` for the annotator's add-a-class dialog - and a
+**One draft per project per `kind`, and nothing more specific.** `kind` is a `SchemaProvenance`,
+`curated` for the Classes section or `annotation` for the annotator's add-a-class dialog, and a
 project holds at most one draft of each, a singleton the store enforces with a unique index on
 `(project_id, kind)`. There is no name, no history and no notion of who wrote one.
 

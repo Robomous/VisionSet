@@ -1855,8 +1855,8 @@ be edited is how a correction starts. Paste is a write and is refused there by t
 Inside a text field both chords are the browser's, because the adapter checks `isTextEntry` before
 it runs anything.
 
-**Remapping is a fold.** `registryOf([...DEFAULT_BINDINGS, ...classHotkeys(schema), ...overrides])`
- - last wins, and an override with a `null` action unbinds a chord. Nothing throws on a duplicate,
+**Remapping is a fold.** `registryOf([...DEFAULT_BINDINGS, ...classHotkeys(schema), ...overrides])`:
+last wins, and an override with a `null` action unbinds a chord. Nothing throws on a duplicate,
 because the fold *is* the remap.
 
 **Nothing here is scoped by a global listener, and it could not be.** `src/core/` cannot name
