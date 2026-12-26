@@ -1,5 +1,5 @@
 /**
- * Tracks in the annotation workspace: the Tracks popover, the badge on an observed
+ * Tracks in the annotation workspace: the Tracks panel, the badge on an observed
  * object's row, stepping along a track, and the two writes the page makes.
  *
  * Driven through `AnnotationPage`, because every claim here is about wiring:
@@ -17,6 +17,7 @@ import { TooltipProvider } from "@robomous/ui-core";
 import { AnnotationPage } from "./AnnotationPage";
 import { trackGeometryKind } from "./trackQueries";
 import { AUTOSAVE_MS } from "./AnnotationPage";
+import { TRACKS_BESIDE_PANEL_PX } from "./EditorSidePanel";
 import { SCAN_UNTRACKABLE_REASON, TRACK_INVALID_ANNOTATION_PROSE } from "./TrackRegion";
 import { REFUSAL_PROSE } from "../data/refusals";
 import { encodeMask } from "@visionset/annotator";
@@ -537,12 +538,12 @@ async function open(): Promise<void> {
   await screen.findByTestId("annotation-page");
 }
 
-/** Open the Tracks popover from the rail (or a scan's bar), unless it is already open. */
+/** Open the Tracks panel from the rail, unless it is already open. */
 async function openTracks(): Promise<HTMLElement> {
-  const open = screen.queryByTestId("tracks-popover");
+  const open = screen.queryByTestId("tracks-panel");
   if (open !== null) return open;
   await userEvent.click(await screen.findByTestId("tool-tracks"));
-  return screen.findByTestId("tracks-popover");
+  return screen.findByTestId("tracks-panel");
 }
 
 async function region(): Promise<HTMLElement> {
@@ -578,12 +579,12 @@ describe("reading tracks", () => {
     expect(screen.queryByTestId("object-track-2")).toBeNull();
   });
 
-  it("opens the tracks on the observing track from the badge, with the popover closed", async () => {
+  it("opens the tracks on the observing track from the badge, with the panel closed", async () => {
     await open();
     await screen.findByTestId("tool-tracks");
-    expect(screen.queryByTestId("tracks-popover")).toBeNull();
+    expect(screen.queryByTestId("tracks-panel")).toBeNull();
     await userEvent.click(await screen.findByTestId("object-track-0"));
-    const popover = await screen.findByTestId("tracks-popover");
+    const popover = await screen.findByTestId("tracks-panel");
     expect(within(popover).getByTestId("track-row-track-1").getAttribute("aria-pressed")).toBe("true");
     expect((await within(popover).findByTestId("track-where")).textContent).toBe("On this frame at source 1");
   });
@@ -617,31 +618,30 @@ describe("reading tracks", () => {
 
 });
 
-describe("the Tracks popover", () => {
+describe("the Tracks panel", () => {
   it("opens from the rail's button and holds the region, and the button toggles it shut", async () => {
     await open();
     const button = await screen.findByTestId("tool-tracks");
     expect(within(screen.getByTestId("tool-palette")).getByTestId("tool-tracks")).toBe(button);
     expect(button.getAttribute("aria-pressed")).toBe("false");
-    // The panel no longer carries the region: it exists only once the popover is open.
     expect(screen.queryByTestId("track-region")).toBeNull();
-    expect(screen.queryByTestId("tracks-popover")).toBeNull();
+    expect(screen.queryByTestId("tracks-panel")).toBeNull();
 
     await userEvent.click(button);
-    const popover = await screen.findByTestId("tracks-popover");
+    const popover = await screen.findByTestId("tracks-panel");
     expect(popover.getAttribute("aria-label")).toBe("Tracks");
     expect(within(popover).getByTestId("track-region")).toBeDefined();
     expect(within(screen.getByTestId("annotator-panel")).queryByTestId("track-region")).toBeNull();
     expect(button.getAttribute("aria-pressed")).toBe("true");
 
     await userEvent.click(button);
-    expect(screen.queryByTestId("tracks-popover")).toBeNull();
+    expect(screen.queryByTestId("tracks-panel")).toBeNull();
   });
 
   it("leaves itself open when Escape closes the timeline's help inside it, and closes on the next Escape", async () => {
     await open();
     await focusTrack("track-1");
-    const help = await within(screen.getByTestId("tracks-popover")).findByRole("button", { name: "What the marks mean" });
+    const help = await within(screen.getByTestId("tracks-panel")).findByRole("button", { name: "What the marks mean" });
     help.focus();
     await userEvent.keyboard("{Enter}");
     const panel = await screen.findByTestId("timeline-help-panel");
@@ -649,31 +649,49 @@ describe("the Tracks popover", () => {
 
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByTestId("timeline-help-panel")).toBeNull());
-    expect(screen.queryByTestId("tracks-popover")).not.toBeNull();
+    expect(screen.queryByTestId("tracks-panel")).not.toBeNull();
     expect(document.activeElement).toBe(help);
 
     await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByTestId("tracks-popover")).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("tracks-panel")).toBeNull());
   });
 
-  it("closes on a press outside it", async () => {
+  it("stays open beside a working page, and leaves an Escape pressed outside it to the canvas", async () => {
     await open();
-    await userEvent.click(await screen.findByTestId("tool-tracks"));
-    const popover = await screen.findByTestId("tracks-popover");
-    // The scrim is the popover's sibling, covering the page.
-    const scrim = popover.previousElementSibling as HTMLElement;
-    fireEvent.pointerDown(scrim);
-    await waitFor(() => expect(screen.queryByTestId("tracks-popover")).toBeNull());
+    const panel = await openTracks();
+    await userEvent.click(await screen.findByTestId("object-select-1"));
+    expect(within(panel).queryByTestId("track-start-why")).toBeNull();
+    screen.getByTestId("annotator-root").focus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByTestId("tracks-panel")).toBe(panel);
+    await waitFor(() => expect(within(panel).getByTestId("track-start-why")).not.toBeNull());
   });
 
-  it("says a failed read inside the popover, and the button is still on the rail", async () => {
+  it("gives the side panel its place back for a control that needs it, where the window holds only one", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: !query.includes(String(TRACKS_BESIDE_PANEL_PX)),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    await open();
+    await openTracks();
+    const side = screen.getByTestId("annotator-panel").closest("aside")!;
+    expect(side.className).toContain("hidden");
+    screen.getByTestId("annotator-root").focus();
+    await userEvent.keyboard("c");
+    expect(screen.queryByTestId("tracks-panel")).toBeNull();
+    expect(side.className).not.toContain("hidden");
+    expect(side.contains(document.activeElement)).toBe(true);
+  });
+
+  it("says a failed read inside the panel, and the button is still on the rail", async () => {
     world.failTracks = true;
     await open();
     const button = await screen.findByTestId("tool-tracks", {}, { timeout: 5000 });
     expect(screen.queryByTestId("track-read-failed")).toBeNull();
     await userEvent.click(button);
     const failed = await screen.findByTestId("track-read-failed");
-    expect(within(screen.getByTestId("tracks-popover")).getByTestId("track-read-failed")).toBe(failed);
+    expect(within(screen.getByTestId("tracks-panel")).getByTestId("track-read-failed")).toBe(failed);
   });
 
   it("has no button for a frame in no sequence, and asks no source about tracks", async () => {
@@ -686,7 +704,7 @@ describe("the Tracks popover", () => {
     expect(sent.some((one) => one.path.startsWith("/sources/"))).toBe(false);
   });
 
-  it("opens one popover at a time: the scan's rail holds both buttons, and Tags give way to Tracks", async () => {
+  it("opens one at a time: the scan's rail holds both buttons, and Tags give way to Tracks", async () => {
     world.scans = true;
     world.tagClass = true;
     await open();
@@ -702,14 +720,14 @@ describe("the Tracks popover", () => {
     expect(tagsButton.getAttribute("aria-pressed")).toBe("true");
 
     await userEvent.click(tracksButton);
-    const tracks = await screen.findByTestId("tracks-popover");
+    const tracks = await screen.findByTestId("tracks-panel");
     expect(screen.queryByTestId("tags-popover")).toBeNull();
     expect(within(tracks).getByTestId("track-region")).toBeDefined();
     expect(tagsButton.getAttribute("aria-pressed")).toBe("false");
     expect(tracksButton.getAttribute("aria-pressed")).toBe("true");
 
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByTestId("tracks-popover")).toBeNull());
+    await userEvent.click(tracksButton);
+    expect(screen.queryByTestId("tracks-panel")).toBeNull();
   });
 
   it("leaves the scan's rail without a tags button when the schema has no tag class", async () => {
@@ -962,9 +980,9 @@ describe("stepping along a track", () => {
     await userEvent.click(screen.getByTestId("track-next"));
 
     await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2"));
-    // The popover the step was pressed in is still open on the new frame: walking a
+    // The panel the step was pressed in is still open on the new frame: walking a
     // track is pressing Next again, not reopening the tracks every time.
-    expect(screen.queryByTestId("tracks-popover")).not.toBeNull();
+    expect(screen.queryByTestId("tracks-panel")).not.toBeNull();
     expect((await screen.findByTestId("track-passed")).textContent).toBe("Passed over 1 frame outside this job.");
     expect(screen.getByTestId("track-where").textContent).toBe("On this frame at source 5");
     expect(screen.getByTestId("tool-select").getAttribute("data-active")).toBe("true");
@@ -1354,7 +1372,7 @@ describe("tracks on a scan", () => {
   it("selects the badged cuboid on every press of its badge", async () => {
     await open();
     await userEvent.click(await screen.findByTestId("object-track-0"));
-    expect(within(await screen.findByTestId("tracks-popover")).getByTestId("track-row-track-1").getAttribute("aria-pressed")).toBe("true");
+    expect(within(await screen.findByTestId("tracks-panel")).getByTestId("track-row-track-1").getAttribute("aria-pressed")).toBe("true");
     await waitFor(() => expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("true"));
     await userEvent.click(screen.getByTestId("object-select-1"));
     expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("false");
@@ -1438,7 +1456,7 @@ describe("a propagation under review, on the page", () => {
 
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByTestId("remote-consent")).toBeNull());
-    expect(screen.queryByTestId("tracks-popover")).not.toBeNull();
+    expect(screen.queryByTestId("tracks-panel")).not.toBeNull();
     expect(document.activeElement).toBe(launch);
     expect(writes().filter((one) => one.path.endsWith("/sequence-proposals"))).toEqual([]);
   });
@@ -1452,7 +1470,7 @@ describe("a propagation under review, on the page", () => {
     await userEvent.click(within(screen.getByTestId("propagation-proposal-p2")).getByRole("button", { name: "Frame 2 · source 2" }));
     await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2"));
     await waitFor(() => expect(previews()).toEqual(["p2*:mask"]));
-    expect(screen.getByTestId("tracks-popover")).toBeTruthy();
+    expect(screen.getByTestId("tracks-panel")).toBeTruthy();
 
     const row = await screen.findByTestId("propagation-proposal-p2");
     expect(row.contains(document.activeElement)).toBe(true);
@@ -1462,14 +1480,14 @@ describe("a propagation under review, on the page", () => {
     expect(previews()).toEqual([]);
   });
 
-  it("with the popover closed, lets go of the row pointed at, keeps a ticked one drawn, and reads nothing on a save", async () => {
+  it("with the panel closed, lets go of the row pointed at, keeps a ticked one drawn, and reads nothing on a save", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await reviewing();
     await userEvent.click(screen.getByTestId("propagation-proposal-p1-select"));
     await userEvent.hover(screen.getByTestId("propagation-proposal-p1"));
     await waitFor(() => expect(previews()).toEqual(["p1*:bbox"]));
     await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByTestId("tracks-popover")).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("tracks-panel")).toBeNull());
     expect(previews()).toEqual(["p1:bbox"]);
     const reviewed = reviewReads();
     const ran = runReads();
@@ -1508,7 +1526,7 @@ describe("a propagation under review, on the page", () => {
   });
 });
 
-describe("the Tracks popover's height", () => {
+describe("the tags popover's height", () => {
   const dockAt = (top: number): void => {
     const dock = screen.getByTestId("frame-dock");
     vi.spyOn(dock, "getBoundingClientRect").mockReturnValue({ top, bottom: top + 40, left: 0, right: 1000, width: 1000, height: 40, x: 0, y: top, toJSON: () => ({}) });
@@ -1520,13 +1538,14 @@ describe("the Tracks popover's height", () => {
 
   it("stops above the frame dock under it, reads the dock again on a resize, and stays inside a window too short for both", async () => {
     vi.stubGlobal("innerHeight", 600);
+    world.tagClass = true;
     await open();
-    await screen.findByTestId("tool-tracks");
+    const button = await screen.findByTestId("tool-tags");
     dockAt(500);
-    const popover = await openTracks();
+    await userEvent.click(button);
+    const popover = await screen.findByTestId("tags-popover");
     const top = Number.parseFloat(popover.style.top);
     expect(popover.style.maxHeight).toBe(`${600 - top - (600 - 500 + 8)}px`);
-    expect(popover.className).toContain("scroll-pb-16");
     dockAt(400);
     fireEvent(window, new Event("resize"));
     await waitFor(() => expect(popover.style.maxHeight).toBe(`${600 - top - (600 - 400 + 8)}px`));

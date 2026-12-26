@@ -638,7 +638,7 @@ sends `human` for it. A proposal review keeps the ticked poses and discards the 
 
 ### Tracking in the editor
 
-The sequence tools under the Tracks popover live in `ui-core` (`TrackSequenceTools`), not in this
+The sequence tools under the Tracks panel live in `ui-core` (`TrackSequenceTools`), not in this
 package: a track is a sequence concept the engine never sees. The one thing that reaches the engine
 is `TRACK_BINDINGS`, six host-action chords a host passes while the frame sits in a sequence.
 

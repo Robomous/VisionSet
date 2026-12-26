@@ -17,7 +17,8 @@ return to the same frame or open another one.
 
 **A bar, then three fixed columns: the rail, the picture and the panel.** A 48px bar runs the
 full width; under it, the tool rail at the left edge, the stage taking the room between, and the
-panel at the right edge, all full height. The reading order is the work's: the tools that draw,
+panel at the right edge, all full height. While they are open, a sequence's tracks take a fourth
+column between the rail and the stage. The reading order is the work's: the tools that draw,
 the picture drawn on — with which frame, the way to the others and the zoom floating on it in one
 pill — then the panel that holds what can be drawn and what is drawn. Nothing changes position
 from frame to frame.
@@ -26,6 +27,7 @@ from frame to frame.
 | --- | --- |
 | Bar | back (heading the rail's column) · the batch's name `›` `Job · n frames` (`Job · n scans` for a job of scans) — then, at the far end, the save state and the job's progress |
 | Rail | four runs: Select and the hand; the shapes, then Suggest, then the shapes not drawable yet; the frame's tags (on a schema with a tag class) and the sequence's Tracks (on a frame of a sequence); at the foot, hide/show all objects, then the shortcut sheet. On a scan the same runs hold the scan's tools: Select and Orbit; Cuboid and 3D polyline; the scan's tags and tracks; the same foot |
+| Tracks | 360px, only while open on a frame of a sequence: its tracks and, under them, the followed track and the sequence's tools |
 | Stage | the tool's bar over the picture (the active tool and the class it draws; while Suggest is armed, its options and its state; at its far end, *Confirm labels*, *Review job* on the last frame, then undo and redo). On a scan the same bar names the scan's tool, the class it draws and what the next press does, with the same far end. On the picture: the frame's information ⓘ top-left, with the frame's tag chips beside it on a schema with a tag class, notices top-right, and the frame dock bottom centre — `‹ Frame n of m ›`, the job's frames, the zoom, and on an image with a depth map its depth menu, whose legend then sits bottom-left; on a scan, the scan's zoom and its display menu |
 | Panel | 256px, or wider if the person drags it, after the stage: Classes and Annotations, from its top |
 
@@ -522,18 +524,24 @@ polygon cross itself is refused with that reason.
 In the read-only mode the values stay readable, the fields are read-only, and every edit is
 disabled with *Viewing only*. The arrows step frames there.
 
-**Tracks (a popover), on a frame of a sequence source.** A [track](../annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks)
+**Tracks (a column beside the rail), on a frame of a sequence source.** A [track](../annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks)
 follows one object through the frame occurrences of one video, image-sequence or point-cloud-sequence source. The
-rail's Tracks button (`tool-tracks`, the tracks glyph) toggles a popover beside it holding the region, on a scan as on a
-picture. An object row's track
-glyph (when the track is what its status shows) and its menu's *Show track* open the popover too, on that track. Escape or a press anywhere outside it, its rail button included, closes it and the canvas keeps the
-keyboard; only one popover, Tags or Tracks, is open at a time, and stepping to another frame keeps it
-open. The Tracks popover is 560px wide and never scrolls sideways; where it spans the frame dock it
-stops above the dock, so the dock stays visible (the press that closes the popover does not reach it),
-and it reads the dock again when the window is resized. It always ends inside the window: where fewer
-than 160px are left above the dock it opens higher, and where the window has no such room it covers the
-dock. Its own scroller therefore always reaches the propagation review's action bar, and a row focused
-under that sticky bar scrolls clear of it. The button is there when the frame sits in a
+rail's Tracks button (`tool-tracks`, the tracks glyph) opens and closes a full-height column between the
+rail and the picture, holding the region, on a scan as on a picture. **It never covers the picture**: a
+fitted picture is fitted again in the room left, and a view someone zoomed or panned keeps its zoom, as
+does a shape being drawn. The rest of the page keeps working beside it, so an object can be selected,
+drawn or corrected with the tracks in view. An object row's track
+glyph (when the track is what its status shows) and its menu's *Show track* open it too, on that track.
+The rail's button closes it, and so does Escape pressed inside it, which gives the canvas the keyboard back;
+Escape on the canvas stays the canvas's own. Opened with a press, the canvas keeps the
+keyboard; opened from the keyboard, the column takes the focus. Only one of Tags and Tracks is open at a
+time, and stepping to another frame keeps it open. The column is 360px wide and never scrolls sideways.
+The side panel stays beside it from a 1128px window; in a narrower one the tracks stand in the side
+panel's place until they are closed, down to 256px wide at the 768px floor, and a control that needs the side
+panel (`C`, *Edit attributes*) closes them first. The
+list has its own scroller, as tall as the tools under it leave it and never shorter than a dozen
+rows, less a source's heading; the column scrolls where both do not fit, and a row focused under the
+propagation review's sticky action bar scrolls clear of it. The button is there when the frame sits in a
 sequence whose tracks were read, and also when that read failed, so the failure has somewhere to be said. The
 region reads the frame's occurrences in every source (`GET
 /projects/{id}/assets/{id}/occurrences`) and renders only when it has some; a folder's frame and an
@@ -542,18 +550,21 @@ writes and the same refusals as an image, with its cuboids where an image has it
 sequences are one asset in both, and each source keeps its own tracks, so the region reads and
 lists the tracks of every source the frame sits in; with more than one, each source's tracks sit
 under its name (each read from `GET /sources/{id}`, only when there is more than one), and a
-track's name, a badge and a write's outcome name the source too (`car 7 in drive-b`). A name not
+track's name, a badge and a write's outcome name the source too (`car 7 in drive-b`). Sources of the
+same name also say when each was imported (`drive.mp4 (imported Dec 1, 2026, 9:30 AM)`), with their
+place among those of the same minute (`…, no. 2`). The heading stays in view while its rows scroll. A name not
 read yet heads its tracks `Reading the name…`, one that cannot be read `Name not read` with the
 failure said under the region, and an outcome then names no source rather than a stand-in. A read
 that fails says so in the region's place, with *Try again*, when nothing else can be shown; one
 source whose tracks cannot be read says so under its own heading, beside the sources that
 answered; a later reread that fails says so under the tracks it still shows. Header — the word `Tracks`, the count across every
 source, and a `+` that starts a track from the selected object; then one row per track of the
-source in creation order, inside a scroller capped at about four rows: swatch, the track's name (its class and its
+source in creation order: swatch, the track's name (its class and its
 imported id, else `#n` in creation order — a track has no name of its own), `here` when it observes
 this frame, and how many frames it observes. Pressing a row follows that track: a left accent rule
 and a tint, as a class row, because both are a choice of what to work with rather than a thing on
-the picture. Following is held above the frame, so it survives moving between frames.
+the picture. Following is held above the frame, so it survives moving between frames, and the followed
+row is brought into view.
 
 The followed track opens beneath the list: its standing in this batch in a line
 (`3 of 4 settled in this batch · 2 outside it`, from `GET /tracks/{id}/status`, derived on every
@@ -618,8 +629,8 @@ marks under the cells says, by a lucide icon and in the cell's name, never by co
 propagation answered, each occurrence's proposal as **pending** (`CircleDashed`), **accepted**
 (`Check`), **stale** (`TriangleAlert`) or **rejected** (`X`), and a **gap** (`Minus`) where the run
 reached a frame and proposed nothing; the legend names each mark shown. A cell shares the row's width
-at no less than 20px and carries a 16px mark; a long sequence wraps onto more rows and never
-scrolls sideways. A repeated frame's two
+at no less than 20px and carries a 16px mark; a long sequence wraps onto more rows, scrolls
+inside itself past about five of them with the frame on screen in view, and never scrolls sideways. A repeated frame's two
 occurrences carry their own marks. The strip is one tab stop: the arrow keys, Home and End move
 between cells, and a press, or Enter, opens that occurrence through the same save-first path as a
 step. Beside it, `‹ gap ›` steps to the followed track's previous or next frame it misses (only
@@ -646,7 +657,7 @@ form holds a valid one, before any run as well. Under the list it says the score
 score from 0 to 1, never a percent or a probability; low is relative to its run, needs at least four
 proposals whose scores are at least 0.05 apart, and never splits a tie at the cut-off (0.1, 0.1,
 0.5 and 0.9 mark nothing); low and stale are separate signs. Enter or Space opens it, focus moves
-into it, and Escape closes only the popover — the Tracks popover around it stays open — and returns
+into it, and Escape closes only the popover — the tracks around it stay open — and returns
 focus to the button.
 
 **Correcting the followed track from this frame**: *Split here* cuts it at this occurrence (`POST
@@ -884,7 +895,7 @@ accept* showing its key as *Undo accept* does.
 
 **An observed object's row carries a track badge** (`Route`), after the model mark — a scan's
 cuboid row too, before its delete: its name and
-position on hover (`On track car 7 at frame 3 · source 12`), and a press opens the tracks popover on that track. The badge is keyed
+position on hover (`On track car 7 at frame 3 · source 12`), and a press opens the tracks on that track. The badge is keyed
 by the annotation the kernel stored, so **a pasted copy is on no track** — paste mints a fresh id,
 which no observation names — and copy and paste are otherwise untouched by tracking. **The
 reassignment menu offers an observed object only its track's class**: from the row and from the
@@ -1102,7 +1113,7 @@ told apart by space, with a hairline only between runs**:
 2. **Drawing** — the schema's shapes, then Suggest (`S`), then *Draw over* while a shape or
    Suggest is armed (below), then the shapes this build cannot draw yet, dimmed. Spaced apart
    within the run, never interleaved.
-3. **The whole frame** — Frame tags (`T`) and Tracks, each opening a popover beside the rail.
+3. **The whole frame** — Frame tags (`T`) and Tracks, each opening beside the rail: the tags in a popover, the tracks in a column.
 4. **Looking**, at the foot — hide/show all objects, then the shortcut sheet (`?`).
 
 Buttons are 36px inside a 40px hit area with an 18px glyph. **The tool in hand is lit twice**: a
@@ -1513,7 +1524,7 @@ What a viewer is:
   reads `Finished`, the standing statement that the work is over.
 - **Navigation stays whole.** `‹`, `›`, the arrows, the frame gallery and a track's steps all
   work, and no save-first guard engages — there is nothing to save, and nothing ever autosaves.
-  The Tracks popover stays, with every write withheld as `Viewing only`.
+  The tracks stay, with every write withheld as `Viewing only`.
 - **Reads stay live.** Zoom, pan, fullscreen, visibility toggles, the object filter, and
   copy — the road a box takes into a correction batch — all work; paste and every other
   write is refused at the engine (`readOnly` on the canvas, `READ_ONLY_KINDS` for the

@@ -326,29 +326,21 @@ export async function expectPinnedSchema(page: Page, version: number, options: {
 }
 
 /**
- * Open the sequence's tracks: the rail's `tool-tracks` button (a scan's bar holds
- * the same button) opens `tracks-popover`, which holds the Tracks region
- * (`track-region`, `track-start`, `track-count`, …). The region left the panel for
- * it, so a scenario that reads or presses anything of a track opens it first.
- *
- * It is a popover over a scrim that takes the outside press: a step that goes on to
- * click anything else on the page closes it first (`closeTracks`), and stepping to
- * another frame leaves it shut, so a walk along a track opens it again (idempotent
- * here).
+ * Open the sequence's tracks: the rail's `tool-tracks` button (a scan's rail holds
+ * the same button) opens `tracks-panel`, the column beside the rail that holds the
+ * Tracks region (`track-region`, `track-start`, `track-count`, …). It stays open
+ * across frames and beside a working canvas; idempotent here.
  */
 export async function openTracks(page: Page): Promise<void> {
-  const popover = page.getByTestId("tracks-popover");
-  if ((await popover.count()) === 0) await page.getByTestId("tool-tracks").click();
-  await expect(popover).toBeVisible();
+  const panel = page.getByTestId("tracks-panel");
+  if ((await panel.count()) === 0) await page.getByTestId("tool-tracks").click();
+  await expect(panel).toBeVisible();
 }
 
-/**
- * Escape out of the tracks popover if it is open, and assert it has left. Its
- * scrim covers the page, so a scenario closes it before pressing anything outside it.
- */
+/** Shut the tracks column with the rail's button if it is open, and assert it has left. */
 export async function closeTracks(page: Page): Promise<void> {
-  if ((await page.getByTestId("tracks-popover").count()) > 0) await page.keyboard.press("Escape");
-  await expect(page.getByTestId("tracks-popover")).toHaveCount(0);
+  if ((await page.getByTestId("tracks-panel").count()) > 0) await page.getByTestId("tool-tracks").click();
+  await expect(page.getByTestId("tracks-panel")).toHaveCount(0);
 }
 
 /**

@@ -434,9 +434,9 @@ function SequenceNav({
   }
 
   return (
-    <div className="flex items-center gap-1">
-      <span className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground">
-        {track === null ? "Frames of this sequence" : `${label(track)} through the sequence`}
+    <div className={cn("flex items-center gap-1", sequence.name !== null && "flex-wrap justify-end")}>
+      <span className={cn("min-w-0 flex-1 break-words text-xs font-medium text-muted-foreground", sequence.name !== null && "basis-full")}>
+        {track === null ? `Frames of ${sequence.name ?? "this sequence"}` : `${label(track)} through the sequence`}
       </span>
       <NavButton label="Previous gap" testId="track-gap-previous" reason={gapReason("prev-gap")} onPress={() => moveAlong("prev-gap")}>
         <ChevronLeft className="size-3.5" aria-hidden="true" />

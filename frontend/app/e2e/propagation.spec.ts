@@ -1,7 +1,7 @@
 /**
  * Propagation from keyframes, in a real browser: the canvas held while an accept is
  * undone, the notice an undo leaves, a suggestion followed to its frame, and the
- * popover's width. The correction loop is `ui-core`'s `propagationFlow.test.tsx`.
+ * panel's width. The correction loop is `ui-core`'s `propagationFlow.test.tsx`.
  *
  * The world is trackTimeline.spec.ts's: asset-1 is a reviewed keyframe at position 1, and
  * the run proposes a label on position 3 (asset-2) and position 4 (asset-1 again).
@@ -145,7 +145,7 @@ async function launched(page: Page, tracks: TrackWorld): Promise<Request[]> {
   const progress = progressStore({ "asset-1": "annotated", "asset-2": "annotated" });
   await openJob(page, sent, progress, undefined, undefined, SEEDED, undefined, undefined, tracks);
   await page.getByTestId("object-track-0").click();
-  await expect(page.getByTestId("tracks-popover")).toBeVisible();
+  await expect(page.getByTestId("tracks-panel")).toBeVisible();
   await page.getByTestId("propagation-toggle").click();
   await expect(page.getByTestId("propagation-seed-occ-1").getByRole("checkbox")).toBeChecked();
   await page.getByTestId("propagation-fit").click();
@@ -236,7 +236,7 @@ test("following a suggestion to its frame keeps its row focused and in view, and
   await expect(drawn.locator("polygon").last()).toHaveAttribute("stroke-dasharray", /.+/);
 });
 
-test("the invalidated group and the jobs list do not overflow the popover at tablet width", async ({ page }) => {
+test("the invalidated group and the jobs list do not overflow the panel at tablet width", async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 1180 });
   await launched(page, world(propagation(true)));
   await repropagate(page);
@@ -244,14 +244,14 @@ test("the invalidated group and the jobs list do not overflow the popover at tab
   await focusCanvas(page);
   await openTracks(page);
 
-  const overflow = await page.getByTestId("tracks-popover").evaluate((popover) => {
-    const timeline = popover.querySelector("[data-testid='track-timeline']");
-    const edge = popover.getBoundingClientRect().right + 1;
-    const inner = [...popover.querySelectorAll("*")].filter((one) => {
+  const overflow = await page.getByTestId("tracks-panel").evaluate((panel) => {
+    const timeline = panel.querySelector("[data-testid='track-timeline']");
+    const edge = panel.getBoundingClientRect().right + 1;
+    const inner = [...panel.querySelectorAll("*")].filter((one) => {
       if (one === timeline || timeline?.contains(one)) return false;
       return one.getBoundingClientRect().right > edge;
     });
-    return { popover: popover.scrollWidth > popover.clientWidth + 1, inner: inner.map((one) => one.getAttribute("data-testid") ?? one.tagName) };
+    return { panel: panel.scrollWidth > panel.clientWidth + 1, inner: inner.map((one) => one.getAttribute("data-testid") ?? one.tagName) };
   });
-  expect(overflow).toEqual({ popover: false, inner: [] });
+  expect(overflow).toEqual({ panel: false, inner: [] });
 });

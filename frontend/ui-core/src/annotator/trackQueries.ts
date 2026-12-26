@@ -33,6 +33,7 @@ import {
 } from "../generated/checks";
 import type { components } from "../generated/api";
 import { outstandingWork } from "../screens/batchState";
+import { arrived } from "../screens/images/imageFacts";
 import { batchKeys, ingestKeys } from "../screens/queries";
 
 export type Track = components["schemas"]["TrackOut"];
@@ -122,17 +123,20 @@ export function useSourcesTracks(sourceIds: readonly string[]): SourcesTracks {
   });
 }
 
-/** The names of the sources a frame sits in, read one source at a time. */
+/** What tells one source from another on screen. */
+export type NamedSource = Pick<components["schemas"]["SourceOut"], "name" | "registered_at">;
+
+/** The sources a frame sits in, read one at a time for their names. */
 export interface SourceNames {
   /** In the order asked for; undefined until that read answers. */
-  readonly names: readonly (string | undefined)[];
+  readonly sources: readonly (NamedSource | undefined)[];
   readonly error: Error | null;
   readonly refetchFailed: () => void;
 }
 
-function combineNames(results: readonly UseQueryResult<{ readonly name: string }, Error>[]): SourceNames {
+function combineNames(results: readonly UseQueryResult<NamedSource, Error>[]): SourceNames {
   return {
-    names: results.map((one) => one.data?.name),
+    sources: results.map((one) => one.data),
     error: results.find((one) => one.isError)?.error ?? null,
     refetchFailed: () => {
       for (const one of results) if (one.isError) void one.refetch();
@@ -336,6 +340,22 @@ export function sequencesOf(occurrences: readonly FrameOccurrence[]): readonly F
   return [...bySource].map(([sourceId, here]) => ({ sourceId, here }));
 }
 
+/**
+ * Each source's name, with when it was imported where another one has the same name,
+ * and its place among those where even the minute is the same.
+ */
+export function sourceLabels(sources: readonly (NamedSource | undefined)[]): readonly (string | null)[] {
+  return sources.map((source, index) => {
+    if (source === undefined) return null;
+    const imported = arrived(source.registered_at);
+    const twins = sources.filter((one) => one?.name === source.name);
+    if (twins.length === 1) return source.name;
+    const alike = sources.flatMap((one, at) => (one?.name === source.name && arrived(one.registered_at) === imported ? [{ at, moment: Date.parse(one.registered_at) }] : []));
+    const place = alike.sort((a, b) => a.moment - b.moment || a.at - b.at).findIndex((one) => one.at === index) + 1;
+    return `${source.name} (imported ${imported ?? source.registered_at}${alike.length === 1 ? "" : `, no. ${String(place)}`})`;
+  });
+}
+
 /** A read that failed, and how to ask again. */
 export interface ReadFailure {
   readonly error: unknown;
@@ -347,7 +367,7 @@ export interface TrackSequence {
   readonly sourceId: string;
   /** The heading over this source's tracks; null when the frame sits in only one, which goes unnamed. */
   readonly heading: string | null;
-  /** The source's name for a track's name and an outcome; null when unnamed or not read. */
+  /** The source's name for a track's name and an outcome (`sourceLabels`); null when unnamed or not read. */
   readonly name: string | null;
   readonly here: readonly FrameOccurrence[];
   /** Null while this source's tracks have never been read. */

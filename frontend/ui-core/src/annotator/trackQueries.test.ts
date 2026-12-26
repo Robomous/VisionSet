@@ -4,6 +4,7 @@ import {
   observationOf,
   observedLocalId,
   sequencesOf,
+  sourceLabels,
   trackAnchor,
   trackName,
   trackStatusLine,
@@ -26,6 +27,26 @@ function observed(position: number, assetId: string, annotationId = `ann-${posit
 function track(id: string, observations: readonly TrackObservation[], externalId: string | null = null): Track {
   return { id, source_id: SOURCE, label_class: "car", external_id: externalId, observations: [...observations] };
 }
+
+describe("sourceLabels", () => {
+  const source = (name: string, registered_at: string) => ({ name, registered_at });
+
+  it("says a name alone while it is the only one of its name", () => {
+    expect(sourceLabels([source("a.mp4", "2026-12-01T09:30:00Z"), source("b.mp4", "2026-12-01T09:30:00Z"), undefined])).toEqual(["a.mp4", "b.mp4", null]);
+  });
+
+  it("adds when each was imported to sources of one name, and their place within one minute", () => {
+    const [later, first, second] = sourceLabels([
+      source("a.mp4", "2026-12-14T16:05:00Z"),
+      source("a.mp4", "2026-12-01T09:30:10Z"),
+      source("a.mp4", "2026-12-01T09:30:05Z"),
+    ]);
+    expect(later).toMatch(/^a\.mp4 \(imported [^)]*14[^)]*\)$/);
+    expect(later).not.toContain("no.");
+    expect(first).toMatch(/^a\.mp4 \(imported .*, no\. 2\)$/);
+    expect(second).toMatch(/^a\.mp4 \(imported .*, no\. 1\)$/);
+  });
+});
 
 describe("observedLocalId", () => {
   const followed = track("t", [observed(1, "a1", "server-1"), observed(2, "a2", "server-2")]);

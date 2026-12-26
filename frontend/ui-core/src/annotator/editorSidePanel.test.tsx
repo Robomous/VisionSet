@@ -71,6 +71,21 @@ describe("the editor's side panel", () => {
     expect(back).not.toHaveBeenCalled();
   });
 
+  it("leaves the open tracks their column, and takes its chosen width back when they close", () => {
+    const panel = (tracksOpen: boolean) => (
+      <EditorSidePanel label="Annotations" onReturnFocus={() => undefined} tracksOpen={tracksOpen}>
+        <p>panel</p>
+      </EditorSidePanel>
+    );
+    writePref(KEY, "640");
+    const { rerender } = render(panel(false));
+    expect(width()).toBe("640px");
+    rerender(panel(true));
+    expect(width()).toBe("568px");
+    rerender(panel(false));
+    expect(width()).toBe("640px");
+  });
+
   it("gives the keyboard back after a pointer drag", () => {
     const back = vi.fn();
     mount(back);
