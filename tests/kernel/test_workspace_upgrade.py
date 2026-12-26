@@ -1486,6 +1486,31 @@ def test_a_later_failure_is_a_blocker_beside_the_refusal_of_an_open(
         WorkspaceService.backups().recover(root, tmp_path / "out")
 
 
+@pytest.mark.parametrize("version", ["v0.0.1-beta.5", "v0.2.0"])
+@pytest.mark.parametrize(
+    ("row", "named"),
+    [
+        pytest.param("name = CAST(x'ff00' AS TEXT)", "Could not decode", id="undecodable name"),
+        pytest.param("id = 'x'", "ValueError", id="malformed id"),
+    ],
+)
+def test_an_unreadable_workspace_row_is_a_blocker_beside_the_drift(
+    materialize: Materialize, version: str, row: str, named: str
+) -> None:
+    root = _script(
+        materialize(FIXTURES[version]),
+        f"ALTER TABLE source ADD COLUMN stray TEXT; UPDATE workspace SET {row};",
+    )
+    before = (root / "visionset.db").read_bytes()
+    report = WorkspaceService.backups().check(root)
+    assert report.outcome is WorkspaceOutcome.REFUSED
+    assert any("column 'stray'" in one for one in report.differences), report.differences
+    assert len(report.blockers) == 1 and named in report.blockers[0], report.blockers
+    assert "column 'stray'" in str(report.refusal)
+    assert report.repairs == ()
+    assert (root / "visionset.db").read_bytes() == before
+
+
 def _in_a_legacy_step(monkeypatch: pytest.MonkeyPatch, fail: Callable[..., Any]) -> None:
     monkeypatch.setattr(workspace_bridge, "run_legacy_steps", fail)
 
@@ -1507,6 +1532,7 @@ def _in_the_row_read(monkeypatch: pytest.MonkeyPatch, fail: Callable[..., Any]) 
         (_in_the_row_read, "SQLITE_FULL", WorkspaceDiskFull),
         (_in_the_row_read, "SQLITE_BUSY", WorkspaceBusy),
         (_in_the_row_read, "SQLITE_READONLY", WorkspaceNotWritable),
+        (_in_the_row_read, None, WorkspaceCorrupt),
     ],
 )
 def test_a_storage_error_during_a_recovery_is_not_a_blocker(
@@ -1514,15 +1540,16 @@ def test_a_storage_error_during_a_recovery_is_not_a_blocker(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     where: Callable[[pytest.MonkeyPatch, Callable[..., Any]], None],
-    name: str,
+    name: str | None,
     error: type[VisionSetError],
 ) -> None:
     root = _before_the_rebuild(materialize, _EXTRA)
 
     def fail(*_: object) -> None:
         injected = sqlite3.OperationalError("injected")
-        injected.sqlite_errorcode = getattr(sqlite3, name)
-        injected.sqlite_errorname = name
+        if name is not None:
+            injected.sqlite_errorcode = getattr(sqlite3, name)
+            injected.sqlite_errorname = name
         raise OperationalError("SELECT 1", None, injected)
 
     where(monkeypatch, fail)
