@@ -39,7 +39,7 @@
  * detection session a click chooses a candidate rather than placing a point.
  *
  * Which candidates are kept is `chosen`, one flag per shape: every shape of a
- * fresh answer starts chosen but one already labeled, {@link withChoice} flips one, and
+ * fresh answer starts chosen but a detected one already labeled, {@link withChoice} flips one, and
  * {@link acceptedAnnotations} writes only the chosen ones. The rest are discarded
  * with the session — nothing unchosen is ever written, and accepting with nothing
  * chosen is not acceptance at all ({@link isAcceptable}).
@@ -109,6 +109,7 @@ import { classNamed } from "../state/document";
 import type { AnnotationDocument } from "../state/document";
 import type { IdFactory } from "../ids";
 import type { Annotation, AnnotationSchema, Geometry, GeometryType, LabelClass, Point, SuggestionClaim } from "../types";
+import { sameGeometry } from "./clipboard";
 import { draftAnnotation } from "./draft";
 import { toolForClass } from "./tool";
 import type { Tool } from "./tool";
@@ -257,7 +258,10 @@ export interface Suggestion {
   readonly suggestedBy?: SuggestionClaim;
   /** An outline's own score from the segmenter, when a detector found it first. Never merged into `confidence`. */
   readonly maskConfidence?: number;
-  /** It restates a label the asset already holds, so it starts let go and only a choice by hand accepts it. */
+  /**
+   * It restates a label the asset already holds. A detected one starts let go, and only
+   * a choice by hand accepts it; a point answer stays chosen, because a person pointed at it.
+   */
   readonly alreadyLabeled?: boolean;
 }
 
@@ -285,6 +289,8 @@ export interface Answer {
    * the kernel already owns, free to drift the first time the rule changes.
    */
   readonly parameters: readonly SuggestParameter[];
+  /** The labels on screen when it was asked for: what its `alreadyLabeled` marks are about. */
+  readonly comparedWith?: AnnotationDocument;
 }
 
 /**
@@ -346,7 +352,7 @@ export interface SuggestionState {
   readonly source: SuggestionSource;
   /**
    * Whether each of `suggestions` will be written on accept, index for index.
-   * Every shape of a fresh answer starts chosen, but one already labeled.
+   * Every shape of a fresh answer starts chosen, but a detected one already labeled.
    */
   readonly chosen: readonly boolean[];
   /** Where the setting stands. Sent on every ask, echoed by every answer. */
@@ -355,6 +361,8 @@ export interface SuggestionState {
   readonly parameters: readonly SuggestParameter[];
   /** What the server refused with, in prose. Non-null only while `refused`. */
   readonly refusal: string | null;
+  /** The answer's {@link Answer.comparedWith}; see {@link withStandingMarks}. */
+  readonly comparedWith?: AnnotationDocument | undefined;
   /** Which ask the state is waiting on — see the module note on staleness. */
   readonly serial: number;
 }
@@ -440,8 +448,9 @@ export function answered(state: SuggestionState, serial: number, answer: Answer)
     ...state,
     status: "shown",
     suggestions: answer.suggestions,
-    chosen: answer.suggestions.map((one) => one.alreadyLabeled !== true),
+    chosen: answer.suggestions.map((one) => !isDetection(state) || one.alreadyLabeled !== true),
     parameters,
+    comparedWith: answer.comparedWith,
     refusal: null,
   };
 }
@@ -638,7 +647,37 @@ function resimplified(one: Suggestion, tolerance: number): Suggestion | null {
   if (one.contour.length === 0) return one;
   const points = polygonAt(one.contour, tolerance);
   if (points === null) return null;
-  return { ...one, geometry: { ...one.geometry, type: "polygon", points } as Geometry };
+  const geometry = { ...one.geometry, type: "polygon", points } as Geometry;
+  if (sameGeometry(geometry, one.geometry)) return one;
+  return one.alreadyLabeled === true ? { ...one, geometry, alreadyLabeled: false } : { ...one, geometry };
+}
+
+/**
+ * The session without the `alreadyLabeled` marks that `document` has moved under: a label
+ * of the class was added, changed or removed since the ask. Only the mark goes; what is
+ * chosen stays. Returned **by identity** while every mark stands.
+ */
+export function withStandingMarks(state: SuggestionState, document: AnnotationDocument): SuggestionState {
+  if (!state.suggestions.some((one) => one.alreadyLabeled === true)) return state;
+  if (state.comparedWith === undefined || sameLabels(state.comparedWith, document, state.labelClass)) return state;
+  return {
+    ...state,
+    suggestions: state.suggestions.map((one) => (one.alreadyLabeled === true ? { ...one, alreadyLabeled: false } : one)),
+  };
+}
+
+function sameLabels(before: AnnotationDocument, now: AnnotationDocument, labelClass: string | null): boolean {
+  if (before.annotations === now.annotations) return true;
+  const labelsIn = (document: AnnotationDocument): Annotation[] =>
+    [...document.annotations.values()].filter((one) => one.label_class === labelClass);
+  const held = labelsIn(before);
+  return (
+    held.length === labelsIn(now).length &&
+    held.every((one) => {
+      const kept = now.annotations.get(one.id);
+      return kept !== undefined && kept.label_class === labelClass && sameGeometry(kept.geometry, one.geometry);
+    })
+  );
 }
 
 /**

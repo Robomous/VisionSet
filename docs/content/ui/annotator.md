@@ -1230,8 +1230,8 @@ armed, absent on a read-only frame, and kept across frames like the hand.
   on its name.
 - **The state in a few words** — `Click the thing you want`, `Proposed shape`, `Nothing to
   suggest there`, `Suggestion refused`, `No model connection`, `“lane” cannot hold a
-  suggestion`, and for a detection `Nothing detected` or `N of M chosen` (a button that opens
-  the list of candidates). While a model is asked the bar shows only a small spinner beside the
+  suggestion`, `Already labeled · accept to add it anyway`, and for a detection `Nothing detected`
+  or `N of M chosen` (a button that opens the list of candidates). While a model is asked the bar shows only a small spinner beside the
   answering model's name, and the phrase (`Looking at that…`, `Detecting…`) stays in the live
   `status` for a screen reader; the picture carries the wait (above). An ⓘ whose card holds the
   full explanation word for word (a server refusal quoted exactly, because it carries the
@@ -1244,7 +1244,8 @@ armed, absent on a read-only frame, and kept across frames like the hand.
 - ***Detect all*** on Backend while nothing is pending, asking the detector picked in the model
   list. Disabled where no ready text-detection connection draws a shape the class holds, with
   the reason in a few words beside it (`No detector for this shape`) and in full as its
-  description; absent in the browser.
+  description; absent in the browser. A candidate that restates a label already on the frame reads
+  *Already labeled* and starts left out, as below.
 - ***Detect and outline*** beside it, only where a ready pair exists: a connection offering
   (`detect`, `text_detect`, `bbox`) and a different one offering (`segment`, `box_suggest`,
   `polygon`), and the held class admits a polygon. More than one outline model adds an
@@ -1268,6 +1269,21 @@ armed, absent on a read-only frame, and kept across frames like the hand.
 While something is pending with nothing on the canvas to decide about (still asking, found
 nothing, refused), *Clear* `Esc` sits at the bar's far end (below 48rem it keeps only its
 `X`).
+
+**A result that restates a label already on the frame says so.** The server decides it, by
+[one rule](../batches.md#proposing-before-writing); the editor compares nothing. A detected
+candidate starts left out. A clicked shape is marked too but stays chosen, and `↵` adds it: a
+person pointed at that object. Before a click, *Detect all* or *Detect and outline* reaches the
+server, unsaved edits are saved so the comparison sees them; with none, no save is sent. A refused
+save shows as the bar's refusal and the model is not asked. Escape, another click, a class change
+or leaving the frame drops an ask still waiting on its save.
+
+The mark is about one shape, one class and the labels at the time of the ask, so it goes when any
+of them moves: a Detail step that changes the shape, or an edit, deletion or new label of that
+class. Undoing that edit brings it back; a Detail step needs a new click. What was left out stays
+left out. Changing the class discards the proposal with its mark. **A model running in the browser
+never reaches the server, so its suggestions are never marked**: check for an existing label
+before accepting one.
 
 **The decisions about a proposal ride the proposal** (`CanvasSuggestionBars`), and are not
 repeated in the bar. They map onto what the session can do and nothing more — choose or let

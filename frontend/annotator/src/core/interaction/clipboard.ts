@@ -308,7 +308,7 @@ function displaced(geometry: Geometry, delta: number, bounds: Bounds): Geometry 
  * question — whether two shapes are near each other — and would make a genuine
  * near-duplicate undetectable to a user who wanted one.
  */
-function sameGeometry(a: Geometry, b: Geometry): boolean {
+export function sameGeometry(a: Geometry, b: Geometry): boolean {
   if (a.type !== b.type) return false;
   if (a.type === "bbox" && b.type === "bbox") {
     return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;

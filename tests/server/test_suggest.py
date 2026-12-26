@@ -471,6 +471,79 @@ def test_a_click_comes_back_as_a_polygon_with_everything_the_editor_renders(
     assert coarse.json()["applied"] == {"tolerance": 4.0}
 
 
+def test_a_click_says_whether_its_shape_restates_a_stored_label_of_the_class_named(
+    client: TestClient, runner: InlineDispatcher, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    batch, job = open_job(
+        client,
+        runner,
+        tmp_path,
+        images=1,
+        classes=[
+            {"name": "thing", "geometries": ["bbox", "polygon"]},
+            {"name": "other", "geometries": ["bbox"]},
+        ],
+    )
+    asset = asset_ids(client, batch)[0]
+    connection = a_connection(client)
+    project = client.get(f"/batches/{batch}").json()["project_id"]
+
+    def clicked(**extra: Any) -> Any:
+        return ask(
+            client,
+            project=project,
+            asset=asset,
+            connection=connection,
+            allowed=["bbox"],
+            positive=[{"x": 6.0, "y": 6.0}],
+            **extra,
+        ).json()["regions"]
+
+    scripted(monkeypatch, block(2, 3, 12, 9))
+    (fresh,) = clicked(label_class="thing")
+    assert fresh["already_labeled"] is False
+    label = a_box(asset, label_class="thing", attributes={}, geometry=fresh["geometry"])
+    labels = f"/jobs/{job}/assets/{asset}/annotations"
+    assert client.post(f"/jobs/{job}/annotations", json=[label]).status_code == 201
+    before = client.get(labels).json()
+
+    assert [one["already_labeled"] for one in clicked(label_class="thing")] == [True]
+    assert [one["already_labeled"] for one in clicked(label_class="other")] == [False]
+    assert [one["already_labeled"] for one in clicked()] == [None]
+    scripted(monkeypatch, block(2, 3, 20, 18))
+    assert [one["already_labeled"] for one in clicked(label_class="thing")] == [False]
+    assert client.get(labels).json() == before
+
+
+@pytest.mark.parametrize(
+    ("label_class", "allowed"), [("boat", ["bbox"]), ("tag", ["bbox"])], ids=["unknown", "shape"]
+)
+def test_a_class_that_could_not_hold_the_shape_is_refused(
+    client: TestClient,
+    runner: InlineDispatcher,
+    project: str,
+    tmp_path: Path,
+    answering: list[Any],
+    label_class: str,
+    allowed: list[str],
+) -> None:
+    connection = a_connection(client)
+    asset = an_asset(client, runner, project, tmp_path)
+
+    refused = ask(
+        client,
+        project=project,
+        asset=asset,
+        connection=connection,
+        allowed=allowed,
+        label_class=label_class,
+    )
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "GEOMETRY_NOT_PRODUCED"
+    assert answering == []
+
+
 def test_a_tested_http_connection_suggests_through_its_endpoint(
     client: TestClient, runner: InlineDispatcher, project: str, tmp_path: Path
 ) -> None:

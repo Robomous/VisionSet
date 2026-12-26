@@ -670,6 +670,7 @@ export {
   vertexCount,
   withChoice,
   withClass,
+  withStandingMarks,
   withTolerance,
   withPoint,
   type Adjustments,

@@ -110,6 +110,8 @@ export interface SuggestedRegion {
    * as a list of points.
    */
   readonly contour: readonly (readonly number[])[];
+  /** Whether it restates a stored label of the class asked under; absent or `null` where nothing compared it. */
+  readonly already_labeled?: boolean | null;
 }
 
 export interface SuggestionOut {
@@ -146,6 +148,8 @@ export interface DetectionOut {
   readonly candidates: readonly DetectedCandidate[];
   readonly discarded: components["schemas"]["DetectionDiscardsOut"];
   readonly limit: number;
+  /** The ids of the candidates that restate a label already stored on the asset. */
+  readonly already_labeled: readonly string[];
 }
 
 export type ConnectionType = components["schemas"]["ConnectionType"];
@@ -582,6 +586,8 @@ export interface SuggestInput {
   readonly allowedGeometries: readonly GeometryType[];
   /** Where the setting stands. Sent on every ask, echoed by every answer. */
   readonly adjustments: Adjustments;
+  /** The class an accepted shape would carry, so the answer says whether it is already labeled. */
+  readonly labelClass?: string;
 }
 
 /** Ask the model. Nothing is written and nothing is remembered. */
@@ -599,6 +605,7 @@ export function useSuggestRegion() {
             negative: input.negative.map(([x, y]) => ({ x, y })),
             allowed_geometries: [...input.allowedGeometries],
             tolerance: input.adjustments.tolerance,
+            ...(input.labelClass === undefined ? {} : { label_class: input.labelClass }),
           } as never,
         }),
         checkSuggestRegion,

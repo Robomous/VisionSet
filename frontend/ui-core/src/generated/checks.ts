@@ -445,7 +445,7 @@ export const checkDetectionDiscardsOut: Check<Schemas["DetectionDiscardsOut"]> =
   /*#__PURE__*/ object({ "below_minimum_confidence": [true, isInteger], "incompatible_geometry": [true, isInteger], "out_of_bounds": [true, isInteger], "over_limit": [true, isInteger], "unmapped_label": [true, isInteger] } as const);
 
 export const checkDetectionOut: Check<Schemas["DetectionOut"]> =
-  /*#__PURE__*/ object({ "candidates": [true, arrayOf(checkDetectedCandidate)], "discarded": [true, checkDetectionDiscardsOut], "limit": [true, isInteger], "model_ref": [true, isString], "phrase": [true, isString] } as const);
+  /*#__PURE__*/ object({ "already_labeled": [true, arrayOf(isString)], "candidates": [true, arrayOf(checkDetectedCandidate)], "discarded": [true, checkDetectionDiscardsOut], "limit": [true, isInteger], "model_ref": [true, isString], "phrase": [true, isString] } as const);
 
 export const checkDownloadSizeOut: Check<Schemas["DownloadSizeOut"]> =
   /*#__PURE__*/ object({ "cached_bytes": [true, isInteger], "file_count": [true, isInteger], "model_id": [true, isString], "model_revision": [true, isString], "needed_bytes": [true, isInteger], "total_bytes": [true, isInteger] } as const);
@@ -1036,7 +1036,7 @@ export const checkSuggestParameter: Check<Schemas["SuggestParameter"]> =
   /*#__PURE__*/ openOneOf(["tolerance"] as const);
 
 export const checkSuggestedRegion: Check<Schemas["SuggestedRegion"]> =
-  /*#__PURE__*/ object({ "contour": [true, arrayOf(tuple([isNumber, isNumber] as const))], "geometry": [true, tagged("type", { "bbox": checkBboxGeometry, "classification_tag": checkClassificationGeometry, "cuboid_3d": checkCuboid3DGeometry, "keypoints": checkKeypointsGeometry, "mask": checkMaskGeometry, "obb": checkObbGeometry, "polygon": checkPolygonGeometry, "polyline": checkPolylineGeometry, "polyline_3d": checkPolyline3DGeometry })] } as const);
+  /*#__PURE__*/ object({ "already_labeled": [false, either([isBoolean, isNull] as const)], "contour": [true, arrayOf(tuple([isNumber, isNumber] as const))], "geometry": [true, tagged("type", { "bbox": checkBboxGeometry, "classification_tag": checkClassificationGeometry, "cuboid_3d": checkCuboid3DGeometry, "keypoints": checkKeypointsGeometry, "mask": checkMaskGeometry, "obb": checkObbGeometry, "polygon": checkPolygonGeometry, "polyline": checkPolylineGeometry, "polyline_3d": checkPolyline3DGeometry })] } as const);
 
 export const checkSuggestionOut: Check<Schemas["SuggestionOut"]> =
   /*#__PURE__*/ object({ "applied": [true, checkAppliedParameters], "confidence": [true, isNumber], "model_ref": [true, isString], "parameters": [true, arrayOf(checkSuggestParameter)], "regions": [true, arrayOf(checkSuggestedRegion)] } as const);
