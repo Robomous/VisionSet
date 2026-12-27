@@ -217,6 +217,7 @@ def test_a_confidence_on_an_edge_falls_in_the_bin_it_opens(tmp_path: Path) -> No
 
 def test_the_review_queue_ranks_stored_signals_deterministically(tmp_path: Path) -> None:
     world = _reviewed_world(tmp_path)
+    world.store("at the threshold", _model(world.third, "sign", 0.5))
     with world.fixture.workspace.unit_of_work() as uow:
         signs = sorted(
             str(one.id) for one in uow.annotations.list(world.first) if one.label_class == "sign"
@@ -230,10 +231,11 @@ def test_the_review_queue_ranks_stored_signals_deterministically(tmp_path: Path)
         (signs[1], "duplicate", 3.0, 1),
         (str(world.ids["low"]), "low_confidence", 1.7, 1),
         (str(world.ids["unscored"]), "unreviewed_model", 1.0, 1),
+        (str(world.ids["at the threshold"]), "unreviewed_model", 0.5, 1),
         (str(world.ids["lane"]), "unreviewed_model", 0.25, 1),
     ]
-    assert result.denominator is not None and result.denominator.value == 5
-    owners = [world.first, world.first, world.second, world.empty, world.third]
+    assert result.denominator is not None and result.denominator.value == 6
+    owners = [world.first, world.first, world.second, world.empty, world.third, world.third]
     for bucket, owner in zip(result.buckets, owners, strict=True):
         assert world.assets(bucket.selection.token) == {owner}
     assert result.selection is not None

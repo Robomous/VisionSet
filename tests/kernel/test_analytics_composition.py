@@ -51,10 +51,10 @@ from visionset.kernel.domain import (
     encode_token,
 )
 from visionset.kernel.domain.rle import encode_counts
+from visionset.kernel.domain.statistical_definitions import histogram_edges
 from visionset.kernel.services import AnalyticsService
 from visionset.kernel.services._analytics_composition import (
     extent,
-    histogram_edges,
     image_dimensions,
     spatial_distribution,
 )

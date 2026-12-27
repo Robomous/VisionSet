@@ -12,7 +12,6 @@ asset (one frame), or assets.
 
 from __future__ import annotations
 
-from bisect import bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -46,6 +45,7 @@ from visionset.kernel.domain import (
     mask_enclosing_box,
     obb_corners,
 )
+from visionset.kernel.domain.statistical_definitions import bin_index, histogram_edges
 from visionset.kernel.errors import AnalyticsTokenInvalid
 
 FOLDS: Final = ("train", "val", "test")
@@ -220,22 +220,6 @@ def _dimension(member: MemberEvidence, group_by: AnalyticsGroupBy | None) -> flo
     return float(member.width)
 
 
-def histogram_edges(values: Sequence[float], bins: int) -> tuple[float, ...]:
-    """``bins`` equal-width edges from the smallest value to the largest, both exact.
-
-    All values equal span ``[v, v + 1]``. A value falls in ``[edge_i, edge_i+1)``, and the
-    largest in the last bin.
-    """
-    low, high = min(values), max(values)
-    if high == low:
-        high = low + 1.0
-    return (*(low + (high - low) * index / bins for index in range(bins)), high)
-
-
-def _bin(edges: Sequence[float], value: float) -> int:
-    return min(bisect_right(edges, value) - 1, len(edges) - 2)
-
-
 def image_dimensions(
     members: Sequence[MemberEvidence],
     filters: AnalyticsFilters,
@@ -261,7 +245,7 @@ def image_dimensions(
         edges = histogram_edges([value for _, value in measured], bins)
         found: list[set[UUID]] = [set() for _ in range(bins)]
         for asset_id, value in measured:
-            found[_bin(edges, value)].add(asset_id)
+            found[bin_index(edges, value)].add(asset_id)
         assets = {str(index): frozenset(one) for index, one in enumerate(found)}
         histogram = AnalyticsHistogram(edges=edges, counts=tuple(len(one) for one in found))
     keys = tuple(assets)

@@ -49,7 +49,7 @@ from visionset.kernel.domain.embedding_representativeness import (
     not_enough,
 )
 from visionset.kernel.domain.image_signals import IMAGE_SIGNALS_VERSION
-from visionset.kernel.services._analytics_composition import _bin, histogram_edges
+from visionset.kernel.domain.statistical_definitions import bin_index, histogram_edges
 from visionset.kernel.services._analytics_curation import (
     EMBEDDING_SCORES,
     SCORE_GROUPINGS,
@@ -233,7 +233,7 @@ def _binned(
         edges = histogram_edges(list(values.values()), bins)
         found: list[set[UUID]] = [set() for _ in range(bins)]
         for asset_id, value in values.items():
-            found[_bin(edges, value)].add(asset_id)
+            found[bin_index(edges, value)].add(asset_id)
         assets = {str(index): one for index, one in enumerate(found)}
         histogram = AnalyticsHistogram(edges=edges, counts=tuple(len(one) for one in found))
     return Curated(
