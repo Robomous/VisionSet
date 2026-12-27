@@ -1,8 +1,55 @@
 {
   "schema": 1,
-  "derivation": null,
-  "reference": null,
-  "source": null,
+  "derivation": {
+    "timing_and_rss": "3 x baseline, rounded up to the next 10 (a timing under 10 ms: to the next 1)",
+    "bytes": "1.1 x baseline, rounded up to the next 100",
+    "counts": "exact: a count above or below its formula is a breach"
+  },
+  "reference": {
+    "cpu": "12th Gen Intel(R) Core(TM) i7-12700K",
+    "logical_cpus": 20,
+    "os": "Linux 7.0.0-56-generic",
+    "python": "3.13.12"
+  },
+  "source": {
+    "commit": "e09612fd3046334c97f15b53c5cca0010d5732fd",
+    "dirty": false,
+    "generated_at": "2026-12-26T20:08:26-0800",
+    "command": "uv run python scripts/bench_baseline.py --profile analytics --workdir workspace-data/bench-analytics --write-budgets scripts/analytics_budgets.json",
+    "measurement": {
+      "warmup_calls": 2,
+      "warm_repetitions": 10,
+      "cold_processes": 5,
+      "cancel_repetitions": 10,
+      "gallery_page": 48,
+      "gallery_pages": 5,
+      "overview_requests": [
+        "project_dataset",
+        "schema",
+        "dataset_stats",
+        "releases",
+        "batches",
+        "changes",
+        "quality",
+        "metrics",
+        "class_counts",
+        "first_occurrences",
+        "page_assets",
+        "page_thumbnails"
+      ],
+      "settle_poll_s": 0.005,
+      "job_runner": {
+        "poll_interval_s": 0.5,
+        "progress_min_interval_s": 0.5
+      },
+      "seeds": {
+        "images": "the image's index",
+        "split": 1321,
+        "vectors": "the asset's embedding key",
+        "cancel_delay": 2083
+      }
+    }
+  },
   "counts": {
     "query": [
       {
@@ -154,5 +201,468 @@
       }
     ]
   },
-  "tiers": {}
+  "tiers": {
+    "500": {
+      "baseline": {
+        "query": {
+          "cold_p50_ms": 168.37,
+          "cold_p95_ms": 169.62,
+          "peak_rss_mb": 117.5,
+          "warm_p50_ms": 129.34,
+          "warm_p95_ms": 160.9,
+          "bytes": 2087
+        },
+        "drill_down": {
+          "cold_p50_ms": 169.65,
+          "cold_p95_ms": 171.08,
+          "peak_rss_mb": 117.5,
+          "warm_p50_ms": 129.82,
+          "warm_p95_ms": 162.63,
+          "bytes": 5336
+        },
+        "compare": {
+          "cold_p50_ms": 194.3,
+          "cold_p95_ms": 196.67,
+          "peak_rss_mb": 121.6,
+          "warm_p50_ms": 152.24,
+          "warm_p95_ms": 186.32,
+          "bytes": 5699
+        },
+        "gallery": {
+          "cold_p50_ms": 170.45,
+          "cold_p95_ms": 171.35,
+          "peak_rss_mb": 117.5,
+          "warm_p50_ms": 130.79,
+          "warm_p95_ms": 161.89,
+          "bytes": 5124
+        },
+        "overview": {
+          "cold_p50_ms": 669.22,
+          "cold_p95_ms": 683.83,
+          "peak_rss_mb": 119.2,
+          "warm_p50_ms": 614.47,
+          "warm_p95_ms": 647.22,
+          "bytes": 777780
+        },
+        "decoded_images": {
+          "cold_p50_ms": 1461.33,
+          "cold_p95_ms": 1471.74,
+          "peak_rss_mb": 120.2,
+          "warm_p50_ms": 1473.86,
+          "warm_p95_ms": 1503.21,
+          "bytes": 1369
+        },
+        "compared_vectors": {
+          "cold_p50_ms": 2747.15,
+          "cold_p95_ms": 2758.13,
+          "peak_rss_mb": 132.9,
+          "warm_p50_ms": 2697.98,
+          "warm_p95_ms": 2744.87,
+          "bytes": 2821
+        },
+        "analytics-warm": {
+          "peak_rss_mb": 137.5
+        },
+        "query_alone": {
+          "p50_ms": 128.25,
+          "p95_ms": 164.4
+        },
+        "query_beside_job": {
+          "p50_ms": 128.73,
+          "p95_ms": 165.33
+        },
+        "cancel": {
+          "p50_ms": 272.92,
+          "p95_ms": 521.1
+        },
+        "analytics-jobs": {
+          "peak_rss_mb": 131.3
+        }
+      },
+      "budget": {
+        "query": {
+          "cold_p50_ms": 510,
+          "cold_p95_ms": 510,
+          "peak_rss_mb": 360,
+          "warm_p50_ms": 390,
+          "warm_p95_ms": 490,
+          "bytes": 2300
+        },
+        "drill_down": {
+          "cold_p50_ms": 510,
+          "cold_p95_ms": 520,
+          "peak_rss_mb": 360,
+          "warm_p50_ms": 390,
+          "warm_p95_ms": 490,
+          "bytes": 5900
+        },
+        "compare": {
+          "cold_p50_ms": 590,
+          "cold_p95_ms": 600,
+          "peak_rss_mb": 370,
+          "warm_p50_ms": 460,
+          "warm_p95_ms": 560,
+          "bytes": 6300
+        },
+        "gallery": {
+          "cold_p50_ms": 520,
+          "cold_p95_ms": 520,
+          "peak_rss_mb": 360,
+          "warm_p50_ms": 400,
+          "warm_p95_ms": 490,
+          "bytes": 5700
+        },
+        "overview": {
+          "cold_p50_ms": 2010,
+          "cold_p95_ms": 2060,
+          "peak_rss_mb": 360,
+          "warm_p50_ms": 1850,
+          "warm_p95_ms": 1950,
+          "bytes": 855600
+        },
+        "decoded_images": {
+          "cold_p50_ms": 4390,
+          "cold_p95_ms": 4420,
+          "peak_rss_mb": 370,
+          "warm_p50_ms": 4430,
+          "warm_p95_ms": 4510,
+          "bytes": 1600
+        },
+        "compared_vectors": {
+          "cold_p50_ms": 8250,
+          "cold_p95_ms": 8280,
+          "peak_rss_mb": 400,
+          "warm_p50_ms": 8100,
+          "warm_p95_ms": 8240,
+          "bytes": 3200
+        },
+        "analytics-warm": {
+          "peak_rss_mb": 420
+        },
+        "query_alone": {
+          "p50_ms": 390,
+          "p95_ms": 500
+        },
+        "query_beside_job": {
+          "p50_ms": 390,
+          "p95_ms": 500
+        },
+        "cancel": {
+          "p50_ms": 820,
+          "p95_ms": 1570
+        },
+        "analytics-jobs": {
+          "peak_rss_mb": 400
+        }
+      }
+    },
+    "5000": {
+      "baseline": {
+        "query": {
+          "cold_p50_ms": 1393.84,
+          "cold_p95_ms": 1435.14,
+          "peak_rss_mb": 178.6,
+          "warm_p50_ms": 1342.15,
+          "warm_p95_ms": 1390.21,
+          "bytes": 2097
+        },
+        "drill_down": {
+          "cold_p50_ms": 1408.35,
+          "cold_p95_ms": 1432.62,
+          "peak_rss_mb": 178.7,
+          "warm_p50_ms": 1353.32,
+          "warm_p95_ms": 1397.6,
+          "bytes": 5338
+        },
+        "compare": {
+          "cold_p50_ms": 1739.67,
+          "cold_p95_ms": 1754.84,
+          "peak_rss_mb": 221.7,
+          "warm_p50_ms": 1710.72,
+          "warm_p95_ms": 1753.26,
+          "bytes": 5724
+        },
+        "gallery": {
+          "cold_p50_ms": 1414.9,
+          "cold_p95_ms": 1427.84,
+          "peak_rss_mb": 178.7,
+          "warm_p50_ms": 1351.18,
+          "warm_p95_ms": 1396.52,
+          "bytes": 5126
+        },
+        "overview": {
+          "cold_p50_ms": 6143.99,
+          "cold_p95_ms": 6211.85,
+          "peak_rss_mb": 181.7,
+          "warm_p50_ms": 6076.35,
+          "warm_p95_ms": 6097.44,
+          "bytes": 959034
+        },
+        "decoded_images": {
+          "cold_p50_ms": 1397.24,
+          "cold_p95_ms": 1414.94,
+          "peak_rss_mb": 178.7,
+          "warm_p50_ms": 1342.41,
+          "warm_p95_ms": 1385.48,
+          "bytes": 581
+        },
+        "compared_vectors": {
+          "cold_p50_ms": 1492.43,
+          "cold_p95_ms": 1501.34,
+          "peak_rss_mb": 178.4,
+          "warm_p50_ms": 1438.41,
+          "warm_p95_ms": 1470.96,
+          "bytes": 641
+        },
+        "analytics-warm": {
+          "peak_rss_mb": 224.4
+        },
+        "query_alone": {
+          "p50_ms": 1346.1,
+          "p95_ms": 1429.98
+        },
+        "query_beside_job": {
+          "p50_ms": 1376.59,
+          "p95_ms": 1422.15
+        },
+        "cancel": {
+          "p50_ms": 381.72,
+          "p95_ms": 565.32
+        },
+        "analytics-jobs": {
+          "peak_rss_mb": 192.4
+        }
+      },
+      "budget": {
+        "query": {
+          "cold_p50_ms": 4190,
+          "cold_p95_ms": 4310,
+          "peak_rss_mb": 540,
+          "warm_p50_ms": 4030,
+          "warm_p95_ms": 4180,
+          "bytes": 2400
+        },
+        "drill_down": {
+          "cold_p50_ms": 4230,
+          "cold_p95_ms": 4300,
+          "peak_rss_mb": 540,
+          "warm_p50_ms": 4060,
+          "warm_p95_ms": 4200,
+          "bytes": 5900
+        },
+        "compare": {
+          "cold_p50_ms": 5220,
+          "cold_p95_ms": 5270,
+          "peak_rss_mb": 670,
+          "warm_p50_ms": 5140,
+          "warm_p95_ms": 5260,
+          "bytes": 6300
+        },
+        "gallery": {
+          "cold_p50_ms": 4250,
+          "cold_p95_ms": 4290,
+          "peak_rss_mb": 540,
+          "warm_p50_ms": 4060,
+          "warm_p95_ms": 4190,
+          "bytes": 5700
+        },
+        "overview": {
+          "cold_p50_ms": 18440,
+          "cold_p95_ms": 18640,
+          "peak_rss_mb": 550,
+          "warm_p50_ms": 18230,
+          "warm_p95_ms": 18300,
+          "bytes": 1055000
+        },
+        "decoded_images": {
+          "cold_p50_ms": 4200,
+          "cold_p95_ms": 4250,
+          "peak_rss_mb": 540,
+          "warm_p50_ms": 4030,
+          "warm_p95_ms": 4160,
+          "bytes": 700
+        },
+        "compared_vectors": {
+          "cold_p50_ms": 4480,
+          "cold_p95_ms": 4510,
+          "peak_rss_mb": 540,
+          "warm_p50_ms": 4320,
+          "warm_p95_ms": 4420,
+          "bytes": 800
+        },
+        "analytics-warm": {
+          "peak_rss_mb": 680
+        },
+        "query_alone": {
+          "p50_ms": 4040,
+          "p95_ms": 4290
+        },
+        "query_beside_job": {
+          "p50_ms": 4130,
+          "p95_ms": 4270
+        },
+        "cancel": {
+          "p50_ms": 1150,
+          "p95_ms": 1700
+        },
+        "analytics-jobs": {
+          "peak_rss_mb": 580
+        }
+      }
+    },
+    "10000": {
+      "baseline": {
+        "query": {
+          "cold_p50_ms": 2796.07,
+          "cold_p95_ms": 2816.42,
+          "peak_rss_mb": 245.8,
+          "warm_p50_ms": 2817.25,
+          "warm_p95_ms": 2822.61,
+          "bytes": 2105
+        },
+        "drill_down": {
+          "cold_p50_ms": 2793.64,
+          "cold_p95_ms": 2802.62,
+          "peak_rss_mb": 245.9,
+          "warm_p50_ms": 2819.01,
+          "warm_p95_ms": 2866.11,
+          "bytes": 5340
+        },
+        "compare": {
+          "cold_p50_ms": 3620.75,
+          "cold_p95_ms": 3627.36,
+          "peak_rss_mb": 334.1,
+          "warm_p50_ms": 3628.42,
+          "warm_p95_ms": 3727.2,
+          "bytes": 5743
+        },
+        "gallery": {
+          "cold_p50_ms": 2833.89,
+          "cold_p95_ms": 2858.7,
+          "peak_rss_mb": 246.0,
+          "warm_p50_ms": 2816.52,
+          "warm_p95_ms": 2857.62,
+          "bytes": 5128
+        },
+        "overview": {
+          "cold_p50_ms": 12501.11,
+          "cold_p95_ms": 12588.56,
+          "peak_rss_mb": 252.7,
+          "warm_p50_ms": 12667.23,
+          "warm_p95_ms": 12768.49,
+          "bytes": 1154783
+        },
+        "decoded_images": {
+          "cold_p50_ms": 2802.14,
+          "cold_p95_ms": 2829.31,
+          "peak_rss_mb": 245.7,
+          "warm_p50_ms": 2841.01,
+          "warm_p95_ms": 2852.65,
+          "bytes": 582
+        },
+        "compared_vectors": {
+          "cold_p50_ms": 2946.08,
+          "cold_p95_ms": 2966.6,
+          "peak_rss_mb": 245.9,
+          "warm_p50_ms": 3007.71,
+          "warm_p95_ms": 3025.21,
+          "bytes": 642
+        },
+        "analytics-warm": {
+          "peak_rss_mb": 336.5
+        },
+        "query_alone": {
+          "p50_ms": 2735.71,
+          "p95_ms": 2781.87
+        },
+        "query_beside_job": {
+          "p50_ms": 2778.4,
+          "p95_ms": 2808.07
+        },
+        "cancel": {
+          "p50_ms": 406.54,
+          "p95_ms": 602.35
+        },
+        "analytics-jobs": {
+          "peak_rss_mb": 258.6
+        }
+      },
+      "budget": {
+        "query": {
+          "cold_p50_ms": 8390,
+          "cold_p95_ms": 8450,
+          "peak_rss_mb": 740,
+          "warm_p50_ms": 8460,
+          "warm_p95_ms": 8470,
+          "bytes": 2400
+        },
+        "drill_down": {
+          "cold_p50_ms": 8390,
+          "cold_p95_ms": 8410,
+          "peak_rss_mb": 740,
+          "warm_p50_ms": 8460,
+          "warm_p95_ms": 8600,
+          "bytes": 5900
+        },
+        "compare": {
+          "cold_p50_ms": 10870,
+          "cold_p95_ms": 10890,
+          "peak_rss_mb": 1010,
+          "warm_p50_ms": 10890,
+          "warm_p95_ms": 11190,
+          "bytes": 6400
+        },
+        "gallery": {
+          "cold_p50_ms": 8510,
+          "cold_p95_ms": 8580,
+          "peak_rss_mb": 740,
+          "warm_p50_ms": 8450,
+          "warm_p95_ms": 8580,
+          "bytes": 5700
+        },
+        "overview": {
+          "cold_p50_ms": 37510,
+          "cold_p95_ms": 37770,
+          "peak_rss_mb": 760,
+          "warm_p50_ms": 38010,
+          "warm_p95_ms": 38310,
+          "bytes": 1270300
+        },
+        "decoded_images": {
+          "cold_p50_ms": 8410,
+          "cold_p95_ms": 8490,
+          "peak_rss_mb": 740,
+          "warm_p50_ms": 8530,
+          "warm_p95_ms": 8560,
+          "bytes": 700
+        },
+        "compared_vectors": {
+          "cold_p50_ms": 8840,
+          "cold_p95_ms": 8900,
+          "peak_rss_mb": 740,
+          "warm_p50_ms": 9030,
+          "warm_p95_ms": 9080,
+          "bytes": 800
+        },
+        "analytics-warm": {
+          "peak_rss_mb": 1010
+        },
+        "query_alone": {
+          "p50_ms": 8210,
+          "p95_ms": 8350
+        },
+        "query_beside_job": {
+          "p50_ms": 8340,
+          "p95_ms": 8430
+        },
+        "cancel": {
+          "p50_ms": 1220,
+          "p95_ms": 1810
+        },
+        "analytics-jobs": {
+          "peak_rss_mb": 780
+        }
+      }
+    }
+  }
 }

@@ -506,36 +506,47 @@ Nothing is cached between calls. A token or cursor minted before an edit is refu
 ### Recorded analytics baseline
 
 ```
-TODO-BASELINE: version, date, CPU, memory, OS, Python, file system, total time
+VisionSet 0.3.1, run 2026-12-26, total 1,510 s, data generation included
+12th Gen Intel Core i7-12700K, 20 logical CPUs, 61.3 GiB RAM
+Linux 7.0.0-56-generic x86_64, CPython 3.13.12, work directory on btrfs (NVMe SSD)
 uv run python scripts/bench_baseline.py --profile analytics --workdir workspace-data/bench-analytics \
   --write-budgets scripts/analytics_budgets.json
 ```
 
 | Images | Operation | Cold p50 / p95 (ms) | Warm p50 / p95 (ms) | Peak RSS (MiB) | Bytes |
 | ---: | --- | ---: | ---: | ---: | ---: |
-| 500 | `query` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 500 | `drill_down` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 500 | `compare` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 500 | `gallery` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 500 | `overview` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 500 | `decoded_images` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 500 | `compared_vectors` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 5,000 | `query` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 5,000 | `drill_down` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 5,000 | `compare` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 5,000 | `gallery` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 5,000 | `overview` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 5,000 | `decoded_images` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 5,000 | `compared_vectors` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 10,000 | `query` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 10,000 | `drill_down` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 10,000 | `compare` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 10,000 | `gallery` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 10,000 | `overview` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 10,000 | `decoded_images` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 10,000 | `compared_vectors` | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
+| 500 | `query` | 168 / 170 | 129 / 161 | 118 | 2,087 |
+| 500 | `drill_down` | 170 / 171 | 130 / 163 | 118 | 5,336 |
+| 500 | `compare` | 194 / 197 | 152 / 186 | 122 | 5,699 |
+| 500 | `gallery` | 170 / 171 | 131 / 162 | 118 | 5,124 |
+| 500 | `overview` | 669 / 684 | 614 / 647 | 119 | 777,780 |
+| 500 | `decoded_images` | 1,461 / 1,472 | 1,474 / 1,503 | 120 | 1,369 |
+| 500 | `compared_vectors` | 2,747 / 2,758 | 2,698 / 2,745 | 133 | 2,821 |
+| 5,000 | `query` | 1,394 / 1,435 | 1,342 / 1,390 | 179 | 2,097 |
+| 5,000 | `drill_down` | 1,408 / 1,433 | 1,353 / 1,398 | 179 | 5,338 |
+| 5,000 | `compare` | 1,740 / 1,755 | 1,711 / 1,753 | 222 | 5,724 |
+| 5,000 | `gallery` | 1,415 / 1,428 | 1,351 / 1,397 | 179 | 5,126 |
+| 5,000 | `overview` | 6,144 / 6,212 | 6,076 / 6,097 | 182 | 959,034 |
+| 5,000 | `decoded_images` | 1,397 / 1,415 | 1,342 / 1,385 | 179 | 581 |
+| 5,000 | `compared_vectors` | 1,492 / 1,501 | 1,438 / 1,471 | 178 | 641 |
+| 10,000 | `query` | 2,796 / 2,816 | 2,817 / 2,823 | 246 | 2,105 |
+| 10,000 | `drill_down` | 2,794 / 2,803 | 2,819 / 2,866 | 246 | 5,340 |
+| 10,000 | `compare` | 3,621 / 3,627 | 3,628 / 3,727 | 334 | 5,743 |
+| 10,000 | `gallery` | 2,834 / 2,859 | 2,817 / 2,858 | 246 | 5,128 |
+| 10,000 | `overview` | 12,501 / 12,589 | 12,667 / 12,768 | 253 | 1,154,783 |
+| 10,000 | `decoded_images` | 2,802 / 2,829 | 2,841 / 2,853 | 246 | 582 |
+| 10,000 | `compared_vectors` | 2,946 / 2,967 | 3,008 / 3,025 | 246 | 642 |
 
 These are one machine's numbers, not guarantees.
+
+- **Time grows linearly with the trunk**, about 0.28 ms per asset for a query, a drill-down or a
+  gallery page. At 10,000 images each of them takes about 2.8 s.
+- **Opening the view costs 12.5 to 12.8 s of server time at 10,000 images** when its requests run
+  one after another, as they do here. A browser sends some of them at once, which was not measured.
+- **Cold and warm are close.** The first call in a process costs about 40 ms more at 500 images, and
+  the difference is lost in the trunk read at 10,000.
+- **A bound refuses before the expensive part, not before the read.** Over 1,000 images nothing is
+  decoded and over 500 vectors nothing is compared, but the refusal still costs a trunk read.
 
 ### Analytics beside a running job
 
@@ -551,9 +562,9 @@ through the job queue, the dispatcher and its one worker process, as they do in 
 
 | Images | Query alone p50 / p95 (ms) | Query beside a job p50 / p95 (ms) | Cancellation p50 / p95 (ms) |
 | ---: | ---: | ---: | ---: |
-| 500 | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 5,000 | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
-| 10,000 | TODO-BASELINE | TODO-BASELINE | TODO-BASELINE |
+| 500 | 128 / 164 | 129 / 165 | 273 / 521 |
+| 5,000 | 1,346 / 1,430 | 1,377 / 1,422 | 382 / 565 |
+| 10,000 | 2,736 / 2,782 | 2,778 / 2,808 | 407 / 602 |
 
 The worker reads the cancel flag at most every 0.5 s (`VISIONSET_JOB_PROGRESS_MIN_INTERVAL_S`), so
 most of the latency is waiting for the next read. The cancel is sent after a random part of that
