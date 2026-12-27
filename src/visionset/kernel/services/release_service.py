@@ -344,8 +344,9 @@ class ReleaseService:
                 uow.hold_writes()
                 dataset = self._datasets.require_dataset(uow, dataset_id)
                 self._require_tag_free(uow, dataset, cleaned)
-                manifest, consent = self._prepared(
+                manifest, consent = prepared_manifest(
                     uow,
+                    self._schemas,
                     dataset,
                     split,
                     allow_unreviewed=allow_unreviewed,
@@ -393,76 +394,6 @@ class ReleaseService:
         )
         return published
 
-    def _prepared(
-        self,
-        uow: UnitOfWork,
-        dataset: Dataset,
-        split: SplitRecipe | None,
-        *,
-        allow_unreviewed: bool,
-        exclude_estimated_depth: bool = False,
-    ) -> tuple[Manifest, UnreviewedConsent | None]:
-        """The manifest this dataset would freeze right now, built and not stored.
-
-        The one place the publish preflight lives, so a preview refuses exactly
-        what a publish would, for the reasons it would.
-        """
-        _require_no_deleted_labels(uow, dataset.id)
-        consent = _unreviewed_consent(uow, dataset.id, allow_unreviewed=allow_unreviewed)
-        active = self._schemas.require_active(uow, dataset.project_id)
-
-        assets = assets_of(uow, dataset)
-        if not assets:
-            raise EmptyRelease(
-                f"dataset {dataset.name!r} has no assets; promote a completed batch "
-                f"into it before publishing a release of it"
-            )
-
-        manifest_assets = frozen_assets(
-            uow,
-            assets,
-            clip_frames=split is not None and split.group_by is SplitGrouping.SEQUENCE,
-        )
-        excluded = None
-        if exclude_estimated_depth:
-            manifest_assets, excluded = _without_estimated_depth(manifest_assets)
-        blockers = _release_schema_blockers(active, manifest_assets)
-        if blockers:
-            raise ReleaseContentWouldViolateSchema(
-                "cannot publish this release: its active schema no longer describes "
-                "annotations in the dataset",
-                blockers=blockers,
-            )
-
-        manifest_tracks = _manifest_tracks(uow, manifest_assets)
-        manifest_sources = manifest_sources_of(
-            uow, dataset.project_id, {asset.asset_id for asset in manifest_assets}
-        )
-        if split is not None:
-            refusal = sequence_split_refusal(split, manifest_assets, manifest_sources)
-            if refusal is not None:
-                raise SequenceSplitRefused(refusal.message, refusal=refusal)
-        manifest = Manifest(
-            manifest_version=manifest_version_for(
-                manifest_assets,
-                manifest_tracks,
-                manifest_sources,
-                active.classes,
-                split=split,
-                unreviewed_consent=consent,
-                excluded_estimated_depth=excluded,
-            ),
-            schema_version=active.version,
-            classes=active.classes,
-            assets=manifest_assets,
-            tracks=manifest_tracks,
-            sources=manifest_sources,
-            split=split,
-            unreviewed_consent=consent,
-            excluded_estimated_depth=excluded,
-        )
-        return manifest, consent
-
     def preview_split(
         self,
         dataset_id: UUID,
@@ -496,8 +427,8 @@ class ReleaseService:
         with self._workspace.unit_of_work() as uow:
             uow.hold_writes()
             dataset = self._datasets.require_dataset(uow, dataset_id)
-            manifest, consent = self._prepared(
-                uow, dataset, split, allow_unreviewed=allow_unreviewed
+            manifest, consent = prepared_manifest(
+                uow, self._schemas, dataset, split, allow_unreviewed=allow_unreviewed
             )
         return SplitPreview(
             dataset_id=dataset.id,
@@ -1392,6 +1323,77 @@ class ReleaseService:
             return uow.releases.list(dataset.id)
 
 
+def prepared_manifest(
+    uow: UnitOfWork,
+    schemas: SchemaService,
+    dataset: Dataset,
+    split: SplitRecipe | None,
+    *,
+    allow_unreviewed: bool,
+    exclude_estimated_depth: bool = False,
+) -> tuple[Manifest, UnreviewedConsent | None]:
+    """The manifest this dataset would freeze right now, built and not stored.
+
+    The one place the publish preflight lives, so a preview refuses exactly
+    what a publish would, for the reasons it would. It reads through ``uow`` and writes nothing.
+    """
+    _require_no_deleted_labels(uow, dataset.id)
+    consent = _unreviewed_consent(uow, dataset.id, allow_unreviewed=allow_unreviewed)
+    active = schemas.require_active(uow, dataset.project_id)
+
+    assets = assets_of(uow, dataset)
+    if not assets:
+        raise EmptyRelease(
+            f"dataset {dataset.name!r} has no assets; promote a completed batch "
+            f"into it before publishing a release of it"
+        )
+
+    manifest_assets = frozen_assets(
+        uow,
+        assets,
+        clip_frames=split is not None and split.group_by is SplitGrouping.SEQUENCE,
+    )
+    excluded = None
+    if exclude_estimated_depth:
+        manifest_assets, excluded = _without_estimated_depth(manifest_assets)
+    blockers = _release_schema_blockers(active, manifest_assets)
+    if blockers:
+        raise ReleaseContentWouldViolateSchema(
+            "cannot publish this release: its active schema no longer describes "
+            "annotations in the dataset",
+            blockers=blockers,
+        )
+
+    manifest_tracks = _manifest_tracks(uow, manifest_assets)
+    manifest_sources = manifest_sources_of(
+        uow, dataset.project_id, {asset.asset_id for asset in manifest_assets}
+    )
+    if split is not None:
+        refusal = sequence_split_refusal(split, manifest_assets, manifest_sources)
+        if refusal is not None:
+            raise SequenceSplitRefused(refusal.message, refusal=refusal)
+    manifest = Manifest(
+        manifest_version=manifest_version_for(
+            manifest_assets,
+            manifest_tracks,
+            manifest_sources,
+            active.classes,
+            split=split,
+            unreviewed_consent=consent,
+            excluded_estimated_depth=excluded,
+        ),
+        schema_version=active.version,
+        classes=active.classes,
+        assets=manifest_assets,
+        tracks=manifest_tracks,
+        sources=manifest_sources,
+        split=split,
+        unreviewed_consent=consent,
+        excluded_estimated_depth=excluded,
+    )
+    return manifest, consent
+
+
 def _require_intact_blobs(blobs: BlobStore, manifest: Manifest, *, depth: bool = False) -> None:
     """Refuse a release whose image blobs are missing or no longer match their hashes.
 
@@ -1946,6 +1948,99 @@ def _consented(
     return compatibility, view
 
 
+class PlannedExport(NamedTuple):
+    """What an export would hand its format, or the refusal it would raise instead.
+
+    ``manifest`` holds the assets the output includes. ``files`` are keyed as the content reader
+    keys them, once each. ``identity`` is every input that decided the rest.
+    """
+
+    manifest: Manifest
+    files: tuple[tuple[str, UUID, str, int], ...]
+    written: frozenset[UUID]
+    assignment: SplitAssignment | None
+    identity: tuple[str, ...]
+    refusal: str | None = None
+    #: Whether the export is refused until its losses are consented to.
+    consent_required: bool = False
+
+
+def planned_export(
+    release: Release,
+    manifest: Manifest,
+    exporter: Exporter,
+    *,
+    target: ExportTarget | None,
+    recipe: RecipeSpec | None,
+    drivers: Mapping[str, PreprocessingDriver] | None,
+    class_selection: ClassSelection | None,
+    budget: ExportBudget,
+    blobs: BlobStore,
+) -> PlannedExport:
+    """What :meth:`ReleaseService.export` would write with consent given, running no plugin.
+
+    Decided by :func:`_consented`, so it refuses what an export refuses before writing. A blob
+    an export would find damaged is not looked for. The files are the ones handed over, minus
+    those of assets the report leaves out whole; a plugin may still skip one.
+
+    Raises:
+        InvalidClassSelection: from :func:`_selected`.
+    """
+    manifest, chosen = _selected(manifest, class_selection, recipe)
+    version = getattr(exporter, "version", None)
+    identity = (
+        *_assessment_key(release, exporter, recipe, target, _selection_of(chosen)),
+        version if isinstance(version, str) else "",
+        __version__,
+        "" if drivers is None else export_environment(drivers).model_dump_json(),
+        "" if recipe is None else budget.model_dump_json(),
+    )
+    assignment = _split_of(release, manifest)
+    try:
+        report, view = _consented(
+            release,
+            manifest,
+            exporter,
+            True,
+            target,
+            recipe,
+            drivers,
+            _Budgeted(budget, blobs),
+            chosen=chosen,
+        )
+    except _RECIPE_REFUSALS as refused:
+        return PlannedExport(manifest, (), frozenset(), assignment, identity, refusal=str(refused))
+    weighed = _weighed(
+        release,
+        manifest,
+        exporter,
+        target,
+        cropping=None if recipe is None or view is None else _cropping_of(recipe, view),
+        recipe=recipe,
+    )
+    handed = _handed(manifest, exporter, target)
+    kept = tuple(one for one in handed.assets if one.asset_id not in weighed.left_out)
+    files: dict[str, tuple[str, UUID, str, int]] = {}
+    if view is None:
+        for asset in kept:
+            key = asset.content_hash
+            files.setdefault(key, (key, asset.asset_id, asset.content_hash, 0))
+    else:
+        for file in view.files:
+            if file.asset_id not in weighed.left_out:
+                files.setdefault(
+                    file.key, (file.key, file.asset_id, file.content_hash, file.variant)
+                )
+    return PlannedExport(
+        manifest_within(handed, kept),
+        tuple(files.values()),
+        weighed.written,
+        assignment,
+        identity,
+        consent_required=report.consent_required,
+    )
+
+
 def _refuse_writing_no_label(
     release: Release,
     manifest: Manifest,
@@ -2420,7 +2515,7 @@ def _refused(addressed: Mapping[str, object], refused: Exception) -> RecipeAsses
 def _assessment_key(
     release: Release,
     exporter: Exporter,
-    recipe: RecipeSpec,
+    recipe: RecipeSpec | None,
     target: ExportTarget | None,
     selection: ClassSelection | None = None,
 ) -> tuple[str, ...]:
@@ -2434,7 +2529,7 @@ def _assessment_key(
         str(release.id),
         release.manifest_hash,
         "" if release.split is None else canonical_bytes(release.split).decode(),
-        recipe_hash(recipe),
+        "" if recipe is None else recipe_hash(recipe),
         exporter.format_name,
         f"{type(exporter).__module__}.{type(exporter).__qualname__}",
         _names(exporter.supported_geometries),
@@ -3371,6 +3466,14 @@ def _write_report(
     )
 
 
+class _Weighed(NamedTuple):
+    """The report, the labels it counts as written, and the assets it counts as left out."""
+
+    report: ExportCompatibility
+    written: frozenset[UUID]
+    left_out: frozenset[UUID]
+
+
 def _compatibility(
     release: Release,
     manifest: Manifest,
@@ -3381,6 +3484,22 @@ def _compatibility(
     excused: frozenset[UUID] = frozenset(),
     recipe: RecipeSpec | None = None,
 ) -> ExportCompatibility:
+    """The report of :func:`_weighed`."""
+    return _weighed(
+        release, manifest, exporter, target, cropping=cropping, excused=excused, recipe=recipe
+    ).report
+
+
+def _weighed(
+    release: Release,
+    manifest: Manifest,
+    exporter: Exporter,
+    target: ExportTarget | None = None,
+    *,
+    cropping: _Cropping | None = None,
+    excused: frozenset[UUID] = frozenset(),
+    recipe: RecipeSpec | None = None,
+) -> _Weighed:
     """Judge one manifest against one format's declared capabilities.
 
     Pure, and takes the manifest rather than reading one, so the two callers —
@@ -3751,7 +3870,7 @@ def _compatibility(
         else:
             uncarried = tuple(sorted({*uncarried, ExportFacet.TRANSCRIPTION}))
     notes = (*notes, *_depth_notes(manifest, exporter, recipe))
-    return ExportCompatibility(
+    report = ExportCompatibility(
         release_id=release.id,
         format_name=exporter.format_name,
         target=None if target is None else target.name,
@@ -3775,6 +3894,7 @@ def _compatibility(
         uncarried=uncarried,
         format_notes=(*getattr(exporter, "export_notes", ()), *notes),
     )
+    return _Weighed(report, written, frozenset(untagged))
 
 
 def _depth_uncarried(

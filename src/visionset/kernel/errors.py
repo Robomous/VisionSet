@@ -1100,7 +1100,7 @@ class SuggestionCandidatesExceeded(VisionSetError):
 
 
 class AnalyticsScopeUnsupported(VisionSetError):
-    """An analytics query names a scope kind that is reserved and not served yet (`view`)."""
+    """An analytics call names a scope it does not serve: the reserved `view`, or a preview's."""
 
 
 class AnalyticsTokenInvalid(VisionSetError):

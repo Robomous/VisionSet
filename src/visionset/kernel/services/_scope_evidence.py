@@ -17,7 +17,10 @@ from itertools import islice
 from typing import Any, Final
 from uuid import UUID
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from visionset.kernel.domain import (
+    ANALYTICS_MAX_LIMIT,
     KEYFRAME_WITHHOLDINGS,
     PROMOTABLE_PROGRESS,
     AnalyticsFilters,
@@ -28,6 +31,7 @@ from visionset.kernel.domain import (
     AnnotationJob,
     AssetReview,
     Geometry,
+    OccurrenceRef,
     annotation_revision,
     decode_token,
     encode_token,
@@ -88,6 +92,15 @@ class Evidence:
     #: A release's frozen schema; ``None`` for a trunk, whose schema is read when compared.
     schema_version: int | None = None
     classes: tuple[str, ...] = ()
+
+
+class Window(BaseModel):
+    """One page of a selection's or a preview's members."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    limit: int = Field(ge=1, le=ANALYTICS_MAX_LIMIT)
+    offset: int = Field(ge=0)
 
 
 Reads = dict[AnalyticsScopeRef, Evidence]
@@ -238,6 +251,24 @@ def occurrences_by_asset(
             if occurrence.asset_id in asset_ids:
                 found.setdefault(occurrence.asset_id, []).append(occurrence.id)
     return found
+
+
+def placed_occurrences(
+    uow: UnitOfWork, project_id: UUID, asset_ids: Collection[UUID]
+) -> list[OccurrenceRef]:
+    """Every occurrence of ``asset_ids``, by source in registration order, then position."""
+    sources = sorted(uow.sources.list(project_id), key=lambda one: (one.registered_at, str(one.id)))
+    return [
+        OccurrenceRef(
+            asset_id=one.asset_id,
+            occurrence_id=one.id,
+            source_id=source.id,
+            position=one.position,
+        )
+        for source in sources
+        for one in sorted(uow.frame_occurrences.list(source.id), key=lambda one: one.position)
+        if one.asset_id in asset_ids
+    ]
 
 
 def project_evidence(

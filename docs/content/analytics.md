@@ -485,7 +485,7 @@ minted, after measuring.
 | 422 `ANALYTICS_COMPARISON_REFUSED` | The two sides belong to different projects, or not to the project the CLI or MCP call names |
 | 409 `ANALYTICS_SELECTION_STALE` | A side's token is stale, as for the occurrences route. One stale side fails the whole call; there is no half answer |
 | 422 `ANALYTICS_TOKEN_INVALID` | A side's token is invalid, as for the occurrences route, or nests too deeply, or a token the comparison would mint is too long |
-| 422 `ANALYTICS_SCOPE_UNSUPPORTED` | A side names a `view` |
+| 422 `ANALYTICS_SCOPE_UNSUPPORTED` | A side names a `view`, or its token is a [preview's](#previewing-other-populations) |
 | 422 `VALIDATION_ERROR` | A side names both or neither of a scope and a selection, or a knob is out of bounds |
 | 404 `DATASET_NOT_FOUND`, `RELEASE_NOT_FOUND` | A side's scope does not exist |
 
@@ -527,7 +527,7 @@ thing done with a selection that writes, and it creates draft batches only.
 | --- | --- |
 | 409 `ANALYTICS_SELECTION_STALE` | The scope's evidence revision is not the token's or cursor's, a token's thresholds or algorithm version are not the current ones, the stored vectors it compared changed, checked before the vector bound, or the images an image-measurement bin measured, or their values, changed. Run the query again |
 | 422 `ANALYTICS_TOKEN_INVALID` | The token or cursor is malformed, too long, altered, nests more than 3 tokens, from another query, or names a metric, grouping or split its scope cannot answer, a signal or image-measurement bucket over more images than a query decodes, a vector bucket over more vectors than a query compares, or a `diversity` or embedding-score selection naming no model |
-| 422 `ANALYTICS_SCOPE_UNSUPPORTED` | The scope kind is `view`, which is reserved |
+| 422 `ANALYTICS_SCOPE_UNSUPPORTED` | The scope kind is `view`, which is reserved, or the token is a [preview's](#previewing-other-populations) |
 | 404 `DATASET_NOT_FOUND`, `RELEASE_NOT_FOUND` | The scope does not exist |
 
 A token a comparison's selection side minted also carries that side's own token, and resolves only
@@ -536,6 +536,40 @@ within it. An overlap token carries each side's scope, evidence revision and tok
 
 A token minted for one dataset never resolves against another: changing the scope it names breaks
 its digest or its evidence revision.
+
+## Previewing other populations
+
+An ingest attempt, a batch before promotion, a proposed split and an export are not datasets or
+releases, so no metric runs over them. From Python, `PreviewScopeService` counts what each holds and
+pages the exact members. It is experimental and has no REST, CLI, MCP or browser form.
+
+```python
+from visionset.kernel.domain import PreviewUnit, SplitRecipe, SplitScopeRequest
+from visionset.kernel.services.preview_scope_service import PreviewScopeService
+
+previews = PreviewScopeService(workspace)
+scope = previews.open(
+    project.id,
+    SplitScopeRequest(
+        dataset_id=dataset.id, recipe=SplitRecipe(train=0.8, val=0.1, test=0.1, seed=7)
+    ),
+)
+page = previews.members(project.id, scope.token, PreviewUnit.ANNOTATION, limit=50)
+```
+
+- Each unit (file entries, assets, occurrences, annotations, derived samples) has a count, or is
+  unavailable with a reason. Unavailable never means zero.
+- An ingest names only the entries it could not read, not the assets it created or reused.
+- To preview an export, pass the installed exporters and drivers to the constructor. A recipe whose
+  driver is not passed is refused, as the export would be. A note says when the export needs consent
+  to a loss.
+- `members` refuses with `ANALYTICS_SELECTION_STALE` once the labels, schema, recipe or anything
+  else the preview read has changed. Open it again.
+- A preview token cannot be sent to correction or resolved as a selection: both answer
+  `ANALYTICS_SCOPE_UNSUPPORTED`.
+
+[Preview scopes](architecture/backend/analytics.md#preview-scopes) lists what each covers and where
+it stops.
 
 ## The browser view
 

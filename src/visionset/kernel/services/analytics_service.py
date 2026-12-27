@@ -24,12 +24,9 @@ from datetime import UTC, datetime
 from typing import Final
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
-
 from visionset.kernel.domain import (
     ANALYTICS_DEFAULT_BINS,
     ANALYTICS_DEFAULT_LIMIT,
-    ANALYTICS_MAX_LIMIT,
     ANALYTICS_MAX_SELECTION_DEPTH,
     ANALYTICS_MAX_TOKEN_LENGTH,
     AnalyticsBucket,
@@ -57,16 +54,19 @@ from visionset.kernel.domain import (
     OccurrenceRef,
     OverlapPart,
     OverlapPayload,
+    PreviewScopeKind,
     SelectionPayload,
     SelectionRef,
     StoredEmbedding,
     overlap_token,
     read_overlap,
+    read_preview_token,
     read_selection,
     selection_token,
 )
 from visionset.kernel.errors import (
     AnalyticsComparisonRefused,
+    AnalyticsScopeUnsupported,
     AnalyticsSelectionStale,
     AnalyticsTokenInvalid,
 )
@@ -95,8 +95,10 @@ from visionset.kernel.services._scope_evidence import (
     Member,
     Reads,
     ScopeEvidence,
+    Window,
     check_cursor,
     needs_folds,
+    placed_occurrences,
     read_cursor,
     refuse_reserved,
 )
@@ -219,11 +221,12 @@ _REVISION_LENGTH: Final = {AnalyticsScopeKind.RELEASE: 36, AnalyticsScopeKind.DA
 MEASURES: Final[Mapping[AnalyticsMetric, Measure]] = {**COMPOSITION, **review.MEASURES}
 
 
-class _Window(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    limit: int = Field(ge=1, le=ANALYTICS_MAX_LIMIT)
-    offset: int = Field(ge=0)
+_PREVIEWED: Final[Mapping[PreviewScopeKind, str]] = {
+    PreviewScopeKind.INGEST: "an ingest attempt",
+    PreviewScopeKind.BATCH: "a batch",
+    PreviewScopeKind.SPLIT: "a proposed split",
+    PreviewScopeKind.EXPORT: "an export",
+}
 
 
 class AnalyticsService:
@@ -460,7 +463,7 @@ class AnalyticsService:
                 over more images than ``ANALYTICS_MAX_DECODED_IMAGES``, a vector bucket over
                 more current vectors than ``ANALYTICS_MAX_COMPARED_VECTORS``, or a
                 ``diversity`` selection naming no model.
-            AnalyticsScopeUnsupported: the token names a ``view`` scope.
+            AnalyticsScopeUnsupported: the token names a ``view`` scope, or is a preview's.
             AnalyticsSelectionStale: the scope's evidence revision, the metric's thresholds or
                 algorithm version, or the stored vectors it compared moved since the token was
                 minted, checked before the vector bound; or the images an image-measurement bin
@@ -471,7 +474,7 @@ class AnalyticsService:
             WorkspaceCorrupt: a member names a missing asset, a manifest is unreadable, or a
                 stored vector's blob is gone or does not match its descriptor.
         """
-        window = _Window(limit=limit, offset=offset)
+        window = Window(limit=limit, offset=offset)
         refs = self._resolved(token)
         return OccurrencePage(
             items=tuple(refs[window.offset : window.offset + window.limit]),
@@ -533,7 +536,8 @@ class AnalyticsService:
         Raises:
             AnalyticsComparisonRefused: the two sides belong to different projects, or not to
                 the ``project`` the query names.
-            AnalyticsScopeUnsupported: a side, or a token's scope, is a ``view``.
+            AnalyticsScopeUnsupported: a side, or a token's scope, is a ``view``, or a
+                token is a preview's.
             AnalyticsTokenInvalid: a side's token is malformed, too long, altered, nests
                 ``ANALYTICS_MAX_SELECTION_DEPTH`` tokens or more, or names what its scope cannot
                 answer, or a token the comparison mints would exceed
@@ -683,7 +687,7 @@ class AnalyticsService:
             return scope, held & other if overlap.overlap is OverlapPart.SHARED else held - other
         payload = read_selection(token)
         if payload is None:
-            raise AnalyticsTokenInvalid("the selection token is malformed or was altered")
+            raise _not_a_selection(token)
         refuse_reserved(payload.kind)
         info = _INFO[payload.metric]
         group_by = payload.group_by
@@ -772,22 +776,7 @@ class AnalyticsService:
 
     def _occurrences(self, project_id: UUID, chosen: set[UUID]) -> list[OccurrenceRef]:
         with self._workspace.unit_of_work() as uow:
-            sources = sorted(
-                uow.sources.list(project_id), key=lambda one: (one.registered_at, str(one.id))
-            )
-            placed = [
-                OccurrenceRef(
-                    asset_id=one.asset_id,
-                    occurrence_id=one.id,
-                    source_id=source.id,
-                    position=one.position,
-                )
-                for source in sources
-                for one in sorted(
-                    uow.frame_occurrences.list(source.id), key=lambda one: one.position
-                )
-                if one.asset_id in chosen
-            ]
+            placed = placed_occurrences(uow, project_id, chosen)
         unplaced = chosen - {ref.asset_id for ref in placed}
         return placed + [OccurrenceRef(asset_id=one) for one in sorted(unplaced, key=str)]
 
@@ -823,8 +812,19 @@ def _scope_of(side: AnalyticsComparisonSide) -> AnalyticsScopeRef:
         return AnalyticsScopeRef(kind=overlap.side.kind, id=overlap.side.id)
     payload = read_selection(side.selection)
     if payload is None:
-        raise AnalyticsTokenInvalid("the selection token is malformed or was altered")
+        raise _not_a_selection(side.selection)
     return AnalyticsScopeRef(kind=payload.kind, id=payload.id)
+
+
+def _not_a_selection(token: str) -> AnalyticsScopeUnsupported | AnalyticsTokenInvalid:
+    """Why a token that reads as no selection is refused: a preview's by name, else as malformed."""
+    preview = read_preview_token(token)
+    if preview is None:
+        return AnalyticsTokenInvalid("the selection token is malformed or was altered")
+    return AnalyticsScopeUnsupported(
+        f"this token names {_PREVIEWED[preview.request.kind]}, which is not a dataset or a "
+        "release; analytics and correction take a selection of one of those"
+    )
 
 
 def _nesting(token: str, depth: int = 1) -> int:
@@ -837,7 +837,7 @@ def _nesting(token: str, depth: int = 1) -> int:
     else:
         payload = read_selection(token)
         if payload is None:
-            raise AnalyticsTokenInvalid("the selection token is malformed or was altered")
+            raise _not_a_selection(token)
         inner = [] if payload.within is None else [payload.within]
     return max((_nesting(one, depth + 1) for one in inner), default=depth)
 

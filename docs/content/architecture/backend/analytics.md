@@ -91,6 +91,7 @@ sequenceDiagram
 | Embedding vectors | `EmbeddingService`, when asked | a row and a content-addressed file | the content or the model revision changes; the old vector stays and is judged stale | analytics, quality, saved views |
 | Saved view revision | `CurationViewService`, when asked | SQLite, as a record | never replaced; a read reports `fresh`, `stale` or `missing` | curation views |
 | Release manifest | `ReleaseService.publish` | a content-addressed file, as a record | never | analytics, exports |
+| Preview scope | `PreviewScopeService`, on every call | nowhere | its tokens are refused once what it read, or was judged by, moves | the SDK |
 | Split preview | `ReleaseService.preview_split`, on every call | nowhere | it is provisional and carries no revision; it stores nothing, but holds the workspace's write lock while it reads | the CLI, MCP and SDK |
 | Export report | `ReleaseService.export` | the export directory | never; it describes files already written | whoever holds the export |
 
@@ -124,6 +125,37 @@ Anyone reusing an answer, or adding a metric, has to account for these:
   revision. Saved views add a digest of them.
 - **A release's `manifest_hash` is not its analytics revision.** The hash names the stored bytes and
   proves they are intact. Two releases with equal content share it and still have different ids.
+
+## Preview scopes
+
+An ingest attempt, a batch before promotion, a proposed split and an effective export are not
+datasets or releases, so none is an analytics scope. `PreviewScopeService` in
+[`preview_scope_service.py`](../../../../src/visionset/kernel/services/preview_scope_service.py)
+reads each under its own kind. `open` counts every unit and mints a token; `members` pages the
+exact members of one unit. Neither writes anything.
+
+The five units are never interchangeable. A **file entry** is an item an ingest was offered and may
+never have become an asset. An **asset** is one content. An **occurrence** is one position of a
+sequence, so a repeated frame is one asset with several occurrences. An **annotation** is one label.
+A **derived sample** is one image an export hands its format, named by source asset and variant.
+
+| Scope | Units it can count | What its revision covers | Limits |
+| --- | --- | --- | --- |
+| `ingest` | file entry | the job, its state, counters and failures in order, its batch id and its source | Only entries the attempt could not read are named; the rest are counted in `unlisted`. An entry has no id, so its position in the report tells namesakes apart. Assets, occurrences and annotations are unavailable: the job does not record which assets it read, and its batch can hold others |
+| `batch` | asset, occurrence, annotation | the state, the pinned schema version and its classes, members with content and size, their labels, each asset's progress in this batch, occurrences | A draft pins no schema and has no progress. Labels are every label on the assets, whichever batch wrote them. Progress is this batch's alone, and nothing is reconciled with another batch holding the same asset. `pre_labeled` is neither reviewed nor promotable |
+| `split` | asset, occurrence, annotation, each with its fold | the manifest a publish would freeze now (members, labels, schema, recipe and seed, grouping sources, consent), `allow_unreviewed`, the assignment version, occurrences | Refused where publishing would be refused. It agrees with a release published under the same recipe from unchanged data |
+| `export` | asset, occurrence, annotation, derived sample, with folds when the release has a split | the release and its manifest hash, format, target, class selection, recipe hash, the exporter's class, the geometries and modalities it writes, and its `version` if it has one, the drivers, the VisionSet version, the budget of a recipe, the images and labels that result, occurrences | An export refused whatever the consent answers every unit `unavailable` with the refusal; one that needs consent to a loss is counted as if it were given, and `notes` says so. Occurrences are the project's current ones, as for a release selection, so importing a sequence over the same assets moves them. The images are those handed to the format: a plugin may still leave one out or refuse while writing. Missing or damaged files are not looked for, and the exported bytes have no hash until they are written |
+
+A unit a scope cannot count is unavailable with a reason, never zero.
+
+A preview token carries its request and the revision, nothing else. Resolving it reads the scope
+again in the project the caller names, so another project's token is refused as not found, and moved
+evidence as `ANALYTICS_SELECTION_STALE`. A request too large for a token, such as a very long class
+selection, is still previewed, with `token` null and the reason beside it. A preview token is not a
+selection: analytics and correction refuse it as `ANALYTICS_SCOPE_UNSUPPORTED`.
+
+Two limits follow from identifying evidence by content. An ingest resumed to an identical report
+keeps its old token valid. And every page reads the whole scope again, as analytics pages do.
 
 ## Coverage and missing states
 
@@ -237,7 +269,8 @@ is the same, because the question is.
 ### An effective export
 
 What a trainer reads is a release after a format, a target, a class selection and a recipe have
-narrowed or changed it. That population is not an analytics scope, and no metric runs over it. What
+narrowed or changed it. No metric runs over that population. Before writing, it is the `export`
+[preview scope](#preview-scopes), which counts and lists what would be written. Afterwards, what
 describes it is the report the export writes beside its files. `excluded_annotations` counts the
 labels the format, the target or a crop drops. Labels a class selection removes are counted only in
 `class_selection`, and reduced ones in `degraded_annotations`. Without a recipe `preprocessing` is

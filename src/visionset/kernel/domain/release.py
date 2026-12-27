@@ -1257,6 +1257,10 @@ class _SplitUnit(NamedTuple):
     labels: tuple[str, ...]
 
 
+#: Which rule :func:`assign_split` cuts by. Raise it when equal inputs would land in other folds.
+SPLIT_ASSIGNMENT_VERSION: Final = 1
+
+
 def assign_split(
     recipe: SplitRecipe,
     assets: Sequence[ManifestAsset],
