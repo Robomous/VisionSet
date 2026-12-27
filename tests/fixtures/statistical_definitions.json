@@ -1,0 +1,155 @@
+{
+  "about": "Cases worked by hand for docs/content/statistical-definitions.md. A number in a string is exact; null means unavailable.",
+  "quantile": [
+    {
+      "name": "even count",
+      "values": [4, 1, 3, 2],
+      "expected": {"5": "23/20", "25": "7/4", "50": "5/2", "75": "13/4", "95": "77/20"},
+      "working": "h = 3p = 0.15, 0.75, 1.5, 2.25, 2.85 over 1 2 3 4"
+    },
+    {
+      "name": "ties",
+      "values": [2, 10, 2, 1, 2],
+      "expected": {"5": "6/5", "25": "2", "50": "2", "75": "2", "95": "42/5"},
+      "working": "h = 4p = 0.2, 1, 2, 3, 3.8 over 1 2 2 2 10; the last is 2 + 0.8 * 8"
+    },
+    {
+      "name": "one value",
+      "values": [7],
+      "expected": {"5": "7", "25": "7", "50": "7", "75": "7", "95": "7"},
+      "working": "h = 0 at every p"
+    },
+    {
+      "name": "observed zero",
+      "values": [0, 0, 0],
+      "expected": {"5": "0", "25": "0", "50": "0", "75": "0", "95": "0"},
+      "working": "every order statistic is 0"
+    },
+    {
+      "name": "no values",
+      "values": [],
+      "expected": {"5": null, "25": null, "50": null, "75": null, "95": null},
+      "working": "an empty sample has no order statistic"
+    }
+  ],
+  "share": [
+    {"name": "observed zero", "part": 0, "whole": 5, "expected": "0", "working": "0 / 5"},
+    {"name": "third", "part": 1, "whole": 3, "expected": "1/3", "working": "1 / 3"},
+    {"name": "all", "part": 4, "whole": 4, "expected": "1", "working": "4 / 4"},
+    {"name": "zero denominator", "part": 0, "whole": 0, "expected": null, "working": "0 / 0"}
+  ],
+  "population": {
+    "working": "e is unknown, so 4 of 5 assets are eligible and d is a reviewed negative. 5 annotations: 3 cat, 2 dog, 0 bird. cat is on a and b, dog on a and c, both on a only.",
+    "assets": {"a": ["cat", "cat", "dog"], "b": ["cat"], "c": ["dog"], "d": [], "e": null},
+    "classes": ["bird", "cat", "dog"],
+    "coverage": {"total": 5, "measured": 4, "missing": 1},
+    "annotation_share": {"bird": "0", "cat": "3/5", "dog": "2/5"},
+    "prevalence": {"bird": "0", "cat": "1/2", "dog": "1/2"},
+    "co_occurrence": {"bird cat": "0", "bird dog": "0", "cat dog": "1/4"}
+  },
+  "histogram": [
+    {
+      "name": "common edges",
+      "left": [0, 1, 2],
+      "right": [4, 2],
+      "bins": 4,
+      "edges": ["0", "1", "2", "3", "4"],
+      "left_counts": [1, 1, 1, 0],
+      "right_counts": [0, 0, 1, 1],
+      "working": "a value on an edge opens the bin above it, and 4 closes the last"
+    },
+    {
+      "name": "all equal",
+      "left": [5, 5],
+      "right": [5],
+      "bins": 2,
+      "edges": ["5", "11/2", "6"],
+      "left_counts": [2, 0],
+      "right_counts": [1, 0],
+      "working": "the range is 5 to 5 + 1"
+    },
+    {
+      "name": "one empty side",
+      "left": [0, 1],
+      "right": [],
+      "bins": 2,
+      "edges": ["0", "1/2", "1"],
+      "left_counts": [1, 1],
+      "right_counts": [0, 0],
+      "working": "the edges come from the side that has values"
+    }
+  ],
+  "jensen_shannon": [
+    {
+      "name": "identical after normalising unequal totals",
+      "left": {"a": 1, "b": 2},
+      "right": {"a": 100, "b": 200},
+      "expected": "0",
+      "working": "both are 1/3 2/3"
+    },
+    {
+      "name": "disjoint",
+      "left": {"a": 3, "b": 4},
+      "right": {"c": 5},
+      "expected": "1",
+      "working": "every p / m is 2, so both halves are 1/2 * log2 2"
+    },
+    {
+      "name": "a key absent from one side",
+      "left": {"a": 8},
+      "right": {"a": 1, "b": 1},
+      "expected": "0.311278124459133",
+      "working": "m = 3/4 1/4; (log2(4/3) + log2(2/3) / 2 + log2(2) / 2) / 2 = 3/2 - 3/4 * log2 3, and log2 3 = 1.584962500721156"
+    },
+    {
+      "name": "one empty side",
+      "left": {"a": 1},
+      "right": {"a": 0},
+      "expected": null,
+      "working": "the right total is 0"
+    },
+    {"name": "both empty", "left": {}, "right": {}, "expected": null, "working": "both totals are 0"}
+  ],
+  "imbalance_ratio": [
+    {
+      "name": "tied largest",
+      "support": {"a": 6, "b": 6, "c": 4},
+      "ratio": "3/2",
+      "absent": [],
+      "present_ratio": "3/2",
+      "working": "6 / 4"
+    },
+    {
+      "name": "absent class",
+      "support": {"z": 0, "a": 9, "b": 3, "c": 0},
+      "ratio": null,
+      "absent": ["c", "z"],
+      "present_ratio": "3",
+      "working": "c and z have none; 9 / 3 over the rest"
+    },
+    {
+      "name": "all zero",
+      "support": {"a": 0, "b": 0},
+      "ratio": null,
+      "absent": ["a", "b"],
+      "present_ratio": null,
+      "working": "no class has support"
+    },
+    {
+      "name": "no declared class",
+      "support": {},
+      "ratio": null,
+      "absent": [],
+      "present_ratio": null,
+      "working": "nothing to compare"
+    }
+  ],
+  "sequence_weights": {
+    "sequences": ["s1", "s1", "s2", "s1", null, "s1", null],
+    "carries_class": [true, true, false, true, false, true, false],
+    "weights": ["1/4", "1/4", "1", "1/4", "1", "1/4", "1"],
+    "unweighted_share": "4/7",
+    "weighted_share": "1/4",
+    "working": "s1 has 4 frames and s2 has 1; the total weight is 1 + 1 + 1 + 1 = 4, and the class holds all of s1"
+  }
+}

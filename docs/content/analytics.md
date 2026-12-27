@@ -112,7 +112,9 @@ than a query compares answers `unavailable` with a `reason`. That is a normal re
 ## Metrics
 
 An object is one annotation on one asset. A track is never a unit: a tracked object seen on
-three frames is three objects on three assets.
+three frames is three objects on three assets. The denominators, missing-value rules, bins,
+quantiles, divergence and weights a new metric uses are in
+[statistical definitions](statistical-definitions.md).
 
 | Metric | Group by | `value` | `assets` | Denominators | Coverage counts |
 | --- | --- | --- | --- | --- | --- |

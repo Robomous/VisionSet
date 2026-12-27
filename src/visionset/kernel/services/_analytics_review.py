@@ -26,13 +26,13 @@ from visionset.kernel.domain import (
     AnalyticsScopeKind,
     AssetReview,
 )
+from visionset.kernel.domain.statistical_definitions import bin_index
 from visionset.kernel.domain.suspect_annotations import SuspicionThresholds, duplicate_suspects
 from visionset.kernel.services._analytics_composition import (
     LabelEvidence,
     Measure,
     Measured,
     MemberEvidence,
-    _bin,
     _carrying,
     _in_splits,
     _matching,
@@ -135,7 +135,7 @@ def confidence_distribution(
         if label.confidence is None:
             unscored += 1
             continue
-        index = _bin(edges, label.confidence)
+        index = bin_index(edges, label.confidence)
         counts[index] += 1
         found[index].add(member.asset_id)
     keys = tuple(str(index) for index in range(bins))

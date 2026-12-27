@@ -311,9 +311,15 @@ def test_a_legitimate_look_alike_below_the_threshold_is_not_a_near_duplicate(
 
     strict = world.pairs(world.report())
     loose = world.pairs(world.report(threshold=0.93))
+    weakest = min(
+        one.similarity
+        for one in world.report(threshold=0.93).findings
+        if one.evidence == ("near_duplicate",) and one.similarity is not None
+    )
+    at_it = world.pairs(world.report(threshold=weakest))
 
     assert ("t1", "s0") not in strict and ("t2", "s0") not in strict
-    assert loose[("t1", "s0")] == ("near_duplicate",)
+    assert loose[("t1", "s0")] == at_it[("t1", "s0")] == ("near_duplicate",)
     assert ("t2", "s0") not in loose
 
 
