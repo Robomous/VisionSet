@@ -33,7 +33,7 @@ what it was computed from, and nothing about asking for it changes that populati
   `coverage.measured` never includes it. No surface turns one into the other.
 - **One population, one scope kind.** A live dataset and a release are two kinds. A population
   that is neither, such as an ingest, a proposed split or an export, is never reported under
-  either's name or revision.
+  either's name or revision. Those have [scope kinds of their own](../backend/analytics.md#preview-scopes).
 - **Records and evidence are never evicted.** Release manifests and saved view revisions are
   records, and stored vectors are evidence that only a model run can produce again. No analytics
   answer is stored today. One kept only to answer sooner is neither: it can be deleted at any time,

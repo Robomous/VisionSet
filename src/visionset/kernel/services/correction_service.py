@@ -65,7 +65,8 @@ class CorrectionService:
         Raises:
             InvalidName: the name is blank once stripped, too long or holds a control character.
             AnalyticsTokenInvalid: the token is malformed, altered or not answerable.
-            AnalyticsScopeUnsupported: the token names a ``view`` scope.
+            AnalyticsScopeUnsupported: the token names a ``view`` scope, or is a preview's: an
+                ingest attempt, a batch, a proposed split or an export is not corrected.
             AnalyticsSelectionStale: the evidence moved since the token was minted.
             DatasetNotFound: no such dataset in this workspace.
             ReleaseNotFound: no such release in this workspace.

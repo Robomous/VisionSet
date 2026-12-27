@@ -21,7 +21,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
 | `ANALYTICS_COMPARISON_REFUSED` | 422 | The two sides of an analytics comparison belong to different projects. |  |  |
-| `ANALYTICS_SCOPE_UNSUPPORTED` | 422 | An analytics query names a scope kind that is reserved and not served yet (`view`). |  |  |
+| `ANALYTICS_SCOPE_UNSUPPORTED` | 422 | An analytics call names a scope it does not serve: the reserved `view`, or a preview's. |  |  |
 | `ANALYTICS_SELECTION_STALE` | 409 | A selection token was minted at another evidence revision than its scope holds now. |  |  |
 | `ANALYTICS_TOKEN_INVALID` | 422 | An analytics selection token or cursor is malformed, tampered with, or not this query's. |  |  |
 | `ANNOTATION_ALREADY_OBSERVED` | 409 | Another observation already names that annotation. |  |  |
