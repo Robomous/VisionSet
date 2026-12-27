@@ -101,6 +101,7 @@ export const sidebar = [
           { slug: "architecture/decisions/a-vector-index-is-an-exact-scan-over-stored-embeddings" },
           { slug: "architecture/decisions/a-near-duplicate-group-is-an-anchored-clique" },
           { slug: "architecture/decisions/an-analytics-result-names-its-evidence-and-a-read-never-writes" },
+          { slug: "architecture/decisions/a-stored-analytics-answer-is-disposable" },
           { slug: "architecture/decisions/a-saved-view-records-its-evidence-and-never-recomputes" },
           { slug: "architecture/decisions/a-selection-is-corrected-per-original-batch" },
           { slug: "architecture/decisions/a-track-observes-frame-occurrences" },

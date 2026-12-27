@@ -1,0 +1,88 @@
+# A stored analytics answer is disposable
+
+Status: **accepted** ([#2080](https://github.com/Robomous/VisionSet/issues/2080)). In force in
+`kernel/domain/derived_result.py`, the `DerivedResultStore` port and `SqliteDerivedResultStore`. No
+metric uses the store yet.
+
+Some answers cost a read of a whole dataset, or more. An operation a person asked for may keep such
+an answer so the next question is quick. This decision says what that copy is, what identifies it
+and when it goes away. It builds on
+[an analytics result names its evidence, and a read never writes](an-analytics-result-names-its-evidence-and-a-read-never-writes.md).
+
+## What is authoritative and what is derived
+
+| | Authoritative | Derived |
+| --- | --- | --- |
+| Examples | members and labels, release manifests, saved view revisions, stored vectors | an answer computed from them |
+| Kept in | `visionset.db` and `blobs/` | `derived/results.sqlite` |
+| If lost | the data is gone | it is computed again |
+| Evicted | never | when the budget needs the room |
+| In a backup | yes | no |
+
+Nothing authoritative may point at a derived answer, and nothing may need one to be there. Deleting
+`derived/` is always safe, even while the workspace is open.
+
+## The rule
+
+- **The key names everything the answer read.** It holds the workspace, the project, the subject,
+  the named revisions of the evidence, the hash of the normalized parameters, the algorithm and its
+  version, and the model with its revision. Moved evidence gives another key, so an old answer is not
+  found rather than found and judged. Another project or workspace never matches.
+- **The caller completes the revisions.** A scope's evidence revision
+  [does not cover everything](../backend/analytics.md#what-the-identity-does-not-cover), such as the
+  schema's class list or a release's occurrences. A metric that reads one of those puts its revision
+  in the key. The store cannot notice an omission.
+- **A read never writes.** `get` returns the payload or nothing. It creates, repairs and deletes
+  nothing, and leaves no trace of having been called. A miss is always a legal answer.
+- **Publishing is explicit and checked.** `publish` belongs to an operation asked for by name. Just
+  before writing, it has the caller read the evidence again, and stores nothing if it moved. A
+  cancelled operation raises from that check, and nothing is stored. Evidence that moves between the check and
+  the commit does no harm: the answer is still right for the revision its key names.
+- **An entry is replaced whole or not at all.** One transaction removes the earlier entry, makes
+  room and inserts the new one. A failure or a killed process leaves the earlier entry.
+- **Every entry is verified when read.** The stored key must equal the key asked for, and a SHA-256
+  over the key and the payload must match. Anything else is a miss.
+- **Damage is discarded, never repaired.** A publish that finds a file SQLite cannot use, or one in
+  another format, deletes it and starts afresh. There is no migration for this file.
+- **The store never fails its caller.** Busy, full, read-only or missing all come back as a miss or
+  as `unavailable`, and are logged.
+
+## The budget
+
+The file holds at most 512 MiB and one entry at most 64 MiB. A larger answer is refused as
+`too_large`. To make room, a publish removes the entries published longest ago, and the file shrinks
+with them. A smaller budget takes effect at the next publish that stores something.
+
+Eviction follows publication, not use, because recording a use would make a read write. An answer
+that is asked for often and was published long ago is therefore evicted, and computed again.
+
+## Why a file of its own in the workspace folder
+
+Inside the workspace folder, the answers disappear with the workspace and never outlive its data.
+Outside `visionset.db`, they stay out of backups, migrations and integrity checks, and a large
+publish never holds the lock that labeling needs. The folder appears with the first publish and is
+never created without its workspace, so publishing after a workspace was removed does not bring it
+back.
+
+## What was not chosen
+
+- **The blob store.** Its files are named by their content and never deleted, and it is the data. A
+  cache needs the opposite of both.
+- **WAL mode.** A reader of a WAL database creates two files beside it. With a rollback journal a
+  read creates none, at the cost of readers and a writer waiting for each other briefly.
+- **Least recently used.** It needs a write per read.
+- **Flushing every publish to disk.** The store does not ask the disk to flush. A killed process
+  cannot damage the file. A power loss can, and then the checks above turn the damage into a miss.
+
+## Limits
+
+- The budget covers the database file. The journal that exists during a publish comes on top of it,
+  and is at most about the size of what that publish replaces and evicts.
+- After a process is killed in the middle of a publish, every read may miss until the next publish,
+  because undoing the interrupted write is itself a write.
+- A read waits at most half a second for a publish that is committing, then misses. A publish waits
+  at most five seconds for another one.
+- Locking is SQLite's. On a network file system whose locks do not work, publishes can damage the
+  file, and the checks then turn that into misses.
+- The checksum finds accidents, not tampering: whoever can write the workspace can write a valid
+  entry.

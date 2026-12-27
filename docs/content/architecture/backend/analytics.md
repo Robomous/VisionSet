@@ -52,7 +52,9 @@ flowchart LR
 ```
 
 Reads and writes meet only in the workspace. No metric runs as a
-[background job](jobs.md), and nothing a query computes is kept for the next one.
+[background job](jobs.md), and nothing a query computes is kept for the next one. There is a
+[store for answers](#keeping-an-answer) that an explicit operation can publish to, and no metric
+uses it yet.
 
 The services reach the workspace through ports, so the same calculation runs over any adapter:
 
@@ -61,6 +63,7 @@ The services reach the workspace through ports, so the same calculation runs ove
 | `MetadataStore` | `SqliteMetadataStore` | members, labels, review state, occurrences, vector descriptors |
 | `BlobStore` | `FilesystemBlobStore` | release manifests, stored vectors, image files |
 | `ImageSignalMeter` | `PillowImageSignalMeter` | sharpness, brightness, contrast and clipping of one image |
+| `DerivedResultStore` | `SqliteDerivedResultStore` | nothing yet; it holds answers that can be computed again |
 
 Nothing announces that an answer went out of date. The revision is worked out again on the next
 call and compared:
@@ -87,6 +90,7 @@ sequenceDiagram
 | --- | --- | --- | --- | --- |
 | Members and labels of a scope, with their revision | `ScopeEvidence`, on every call | nowhere | any change to what it digests | analytics, saved views |
 | Metric answer | `AnalyticsService`, on every call | nowhere | its tokens and cursors are refused once the scope, vectors or parameters they bind move | every surface |
+| Stored answer | an explicit operation; none does yet | `derived/results.sqlite`, disposable | never: moved evidence gives another key. It is evicted when the budget is full | nobody yet |
 | Image signals | `QualityService`, on every call | nowhere | the images measured, or their values, change | analytics, quality |
 | Embedding vectors | `EmbeddingService`, when asked | a row and a content-addressed file | the content or the model revision changes; the old vector stays and is judged stale | analytics, quality, saved views |
 | Saved view revision | `CurationViewService`, when asked | SQLite, as a record | never replaced; a read reports `fresh`, `stale` or `missing` | curation views |
@@ -125,6 +129,29 @@ Anyone reusing an answer, or adding a metric, has to account for these:
   revision. Saved views add a digest of them.
 - **A release's `manifest_hash` is not its analytics revision.** The hash names the stored bytes and
   proves they are intact. Two releases with equal content share it and still have different ids.
+
+## Keeping an answer
+
+`WorkspaceService.derived_results` is a bounded store for answers that can be computed again. The
+rules are in [the decision](../decisions/a-stored-analytics-answer-is-disposable.md). In short, a
+`DerivedResultKey` holds the parts of the table above, and `publish` stores a payload under it:
+
+| Outcome | Meaning |
+| --- | --- |
+| `stored` | the payload is there until it is evicted |
+| `superseded` | the evidence moved while the answer was computed; nothing was stored |
+| `too_large` | over 64 MiB, or over the whole budget |
+| `unavailable` | busy, full, refused by the file system, or the workspace is gone |
+
+Whoever publishes a metric's answer must:
+
+- **Put in `revisions` what the evidence revision does not cover.** Everything listed under
+  [what the identity does not cover](#what-the-identity-does-not-cover) that the metric reads needs
+  a named revision of its own, such as `schema`, `occurrences`, `vectors` or `content`.
+- **Raise `algorithm_version` with the algorithm**, and with the shape of the payload.
+- **Publish from an operation somebody asked for**, never from a query, and read the evidence again
+  in `still_current`.
+- **Treat a miss as normal.** Compute the answer, whatever was published before.
 
 ## Preview scopes
 

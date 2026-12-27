@@ -38,8 +38,8 @@ directories on the machine that holds the workspace.
 - The destination must not exist or must be empty, and must be outside the workspace. Put it on
   another disk: that is what protects against losing this one.
 - The backup holds `visionset.db`, `blobs/`, `exports/` and `backup-manifest.json`. It leaves out
-  `uploads/`, a pre-release `models/` directory, `.ui-session`, `backups/` and temporaries, none
-  of which is workspace content. It has no staged uploads and no model weights, which live in the
+  `uploads/`, a pre-release `models/` directory, `.ui-session`, `backups/`, `derived/` and temporaries,
+  none of which is workspace content. It has no staged uploads and no model weights, which live in the
   user's Hugging Face cache and never in a workspace: a restored workspace keeps every connection's
   pinned model and revision, and on a machine whose cache lacks them you set the connection up
   again ([fetching weights](inference.md#fetching-weights)).
@@ -290,7 +290,7 @@ create `visionset.db-shm` beside the database.
 `WORKSPACE_DISK_FULL`. Nothing is damaged: the write that hit it was rolled back or its
 half-written file removed. Free space on the disk the message names, then repeat the operation -
 for a job, launch it again; for a failed ingest, resume it. Do not free space by deleting from
-`blobs/`. `uploads/` and `exports/` are reproducible and safe to delete.
+`blobs/`. `uploads/`, `exports/` and `derived/` are reproducible and safe to delete.
 
 The upgrade rehearsal needs three times the size of the database and its write-ahead log free in
 the system's temporary directory, not on the workspace's disk. When that is the disk that is full, free space there or

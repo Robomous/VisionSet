@@ -44,6 +44,8 @@ tests below run against what a fresh file gets.
 | `sqlite_master` | `sqlite_database_archive.py`, `revision_runner.py`, `sqlite_metadata_store.py` | Catalog reads. |
 | Authorizer denying `journal_mode`, `foreign_keys`, `locking_mode`, `ATTACH` and transaction control | `revision_runner.py` | Keeps a revision from changing the posture the runner relies on. |
 | Result names `SQLITE_BUSY*`, `SQLITE_LOCKED`, `SQLITE_FULL`, `SQLITE_READONLY*` | `sqlite_metadata_store.py`, `sqlite_database_archive.py` | Translation into `WorkspaceBusy`, `WorkspaceDiskFull` and `WorkspaceNotWritable`. |
+| A second database file | `sqlite_derived_result_store.py` | `derived/results.sqlite` holds disposable answers in a file of its own: rollback journal, `auto_vacuum = FULL`, `synchronous = OFF`, `user_version` as its format, `max_page_count` as a backstop to its budget. It has no migrations, and a second engine need not replace it. |
+| Result codes `SQLITE_CORRUPT`, `SQLITE_NOTADB` and `SQLITE_ERROR` | `sqlite_derived_result_store.py` | Tell a file to discard from one that is only busy. |
 | `flock` on the workspace directory | `directory_reservation.py` | Not a database construct: a filesystem lock guarding the file lifecycle. |
 | Process identity of a running job's owner | `process_owner.py` | Not a database construct; it reads `/proc` or the OS. |
 

@@ -1,6 +1,9 @@
 # Persistence
 
-Each workspace has one SQLite file. `SqliteMetadataStore` is the default
+Each workspace keeps its records in one SQLite file. (A second one,
+`derived/results.sqlite`, holds only
+[answers that can be computed again](architecture/decisions/a-stored-analytics-answer-is-disposable.md)
+and nothing on this page applies to it.) `SqliteMetadataStore` is the default
 `MetadataStore` adapter. Services, the REST surface, and the CLI communicate through
 the **port**, never through SQLAlchemy.
 
@@ -497,7 +500,7 @@ directory, not the workspace's disk. The sequence is drawn in
 
 The backup itself is an ordinary one (see
 [workspaces.md](workspaces.md#backup-verify-and-restore)): a snapshot of `visionset.db`, `blobs/`
-and `exports/`, and a manifest, with `uploads/`, a pre-release `models/` directory, `.ui-session`, writer temporaries and
+and `exports/`, and a manifest, with `uploads/`, a pre-release `models/` directory, `.ui-session`, `derived/`, writer temporaries and
 `backups/` itself left out. Blobs and published exports are hard-linked rather than copied where
 the file system allows, falling back to a copy across devices, because neither is ever rewritten in
 place and copying them before every upgrade would make an upgrade cost the size of the dataset. The

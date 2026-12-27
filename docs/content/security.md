@@ -13,6 +13,7 @@ and nothing here is a certification. To report a vulnerability, follow
 | --- | --- |
 | The workspace: labels, schemas, releases, metadata | `visionset.db` in the workspace directory |
 | Media and exports | `blobs/`, `uploads/`, `exports/` in the workspace |
+| Stored analytics answers, which can name classes and assets | `derived/` in the workspace |
 | API tokens | SHA-256 digests in the workspace store; the secret is shown once |
 | The browser session secret | `<workspace>/.ui-session`, mode `0600` |
 | Connection credentials (model endpoints, tracking server) | the operator's environment, never the workspace |

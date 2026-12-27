@@ -99,6 +99,7 @@ browser runs. They were written together, and they are easiest to read in this o
 | Page | The rule |
 | --- | --- |
 | [An analytics result names its evidence, and a read never writes](an-analytics-result-names-its-evidence-and-a-read-never-writes.md) | A result is identified by the content it read, never by a counter or a clock; moved evidence is refused, what could not be measured is never a zero, anything kept only to answer sooner is disposable, and no query, drill-down, comparison or preview stores anything durable. |
+| [A stored analytics answer is disposable](a-stored-analytics-answer-is-disposable.md) | An answer kept to answer sooner lives in `derived/`, outside the database and backups, under a key that names all its evidence; only an explicit operation publishes one, after reading the evidence again, a read never writes, damage is a miss, and the oldest published go first when the budget is full. |
 
 ## Saved curation views
 
