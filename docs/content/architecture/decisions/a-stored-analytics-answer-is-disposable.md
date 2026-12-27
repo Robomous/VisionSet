@@ -42,8 +42,11 @@ Nothing authoritative may point at a derived answer, and nothing may need one to
   room and inserts the new one. A failure or a killed process leaves the earlier entry.
 - **Every entry is verified when read.** The stored key must equal the key asked for, and a SHA-256
   over the key and the payload must match. Anything else is a miss.
-- **Damage is discarded, never repaired.** A publish that finds a file SQLite cannot use, or one in
-  another format, deletes it and starts afresh. There is no migration for this file.
+- **Damage is discarded, never repaired.** A publish that finds a file SQLite cannot use, one in
+  another format, or one that could not stay within the budget deletes it and starts afresh. There
+  is no migration for this file.
+- **Clearing deletes the file.** It needs neither a lock nor free space. A publish running at that
+  moment may report `stored` and lose its entry, which is a miss like any other.
 - **The store never fails its caller.** Busy, full, read-only or missing all come back as a miss or
   as `unavailable`, and are logged.
 
@@ -76,12 +79,17 @@ back.
 
 ## Limits
 
-- The budget covers the database file. The journal that exists during a publish comes on top of it,
-  and is at most about the size of what that publish replaces and evicts.
+- The budget covers the database file. The journal that exists during a publish comes on top of it.
+  It can reach about twice the size of what that publish replaces and evicts, because the pages
+  moved to shrink the file are journaled too.
 - After a process is killed in the middle of a publish, every read may miss until the next publish,
   because undoing the interrupted write is itself a write.
-- A read waits at most half a second for a publish that is committing, then misses. A publish waits
-  at most five seconds for another one.
+- A read waits up to half a second for a lock, then misses. A publish waits up to five seconds for
+  each lock it needs, so one call can wait longer than that in total.
+- Damage SQLite does not notice stays until a publish runs into it. Until then the entries it
+  touches are misses.
+- A directory where the file should be is not removed, by a publish or by clearing. Every publish is
+  `unavailable` until a person removes it.
 - Locking is SQLite's. On a network file system whose locks do not work, publishes can damage the
   file, and the checks then turn that into misses.
 - The checksum finds accidents, not tampering: whoever can write the workspace can write a valid

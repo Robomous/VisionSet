@@ -284,6 +284,16 @@ def _rekeyed(path: Path) -> None:
         connection.execute("UPDATE results SET digest = ?", (_key().digest,))
 
 
+def _undecodable_table(path: Path) -> None:
+    data = path.read_bytes()
+    path.write_bytes(data.replace(b"AUTOINCREMENT", b"AUTOIN\xffREMENT", 1))
+
+
+def _write_ahead_log(path: Path) -> None:
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute("PRAGMA journal_mode = WAL").fetchone() == ("wal",)
+
+
 def _text_payload(path: Path) -> None:
     _execute(path, "UPDATE results SET payload = 'text'")
 
@@ -299,6 +309,8 @@ DAMAGE = [
     _swapped,
     _rekeyed,
     _text_payload,
+    _undecodable_table,
+    _write_ahead_log,
 ]
 
 
@@ -319,6 +331,65 @@ def test_damage_is_a_miss_that_a_read_leaves_alone_and_a_publish_rebuilds(
     assert _put(store, _key(), payload) is STORED
     assert store.get(_key()) == payload
     assert [path.name for path in (root / "derived").iterdir()] == ["results.sqlite"]
+
+
+def _later_version(path: Path) -> None:
+    """SQLite opens a file whose write version it does not know, but only for reading."""
+    data = bytearray(path.read_bytes())
+    data[18] = 3
+    path.write_bytes(data)
+
+
+def _trailing_bytes(path: Path) -> None:
+    with path.open("ab") as file:
+        file.write(bytes(100_000))
+
+
+def _never_shrinks(path: Path) -> None:
+    with closing(sqlite3.connect(path, isolation_level=None)) as connection:
+        connection.execute("PRAGMA auto_vacuum = NONE")
+        connection.execute("VACUUM")
+
+
+def _orphaned_pages(path: Path) -> None:
+    """Pages no entry accounts for, so evicting every entry does not free them."""
+    _execute(path, "CREATE TABLE orphaned AS SELECT zeroblob(450000)")
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [_later_version, _trailing_bytes, _never_shrinks, _orphaned_pages],
+    ids=lambda one: one.__name__.strip("_"),
+)
+def test_a_file_that_reads_but_cannot_be_kept_is_replaced_by_the_next_publish(
+    root: Path, damage: Callable[[Path], None]
+) -> None:
+    budget = 600_000
+    store = SqliteDerivedResultStore(root / "derived", max_bytes=budget)
+    _put(store, _key("other"), b"other")
+    damage(_file(root))
+    before = _snapshot(root)
+    store.get(_key("other"))
+    store.usage()
+    assert _snapshot(root) == before
+
+    payload = b"x" * 200_000
+    assert _put(store, _key(), payload) is STORED
+    assert store.get(_key()) == payload
+    assert store.get(_key("other")) is None
+    assert _file(root).stat().st_size <= budget
+
+
+def test_a_loop_of_links_is_a_miss_until_the_store_is_cleared(
+    store: SqliteDerivedResultStore, root: Path
+) -> None:
+    (root / "derived").mkdir()
+    _file(root).symlink_to("results.sqlite")
+    assert store.get(_key()) is None
+    assert store.usage().entries == 0
+    assert _put(store, _key(), b"x") is UNAVAILABLE
+    assert store.clear() is True
+    assert _put(store, _key(), b"x") is STORED
 
 
 def test_a_hit_and_a_miss_leave_the_workspace_as_it_was(
@@ -348,7 +419,6 @@ def test_a_store_another_process_holds_is_a_miss_and_refuses_a_publish(
         assert store.get(_key()) is None
         assert _snapshot(root) == before
         assert _put(store, _key(), b"new") is UNAVAILABLE
-        assert store.clear() is False
         assert _snapshot(root) == before
     assert store.get(_key()) == b"answer"
 
@@ -391,6 +461,7 @@ def test_a_publish_killed_before_it_commits_costs_nothing_but_itself(
 
     before = _snapshot(root)
     assert store.get(key) is None
+    store.usage()
     assert _snapshot(root) == before
 
     assert _put(store, _key("later"), b"later") is STORED
@@ -528,6 +599,31 @@ def test_a_lower_budget_shrinks_the_file_at_the_next_publish(root: Path) -> None
     assert narrow.get(_key("k9")) is not None
 
 
+def test_a_file_that_outgrew_its_budget_is_replaced_rather_than_kept(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Damaged page counts can hide what the file holds, so its size on disk has the last word."""
+    store = SqliteDerivedResultStore(root / "derived", max_bytes=600_000)
+    for number in range(4):
+        _put(store, _key(f"k{number}"), b"x" * 130_000)
+    monkeypatch.setattr(module, "_used_pages", lambda connection: 0)
+    assert _put(store, _key(), b"x" * 250_000) is STORED
+    assert _file(root).stat().st_size <= 600_000
+    assert store.get(_key()) == b"x" * 250_000
+
+
+def test_the_largest_answer_the_budget_allows_replaces_everything(root: Path) -> None:
+    store = SqliteDerivedResultStore(root / "derived", max_bytes=100 * 4096)
+    # 21 pages are the empty file and the splits; the rest hold the key and the payload.
+    largest = (100 - 21) * 4092 - len(_key().canonical_json)
+    for number in range(200):
+        _put(store, _key(f"k{number}"), b"x" * 3000)
+    before = _file(root).stat().st_ino
+    assert _put(store, _key(), b"x" * largest) is STORED
+    assert _file(root).stat().st_ino == before
+    assert _put(store, _key(), b"x" * (largest + 1)) is PublishOutcome.TOO_LARGE
+
+
 def test_an_answer_over_a_limit_is_refused_before_the_evidence_is_read_again(root: Path) -> None:
     def unread() -> bool:
         raise AssertionError("the evidence was read for an answer that cannot be kept")
@@ -564,9 +660,17 @@ def test_a_full_database_keeps_the_earlier_answer(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """SQLite's own page limit answers SQLITE_FULL, the code a full disk gives."""
-    store = SqliteDerivedResultStore(root / "derived", max_bytes=200_000)
+    store = SqliteDerivedResultStore(root / "derived")
     _put(store, _key(), b"old")
-    monkeypatch.setattr(module, "_pages_for", lambda size: 1)
+    connect = store._connect
+
+    def limited(mode: str, timeout: float) -> sqlite3.Connection:
+        connection = connect(mode, timeout)
+        if mode == "rwc":
+            connection.execute("PRAGMA max_page_count = 50")
+        return connection
+
+    monkeypatch.setattr(store, "_connect", limited)
     assert _put(store, _key(), b"n" * 400_000) is UNAVAILABLE
     assert store.get(_key()) == b"old"
 
@@ -610,6 +714,20 @@ def test_a_removed_workspace_is_not_brought_back(
 # --- clearing and paths -------------------------------------------------------
 
 
+def test_clearing_needs_neither_the_lock_nor_free_space(
+    store: SqliteDerivedResultStore, root: Path
+) -> None:
+    _put(store, _key(), b"answer")
+    with closing(sqlite3.connect(_file(root), isolation_level=None)) as holder:
+        holder.execute("BEGIN IMMEDIATE")
+        holder.execute("DELETE FROM results")
+        assert store.clear() is True
+        assert list((root / "derived").iterdir()) == []
+        assert _put(store, _key("new"), b"new") is STORED
+    assert store.get(_key("new")) == b"new"
+    assert store.get(_key()) is None
+
+
 @pytest.mark.parametrize(
     "damage", [None, _garbage, _other_format], ids=["sound", "garbage", "other format"]
 )
@@ -624,9 +742,7 @@ def test_clearing_empties_a_sound_or_damaged_store(
         damage(_file(root))
     assert store.clear() is True
     assert store.get(_key()) is None
-    usage = store.usage()
-    assert usage.entries == 0
-    assert usage.bytes < 50_000
+    assert (store.usage().entries, store.usage().bytes) == (0, 0)
     assert _put(store, _key(), b"again") is STORED
     assert store.get(_key()) == b"again"
 

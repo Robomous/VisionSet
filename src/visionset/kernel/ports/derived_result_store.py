@@ -35,7 +35,10 @@ class DerivedResultStore(Protocol):
         ...
 
     def clear(self) -> bool:
-        """Drop every entry and give the space back. False when the store could not be emptied."""
+        """Drop every entry and give the space back. False when the store could not be emptied.
+
+        Needs no free space. A publish running meanwhile may report ``stored`` and lose its entry.
+        """
         ...
 
     def usage(self) -> DerivedResultUsage:
