@@ -300,6 +300,11 @@ from visionset.kernel.domain.derivation import (
     keyframe_seed,
     stale_seeds,
 )
+from visionset.kernel.domain.derived_result import (
+    DerivedResultKey,
+    DerivedResultUsage,
+    PublishOutcome,
+)
 from visionset.kernel.domain.discovery import (
     DISCOVERY_NAMESPACE,
     MAX_DISCOVERY_EXISTING,
@@ -2369,6 +2374,9 @@ __all__ = [
     "Derivation",
     "DerivationKind",
     "DerivationSeed",
+    "DerivedResultKey",
+    "DerivedResultUsage",
+    "PublishOutcome",
     "InferenceComponent",
     "InferenceProvenance",
     "ItemFailure",

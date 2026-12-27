@@ -33,6 +33,13 @@ EXPORTS_DIRNAME: Final = "exports"
 #: Nothing deletes these; a backup, a verify and every sweep leave the directory alone.
 BACKUPS_DIRNAME: Final = "backups"
 
+#: Answers kept only to give them sooner. Safe to delete at any time, even while the
+#: workspace is open, and never part of a backup.
+DERIVED_DIRNAME: Final = "derived"
+
+#: The one file in ``DERIVED_DIRNAME``; its rollback journal sits beside it during a write.
+DERIVED_RESULTS_FILENAME: Final = "results.sqlite"
+
 #: What marks a directory as a backup. Its presence means "restore me first":
 #: a backup is never opened as a workspace, or its manifest stops matching.
 BACKUP_MANIFEST_FILENAME: Final = "backup-manifest.json"
