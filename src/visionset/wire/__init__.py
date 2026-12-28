@@ -224,6 +224,7 @@ from visionset.kernel.domain import (
     TrackStatus,
     TransformedAnnotation,
     UnmeasuredCounts,
+    VectorComparisonRun,
     VertexVisibility,
     VideoIngestResult,
     VideoProvenance,
@@ -2865,6 +2866,20 @@ def embedding_model(value: EmbeddingModel) -> shapes.EmbeddingModelIdentity:
         "model_id": value.model_id,
         "revision": value.revision,
         "preprocessing_hash": value.preprocessing_hash,
+    }
+
+
+def vector_comparison_run(value: VectorComparisonRun) -> shapes.VectorComparisonRun:
+    """One comparison of a scope's vectors: the background job's result."""
+    return {
+        "scope": {"kind": value.scope.kind.value, "id": str(value.scope.id)},
+        "revision": value.revision,
+        "vectors": value.vectors,
+        "stale": value.stale,
+        "missing": value.missing,
+        "pairs": value.pairs,
+        "reused": value.reused,
+        "stopped_early": value.stopped_early,
     }
 
 

@@ -37,6 +37,7 @@ from visionset.jobs import (
     sequence_refresh,
     thumbnails,
     track_proposal,
+    vector_comparison,
     video_ingest,
     weights,
 )
@@ -67,6 +68,7 @@ __all__ = [
     "sequence_refresh",
     "thumbnails",
     "track_proposal",
+    "vector_comparison",
     "video_ingest",
     "weights",
     "known_types",

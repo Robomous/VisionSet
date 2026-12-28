@@ -2385,6 +2385,18 @@ class SimilarityScope(TypedDict):
 
 
 @closed
+class VectorComparisonRun(TypedDict):
+    scope: SimilarityScope
+    revision: str
+    vectors: int
+    stale: int
+    missing: int
+    pairs: int
+    reused: bool
+    stopped_early: bool
+
+
+@closed
 class SimilarityHitRow(TypedDict):
     key: str
     asset_id: str
