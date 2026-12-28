@@ -73,6 +73,9 @@ compare at most 500 embedding vectors per query. Points selected on the embeddin
 browser's Analytics view cannot be sent to
 [correction](batches.md#correcting-an-analytics-selection); see the
 [analytics bounds](surfaces.md#analytics-bounds).
+The [object geometry](analytics.md#object-geometry) metric measures labels by their enclosing box and
+returns at most 200 percentile rows; the browser shows neither those rows nor its thresholds'
+controls.
 
 ## Labels
 

@@ -42,7 +42,8 @@ visionset analytics correct TOKEN --name "fix small signs" --dry-run
 
 Without `--json`, `query` prints the status, evidence revision, unit, denominator, coverage and the
 buckets (a histogram's as `BIN` and its exact `RANGE`), then the selection token for everything
-counted and the next cursor. An unavailable
+counted and the next cursor; `geometry_distribution` prints its percentile rows before the token.
+An unavailable
 metric prints its reason and exits 0. `analytics metrics` also takes `--release`, and
 `list_analytics_metrics` a `tag`; REST has no catalogue route for a release.
 
@@ -68,12 +69,13 @@ different points:
 | --- | --- | --- |
 | `metric` | A catalogue name, for example `class_counts` | |
 | `filters` | `classes`, `geometry_kinds`, `splits`; an empty list does not filter | At most 16 classes of 1 to 255 characters |
-| `group_by` | One of `class`, `geometry_kind`, `split`, `width`, `height`, `aspect_ratio`, `issue`, `split_pair`, `similarity`, `provenance`, `sharpness`, `brightness`, `contrast`, `clipped_fraction`, `short_edge`, `uniqueness`, `representativeness`, `outlier_score`, as the catalogue lists per metric | At most one; the metric's first grouping when omitted. A metric that lists none takes none |
+| `group_by` | One of `class`, `geometry_kind`, `split`, `width`, `height`, `aspect_ratio`, `issue`, `split_pair`, `similarity`, `provenance`, `sharpness`, `brightness`, `contrast`, `clipped_fraction`, `short_edge`, `uniqueness`, `representativeness`, `outlier_score`, `relative_box_area`, `mask_area`, `geometry_anomaly`, as the catalogue lists per metric | At most one; the metric's first grouping when omitted. A metric that lists none takes none |
 | `bins` | Histogram bins, or grid cells per side for `spatial_distribution` | 2 to 64, default 20 |
 | `limit` | Buckets per page | 1 to 200, default 50 |
 | `cursor` | The previous page's `next_cursor` | |
 | `mode` | `read` uses stored evidence only; `compute` may derive from stored evidence | Default `read` |
 | `embedding_model` | Whose stored vectors `diversity`, `embedding_score_distribution` and `split_leakage` compare: `curated`, the model [embedding evidence](quality.md#embedding-evidence) judges (`--model` on the CLI). Any other metric ignores it, and answers as if it were omitted | Omitted, no vector is read |
+| `geometry_thresholds` | `min_relative_area` and `max_aspect_ratio`, what [`geometry_anomaly`](#object-geometry) flags. Any other metric or grouping ignores them | `min_relative_area`, default 0.001, from 0 to 1; `max_aspect_ratio`, default 10, from 1 to 1000 |
 
 Neither mode runs inference or writes anything. A value out of bounds is 422 `VALIDATION_ERROR`.
 
@@ -97,9 +99,12 @@ vectors it compared, each null when it has none), `buckets` in the metric's orde
 `value`, the distinct `assets` behind it, a `per_asset` mean where the metric defines one (null
 when its population is empty), a `facet` (a second key some metrics split a bucket by, null
 otherwise), and its own `selection`, which resolves to exactly those assets.
+A result also carries `quantiles` and `quantile_rows`, the percentile table of
+[`geometry_distribution`](#object-geometry); every other metric answers `[]` and 0.
 An available result may still carry a `reason`: it names what `coverage.missing` counts.
 
-`coverage` counts assets for most metrics, annotations for `spatial_distribution`, model labels
+`coverage` counts assets for most metrics, annotations for `spatial_distribution` and
+`geometry_distribution`, model labels
 for `confidence_distribution`, and vectors for `diversity`, `embedding_score_distribution` and
 `split_leakage` with a model, independently of the metric's `unit`.
 
@@ -124,6 +129,7 @@ quantiles, divergence and weights a new metric uses are in
 | `image_dimensions` | `width`, `height`, `aspect_ratio` | Assets in the bin | The same assets | Measured assets | Assets |
 | `object_count_histogram` | none | Assets with that many annotations | The same assets | Assets | Assets |
 | `spatial_distribution` | none | Annotations centred in the cell | Assets carrying them | Placed annotations | Annotations |
+| `geometry_distribution` | `relative_box_area`, `width`, `height`, `aspect_ratio`, `mask_area`, `geometry_anomaly` | Annotations in the bin or flagged | Assets carrying them | Annotations measured | Annotations |
 | `quality_issue_counts` | `issue` | Images with the signal, or shared content hashes | Assets behind them | Assets the filters keep | Assets |
 | `split_leakage` | `split_pair` | Groups shared across the two folds, by content hash or, with a model, by vector | Their assets in those folds | Distinct content hashes | Assets, or vectors with a model |
 | `diversity` | `similarity` | Near-duplicate groups, or singletons | Their assets | Vectors compared | Vectors |
@@ -279,6 +285,83 @@ narrow it with class, geometry or split filters`, and a drill-down over it is
 `ANALYTICS_TOKEN_INVALID` with the same sentence. Exact-hash `split_leakage` buckets and their
 drill-downs read no vector. The scope's members themselves are still read whole, one annotation
 read per member as for every metric, and held in memory for the query; that read is not bounded.
+
+### Object geometry
+
+`geometry_distribution` measures the size and shape of each label. It follows the
+[object geometry definitions](statistical-definitions.md#object-geometry). A shape is measured by
+the axis-aligned box that encloses it, in the asset's pixels, not clipped to the image. Unlabelled
+keypoints and vertices are left out.
+
+| Grouping | The value of one label |
+| --- | --- |
+| `relative_box_area` (default) | Box width × height ÷ (asset width × asset height). It can exceed 1 |
+| `width`, `height` | The box side, in pixels |
+| `aspect_ratio` | Box width ÷ height |
+| `mask_area` | Foreground pixels, for masks only. It is not a box area |
+| `geometry_anomaly` | Not a number: the unusual shapes listed below |
+
+A numeric grouping is a histogram of `bins` equal-width bins, built as for `image_dimensions`,
+with keys `0` to `n - 1`. A bin's `value` counts annotations and its `assets` the distinct assets
+that carry them. The denominator is the annotations measured.
+
+`coverage` counts annotations. These are not measured, are counted in `coverage.missing` and are
+named in `reason`:
+
+- `classification_tag`, `cuboid_3d` and `polyline_3d`, which have no box on the image;
+- an empty mask, or a shape with no labelled vertex;
+- a mask whose size is not the asset's, or whose asset has no recorded size;
+- for `relative_box_area` and `geometry_anomaly`, a label on an asset with no recorded size;
+- for `aspect_ratio`, a box of zero height;
+- a value that is not finite.
+
+For `mask_area`, only masks are in `coverage`. The other labels are named in `reason` only.
+
+**Percentiles.** `quantiles` holds rows of `label_class`, `split`, `annotations`, `missing`,
+`assets`, `p5`, `p25`, `p50`, `p75` and `p95`. A null `label_class` is every class, and a null
+`split` every fold. First comes the whole scope, then each fold of a release with a split recipe,
+then each class, the one with the most annotations first, each followed by its folds. A percentile
+is null, not 0, when nothing was measured. A result carries at most
+`ANALYTICS_MAX_QUANTILE_ROWS`, 200 rows, and `quantile_rows` says how many there are. Filter by
+class to reach the rest. The rows are the same on every page of buckets. `geometry_anomaly` has
+none.
+
+**Unusual shapes.** `geometry_anomaly` lists these buckets in this order, empty ones included. A
+label can be in more than one.
+
+| Bucket | A label is in it when |
+| --- | --- |
+| `tiny` | Both sides are above 0 and the relative box area is below `min_relative_area` |
+| `extreme_aspect_ratio` | Both sides are above 0 and the long side is more than `max_aspect_ratio` times the short one |
+| `zero_side` | The width or the height is 0 |
+| `outside_image` | The box passes an image edge by more than 0.01 px |
+
+A label exactly on a threshold is not flagged. The thresholds are `min_relative_area`, default 0.001
+(from 0 to 1; about a 20 by 20 px box in a 640 by 640 image), and `max_aspect_ratio`, default 10
+(from 1 to 1000). REST takes them in `geometry_thresholds`, in a query or a comparison body, the CLI
+as `--min-relative-area` and `--max-aspect-ratio`, MCP as `min_relative_area` and
+`max_aspect_ratio`, and a [saved view](curation.md) in its spec's `thresholds`. The 0.01 px
+tolerance is fixed. It absorbs rounding from rotation and from formats with normalized coordinates.
+`provenance.thresholds` carries the two thresholds and `frame_tolerance_px`. All are bound into
+`params_hash` and into every token of this grouping.
+
+**Reading it.** A flag is advice for a person to review, never a defect. A small or thin object may
+be real, and an object may be labelled past the image edge on purpose.
+
+**Example.** A 640 by 640 image holds three boxes, written as width × height: A is 16 × 16, B is
+200 × 10, and C is 60 × 60 with its left edge at x = 600.
+
+- A covers 256 ÷ 409600 = 0.000625 of the image, so it is `tiny`.
+- B is 20 times as wide as it is high, so it is in `extreme_aspect_ratio`.
+- C ends at x = 660, 20 px past the edge, so it is in `outside_image`.
+
+Grouped by `width` with 4 bins, the edges are 16, 62, 108, 154 and 200 and the counts 2, 0, 0
+and 1. The widths are 16, 60 and 200, so P5 is 20.4, P50 is 60 and P95 is 186.
+
+**Limits.** Overlapping duplicate labels are not repeated here: the
+[review queue](#review-queue) finds them by IoU. A
+[comparison](#comparing-two-sides) bins each side alone, so sides with different edges, or with
+labels left out, are incompatible. The browser view shows the bars, not the percentile rows.
 
 ### Score distributions
 
@@ -506,10 +589,10 @@ metric, so a dataset token or cursor minted by an earlier release is refused as 
 
 A selection token is stateless: it encodes the scope, the evidence revision, the metric, the
 grouping, the bucket, the filters and, for `class_distribution`, `split_breakdown`,
-`image_dimensions`, `object_count_histogram`, `spatial_distribution`, the five review
-metrics and the two score distributions, the bins, plus a digest
-of the thresholds, parameters and algorithm version for `quality_issue_counts` and the score
-distributions, and for a query that compared
+`image_dimensions`, `object_count_histogram`, `spatial_distribution`, `geometry_distribution`, the
+five review metrics and the two score distributions, the bins, plus a digest
+of the thresholds, parameters and algorithm version for `quality_issue_counts`, the score
+distributions and `geometry_anomaly`, and for a query that compared
 vectors the model and a digest of which stored vectors were current, with a digest over them, and
 is at most 8192 characters. A vector stored or replaced since then makes a token that compared
 vectors, and a cursor of such a query, `ANALYTICS_SELECTION_STALE`; a cursor under another model

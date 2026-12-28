@@ -54,7 +54,7 @@ Each kind's parameters, with their defaults:
 
 | Kind | Parameters | Thresholds | Weights |
 | --- | --- | --- | --- |
-| `analytics_selection` | `metric` (required), `group_by`, `bucket` (a bucket key; none for the whole selection), `bins` 20, `mode` `read` | none | none |
+| `analytics_selection` | `metric` (required), `group_by`, `bucket` (a bucket key; none for the whole selection), `bins` 20, `mode` `read` | `min_relative_area` 0.001 and `max_aspect_ratio` 10, for [`geometry_anomaly`](analytics.md#object-geometry) | none |
 | `review_queue` | none | none | `duplicate`, `low_confidence`, `unreviewed_model`, each 1.0 |
 | `subset_preview` | `budget` (required), `method` `kcenter`, `min_per_class`, `max_per_class`, `subject` `asset`, and the region rule `context_margin` 0.1, `min_side` 32, `square` true, `mask_outside` false | none | none |
 | `near_duplicates` | `subject` `asset`, `candidates` 10, `limit` 50, and the region rule | `similarity` 0.95 | none |
