@@ -20,15 +20,15 @@ import gc
 import threading
 from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager
-from io import BytesIO
 from types import TracebackType
 from typing import Any, Final
 from uuid import UUID
 
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, UnidentifiedImageError
 
 from visionset.inference import _fp16, _memory
 from visionset.inference._extra import imported
+from visionset.inference._picture import upright_rgb
 from visionset.inference.rfdetr_provider import mask_of
 from visionset.inference.sam_provider import LocalSamProvider
 from visionset.kernel.domain import (
@@ -326,7 +326,7 @@ def _by_object(seeds: tuple[SequenceSeed, ...]) -> dict[UUID, list[SequenceSeed]
 
 def _decoded(frame: SequenceFrame) -> Image.Image:
     try:
-        image = ImageOps.exif_transpose(Image.open(BytesIO(frame.content))).convert("RGB")
+        image = upright_rgb(frame.content)
     except (UnidentifiedImageError, OSError) as exc:
         raise InvalidSequenceRequest(
             f"occurrence {frame.occurrence.id} is not a decodable image"

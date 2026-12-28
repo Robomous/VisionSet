@@ -27,14 +27,12 @@ from __future__ import annotations
 
 from array import array
 from collections.abc import Callable, Iterator, Mapping
-from io import BytesIO
 from pathlib import Path
 from typing import Any, Final
 
-from PIL import Image, ImageOps
-
 from visionset.inference import _device, _fp16, _memory, evidence
 from visionset.inference._extra import imported
+from visionset.inference._picture import upright_rgb
 from visionset.inference.availability import require_safetensors_snapshot
 from visionset.inference.hub_cache import hub_cache_dir
 from visionset.inference.weights import HuggingFaceWeights, not_cached
@@ -245,7 +243,7 @@ class Tipsv2DepthEstimator:
         with _memory.translated(torch, device=device, model_ref=self.model_ref):
             # The map must be exactly the asset's size, and ingest measures the
             # asset after applying its EXIF orientation.
-            image = ImageOps.exif_transpose(Image.open(BytesIO(target.content))).convert("RGB")
+            image = upright_rgb(target.content)
             width, height = image.size
             inputs = processor(images=image, return_tensors="pt").to(device)
             with (

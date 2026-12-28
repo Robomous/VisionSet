@@ -42,7 +42,6 @@ import json
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from importlib import import_module
 from io import BytesIO
 from typing import Any, Final
 
@@ -51,6 +50,7 @@ from PIL import Image, ImageOps
 from visionset.inference import _memory, manifests
 from visionset.inference._extra import imported
 from visionset.inference.siglip_provider import CURATED, SiglipClassifier
+from visionset.kernel.adapters.pillow_image_processor import eight_bit
 from visionset.kernel.domain import (
     CPU,
     AdmissionState,
@@ -99,8 +99,6 @@ PREPROCESSING_RULE: Final = {
 """Every rule that decides what the model sees beyond the processor's own configuration."""
 
 PREPROCESSOR_CONFIG: Final = "preprocessor_config.json"
-
-SIXTEEN_BIT_GREY: Final = frozenset({"I;16", "I;16L", "I;16B", "I;16N"})
 
 UNRANGED: Final = frozenset({"I", "F"})
 """Pillow modes whose samples have no defined white, so no 8-bit picture can be made of them."""
@@ -157,17 +155,9 @@ def _decoded(content: bytes, *, label: str) -> Image.Image:
                 "defined white; convert it to an 8-bit image or a 16-bit greyscale PNG",
                 name=label,
             )
-        return _eight_bit(image).convert("RGB")
+        return eight_bit(image).convert("RGB")
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
         raise CorruptMedia(f"{label} cannot be decoded as an image: {exc}") from exc
-
-
-def _eight_bit(image: Image.Image) -> Image.Image:
-    if image.mode not in SIXTEEN_BIT_GREY:
-        return image
-    np = import_module("numpy")
-    samples = np.asarray(image).astype(np.uint32)
-    return Image.fromarray(((samples + 128) // 257).astype(np.uint8))
 
 
 def _masked(window: Image.Image, crop: RegionCrop, *, label: str) -> Image.Image:

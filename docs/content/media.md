@@ -76,8 +76,10 @@ it. One such page refuses the whole of a multi-page file.
 
 A 16-bit greyscale **PNG** is accepted, because its bytes are stored untouched. Its preview is
 scaled over the full range, 65535 as white, without stretching the contrast, so a dark image has
-a dark preview. [Image signals](quality.md#bit-depth-and-colour) do not measure it. A PNG or TIFF
-with 16 bits per *colour* channel is reduced to 8 bits per channel when it is decoded, and is not
+a dark preview. An export with a [pre-processing recipe](preprocessing.md) and every local model
+connection scale the picture by the same rule; an export without a recipe writes the 16-bit file
+as it is. [Image signals](quality.md#bit-depth-and-colour) do not measure it. A PNG or TIFF with
+16 bits per *colour* channel is reduced to 8 bits per channel when it is decoded, and is not
 affected.
 
 ### There is no `VideoFormat`, on purpose

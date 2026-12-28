@@ -34,6 +34,7 @@ from visionset.inference.siglip_embedder import (
     workspace_embedder,
 )
 from visionset.inference.siglip_provider import SiglipClassifier
+from visionset.kernel.adapters.pillow_image_processor import eight_bit
 from visionset.kernel.domain import (
     EMBEDDING_TOLERANCE,
     AdmissionState,
@@ -503,7 +504,7 @@ def test_every_16_bit_grey_byte_order_is_scaled_by_the_same_rule() -> None:
         order = ">u2" if mode == "I;16B" else "<u2"
         raw = np.array([SIXTEEN], dtype=order).tobytes()
 
-        scaled = siglip_embedder._eight_bit(Image.frombytes(mode, (len(SIXTEEN), 1), raw))
+        scaled = eight_bit(Image.frombytes(mode, (len(SIXTEEN), 1), raw))
 
         assert scaled.mode == "L"
         assert list(scaled.tobytes()) == SCALED

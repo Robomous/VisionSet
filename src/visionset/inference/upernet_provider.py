@@ -35,14 +35,12 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from io import BytesIO
 from pathlib import Path
 from typing import Any, Final
 
-from PIL import Image, ImageOps
-
 from visionset.inference import _device, _fp16, _memory, evidence
 from visionset.inference._extra import imported
+from visionset.inference._picture import upright_rgb
 from visionset.inference.availability import require_safetensors_snapshot
 from visionset.inference.families import architecture_family
 from visionset.inference.hub_cache import hub_cache_dir
@@ -337,7 +335,7 @@ class UperNetSegmenter:
         with _memory.translated(torch, device=device, model_ref=self.model_ref):
             # A mask must be exactly the asset's size, and ingest measures the
             # asset after applying its EXIF orientation.
-            image = ImageOps.exif_transpose(Image.open(BytesIO(target.content))).convert("RGB")
+            image = upright_rgb(target.content)
             width, height = image.size
             try:
                 check_mask_size(height, width)

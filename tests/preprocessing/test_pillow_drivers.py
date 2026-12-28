@@ -7,6 +7,7 @@ pixel position or a byte identity, none of which needs a fixture file.
 from __future__ import annotations
 
 import io
+import struct
 from itertools import product
 from uuid import uuid4
 
@@ -339,6 +340,46 @@ def test_a_palette_image_is_resized_as_true_colour() -> None:
 
     assert out.size == (32, 48)
     assert out.mode == "RGB"
+
+
+def _grey_16(**options: object) -> bytes:
+    """Four 16-pixel bands of a 16-bit greyscale PNG, black to white."""
+    row = struct.pack("<64H", *(one for one in (0, 4095, 32768, 65535) for _ in range(16)))
+    buffer = io.BytesIO()
+    Image.frombytes("I;16", (64, 32), row * 32).save(buffer, format="PNG", **options)
+    return buffer.getvalue()
+
+
+def _bands(image: Image.Image) -> list[object]:
+    return [image.getpixel((8 + 16 * at, 8)) for at in range(4)]
+
+
+def test_a_16_bit_greyscale_png_is_scaled_to_8_bits_by_both_drivers() -> None:
+    same_size = ResizeStep(strategy=ResizeStrategy.STRETCH, width=64, height=32)
+    hflip = AugmentStep(op=AugmentOp.HFLIP)
+
+    resized = _open(RESIZE.apply(same_size, _grey_16(), seed=NO_SEED, variant=0))
+    base = _open(AUGMENT.apply(hflip, _grey_16(), seed=NO_SEED, variant=0))
+    mirrored = _open(AUGMENT.apply(hflip, _grey_16(), seed=NO_SEED, variant=1))
+
+    shades = [(value,) * 3 for value in (0, 16, 128, 255)]
+    assert (resized.mode, _bands(resized)) == ("RGB", shades)
+    assert _bands(base) == shades
+    assert _bands(mirrored) == shades[::-1]
+
+
+def test_a_16_bit_greyscale_png_keeps_its_transparent_level() -> None:
+    step = ResizeStep(strategy=ResizeStrategy.STRETCH, width=64, height=32)
+
+    out = _open(RESIZE.apply(step, _grey_16(transparency=65535), seed=NO_SEED, variant=0))
+
+    assert out.mode == "RGBA"
+    assert _bands(out) == [
+        (0, 0, 0, 255),
+        (16, 16, 16, 255),
+        (128, 128, 128, 255),
+        (255, 255, 255, 0),
+    ]
 
 
 # --- orientation and re-encoding ---------------------------------------------

@@ -185,10 +185,10 @@ geometry hash, so a vector is recomputed for either; both are cheap and neither 
 
 Only a 16-bit greyscale PNG reaches the embedder with its 16 bits: ingest keeps PNG and JPEG as
 they are, converts every other format to JPEG and refuses a converted file with
-[greyscale deeper than 8 bits](../../media.md#greyscale-deeper-than-8-bits). Gallery thumbnails
-scale a 16-bit greyscale PNG by the same rule as the embedder. Classification and the other
-providers still clip it, so embedding and classification can see different pixels of the same
-16-bit PNG.
+[greyscale deeper than 8 bits](../../media.md#greyscale-deeper-than-8-bits). Gallery thumbnails,
+the pre-processing drivers and every other local provider scale a 16-bit greyscale PNG by the
+same rule as the embedder. An HTTP connection's endpoint is sent the stored bytes and
+decodes them itself, so what it makes of a 16-bit PNG is its own.
 
 ## What it rules out
 

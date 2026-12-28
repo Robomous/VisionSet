@@ -129,7 +129,7 @@ def _has_alpha(image: Image.Image) -> bool:
     return image.mode in _ALPHA_MODES or "transparency" in image.info
 
 
-def _eight_bit(image: Image.Image) -> Image.Image:
+def eight_bit(image: Image.Image) -> Image.Image:
     """A 16-bit greyscale PNG at 8 bits, 65535 as white; any other image as it is.
 
     The full range, never the image's own: a stretch would make two different
@@ -188,7 +188,7 @@ def _fit(image: Image.Image, max_edge: int) -> Image.Image:
     set of output bytes for one picture. ``thumbnail`` never enlarges, so an
     image already inside the box comes back untouched.
     """
-    image = _eight_bit(image)
+    image = eight_bit(image)
     working = image.convert("RGBA") if _has_alpha(image) else image.convert("RGB")
     working.thumbnail((max_edge, max_edge), _RESAMPLING, reducing_gap=None)
     return _opaque_rgb(working)
