@@ -77,11 +77,11 @@ different points:
 
 Neither mode runs inference or writes anything. A value out of bounds is 422 `VALIDATION_ERROR`.
 
-Every query and every selection page reads the whole scope: a dataset's trunk, one annotation
-read per member, or a release's manifest. `limit` and `offset` bound the response, not the read,
-so paging through a large dataset reads it once per page.
+Every query and the first page of a selection read the whole scope: a dataset's trunk, in blocks, or
+a release's manifest. `limit` and `offset` bound the response, not the read.
+[Later pages](#evidence-revisions-and-selection-tokens) can reuse that read.
 
-Nothing is cached and nothing refreshes by itself: to see evidence that changed, query again. A
+No answer is kept and nothing refreshes by itself: to see evidence that changed, query again. A
 token or cursor minted before the change is refused as `ANALYTICS_SELECTION_STALE`. What a query,
 a drill-down and a comparison cost at 500 to 10,000 images, on one machine, is in
 [Performance](performance.md#analytics).
@@ -521,6 +521,12 @@ in that source, ordered by source, in registration order, then position. An asse
 positions of a clip, or in two clips, appears once per occurrence. An asset outside any clip appears
 once, after the others and by asset id, with the last three null. `total` counts the occurrences and
 `assets` the assets they show.
+
+Pages after the first are quick in the server and in a Python program that keeps the workspace open:
+they reuse the members the first page resolved until anything is written to the workspace, and
+answer what a fresh read would. Each CLI command and MCP call opens the workspace anew, so each
+resolves the selection again.
+[Paging a selection](architecture/backend/analytics.md#paging-a-selection) has the details.
 
 A token can also be [sent to correction](batches.md#correcting-an-analytics-selection): the one
 thing done with a selection that writes, and it creates draft batches only.

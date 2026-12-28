@@ -28,6 +28,7 @@ flowchart LR
     subgraph Read["Reads - nothing is stored"]
         Evidence["ScopeEvidence\nmembers + revision"]
         Service["AnalyticsService"]
+        Kept["SelectionCache\nmembers of recent selections\nin memory"]
         Signals["QualityService\nimage signals"]
     end
 
@@ -47,12 +48,14 @@ flowchart LR
     Vectors --> Service
     Pixels --> Signals
     Signals --> Service
+    Service <--> Kept
     Service --> Surfaces
     Service --> Save
 ```
 
 Reads and writes meet only in the workspace. No metric runs as a
-[background job](jobs.md), and nothing a query computes is kept for the next one. There is a
+[background job](jobs.md), and nothing a query computes is kept for the next one. Only the pages of
+one selection [share what the first one resolved](#paging-a-selection). There is a
 [store for answers](#keeping-an-answer) that an explicit operation can publish to, and no metric
 uses it yet.
 
@@ -88,8 +91,9 @@ sequenceDiagram
 
 | Evidence or result | Computed by | Kept in | What makes it out of date | Read by |
 | --- | --- | --- | --- | --- |
-| Members and labels of a scope, with their revision | `ScopeEvidence`, on every call | nowhere | any change to what it digests | analytics, saved views |
+| Members and labels of a scope, with their revision | `ScopeEvidence`, on every call but a later page of a selection | nowhere | any change to what it digests | analytics, saved views |
 | Metric answer | `AnalyticsService`, on every call | nowhere | its tokens and cursors are refused once the scope, vectors or parameters they bind move | every surface |
+| Members of a selection | `AnalyticsService.resolve_selection` | `SelectionCache`, in the memory of one open workspace | any commit to the workspace, whoever makes it | later pages of the same token |
 | Stored answer | an explicit operation; none does yet | `derived/results.sqlite`, disposable | never: moved evidence gives another key. It is evicted when the budget is full | nobody yet |
 | Image signals | `QualityService`, on every call | nowhere | the images measured, or their values, change | analytics, quality |
 | Embedding vectors | `EmbeddingService`, when asked | a row and a content-addressed file | the content or the model revision changes; the old vector stays and is judged stale | analytics, quality, saved views |
@@ -98,6 +102,58 @@ sequenceDiagram
 | Preview scope | `PreviewScopeService`, on every call | nowhere | its tokens are refused once what it read, or was judged by, moves | the SDK |
 | Split preview | `ReleaseService.preview_split`, on every call | nowhere | it is provisional and carries no revision; it stores nothing, but holds the workspace's write lock while it reads | the CLI, MCP and SDK |
 | Export report | `ReleaseService.export` | the export directory | never; it describes files already written | whoever holds the export |
+
+## Paging a selection
+
+A dataset's evidence is read in blocks of 500 assets: the assets, their labels, the records of the
+models that made them, and their occurrences. The number of statements grows with the blocks, not
+with the assets, and all of them see one snapshot of the database.
+
+The first page of a selection resolves it completely. `SelectionCache` on the open workspace keeps
+the members, and later pages are cut from them:
+
+```mermaid
+sequenceDiagram
+    participant C as caller
+    participant A as AnalyticsService
+    participant K as SelectionCache
+    participant D as visionset.db
+    C->>A: page 1 of a token
+    A->>D: change marker
+    D-->>A: M1
+    A->>D: read the scope in blocks, check the revision
+    A->>K: keep the members at M1
+    A-->>C: page 1
+    C->>A: page 2
+    A->>D: change marker
+    D-->>A: M1
+    A->>K: members at M1
+    A-->>C: page 2, nothing read again
+    Note over D: any commit, by any process
+    C->>A: page 3
+    A->>D: change marker
+    D-->>A: M2
+    A->>D: read the scope again, check the revision
+    A-->>C: page 3, or ANALYTICS_SELECTION_STALE
+```
+
+- **The key** is the token and the algorithm digest of every token nested in it. The token already
+  names the scope, revision, metric, grouping, bucket, filters, bins, model, vectors and the
+  selection it sits within.
+- **The marker** is SQLite's own [change number](../decisions/an-analytics-result-names-its-evidence-and-a-read-never-writes.md#what-may-skip-the-read),
+  taken before the evidence is read. A commit that lands during the read makes the entry useless
+  rather than wrong.
+- **The bound** is 32 selections and an estimated 64 MiB, least recently used out first. A
+  selection of more than about 65,000 occurrences is served and not kept, so each of its pages
+  resolves it again.
+- **A selection that decodes images is never kept**: image quality bins, the signal buckets of
+  `quality_issue_counts`, and anything narrowed by one. Each of its pages decodes the scope's images
+  again.
+- **Saving a view and sending to correction do not use it.** They write, so they resolve the token
+  from the evidence.
+- **A kept answer can outlive damage outside the database.** If a release manifest or a stored
+  vector file is lost, later pages of a selection already resolved still answer, correctly, until
+  the next commit. Resolving it anew would be refused.
 
 ## What identifies an answer
 
@@ -182,7 +238,8 @@ selection, is still previewed, with `token` null and the reason beside it. A pre
 selection: analytics and correction refuse it as `ANALYTICS_SCOPE_UNSUPPORTED`.
 
 Two limits follow from identifying evidence by content. An ingest resumed to an identical report
-keeps its old token valid. And every page reads the whole scope again, as analytics pages do.
+keeps its old token valid. And every page reads the whole scope again: a preview does not use the
+selection cache.
 
 ## Coverage and missing states
 
