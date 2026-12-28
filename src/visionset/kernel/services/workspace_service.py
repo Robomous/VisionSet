@@ -5,7 +5,8 @@ Every kernel operation happens in the context of exactly one workspace, so this
 module is also the **single composition point** for the default adapters. It is
 the only place in the kernel that names ``SqliteMetadataStore``,
 ``FilesystemBlobStore``, ``InProcessEventBus``, ``PillowImageProcessor``,
-``StoredTokenAuthProvider`` or ``SqliteDatabaseArchive``; everything above it — later
+``StoredTokenAuthProvider``, ``SqliteDatabaseArchive`` or ``SqliteDerivedResultStore``;
+everything above it — later
 services, the REST surface, the CLI, MCP — receives an open ``WorkspaceService``
 and reaches the ports through it. Swapping an adapter is therefore a change to
 two functions here and to nowhere else.
@@ -18,13 +19,14 @@ The layout is flat, and the database is the marker::
     <root>/blobs/           the content-addressed blob store
     <root>/exports/         what the server's export jobs wrote
     <root>/backups/         the backups taken before a migration; never deleted
+    <root>/derived/         answers kept to give them sooner; disposable, absent until one is
 
 The store runs in WAL mode, so those two sidecars exist for as long as the
 workspace is open and are checkpointed away by ``close()``. They still belong to
 the workspace while they are there: a copy taken mid-run that includes only
 ``visionset.db`` is missing whatever has not been checkpointed yet.
 
-Four of the six ports have no line in that layout, and that is the point: the
+Four of the ports have no line in that layout, and that is the point: the
 event bus is in-process, the image processor is a decoder, and the auth provider
 and the job queue both read tables inside the database above, so none of them
 leaves anything behind. They are composed here anyway, because a workspace is what
@@ -68,6 +70,7 @@ from visionset.kernel.adapters import (
     InProcessEventBus,
     PillowImageProcessor,
     SqliteDatabaseArchive,
+    SqliteDerivedResultStore,
     SqliteJobQueue,
     SqliteMetadataStore,
     StdlibPointCloudProcessor,
@@ -82,6 +85,7 @@ from visionset.kernel.domain.layout import (
     BLOBS_DIRNAME,
     DB_FILENAME,
     DB_SIDECAR_FILENAMES,
+    DERIVED_DIRNAME,
 )
 from visionset.kernel.errors import (
     NotAWorkspace,
@@ -98,6 +102,7 @@ from visionset.kernel.ports import (
     AuthProvider,
     BlobStore,
     DatabaseArchive,
+    DerivedResultStore,
     EventBus,
     ImageProcessor,
     JobQueue,
@@ -143,6 +148,8 @@ AuthProviderFactory: TypeAlias = Callable[[MetadataStore, UUID], AuthProvider]
 JobQueueFactory: TypeAlias = Callable[[MetadataStore], JobQueue]
 #: Zero-argument, for the image processor's reason: a decoder has no state.
 PointCloudProcessorFactory: TypeAlias = Callable[[], PointCloudProcessor]
+#: Takes the store's own directory, which it must not create until something is published.
+DerivedResultStoreFactory: TypeAlias = Callable[[Path], DerivedResultStore]
 #: Not a port of an open workspace: it reads the database file before ``open``
 #: has decided whether to migrate it, and ``BackupService`` reads it with no
 #: workspace open at all.
@@ -222,7 +229,7 @@ def _workspace_above(start: Path) -> Path | None:
 
 
 class WorkspaceService:
-    """One open workspace: its identity, its directory, and its seven ports.
+    """One open workspace: its identity, its directory, and its ports.
 
     Instances come from :meth:`init` and :meth:`open`. Constructing one directly
     is the injection seam — hand it ports and nothing here touches a disk.
@@ -254,6 +261,7 @@ class WorkspaceService:
         auth_provider: AuthProvider,
         job_queue: JobQueue,
         point_cloud_processor: PointCloudProcessor,
+        derived_results: DerivedResultStore | None = None,
     ) -> None:
         self._root = root
         self._workspace = workspace
@@ -264,6 +272,11 @@ class WorkspaceService:
         self._auth_provider = auth_provider
         self._job_queue = job_queue
         self._point_cloud_processor = point_cloud_processor
+        self._derived_results = (
+            SqliteDerivedResultStore(root / DERIVED_DIRNAME)
+            if derived_results is None
+            else derived_results
+        )
         self._point_samples = PointSampleCache()
         self._recipe_assessments = AssessmentCache()
 
@@ -282,6 +295,7 @@ class WorkspaceService:
         auth_provider_factory: AuthProviderFactory = StoredTokenAuthProvider,
         job_queue_factory: JobQueueFactory = SqliteJobQueue,
         point_cloud_processor_factory: PointCloudProcessorFactory = StdlibPointCloudProcessor,
+        derived_result_store_factory: DerivedResultStoreFactory = SqliteDerivedResultStore,
     ) -> WorkspaceService:
         """Create a workspace at ``path`` and return it open.
 
@@ -349,11 +363,9 @@ class WorkspaceService:
             if created_root:
                 _remove_if_empty(root)
             raise
-        # The three remaining factories cannot touch the disk — two take no
-        # arguments at all, and the auth provider only stores the two references
-        # it is handed — so they run outside the block that would undo a
-        # half-made workspace. A future port whose construction can fail moves
-        # inside it.
+        # The remaining factories do not touch the disk, so they run outside the block
+        # that would undo a half-made workspace. A future port whose construction can
+        # fail moves inside it.
         return cls(
             root,
             workspace,
@@ -364,6 +376,7 @@ class WorkspaceService:
             auth_provider_factory(metadata_store, workspace.id),
             job_queue_factory(metadata_store),
             point_cloud_processor_factory(),
+            derived_result_store_factory(root / DERIVED_DIRNAME),
         )
 
     @staticmethod
@@ -399,6 +412,7 @@ class WorkspaceService:
         job_queue_factory: JobQueueFactory = SqliteJobQueue,
         point_cloud_processor_factory: PointCloudProcessorFactory = StdlibPointCloudProcessor,
         database_archive_factory: DatabaseArchiveFactory = SqliteDatabaseArchive,
+        derived_result_store_factory: DerivedResultStoreFactory = SqliteDerivedResultStore,
     ) -> WorkspaceService:
         """Open the workspace at ``path``, migrating it forward if it is behind.
 
@@ -503,6 +517,7 @@ class WorkspaceService:
             auth_provider_factory(metadata_store, rows[0].id),
             job_queue_factory(metadata_store),
             point_cloud_processor_factory(),
+            derived_result_store_factory(root / DERIVED_DIRNAME),
         )
 
     @staticmethod
@@ -594,6 +609,16 @@ class WorkspaceService:
         from each other's memory.
         """
         return self._point_samples
+
+    @property
+    def derived_results(self) -> DerivedResultStore:
+        """Answers kept only to give them sooner, in the workspace's ``derived/`` directory.
+
+        Disposable: nothing may depend on an entry being there, and no record points at one.
+        Reading it writes nothing, and the directory appears with the first answer published.
+        Nothing in the kernel publishes to it yet.
+        """
+        return self._derived_results
 
     @property
     def recipe_assessments(self) -> AssessmentCache:
@@ -713,8 +738,9 @@ class WorkspaceService:
     def close(self) -> None:
         """Release the metadata store's connections. Safe to call twice.
 
-        The other six ports are not closed and have nothing to close: the blob
-        store addresses files by hash and opens them per call, the event bus holds
+        The other ports are not closed and have nothing to close: the blob
+        store addresses files by hash and opens them per call, the derived-result
+        store opens its file per call, the event bus holds
         a list of callables, the two media processors hold nothing whatsoever, and
         the auth provider and the job queue each hold a reference to the store this
         line closes. Only the database keeps a connection. A frame iterator does own a running

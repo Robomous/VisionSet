@@ -29,8 +29,8 @@ without one.
   database and break the manifest.
 - **Nothing is skipped silently.** A symbolic link under `blobs/` or `exports/` refuses the backup,
   and so does a blob that does not match its name.
-- **Only workspace content is in it.** `uploads/`, `models/`, `.ui-session`, `backups/` and the
-  temporaries a killed writer leaves are not. `models/` is the obsolete pre-release weights cache;
+- **Only workspace content is in it.** `uploads/`, `models/`, `.ui-session`, `backups/`, `derived/`
+  and the temporaries a killed writer leaves are not. `models/` is the obsolete pre-release weights cache;
   current weights are never in a workspace at all
   ([weights belong to the user, not the workspace](weights-belong-to-the-user-not-the-workspace.md)),
   so a backup holds the connections' pinned references and no weights.

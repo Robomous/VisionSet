@@ -13,10 +13,12 @@ connect to its database and blob store.
   uploads/          written only by the REST server — see below
   exports/          likewise
   backups/          the backups `open` takes before a migration - never deleted
+  derived/          answers that can be computed again - absent until one is stored
 ```
 
-Nothing the kernel writes is outside the first four entries and `backups/`, which `open` fills
-before it migrates a workspace (see [Backup, verify and restore](#backup-verify-and-restore)).
+Nothing the kernel writes is outside the first four entries, `backups/`, which `open` fills
+before it migrates a workspace (see [Backup, verify and restore](#backup-verify-and-restore)), and
+`derived/`.
 The other two belong to somebody else: `uploads/` and `exports/` belong to the [REST API](api.md), for the same
 underlying reason: HTTP has bytes where the kernel has paths.
 
@@ -28,6 +30,11 @@ which model and pinned revision each connection uses - see
 A workspace from an earlier pre-release build may still hold a `models/` directory; nothing reads
 it any more, and [removing it](inference.md#populating-the-cache-and-the-old-per-workspace-cache)
 is your explicit step.
+
+`derived/results.sqlite` keeps answers only so they can be given sooner. It holds at most 512 MiB,
+drops the oldest answers to stay within that, and is safe to delete at any time. Nothing fills it
+yet. See
+[a stored analytics answer is disposable](architecture/decisions/a-stored-analytics-answer-is-disposable.md).
 
 `uploads/` is where multipart uploads are staged, named by a digest of the part set, so that
 `SourceService` - which registers a source by *path* - has a path to be given. A part larger than
@@ -68,8 +75,9 @@ leftovers of a killed process are swept, once 24 hours old: the `.staging-` and 
 of an upload, the `.tmp-` leftovers of an export and the `.put-` temporaries of a blob write. The disk belongs to the
 user, and a local-first tool that deleted their staged uploads or their exported training set on
 a schedule they never chose would be taking an action they cannot undo. What that costs is
-honest - a workspace only grows - and the remedy is `rm`, which is safe for `uploads/` and
-`exports/` because both are reproducible, and is *not* safe for `blobs/`, which is the data.
+honest - a workspace only grows - and the remedy is `rm`, which is safe for `uploads/`,
+`exports/` and `derived/` because all three are reproducible, and is *not* safe for `blobs/`, which is
+the data.
 
 The store runs in **WAL mode**, which is why the two sidecars are
 part of the format: `close()` checkpoints them into `visionset.db` and removes them, so a
@@ -81,7 +89,7 @@ Everything written since the last checkpoint lives in `visionset.db-wal` until t
 `visionset workspace backup`, which takes a consistent snapshot of an open workspace; or close
 the workspace first, or copy all three files together.
 
-Four of the six ports have no line in that layout, and that is the point: the [event
+Four of the ports have no line in that layout, and that is the point: the [event
 bus](events.md) is in-process, the [media processor](media.md) is a decoder, and the
 [auth provider](auth.md) and the [job queue](background-jobs.md) both read a table inside the
 database above, so none of them leaves anything behind. They are composed here anyway, because a
@@ -557,7 +565,7 @@ up as it is. Every blob copied is checked against the digest it is named for, an
 refuses the backup, naming it. Left out, because none of it is workspace content: `uploads/`
 (staging, reproducible from the upload), a pre-release `models/` directory (obsolete weights;
 current weights are in the user's Hugging Face cache and are never in a backup),
-`.ui-session`, `backups/`, and the temporaries a killed writer leaves (`blobs/.put-*` and the
+`.ui-session`, `backups/`, `derived/` (answers that can be computed again), and the temporaries a killed writer leaves (`blobs/.put-*` and the
 export job's `exports/<release>/.tmp-*`). The one exception is a retired export directory,
 `.tmp-<format>-<token>.old`, when no `<format>/` sits beside it: a kill between an export's two
 renames left it as the only copy, so it is backed up, and a server's start-up sweep renames it back

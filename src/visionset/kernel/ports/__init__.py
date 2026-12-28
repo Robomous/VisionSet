@@ -8,6 +8,7 @@ from visionset.kernel.ports.auth_provider import AuthProvider
 from visionset.kernel.ports.blob_store import BlobStore
 from visionset.kernel.ports.database_archive import DatabaseArchive
 from visionset.kernel.ports.depth_estimator import DepthEstimator
+from visionset.kernel.ports.derived_result_store import DerivedResultStore
 from visionset.kernel.ports.embedding_provider import EmbeddingProvider, TextEmbeddingProvider
 from visionset.kernel.ports.event_bus import EventBus
 from visionset.kernel.ports.exporter import (
@@ -77,6 +78,7 @@ __all__ = [
     "CachedSetUp",
     "DatabaseArchive",
     "DepthEstimator",
+    "DerivedResultStore",
     "EmbeddingProvider",
     "TextEmbeddingProvider",
     "EventBus",
