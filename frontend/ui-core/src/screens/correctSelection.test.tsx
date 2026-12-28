@@ -53,6 +53,8 @@ function result(scope: Json): Json {
     buckets: [bucket("vehicle"), bucket("lane")],
     histogram: null,
     next_cursor: null,
+    quantiles: [],
+    quantile_rows: 0,
     selection: { token: "tok-all", assets: 2 },
     ...measured,
   };

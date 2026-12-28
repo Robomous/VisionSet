@@ -28,7 +28,7 @@ export function ScoreAbout({ result }: { readonly result: AnalyticsResult }): JS
         data-testid="analytics-about-toggle"
       >
         <ChevronRight aria-hidden="true" className="size-3 shrink-0 transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none" />
-        <span className="font-medium">{scored ? "About this score" : "About this measure"}</span>
+        <span className="font-medium">{scored && result.metric !== "geometry_distribution" ? "About this score" : "About this measure"}</span>
         <span className="min-w-0 truncate text-muted-foreground">· {subject}</span>
       </CollapsibleTrigger>
       <CollapsibleContent>

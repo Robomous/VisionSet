@@ -9,7 +9,7 @@
 import type { GeometryType } from "../../queries";
 import type { AnalyticsGroupBy, AnalyticsMetric, AnalyticsQueryBody, AnalyticsResult, AnalyticsScope } from "../../analyticsQueries";
 import type { CurationSpec, CurationSpecBody } from "../../curationViewQueries";
-import { INITIAL_ANALYTICS, queryBody, type AnalyticsFilters, type AnalyticsViewState, type SplitFold } from "./analyticsState";
+import { GEOMETRY_THRESHOLDS, INITIAL_ANALYTICS, queryBody, type AnalyticsFilters, type AnalyticsViewState, type SplitFold } from "./analyticsState";
 
 const SPEC_VERSION = 1;
 
@@ -75,7 +75,8 @@ export function restoredState(name: string, spec: CurationSpec): Restored {
   const body = queryBody(state);
   const asked = parametersOf(body, null);
   const settings = spec.version === SPEC_VERSION && spec.parameters["bins"] === asked.bins && spec.parameters["mode"] === asked.mode;
-  if (!settings || (spec.embedding_model === null) !== (body.embedding_model === null)) {
+  const thresholds = groupBy === "geometry_anomaly" ? Object.entries(spec.thresholds ?? {}) : [];
+  if (!settings || thresholds.some(([name, value]) => (GEOMETRY_THRESHOLDS as Readonly<Record<string, number>>)[name] !== value) || (spec.embedding_model === null) !== (body.embedding_model === null)) {
     return blocked("This view was saved with settings Analytics does not use, so opening it here would show another answer.");
   }
   return { state, blocked: null };
