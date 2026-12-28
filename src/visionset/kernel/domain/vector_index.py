@@ -10,7 +10,8 @@ or querying one changes nothing.
 precision. The product of two ``float32`` values is exact in a double, and the dot
 product and each squared norm are ``math.fsum`` over those products, so each is the
 exact sum correctly rounded: a score does not depend on the order the values are summed
-in or the entries were given in. It is clamped to ``[-1, 1]``. The same arithmetic is the
+in or the entries were given in. It is clamped to ``[-1, 1]``, and identical values score
+exactly 1, which rounding the two norms would not always give. The same arithmetic is the
 oracle an approximate index would be measured against.
 
 **Ties** are broken by subject, never by arrival: score descending, then asset id,
@@ -340,5 +341,7 @@ def pair_score(left: IndexedVector, right: IndexedVector) -> float:
 
 
 def _cosine(query: array[float], query_norm: float, entry: IndexedVector) -> float:
+    if query == entry.values:
+        return 1.0
     score = math.fsum(map(mul, query, entry.values)) / (query_norm * entry.norm)
     return max(-1.0, min(1.0, score))

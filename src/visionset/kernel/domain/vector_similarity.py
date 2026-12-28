@@ -3,7 +3,8 @@
 
 numpy is not a dependency of the kernel. Inner products are ``math.fsum`` over the
 products, correctly rounded, so a pair's cosine does not depend on summation order and a
-value exactly at the threshold is judged the same everywhere. Every pair is compared, so the
+value exactly at the threshold is judged the same everywhere. Identical vectors have cosine
+exactly 1, which their rounded product can miss. Every pair is compared, so the
 time grows with the square of the vectors; callers bound how many.
 
 A near-duplicate group is a connected component of the graph whose edges join two
@@ -44,7 +45,8 @@ def cosine(left: Sequence[float], right: Sequence[float]) -> float:
         raise EmbeddingInvalid(
             f"vectors of dimension {len(left)} and {len(right)} cannot be compared"
         )
-    return dot(unit(left), unit(right))
+    one, other = unit(left), unit(right)
+    return 1.0 if one == other else dot(one, other)
 
 
 def near_duplicate_groups(
@@ -77,13 +79,18 @@ def near_duplicate_groups(
         return at
 
     for left, right in combinations(range(len(given)), 2):
-        if dot(units[left], units[right]) >= threshold:
+        if is_near(units[left], units[right], threshold):
             low, high = sorted((find(left), find(right)))
             parent[high] = low
     members: dict[int, list[str]] = {}
     for at, name in enumerate(ids):
         members.setdefault(find(at), []).append(name)
     return tuple(sorted(tuple(group) for group in members.values() if len(group) > 1))
+
+
+def is_near(left: Sequence[float], right: Sequence[float], threshold: float) -> bool:
+    """Whether two unit vectors, sequences of one type, have cosine at least ``threshold``."""
+    return dot(left, right) >= threshold or (threshold <= 1.0 and left == right)
 
 
 def dot(left: Sequence[float], right: Sequence[float]) -> float:

@@ -3,7 +3,7 @@
 
 The kernel decides which blocks meet, so that every pair is compared once; an adapter judges
 one meeting. Whatever its arithmetic, it must answer what :func:`~visionset.kernel.domain.\
-vector_similarity.dot` answers for every pair, a pair exactly at the threshold included.
+vector_similarity.is_near` answers for every pair, a pair exactly at the threshold included.
 """
 
 from __future__ import annotations

@@ -158,6 +158,18 @@ def test_a_cosine_at_the_threshold_is_near_and_one_step_below_it_is_not(
             assert answer == _direct(monkeypatch, vectors, threshold)
 
 
+def test_identical_vectors_are_near_at_a_threshold_of_one(
+    monkeypatch: pytest.MonkeyPatch, comparer: VectorBlockComparer
+) -> None:
+    rng = random.Random(3)
+    for _ in range(20):
+        one = _normal(rng, 8)
+        vectors = _named([one, one, [one[0] * 1.01, *one[1:]]])
+        answer = _found(vectors, comparer, 1.0).groups(vectors)
+        assert [len(group) for group in answer.groups] == [2]
+        assert answer == _direct(monkeypatch, vectors, 1.0)
+
+
 class Counting(ExactBlockComparer):
     def __init__(self, block_size: int) -> None:
         super().__init__(block_size)
