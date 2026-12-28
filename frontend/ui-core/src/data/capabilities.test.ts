@@ -124,6 +124,7 @@ describe("the action names the client imports", () => {
         "edit_membership",
         "pre_label",
         "promote",
+        "rename",
         "repin",
         "start",
       ].sort(),

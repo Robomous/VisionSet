@@ -1787,7 +1787,7 @@ describe("the batches panel", () => {
         // A fresh panel each time: the open sheet's scrim covers the table's other rows.
         const { unmount } = renderWithData(<OverviewPanel projectId={PROJECT} />);
         const footer = await actionsOf(name);
-        for (const id of ["approve-batch", "start-batch", "sheet-annotate", "sheet-prelabel", `complete-${name}`, `complete-promote-${name}`, `promote-${name}`, `correct-${name}`]) {
+        for (const id of ["approve-batch", "start-batch", "sheet-annotate", "sheet-prelabel", "rename-batch", `complete-${name}`, `complete-promote-${name}`, `promote-${name}`, `correct-${name}`]) {
           expect(within(footer).queryByTestId(id), `${name}: ${id}`).toBeNull();
         }
         // Delete stays, withheld with its reason rather than hidden.
@@ -1972,7 +1972,7 @@ describe("the batches panel", () => {
         // Nothing sits on the row at rest or on hover: the pointer is a menu item.
         expect(document.querySelectorAll("[data-testid^=row-]"), one.name).toHaveLength(0);
         await openMenu("Only");
-        const pointers = menuItems().filter((id) => id !== "menu-details" && id !== "menu-prelabel" && id !== "menu-delete");
+        const pointers = menuItems().filter((id) => id !== "menu-details" && id !== "menu-prelabel" && id !== "menu-rename" && id !== "menu-delete");
         if (one.key === null) {
           expect(pointers, one.name).toHaveLength(0);
         } else {
@@ -2142,11 +2142,11 @@ describe("the batches panel", () => {
       renderWithData(<OverviewPanel projectId={PROJECT} />);
 
       const expected: Record<string, string[]> = {
-        Live: ["menu-details", "menu-annotate", "menu-prelabel", "menu-delete"],
-        Draft: ["menu-details", "menu-approve", "menu-delete"],
-        Approved: ["menu-details", "menu-start", "menu-delete"],
-        Finished: ["menu-details", "menu-promote", "menu-delete"],
-        Everything: ["menu-details", "menu-delete"],
+        Live: ["menu-details", "menu-annotate", "menu-prelabel", "menu-rename", "menu-delete"],
+        Draft: ["menu-details", "menu-approve", "menu-rename", "menu-delete"],
+        Approved: ["menu-details", "menu-start", "menu-rename", "menu-delete"],
+        Finished: ["menu-details", "menu-promote", "menu-rename", "menu-delete"],
+        Everything: ["menu-details", "menu-rename", "menu-delete"],
       };
       for (const [name, items] of Object.entries(expected)) {
         await openMenu(name);
@@ -2192,6 +2192,87 @@ describe("the batches panel", () => {
       expect(screen.getByTestId("menu-prelabel").textContent).toBe("Auto-label");
       await userEvent.click(screen.getByTestId("menu-prelabel"));
       expect(await screen.findByText("Auto-label drive-01")).not.toBeNull();
+    });
+
+    describe("Rename", () => {
+      /** The trio, whose completed Harbor the server renames and then lists by its new name. */
+      function renames(): void {
+        trio();
+        const listed = batchOf({ id: HARBOR, name: "Harbor", state: "completed", promoted_asset_count: 4, allowed_actions: batchActions("completed") });
+        const suburbs = batchOf({ id: SUBURBS, name: "Suburbs", state: "draft", allowed_actions: batchActions("draft") });
+        handlers.unshift((request) => {
+          const path = new URL(request.url).pathname;
+          if (request.method === "PATCH" && path === `/batches/${HARBOR}`) {
+            listed["name"] = "Port of Kiel";
+            return { status: 200, body: { ...listed } };
+          }
+          if (request.method === "GET" && path === `/projects/${PROJECT}/batches`) return { status: 200, body: { items: [suburbs, { ...listed }], total: 2 } };
+          return undefined;
+        });
+      }
+
+      const patches = (): Request[] => sent.filter((request) => request.method === "PATCH");
+
+      it("renames a completed batch from its row, in place, and returns the focus to the row's menu button", async () => {
+        renames();
+        renderWithData(<OverviewPanel projectId={PROJECT} />);
+
+        await userEvent.click(await openMenuItem("Harbor", "menu-rename"));
+        await screen.findByTestId("rename-batch-input");
+        await userEvent.keyboard("Port of Kiel{Enter}");
+
+        expect(await screen.findByTestId("overview-batch-Port of Kiel")).toBeTruthy();
+        expect(screen.queryByTestId("overview-batch-Harbor")).toBeNull();
+        await waitFor(() => expect(screen.queryByTestId("rename-batch-dialog")).toBeNull());
+        await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("batch-menu-Port of Kiel")));
+        expect(patches()).toHaveLength(1);
+      });
+
+      it("renames from the panel, which stays open on the batch and shows the name in both places", async () => {
+        renames();
+        const change = vi.fn();
+        renderWithData(<Held initial={HARBOR} onChange={change} />);
+
+        const button = await screen.findByTestId("rename-batch");
+        await userEvent.click(button);
+        // J and K walk the batches, and a name is typed with both.
+        await screen.findByTestId("rename-batch-input");
+        await userEvent.keyboard("junk");
+        expect(screen.getByTestId("rename-batch-input")).toHaveProperty("value", "junk");
+        await userEvent.keyboard("{Enter}");
+
+        const sheet = screen.getByTestId("batch-sheet");
+        expect(await within(sheet).findByRole("heading", { level: 2, name: "Port of Kiel" })).toBeTruthy();
+        expect(screen.getByTestId("overview-batch-Port of Kiel")).toBeTruthy();
+        await waitFor(() => expect(screen.queryByTestId("rename-batch-dialog")).toBeNull());
+        // The same button: the rename did not mount the panel's controls again.
+        await waitFor(() => expect(document.activeElement).toBe(button));
+        expect(change).not.toHaveBeenCalled();
+      });
+
+      it("shows a refusal in the dialog, and not on the next batch's", async () => {
+        trio();
+        on("PATCH", /\/batches\/b-harbor$/, { status: 422, body: { code: "INVALID_NAME", message: "a batch name must be at most 200 characters, not 300" } });
+        renderWithData(<OverviewPanel projectId={PROJECT} />);
+
+        await userEvent.click(await openMenuItem("Harbor", "menu-rename"));
+        await screen.findByTestId("rename-batch-input");
+        await userEvent.keyboard("Too long{Enter}");
+        expect((await screen.findByTestId("rename-batch-error")).textContent).toContain("at most 200 characters");
+
+        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        await waitFor(() => expect(screen.queryByTestId("rename-batch-dialog")).toBeNull());
+        await userEvent.click(await openMenuItem("Suburbs", "menu-rename"));
+        expect(await screen.findByTestId("rename-batch-input")).toHaveProperty("value", "Suburbs");
+        expect(screen.queryByTestId("rename-batch-error")).toBeNull();
+      });
+
+      it("is not offered on a batch that does not declare it", async () => {
+        readinessOf({ stats: statsOf({ asset_count: 48 }), batches: [batchOf({ id: "bare", name: "bare", state: "completed", allowed_actions: ["promote"] })] });
+        renderWithData(<OverviewPanel projectId={PROJECT} />);
+        await openMenu("bare");
+        expect(menuItems()).not.toContain("menu-rename");
+      });
     });
 
     describe("Delete batch", () => {

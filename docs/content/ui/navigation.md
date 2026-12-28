@@ -221,20 +221,21 @@ opened for, and once approved the panel opens on the batch's next step. Its poin
 approve", "Review and start", "Review and add to dataset", "Annotate") live in the row's menu -
 behind its `⋯` and a right-click on the row, one list; nothing appears on hover - and are labelled from the batch's `allowed_actions`; they open the
 batch's panel (a draft's, its approval; *Annotate* on a batch of one job, that job), where the
-action itself lives with its gating and refusals. The menu ends, in a group of its own, with
+action itself lives with its gating and refusals. A batch that
+declares `rename` also has *Rename…* there. The menu ends, in a group of its own, with
 *Delete batch…*, which opens the panel's confirmation where the person is; a batch that does not
 declare `delete` keeps the entry, disabled with its reason. Browsing images is the Assets section's job, not the Overview's.
 
 **The Overview acts on nothing except batches, and why.** A batch has no section and no page
 of its own - the Overview is where batches are listed - so what a batch may be asked to do is
-done here, in its panel's top bar - and, for deleting, its row's menu too. The project-wide **Auto-label** dialog runs a
+done here, in its panel's top bar - and, for renaming and deleting, its row's menu too. The project-wide **Auto-label** dialog runs a
 model over the batches that declare `pre_label`: it opens from a line between the Batches band
 and the table while images are waiting for labels, or from the band's quiet icon once that line
 is put away. A batch that declares it offers the same dialog over itself alone from its row menu
 and its panel's top bar. The panel - a sheet over the page's scrim, put away by a press outside it
 and resized from its left edge, with no footer - holds every other action at the end of its top
 bar, each a ghost button, icons named by their tooltips and *Annotate* and *Correct* by their
-own words: *delete* and, on a completed batch, *Correct* first, then, past a hairline, **one
+own words: *delete*, *rename* and, on a completed batch, *Correct* first, then, past a hairline, **one
 forward control per state** - approve, start annotating, annotate, *complete* (whose
 confirmation holds the *add to the dataset* switch) and *add to dataset*. Each is offered from
 the batch's `allowed_actions` - a withheld one stays, disabled with its reason - each with its

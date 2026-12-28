@@ -70,6 +70,7 @@ export const BATCH_ACTION = {
   // `PreLabelButton` exists to read it.
   preLabel: "pre_label",
   editMembership: "edit_membership",
+  rename: "rename",
   // `delete` is declared together with the route, the MCP tool and the two
   // controls that honour it, which is the condition any action is added under.
   // `satisfies` is what catches a stale spelling here the moment the generated

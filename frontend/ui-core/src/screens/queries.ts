@@ -100,6 +100,7 @@ import {
   checkRegisterImageSource,
   checkRegisterPointCloudSource,
   checkRemoveDatasetAsset,
+  checkRenameBatch,
   checkUpdateProject,
   checkResumeIngest,
   checkRemoveBatchAssets,
@@ -2026,6 +2027,37 @@ export function useRemoveBatchAssets(batchId: string) {
       void queries.invalidateQueries({ queryKey: batchKeys.batch(batchId) });
       void queries.invalidateQueries({ queryKey: batchKeys.assets(batchId) });
       void queries.invalidateQueries({ queryKey: ["projects"] });
+    },
+  });
+}
+
+/**
+ * Rename a batch. The answer is written into the batch and its project's listing
+ * so the new name shows at once, and every other read that carries it is asked again.
+ */
+export function useRenameBatch(batchId: string) {
+  const client = useApiClient();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: async (name: string) =>
+      unwrap(
+        await client.PATCH("/batches/{batch_id}", {
+          params: { path: { batch_id: batchId } },
+          body: { name },
+        }),
+        checkRenameBatch,
+      ),
+    onSuccess: (renamed) => {
+      const listing = ingestKeys.batches(renamed.project_id);
+      queries.setQueryData(batchKeys.batch(batchId), renamed);
+      queries.setQueryData<BatchPage>(
+        listing,
+        (page) => page && { ...page, items: page.items.map((one) => (one.id === batchId ? renamed : one)) },
+      );
+      void queries.invalidateQueries({ queryKey: batchKeys.batch(batchId), exact: true });
+      void queries.invalidateQueries({ queryKey: listing });
+      void queries.invalidateQueries({ queryKey: queryKeys.home() });
+      void queries.invalidateQueries({ queryKey: ["ingest-jobs"] });
     },
   });
 }
