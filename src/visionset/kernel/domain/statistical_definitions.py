@@ -72,7 +72,11 @@ def histogram_edges(values: Sequence[float], bins: int) -> tuple[float, ...]:
     if high == low:
         high = low + 1.0
     span = _finite(high - low)
-    return (*(low + span * index / bins for index in range(bins)), high)
+    # Multiplying first is what every stored edge was computed by; it overflows only near the
+    # largest float, where dividing first does not.
+    scaled = (span * index / bins for index in range(bins))
+    steps = (one if math.isfinite(one) else span / bins * i for i, one in enumerate(scaled))
+    return (*(low + step for step in steps), high)
 
 
 def bin_index(edges: Sequence[float], value: float) -> int:

@@ -40,11 +40,13 @@ from visionset.kernel.domain.analytics import (
     ANALYTICS_DEFAULT_BINS,
     ANALYTICS_MAX_LIMIT,
     AnalyticsFilters,
+    AnalyticsGroupBy,
     AnalyticsMetric,
     AnalyticsMode,
     AnalyticsQuery,
     AnalyticsScopeKind,
     AnalyticsScopeRef,
+    GeometryThresholds,
 )
 from visionset.kernel.domain.embedding import EmbeddingModel, EmbeddingSubjectKind
 from visionset.kernel.domain.embedding_region import DEFAULT_REGION_EXTRACTION, RegionExtraction
@@ -438,7 +440,9 @@ def normalize_curation_spec(spec: CurationViewSpec) -> CurationViewSpec:
     missing = sorted(name for name in rule.required if parameters.get(name) is None)
     if missing:
         raise CurationViewSpecInvalid(f"a {spec.kind} view needs {', '.join(missing)}")
-    thresholds = _merged("threshold", spec.thresholds, rule.thresholds)
+    thresholds = _merged(
+        "threshold", spec.thresholds, {**rule.thresholds, **_grouping_thresholds(spec, parameters)}
+    )
     weights = _merged("weight", spec.weights, rule.weights)
     seed = (spec.seed if spec.seed is not None else 0) if rule.seeded else None
     drafted = spec.model_copy(
@@ -477,6 +481,7 @@ def analytics_query(spec: CurationViewSpec) -> AnalyticsQuery:
             "bins": given["bins"],
             "mode": given["mode"],
             "embedding_model": spec.embedding_model,
+            "geometry_thresholds": spec.thresholds,
             "limit": ANALYTICS_MAX_LIMIT,
         }
     )
@@ -554,6 +559,19 @@ def _merged(what: str, given: Mapping[str, Any], defaults: Mapping[str, Any]) ->
             f"unknown {what} {', '.join(unknown)}; this kind takes: {known}"
         )
     return {**defaults, **given}
+
+
+def _grouping_thresholds(
+    spec: CurationViewSpec, parameters: Mapping[str, CurationParameter]
+) -> dict[str, float]:
+    """The thresholds an analytics selection takes: a geometry-anomaly grouping's, else none."""
+    if (
+        spec.kind is CurationViewKind.ANALYTICS_SELECTION
+        and parameters["metric"] == AnalyticsMetric.GEOMETRY_DISTRIBUTION
+        and parameters["group_by"] == AnalyticsGroupBy.GEOMETRY_ANOMALY
+    ):
+        return GeometryThresholds().model_dump()
+    return {}
 
 
 def _integer(value: CurationParameter) -> int:

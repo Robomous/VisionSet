@@ -198,6 +198,13 @@
               "splits": []
             }
           },
+          "geometry_thresholds": {
+            "$ref": "#/components/schemas/GeometryThresholdsBody",
+            "default": {
+              "max_aspect_ratio": 10.0,
+              "min_relative_area": 0.001
+            }
+          },
           "group_by": {
             "anyOf": [
               {
@@ -495,7 +502,10 @@
           "short_edge",
           "uniqueness",
           "representativeness",
-          "outlier_score"
+          "outlier_score",
+          "relative_box_area",
+          "mask_area",
+          "geometry_anomaly"
         ],
         "title": "AnalyticsGroupBy",
         "type": "string"
@@ -732,6 +742,119 @@
         "title": "AnalyticsProvenanceOut",
         "type": "object"
       },
+      "AnalyticsQuantilesOut": {
+        "description": "One class and fold; a null `label_class` or `split` is all of them together.",
+        "properties": {
+          "annotations": {
+            "title": "Annotations",
+            "type": "integer"
+          },
+          "assets": {
+            "title": "Assets",
+            "type": "integer"
+          },
+          "label_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Class"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "p25": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P25"
+          },
+          "p5": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P5"
+          },
+          "p50": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P50"
+          },
+          "p75": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P75"
+          },
+          "p95": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "enum": [
+                  "train",
+                  "val",
+                  "test"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split"
+          }
+        },
+        "required": [
+          "label_class",
+          "split",
+          "annotations",
+          "missing",
+          "assets",
+          "p5",
+          "p25",
+          "p50",
+          "p75",
+          "p95"
+        ],
+        "title": "AnalyticsQuantilesOut",
+        "type": "object"
+      },
       "AnalyticsQueryBody": {
         "additionalProperties": false,
         "description": "One metric over this scope. Read-only whatever the mode.",
@@ -770,6 +893,13 @@
               "classes": [],
               "geometry_kinds": [],
               "splits": []
+            }
+          },
+          "geometry_thresholds": {
+            "$ref": "#/components/schemas/GeometryThresholdsBody",
+            "default": {
+              "max_aspect_ratio": 10.0,
+              "min_relative_area": 0.001
             }
           },
           "group_by": {
@@ -884,6 +1014,17 @@
               }
             ]
           },
+          "quantile_rows": {
+            "title": "Quantile Rows",
+            "type": "integer"
+          },
+          "quantiles": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsQuantilesOut"
+            },
+            "title": "Quantiles",
+            "type": "array"
+          },
           "reason": {
             "anyOf": [
               {
@@ -941,6 +1082,8 @@
           "provenance",
           "buckets",
           "histogram",
+          "quantiles",
+          "quantile_rows",
           "next_cursor",
           "selection"
         ],
@@ -8322,6 +8465,28 @@
           "total"
         ],
         "title": "GeometryPage",
+        "type": "object"
+      },
+      "GeometryThresholdsBody": {
+        "additionalProperties": false,
+        "description": "What `geometry_anomaly` flags. Any other grouping ignores it.",
+        "properties": {
+          "max_aspect_ratio": {
+            "default": 10.0,
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Max Aspect Ratio",
+            "type": "number"
+          },
+          "min_relative_area": {
+            "default": 0.001,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Min Relative Area",
+            "type": "number"
+          }
+        },
+        "title": "GeometryThresholdsBody",
         "type": "object"
       },
       "GeometryType": {

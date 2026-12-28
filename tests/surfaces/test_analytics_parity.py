@@ -92,6 +92,8 @@ QUERIES = [
     ("dataset", {"metric": "image_dimensions", "group_by": "aspect_ratio", "bins": 3}),
     ("dataset", {"metric": "object_count_histogram"}),
     ("dataset", {"metric": "spatial_distribution", "bins": 4}),
+    ("dataset", {"metric": "geometry_distribution", "bins": 3}),
+    ("release", {"metric": "geometry_distribution", "group_by": "width", "limit": 2}),
     (
         "dataset",
         {"metric": "image_quality_distribution", "mode": "compute", "bins": 3},
@@ -397,11 +399,11 @@ def test_the_cli_summary_names_unit_denominator_coverage_revision_and_buckets(
 
 def test_the_cli_prints_why_a_metric_is_unavailable_and_exits_zero(world: world_.World) -> None:
     result = cli_run(
-        world.root, "analytics", "query", "-p", world_.PROJECT, "--metric", "geometry_distribution"
+        world.root, "analytics", "query", "-p", world_.PROJECT, "--metric", "comparison"
     )
 
     assert result.exit_code == 0, result.output
-    assert "geometry_distribution over dataset " in result.stdout
+    assert "comparison over dataset " in result.stdout
     assert ": unavailable (evidence revision " in result.stdout
     assert "unit: annotations" in result.stdout
     assert "reason: not computed by this build yet" in result.stdout
@@ -515,6 +517,35 @@ def test_the_cli_prints_every_denominator_the_edges_and_what_went_unmeasured(
     assert "note: a class or shape filter keeps only labeled assets" in reviewed.stdout
 
 
+def test_the_cli_prints_the_percentiles_after_the_histogram(world: world_.World) -> None:
+    argv = ["analytics", "query", "-p", world_.PROJECT, "--metric", "geometry_distribution"]
+    widths = cli_run(world.root, *argv, "--group-by", "width", "--bins", "2")
+    masks = cli_run(world.root, *argv, "--group-by", "mask_area")
+    flags = cli_run(world.root, *argv, "--group-by", "geometry_anomaly", "--max-aspect-ratio=1.2")
+
+    assert widths.exit_code == masks.exit_code == flags.exit_code == 0, widths.output
+    rows = [line.split() for line in widths.stdout.splitlines()]
+    at = rows.index(["BIN", "RANGE", "VALUE", "ASSETS"])
+    header = ["CLASS", "SPLIT", "MEASURED", "MISSING", "ASSETS", "P5", "P25", "P50", "P75", "P95"]
+    assert rows[at + 1 : at + 7] == [
+        ["0", "[8.0,", "9.0)", "2", "2"],
+        ["1", "[9.0,", "10.0]", "3", "3"],
+        header,
+        ["(all)", "(all)", "5", "0", "3", "8.0", "8.0", "10.0", "10.0", "10.0"],
+        ["sign", "(all)", "3", "0", "3", *["10.0"] * 5],
+        ["lane", "(all)", "2", "0", "2", *["8.0"] * 5],
+    ]
+    assert ["(all)", "(all)", "0", "0", "0", *["-"] * 5] in [
+        line.split() for line in masks.stdout.splitlines()
+    ]
+    flagged = flags.stdout.splitlines()
+    assert "thresholds: frame_tolerance_px=0.01, max_aspect_ratio=1.2, min_relative_area=0.001" in (
+        flagged
+    )
+    assert ["extreme_aspect_ratio", "3", "3"] in [line.split() for line in flagged]
+    assert not any(line.startswith("CLASS") for line in flagged)
+
+
 REVIEW_QUERIES = [
     ("dataset", {"metric": "label_verification"}),
     ("dataset", {"metric": "label_verification", "group_by": "provenance"}),
@@ -622,6 +653,15 @@ COMPARISONS = [
     ({"scope": "release"}, {"scope": "dataset"}, {"metric": "split_breakdown"}),
     ({"scope": "dataset"}, "lane", {"metric": "class_distribution"}),
     ("sign", "lane", {"metric": "object_count_histogram"}),
+    (
+        "sign",
+        {"scope": "release"},
+        {
+            "metric": "geometry_distribution",
+            "group_by": "geometry_anomaly",
+            "geometry_thresholds": {"min_relative_area": 0.5},
+        },
+    ),
 ]
 
 

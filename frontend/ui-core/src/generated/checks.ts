@@ -61,7 +61,7 @@ export const checkAnalyticsDenominatorOut: Check<Schemas["AnalyticsDenominatorOu
   /*#__PURE__*/ object({ "name": [true, isString], "value": [true, isInteger] } as const);
 
 export const checkAnalyticsGroupBy: Check<Schemas["AnalyticsGroupBy"]> =
-  /*#__PURE__*/ oneOf(["class", "geometry_kind", "split", "width", "height", "aspect_ratio", "issue", "split_pair", "similarity", "provenance", "sharpness", "brightness", "contrast", "clipped_fraction", "short_edge", "uniqueness", "representativeness", "outlier_score"] as const);
+  /*#__PURE__*/ oneOf(["class", "geometry_kind", "split", "width", "height", "aspect_ratio", "issue", "split_pair", "similarity", "provenance", "sharpness", "brightness", "contrast", "clipped_fraction", "short_edge", "uniqueness", "representativeness", "outlier_score", "relative_box_area", "mask_area", "geometry_anomaly"] as const);
 
 export const checkAnalyticsHistogramOut: Check<Schemas["AnalyticsHistogramOut"]> =
   /*#__PURE__*/ object({ "counts": [true, arrayOf(isInteger)], "edges": [true, arrayOf(isNumber)] } as const);
@@ -71,6 +71,9 @@ export const checkEmbeddingModelOut: Check<Schemas["EmbeddingModelOut"]> =
 
 export const checkAnalyticsProvenanceOut: Check<Schemas["AnalyticsProvenanceOut"]> =
   /*#__PURE__*/ object({ "algorithm": [true, isString], "embedding_model": [true, either([checkEmbeddingModelOut, isNull] as const)], "params_hash": [true, isString], "thresholds": [true, either([mapOf(isNumber), isNull] as const)], "version": [true, isInteger] } as const);
+
+export const checkAnalyticsQuantilesOut: Check<Schemas["AnalyticsQuantilesOut"]> =
+  /*#__PURE__*/ object({ "annotations": [true, isInteger], "assets": [true, isInteger], "label_class": [true, either([isString, isNull] as const)], "missing": [true, isInteger], "p25": [true, either([isNumber, isNull] as const)], "p5": [true, either([isNumber, isNull] as const)], "p50": [true, either([isNumber, isNull] as const)], "p75": [true, either([isNumber, isNull] as const)], "p95": [true, either([isNumber, isNull] as const)], "split": [true, either([oneOf(["train", "val", "test"] as const), isNull] as const)] } as const);
 
 export const checkAnalyticsScopeKind: Check<Schemas["AnalyticsScopeKind"]> =
   /*#__PURE__*/ oneOf(["dataset", "release", "view"] as const);
@@ -82,7 +85,7 @@ export const checkAnalyticsStatus: Check<Schemas["AnalyticsStatus"]> =
   /*#__PURE__*/ oneOf(["available", "unavailable", "stale"] as const);
 
 export const checkAnalyticsResultOut: Check<Schemas["AnalyticsResultOut"]> =
-  /*#__PURE__*/ object({ "buckets": [true, arrayOf(checkAnalyticsBucketOut)], "coverage": [true, either([checkAnalyticsCoverageOut, isNull] as const)], "denominator": [true, either([checkAnalyticsDenominatorOut, isNull] as const)], "denominators": [true, arrayOf(checkAnalyticsDenominatorOut)], "group_by": [true, either([checkAnalyticsGroupBy, isNull] as const)], "histogram": [true, either([checkAnalyticsHistogramOut, isNull] as const)], "metric": [true, checkAnalyticsMetric], "next_cursor": [true, either([isString, isNull] as const)], "provenance": [true, either([checkAnalyticsProvenanceOut, isNull] as const)], "reason": [true, either([isString, isNull] as const)], "schema_version": [true, isInteger], "scope": [true, checkAnalyticsScopeOut], "selection": [true, either([checkSelectionRefOut, isNull] as const)], "status": [true, checkAnalyticsStatus], "unit": [true, either([isString, isNull] as const)] } as const);
+  /*#__PURE__*/ object({ "buckets": [true, arrayOf(checkAnalyticsBucketOut)], "coverage": [true, either([checkAnalyticsCoverageOut, isNull] as const)], "denominator": [true, either([checkAnalyticsDenominatorOut, isNull] as const)], "denominators": [true, arrayOf(checkAnalyticsDenominatorOut)], "group_by": [true, either([checkAnalyticsGroupBy, isNull] as const)], "histogram": [true, either([checkAnalyticsHistogramOut, isNull] as const)], "metric": [true, checkAnalyticsMetric], "next_cursor": [true, either([isString, isNull] as const)], "provenance": [true, either([checkAnalyticsProvenanceOut, isNull] as const)], "quantile_rows": [true, isInteger], "quantiles": [true, arrayOf(checkAnalyticsQuantilesOut)], "reason": [true, either([isString, isNull] as const)], "schema_version": [true, isInteger], "scope": [true, checkAnalyticsScopeOut], "selection": [true, either([checkSelectionRefOut, isNull] as const)], "status": [true, checkAnalyticsStatus], "unit": [true, either([isString, isNull] as const)] } as const);
 
 export const checkAnalyticsComparisonOut: Check<Schemas["AnalyticsComparisonOut"]> =
   /*#__PURE__*/ object({ "baseline": [true, checkAnalyticsResultOut], "compatible": [true, isBoolean], "deltas": [true, arrayOf(checkAnalyticsDeltaOut)], "incompatibilities": [true, arrayOf(checkAnalyticsIncompatibilityOut)], "metric": [true, checkAnalyticsMetric], "overlap": [true, checkAnalyticsOverlapOut], "proposed": [true, checkAnalyticsResultOut], "schema_version": [true, isInteger] } as const);

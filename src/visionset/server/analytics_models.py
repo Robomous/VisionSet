@@ -38,6 +38,7 @@ from visionset.kernel.domain import (
     CorrectionLeftOutReason,
     CorrectionPlan,
     EmbeddingModel,
+    GeometryThresholds,
     GeometryType,
     OccurrencePage,
     SplitFold,
@@ -46,6 +47,7 @@ from visionset.server.embedding_models import EmbeddingModelOut
 from visionset.server.models import WIRE_TEXT_MAX_LENGTH, BatchOut
 from visionset.server.page import Page
 
+_FLAGS = GeometryThresholds()
 ClassName = Annotated[str, Field(min_length=1, max_length=WIRE_TEXT_MAX_LENGTH)]
 
 
@@ -57,6 +59,15 @@ class AnalyticsFiltersBody(BaseModel):
     classes: list[ClassName] = Field(default=[], max_length=ANALYTICS_MAX_FILTER_CLASSES)
     geometry_kinds: list[GeometryType] = Field(default=[], max_length=len(GeometryType))
     splits: list[SplitFold] = Field(default=[], max_length=3)
+
+
+class GeometryThresholdsBody(BaseModel):
+    """What `geometry_anomaly` flags. Any other grouping ignores it."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    min_relative_area: float = Field(default=_FLAGS.min_relative_area, ge=0.0, le=1.0)
+    max_aspect_ratio: float = Field(default=_FLAGS.max_aspect_ratio, ge=1.0, le=1000.0)
 
 
 class AnalyticsQueryBody(BaseModel):
@@ -74,6 +85,7 @@ class AnalyticsQueryBody(BaseModel):
     #: The vectors `diversity` and `split_leakage` compare: `curated`, the model
     #: `GET /datasets/{dataset_id}/embeddings` judges. Omitted, no vector is read.
     embedding_model: AnalyticsEmbeddingModel | None = None
+    geometry_thresholds: GeometryThresholdsBody = GeometryThresholdsBody()
 
     def to_query(
         self, kind: AnalyticsScopeKind, scope_id: UUID, model: EmbeddingModel | None = None
@@ -88,6 +100,7 @@ class AnalyticsQueryBody(BaseModel):
             cursor=self.cursor,
             mode=self.mode,
             embedding_model=model,
+            geometry_thresholds=GeometryThresholds(**self.geometry_thresholds.model_dump()),
         )
 
 
@@ -136,6 +149,7 @@ class AnalyticsComparisonBody(BaseModel):
     mode: AnalyticsMode = AnalyticsMode.READ
     #: The vectors `diversity` and `split_leakage` compare on each side: `curated`.
     embedding_model: AnalyticsEmbeddingModel | None = None
+    geometry_thresholds: GeometryThresholdsBody = GeometryThresholdsBody()
 
     def to_query(self, model: EmbeddingModel | None = None) -> AnalyticsComparisonQuery:
         return AnalyticsComparisonQuery(
@@ -147,6 +161,7 @@ class AnalyticsComparisonBody(BaseModel):
             bins=self.bins,
             mode=self.mode,
             embedding_model=model,
+            geometry_thresholds=GeometryThresholds(**self.geometry_thresholds.model_dump()),
         )
 
 
@@ -200,6 +215,21 @@ class AnalyticsHistogramOut(BaseModel):
     counts: list[int]
 
 
+class AnalyticsQuantilesOut(BaseModel):
+    """One class and fold; a null `label_class` or `split` is all of them together."""
+
+    label_class: str | None
+    split: SplitFold | None
+    annotations: int
+    missing: int
+    assets: int
+    p5: float | None
+    p25: float | None
+    p50: float | None
+    p75: float | None
+    p95: float | None
+
+
 class SelectionRefOut(BaseModel):
     """Resolve at `GET /analytics/selections/{token}/occurrences`. Not an authorization."""
 
@@ -234,6 +264,8 @@ class AnalyticsResultOut(BaseModel):
     provenance: AnalyticsProvenanceOut | None
     buckets: list[AnalyticsBucketOut]
     histogram: AnalyticsHistogramOut | None
+    quantiles: list[AnalyticsQuantilesOut]
+    quantile_rows: int
     next_cursor: str | None
     selection: SelectionRefOut | None
 

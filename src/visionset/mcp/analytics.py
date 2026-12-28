@@ -23,6 +23,7 @@ from visionset.kernel.domain import (
     AnalyticsQuery,
     AnalyticsScopeKind,
     AnalyticsScopeRef,
+    GeometryThresholds,
     GeometryType,
     SplitFold,
 )
@@ -61,6 +62,20 @@ CorrectionName = Annotated[
         )
     ),
 ]
+MinRelativeArea = Annotated[
+    float,
+    Field(
+        description="For `geometry_anomaly`: a box covering less of the asset is `tiny`. 0 to 1."
+    ),
+]
+MaxAspectRatio = Annotated[
+    float,
+    Field(
+        description="For `geometry_anomaly`: a long side over this many times the short one is "
+        "`extreme_aspect_ratio`. 1 to 1000."
+    ),
+]
+_FLAGS = GeometryThresholds()
 Limit = Annotated[int, Field(description="How many to return: 1 to 200.")]
 
 
@@ -132,6 +147,8 @@ def query_analytics(
             "the model `get_embedding_evidence` judges. Omitted, no vector is read."
         ),
     ] = None,
+    min_relative_area: MinRelativeArea = _FLAGS.min_relative_area,
+    max_aspect_ratio: MaxAspectRatio = _FLAGS.max_aspect_ratio,
 ) -> shapes.AnalyticsResult | Refusal:
     """Measure one metric over a project's dataset trunk, or over a release with `tag`.
 
@@ -139,6 +156,7 @@ def query_analytics(
     `unit`, `denominator`, `coverage`, `provenance` and the scope's `evidence_revision`;
     `buckets` come in the metric's order (a review queue by score, highest first), at most
     `limit` per page, with `next_cursor` for the rest; a bucket's `facet` is its second key.
+    `quantiles` holds `geometry_distribution`'s percentiles per class and fold.
     Each bucket's `selection.token`, and the result's own, resolves with
     `list_selection_occurrences`. A metric this build does not compute, a split
     grouping over a scope without folds, or a metric that decodes images in `read` mode, is
@@ -166,6 +184,10 @@ def query_analytics(
                     "embedding_model": None
                     if embedding_model is None
                     else workspace_embedder(workspace).model,
+                    "geometry_thresholds": {
+                        "min_relative_area": min_relative_area,
+                        "max_aspect_ratio": max_aspect_ratio,
+                    },
                 }
             )
         return shapes.result(AnalyticsService(workspace).query(query))
@@ -211,6 +233,8 @@ def compare_analytics(
         AnalyticsEmbeddingModel | None,
         Field(description="`curated`: the stored vectors each side compares."),
     ] = None,
+    min_relative_area: MinRelativeArea = _FLAGS.min_relative_area,
+    max_aspect_ratio: MaxAspectRatio = _FLAGS.max_aspect_ratio,
 ) -> shapes.AnalyticsComparison | Refusal:
     """Compare one metric over two sides of a project: its trunk, a release, or a selection.
 
@@ -255,6 +279,10 @@ def compare_analytics(
                     "embedding_model": None
                     if embedding_model is None
                     else workspace_embedder(workspace).model,
+                    "geometry_thresholds": {
+                        "min_relative_area": min_relative_area,
+                        "max_aspect_ratio": max_aspect_ratio,
+                    },
                 }
             )
         return shapes.comparison(AnalyticsService(workspace).compare(query))

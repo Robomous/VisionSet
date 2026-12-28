@@ -27,6 +27,7 @@ from visionset.kernel.domain import (
     AnalyticsHistogram,
     AnalyticsMetric,
     AnalyticsProvenance,
+    AnalyticsQuantiles,
     AnalyticsResult,
     AnalyticsScope,
     AnalyticsStatus,
@@ -102,6 +103,9 @@ class Measured:
     reason: str | None = None
     per_asset: Mapping[str, float | None] = field(default_factory=dict)
     histogram: AnalyticsHistogram | None = None
+    quantiles: tuple[AnalyticsQuantiles, ...] = ()
+    #: How many rows ``quantiles`` would hold without its cap.
+    quantile_rows: int = 0
     #: A key's bucket ``key`` and ``facet`` when they are not the key itself and null.
     faceted: Mapping[str, tuple[str, str]] = field(default_factory=dict)
 
@@ -439,6 +443,8 @@ def answer(
             for key in page
         ),
         histogram=measured.histogram,
+        quantiles=measured.quantiles,
+        quantile_rows=measured.quantile_rows,
         next_cursor=cursor(page[-1]) if more else None,
         selection=selection(None, len(measured.everything())),
     )

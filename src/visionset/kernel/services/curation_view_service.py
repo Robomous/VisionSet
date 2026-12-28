@@ -743,7 +743,7 @@ def algorithm_identity(spec: CurationViewSpec) -> str:
         query = analytics_query(spec)
         group_by = _grouping(query)
         model = query.embedding_model if compares_vectors(group_by) else None
-        document["curation"] = curation_algorithm(group_by, model)
+        document["curation"] = curation_algorithm(group_by, model, query.geometry_thresholds)
         if query.metric in review.MEASURES:
             document["review"] = {
                 "suspicion": SuspicionThresholds().model_dump(mode="json"),

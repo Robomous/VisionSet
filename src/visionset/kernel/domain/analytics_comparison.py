@@ -26,6 +26,7 @@ from visionset.kernel.domain.analytics import (
     AnalyticsResult,
     AnalyticsScopeKind,
     AnalyticsScopeRef,
+    GeometryThresholds,
     SelectionRef,
     decode_token,
     encode_token,
@@ -61,6 +62,7 @@ class AnalyticsComparisonQuery(BaseModel):
     bins: int = Field(default=ANALYTICS_DEFAULT_BINS, ge=ANALYTICS_MIN_BINS, le=ANALYTICS_MAX_BINS)
     mode: AnalyticsMode = AnalyticsMode.READ
     embedding_model: EmbeddingModel | None = None
+    geometry_thresholds: GeometryThresholds = GeometryThresholds()
     #: The project both sides must belong to, for a caller that named one.
     project: UUID | None = None
 

@@ -293,7 +293,6 @@ def test_unserved_metrics_are_unavailable_with_a_reason(tmp_path: Path) -> None:
     fixture, _ = _seeded(tmp_path)
     service = AnalyticsService(fixture.workspace)
     for metric in (
-        AnalyticsMetric.GEOMETRY_DISTRIBUTION,
         AnalyticsMetric.DISAGREEMENT,
         AnalyticsMetric.COMPARISON,
         AnalyticsMetric.CLASS_CONFUSION,
