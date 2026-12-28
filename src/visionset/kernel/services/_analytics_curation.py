@@ -231,6 +231,13 @@ def reads_vectors(group_by: AnalyticsGroupBy | None, bucket: str | None) -> bool
     )
 
 
+def reads_pixels(group_by: AnalyticsGroupBy | None, bucket: str | None) -> bool:
+    """Whether resolving this bucket decodes images; the duplicate bucket alone does not."""
+    if group_by is AnalyticsGroupBy.ISSUE:
+        return bucket != QualityCode.DUPLICATE_CONTENT
+    return group_by in IMAGE_SCORES
+
+
 def admitted(member: CuratedMember, filters: AnalyticsFilters) -> bool:
     """Whether a member is in the filters' splits and carries a label they keep, if they name
     classes or geometry kinds."""
