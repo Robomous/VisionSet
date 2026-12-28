@@ -28,6 +28,7 @@ from visionset.kernel.domain.vector_index import (
     exact_top_k,
     index_entry,
     index_identity,
+    pair_score,
 )
 
 MODEL = EmbeddingModel(model_id="vit-b", revision="a" * 40, preprocessing_hash="p1")
@@ -142,6 +143,17 @@ def test_identical_vectors_of_different_assets_tie_in_asset_order() -> None:
     entries = [_entry("z", 3, [1.0, 2.0]), _entry("y", 1, [1.0, 2.0]), _entry("x", 2, [1.0, 2.0])]
 
     assert [key for key, _ in _query(entries, [1.0, 2.0], 2)] == ["y", "x"]
+
+
+@pytest.mark.parametrize("values", [[1.0, 1.0], [0.3, -0.7, 0.2], [1.0, 2.0, 3.0, 5.0]])
+def test_identical_vectors_score_exactly_one_and_a_nearby_one_less(values: list[float]) -> None:
+    nearby = [values[0] * 1.001, *values[1:]]
+    same, other = _entry("same", 1, values), _entry("other", 2, values)
+
+    (first, second) = _query([same, _entry("nearby", 3, nearby)], values, 2)
+
+    assert first == ("same", 1.0) and second[0] == "nearby" and second[1] < 1.0
+    assert pair_score(same, other) == 1.0
 
 
 def test_a_tie_cut_by_k_keeps_the_first_in_tie_order() -> None:

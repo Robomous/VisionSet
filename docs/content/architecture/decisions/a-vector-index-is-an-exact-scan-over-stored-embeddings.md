@@ -25,8 +25,8 @@ approximate nearest-neighbour (ANN) index is shipped, and none is a dependency.
 - **The score is exact and reproducible.** The cosine of the stored `float32` values, in double
   precision: the dot product and each squared norm are `math.fsum` over products that are exact in
   a double, so each is the exact sum correctly rounded and no summation order or entry order can
-  change a score. It is clamped to `[-1, 1]`. The values are kept as stored, in an `array` of
-  `float32`, four bytes a value, rather than as normalised doubles.
+  change a score. It is clamped to `[-1, 1]`, and identical values score exactly 1. The values are
+  kept as stored, in an `array` of `float32`, four bytes a value, rather than as normalised doubles.
 - **Ties are broken by subject.** Score descending, then asset id, annotation id and occurrence id
   ascending (an absent id first), then the key. Arrival order never decides.
 - **The identity is versioned.** An index's identity is the SHA-256 of its spec (model id,

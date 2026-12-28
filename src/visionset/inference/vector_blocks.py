@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Final
 
 from visionset.kernel.adapters.exact_block_comparer import ExactBlockComparer
-from visionset.kernel.domain.vector_similarity import dot
+from visionset.kernel.domain.vector_similarity import is_near
 from visionset.kernel.ports import VectorBlockComparer
 
 if TYPE_CHECKING:
@@ -31,7 +31,7 @@ class NumpyBlockComparer:
     """A :class:`~visionset.kernel.ports.VectorBlockComparer` over float64 matrix products.
 
     A pair whose product is within :func:`score_margin` of the threshold is judged again by the
-    kernel's ``dot``, so the answer is that of ``ExactBlockComparer`` for every pair.
+    kernel's ``is_near``, so the answer is that of ``ExactBlockComparer`` for every pair.
     """
 
     def __init__(self, block_size: int = BLOCK_SIZE) -> None:
@@ -89,7 +89,7 @@ def vector_block_comparer() -> VectorBlockComparer:
 
 
 def _is_near(left: NDArray[np.float64], right: NDArray[np.float64], threshold: float) -> bool:
-    return dot(left.tolist(), right.tolist()) >= threshold
+    return is_near(left.tolist(), right.tolist(), threshold)
 
 
 def _rows(near: NDArray[Any]) -> list[int]:

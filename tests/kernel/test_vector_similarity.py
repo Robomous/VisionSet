@@ -48,6 +48,18 @@ def test_the_threshold_is_inclusive() -> None:
     assert near_duplicate_groups([("a", left), ("b", right)], above, 10) == ()
 
 
+@pytest.mark.parametrize("values", [[1.0, 1.0], [0.3, -0.7, 0.2], [1.0, 2.0, 3.0, 5.0]])
+def test_identical_vectors_reach_a_threshold_of_one_and_a_nearby_one_does_not(
+    values: list[float],
+) -> None:
+    nearby = [values[0] * 1.001, *values[1:]]
+
+    groups = near_duplicate_groups([("a", values), ("b", list(values)), ("c", nearby)], 1.0, 10)
+
+    assert cosine(values, list(values)) == 1.0 > cosine(values, nearby)
+    assert groups == (("a", "b"),)
+
+
 def test_membership_is_transitive_and_groups_are_ordered() -> None:
     chain = [("z", [1.0, 0.0]), ("y", [0.98, 0.2]), ("x", [0.92, 0.39])]
     apart = [("b", [0.0, 1.0]), ("a", [0.0, 2.0])]

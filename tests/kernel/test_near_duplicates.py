@@ -252,6 +252,17 @@ def test_a_threshold_is_inclusive_and_a_lower_one_joins_the_chain(world: World) 
     assert all(not group.chained for group in loose.groups)
 
 
+def test_identical_vectors_are_a_group_at_a_threshold_of_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("A", "B"):
+        monkeypatch.setitem(VECTORS, name, (1.0, 1.0, 0.0, 0.0, 0.0))
+    world = World(tmp_path)
+
+    assert _groups(world, world.report(threshold=1.0)) == [["A", "B"]]
+    world.workspace.close()
+
+
 def test_a_bounded_retrieval_still_scores_every_pair_of_a_group(world: World) -> None:
     report = world.report(candidates=1)
 

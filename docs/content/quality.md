@@ -1679,7 +1679,7 @@ those of the curated SigLIP 2 model. Every surface checks the query's knobs firs
 | --- | --- |
 | `kind` | `asset` (default) compares whole images; `region` compares the regions of the trunk's 2D labels under the region rule given. Never across kinds |
 | scope | the project's dataset trunk, or a release's images (`release_id`, `--release`, `tag`). A region comparison over a release is `EMBEDDING_INVALID`, as for [similarity search](#candidates-filters-and-scores) |
-| `threshold` | 0.5 to 1, default 0.95: the lowest cosine of a near pair, inclusive |
+| `threshold` | 0.5 to 1, default 0.95: the lowest cosine of a near pair, inclusive. At 1, identical vectors always pair, and vectors a rounding error apart may too |
 | `candidates` | 1 to 50, default 10: how many nearest vectors each vector retrieves from the exact index |
 | `limit` | 1 to 200, default 50: the most exact groups, near groups and bridges listed, each |
 
@@ -2025,7 +2025,7 @@ the threshold, so an adjacent frame that is also a near duplicate says both.
 | Knob | Meaning |
 | --- | --- |
 | scope | a release with a split recipe (`TAG` on the CLI, `tag` on MCP) |
-| `threshold` | 0.5 to 1, default 0.95: the lowest cosine of a near pair, inclusive |
+| `threshold` | 0.5 to 1, default 0.95: the lowest cosine of a near pair, inclusive. At 1, identical vectors always pair, and vectors a rounding error apart may too |
 | `candidates` | 1 to 50, default 10: how many nearest vectors of the other folds each vector retrieves |
 | `limit` | 1 to 200, default 50: the most findings listed |
 | `evidence` | the kinds a listed finding must hold at least one of (`--evidence`, repeatable, on the CLI); default all three |
