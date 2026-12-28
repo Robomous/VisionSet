@@ -43,9 +43,12 @@ ANALYTICS_MAX_TOKEN_LENGTH = 8192
 ANALYTICS_MAX_SELECTION_DEPTH = 3
 #: Images one query or drill-down page may decode, counted after its filters.
 ANALYTICS_MAX_DECODED_IMAGES = 1000
-#: Vectors one query or drill-down page may compare, counted after its filters. Every pair is
-#: compared in pure Python, so the time grows with the square of this.
+#: Vectors one query or drill-down page may compare, counted after its filters, when no
+#: comparison of the scope's vectors is kept. Every pair is compared in pure Python, so the time
+#: grows with the square of this.
 ANALYTICS_MAX_COMPARED_VECTORS = 500
+#: Vectors one kept comparison takes. A query then groups any number of them.
+ANALYTICS_MAX_BACKGROUND_VECTORS = 10_000
 #: The cosine at or above which two asset vectors are near-duplicates.
 ANALYTICS_NEAR_DUPLICATE_COSINE = 0.95
 #: The quantile rows one result returns; ``quantile_rows`` says how many there are.
