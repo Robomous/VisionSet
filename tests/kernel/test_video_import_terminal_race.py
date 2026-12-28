@@ -232,6 +232,24 @@ def test_a_sweep_that_listed_the_session_open_cannot_delete_a_finished_commit(
     _assert_committed_with_its_provenance(full, batches[0].id)
 
 
+def test_a_sweep_that_listed_the_session_stale_leaves_one_an_append_just_revived(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    partial = Fixture(tmp_path)
+    here, there = partial.writers()
+    here.append_frames(partial.import_id, [_frame(0)])
+    _age(partial)
+    rest = [_frame(ordinal) for ordinal in range(1, WRITERS * PER_WRITER)]
+    _after_the_first_read(monkeypatch, "list", lambda: here.append_frames(partial.import_id, rest))
+
+    _start_another(partial, there)
+
+    monkeypatch.undo()
+    batch = here.commit(partial.import_id)
+    _assert_committed_with_its_provenance(partial, batch.id)
+    partial.close()
+
+
 def test_an_abort_of_a_session_swept_meanwhile_answers_not_found(
     full: Fixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:

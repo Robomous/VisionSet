@@ -903,12 +903,14 @@ class VideoImportService:
         """
         cutoff = datetime.now(UTC) - ABANDONED_AFTER
         still_open = 0
-        for session in uow.video_imports.list(project_id):
-            if session.state is VideoImportState.COMMITTED:
+        for listed in uow.video_imports.list(project_id):
+            if listed.state is VideoImportState.COMMITTED:
+                continue
+            session = self._reread_locked(uow, listed) if listed.updated_at <= cutoff else listed
+            if session is None or session.state is VideoImportState.COMMITTED:
                 continue
             if session.updated_at <= cutoff:
-                if self._claim_abandoned(uow, session):
-                    uow.sources.delete(session.source_id)
+                uow.sources.delete(session.source_id)
             elif session.state is VideoImportState.OPEN:
                 still_open += 1
         if still_open >= MAX_OPEN_IMPORTS:
@@ -917,19 +919,19 @@ class VideoImportService:
                 " finish or abort one before starting another"
             )
 
-    def _claim_abandoned(self, uow: UnitOfWork, session: VideoImport) -> bool:
-        """Whether ``session`` is still in the state the sweep read, now under the lock.
+    def _reread_locked(self, uow: UnitOfWork, listed: VideoImport) -> VideoImport | None:
+        """``listed`` as it is stored once this transaction holds the write lock.
 
-        The sweep's listing holds no lock, so a commit can land after it. Deleting
-        the source on that reading would take a committed import's provenance.
+        The sweep's listing holds no lock, so a commit or an append can land after
+        it, and deleting the source on that reading would take a committed import's
+        provenance or a revived one's frames. ``None`` when it is already gone.
         """
         try:
-            moved = uow.set_video_import_state(
-                session.id, expected=session.state, state=VideoImportState.ABORTED
-            )
+            # Changes nothing: any write takes the lock, and this one is addressed.
+            uow.set_video_import_state(listed.id, expected=listed.state, state=listed.state)
         except EntityNotFound:
-            return False
-        return moved is None
+            return None
+        return uow.video_imports.get(listed.id)
 
     def _stage(
         self, session: VideoImport, selection: VideoProvenance, frame: IncomingFrame
