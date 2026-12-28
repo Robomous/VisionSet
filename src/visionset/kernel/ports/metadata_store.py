@@ -7,7 +7,7 @@ written against this file cannot accidentally depend on SQLite.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Hashable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from datetime import datetime
 from typing import Final, Protocol, TypeVar, runtime_checkable
@@ -113,6 +113,20 @@ class Repository(Protocol[T]):
         ...
 
     def get(self, entity_id: UUID) -> T | None: ...
+
+    def get_many(self, entity_ids: Sequence[UUID]) -> dict[UUID, T]:
+        """Those of ``entity_ids`` that are stored, by id, in a bounded number of ids per read."""
+        ...
+
+    def list_many(self, parent_ids: Sequence[UUID]) -> dict[UUID, list[T]]:
+        """What ``list`` answers for each of ``parent_ids``, by parent, in bulk.
+
+        A parent with nothing under it is left out. The ids are read a bounded number at a
+        time, so finding the rows costs a read per block and not one per parent; an entity
+        that keeps child rows of its own still reads those one entity at a time. Raises
+        ``ValueError`` for a root entity.
+        """
+        ...
 
     def list(self, parent_id: UUID | None = None) -> list[T]:
         """All entities, or only those under ``parent_id``.
@@ -924,6 +938,13 @@ class UnitOfWork(Protocol):
         """
         ...
 
+    def occurrences_showing(self, asset_ids: Sequence[UUID]) -> list[FrameOccurrence]:
+        """Every frame occurrence of any of ``asset_ids``, in bulk and in no promised order.
+
+        Costs what the named assets show, not what the project's sequences hold.
+        """
+        ...
+
     def source_overlap_tally(self, source_id: UUID) -> SourceOverlapTally:
         """How one source's frames are shared with the project's other sequence sources.
 
@@ -1151,6 +1172,17 @@ class MetadataStore(Protocol):
 
     def unit_of_work(self) -> AbstractContextManager[UnitOfWork]:
         """Open a transaction; commit on clean exit, roll back on any exception."""
+        ...
+
+    def change_marker(self) -> Hashable | None:
+        """A value that is equal to an earlier one only if nothing was committed in between.
+
+        Whoever committed: this process or another. Equal markers prove that what was read
+        after the first still holds; different ones prove nothing. Means something only while
+        this store stays open and only against its own earlier markers, so it is never stored,
+        put in a token or used to name evidence. ``None`` when the store cannot tell. Writes
+        nothing.
+        """
         ...
 
     def close(self) -> None: ...

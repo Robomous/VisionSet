@@ -430,7 +430,8 @@ services the routes call, at 500, 5,000 and 10,000 images. Its numbers and budge
 | `query` | One `class_counts` query over the trunk |
 | `drill_down` | The first 50 occurrences of that answer's selection token |
 | `compare` | `class_counts` of the release against the trunk |
-| `gallery` | One page of 48 occurrences, the page size of the view. A walk covers up to five consecutive pages, and each page is one sample |
+| `gallery` | The first page of 48 occurrences, the page size of the view |
+| `gallery_next` | A later page of the same selection, after its first page was read |
 | `overview` | Every request the Dataset screen makes when it opens on Analytics, one after another. See [The overview requests](#the-overview-requests) |
 | `decoded_images` | One `quality_issue_counts` query in `compute` mode. It decodes every image, or answers `unavailable` over 1,000 images |
 | `compared_vectors` | One `diversity` query. It compares one random 768-dimension vector per asset, or answers `unavailable` over 500 vectors |
@@ -463,8 +464,12 @@ Some requests and reads are left out:
   runs in five separate processes. Starting the interpreter, importing the services and opening the
   workspace are not in the time. Modules an operation loads on first use are. The operating system's
   file cache is **not** dropped, so cold does not mean read from a cold disk.
-- **Warm** is ten calls in one process, after two calls that are discarded. For `gallery` the ten
-  calls are two walks of five pages.
+- **Warm** is ten calls in one process, after two calls that are discarded. The ten calls of
+  `gallery_next` go through the selection's later pages in turn.
+- **Only `gallery_next` measures reuse.** The
+  [selections the workspace keeps](architecture/backend/analytics.md#paging-a-selection) are dropped
+  before every timed call, so a warm call of any other operation reads its evidence again.
+  `gallery_next` then reads the first page, untimed.
 - **p95 is the slowest sample**, because there are five cold samples and ten warm ones.
 - **No two timed samples run at once.** The parent runs one child at a time.
 - **Counts come from their own process** (`analytics-counts`), so counting cannot slow a timed call.
@@ -483,30 +488,35 @@ at sizes from 12 to 1,801 images, on both sides of 48, 500, 900 and 1,000.
 
 | Operation | SQL statements | Decodes |
 | --- | --- | --- |
-| `query` | 6 + 2N | 0 |
-| `drill_down`, `gallery` (each page) | 9 + 2N | 0 |
-| `compare` | 25 + 2N | 0 |
-| `overview` | 55 + 9N + 4 x min(N, 48) | 0 |
-| `decoded_images` | 6 + 2N | N up to 1,000 images, then 0 |
-| `compared_vectors` up to 500 images | 6 + 5N + ceil(N / 500) | 0 |
-| `compared_vectors` over 500 images | 6 + 2N + ceil(N / 500) | 0 |
+| `query` | 7 + 3B | 0 |
+| `drill_down`, `gallery` (first page) | 10 + 4B | 0 |
+| `gallery_next` (any later page) | 0 | 0 |
+| `compare` | 26 + 3B | 0 |
+| `overview` | 57 + 12B + 4 x min(N, 48) | 0 |
+| `decoded_images` | 7 + 3B | N up to 1,000 images, then 0 |
+| `compared_vectors` up to 500 images | 7 + 3N + 4B | 0 |
+| `compared_vectors` over 500 images | 7 + 4B | 0 |
 
-- **2N is one read of the trunk**: each member's asset row and its annotations are read one asset at
-  a time. A release is read from its manifest, so `compare` pays 2N once.
-- **9N in `overview` is four reads of the whole trunk**: the stats, the query and the first gallery
-  page at 2N each, and the quality report at 3N, because it also reads each asset's depth map row.
-  Each asset on the page then costs two statements, and so does each thumbnail.
+B is the number of blocks of 500 images, ceil(N / 500).
+
+- **3B is one read of the trunk**: each block's asset rows, labels and frame occurrences. A block
+  whose labels came from a model takes one or more statements for their records, which this workspace
+  has none of. A release is read from its manifest, so `compare` pays 3B once.
+- **The first page adds one statement per block**, to put the selection's occurrences in order.
+- **12B in `overview`** is the query, the first gallery page, the stats and the quality report. Each
+  asset on the page then costs two statements, and so does each thumbnail.
 - **The bytes of `overview` grow with N**, because the change log names every asset a batch added.
-- **Every gallery page reads the trunk again**, so a page costs the same wherever it is.
 - **`compared_vectors`** lists vectors 500 assets at a time. Under the bound it then reads each
-  vector with three more statements per asset.
+  vector with three more statements.
+- **A later page asks SQLite whether anything was committed**, which is not in these counts: it is a
+  `PRAGMA` on a connection of its own, and not a read of any table.
 
-Nothing is cached between calls. A token or cursor minted before an edit is refused as stale.
+A token or cursor minted before an edit is refused as stale, on a later page as on the first.
 
 ### Recorded analytics baseline
 
 ```
-VisionSet 0.3.1, run 2026-12-26, total 1,510 s, data generation included
+VisionSet 0.3.1 with #2062, run 2026-12-27, total 1,059 s, data generation included
 12th Gen Intel Core i7-12700K, 20 logical CPUs, 61.3 GiB RAM
 Linux 7.0.0-56-generic x86_64, CPython 3.13.12, work directory on btrfs (NVMe SSD)
 uv run python scripts/bench_baseline.py --profile analytics --workdir workspace-data/bench-analytics \
@@ -515,38 +525,68 @@ uv run python scripts/bench_baseline.py --profile analytics --workdir workspace-
 
 | Images | Operation | Cold p50 / p95 (ms) | Warm p50 / p95 (ms) | Peak RSS (MiB) | Bytes |
 | ---: | --- | ---: | ---: | ---: | ---: |
-| 500 | `query` | 168 / 170 | 129 / 161 | 118 | 2,087 |
-| 500 | `drill_down` | 170 / 171 | 130 / 163 | 118 | 5,336 |
-| 500 | `compare` | 194 / 197 | 152 / 186 | 122 | 5,699 |
-| 500 | `gallery` | 170 / 171 | 131 / 162 | 118 | 5,124 |
-| 500 | `overview` | 669 / 684 | 614 / 647 | 119 | 777,780 |
-| 500 | `decoded_images` | 1,461 / 1,472 | 1,474 / 1,503 | 120 | 1,369 |
-| 500 | `compared_vectors` | 2,747 / 2,758 | 2,698 / 2,745 | 133 | 2,821 |
-| 5,000 | `query` | 1,394 / 1,435 | 1,342 / 1,390 | 179 | 2,097 |
-| 5,000 | `drill_down` | 1,408 / 1,433 | 1,353 / 1,398 | 179 | 5,338 |
-| 5,000 | `compare` | 1,740 / 1,755 | 1,711 / 1,753 | 222 | 5,724 |
-| 5,000 | `gallery` | 1,415 / 1,428 | 1,351 / 1,397 | 179 | 5,126 |
-| 5,000 | `overview` | 6,144 / 6,212 | 6,076 / 6,097 | 182 | 959,034 |
-| 5,000 | `decoded_images` | 1,397 / 1,415 | 1,342 / 1,385 | 179 | 581 |
-| 5,000 | `compared_vectors` | 1,492 / 1,501 | 1,438 / 1,471 | 178 | 641 |
-| 10,000 | `query` | 2,796 / 2,816 | 2,817 / 2,823 | 246 | 2,105 |
-| 10,000 | `drill_down` | 2,794 / 2,803 | 2,819 / 2,866 | 246 | 5,340 |
-| 10,000 | `compare` | 3,621 / 3,627 | 3,628 / 3,727 | 334 | 5,743 |
-| 10,000 | `gallery` | 2,834 / 2,859 | 2,817 / 2,858 | 246 | 5,128 |
-| 10,000 | `overview` | 12,501 / 12,589 | 12,667 / 12,768 | 253 | 1,154,783 |
-| 10,000 | `decoded_images` | 2,802 / 2,829 | 2,841 / 2,853 | 246 | 582 |
-| 10,000 | `compared_vectors` | 2,946 / 2,967 | 3,008 / 3,025 | 246 | 642 |
+| 500 | `query` | 88 / 92 | 45 / 84 | 120 | 2,087 |
+| 500 | `drill_down` | 90 / 92 | 48 / 87 | 120 | 5,336 |
+| 500 | `compare` | 116 / 118 | 71 / 112 | 123 | 5,699 |
+| 500 | `gallery` | 91 / 96 | 46 / 90 | 120 | 5,124 |
+| 500 | `gallery_next` | 0.11 / 0.13 | 0.10 / 0.10 | 120 | 5,124 |
+| 500 | `overview` | 267 / 270 | 250 / 264 | 123 | 783,104 |
+| 500 | `decoded_images` | 1,459 / 1,504 | 1,441 / 1,502 | 123 | 1,369 |
+| 500 | `compared_vectors` | 2,819 / 2,831 | 2,770 / 2,816 | 135 | 2,821 |
+| 5,000 | `query` | 556 / 566 | 551 / 564 | 180 | 2,097 |
+| 5,000 | `drill_down` | 568 / 578 | 582 / 606 | 181 | 5,338 |
+| 5,000 | `compare` | 1,001 / 1,017 | 930 / 1,016 | 222 | 5,724 |
+| 5,000 | `gallery` | 568 / 597 | 577 / 586 | 180 | 5,126 |
+| 5,000 | `gallery_next` | 0.13 / 0.13 | 0.11 / 0.14 | 181 | 5,126 |
+| 5,000 | `overview` | 2,207 / 2,261 | 2,226 / 2,280 | 184 | 956,220 |
+| 5,000 | `decoded_images` | 553 / 564 | 561 / 587 | 181 | 581 |
+| 5,000 | `compared_vectors` | 704 / 707 | 655 / 714 | 180 | 641 |
+| 10,000 | `query` | 1,170 / 1,188 | 1,188 / 1,213 | 247 | 2,105 |
+| 10,000 | `drill_down` | 1,237 / 1,246 | 1,215 / 1,237 | 247 | 5,340 |
+| 10,000 | `compare` | 2,113 / 2,131 | 2,195 / 2,258 | 334 | 5,743 |
+| 10,000 | `gallery` | 1,244 / 1,256 | 1,213 / 1,247 | 247 | 5,128 |
+| 10,000 | `gallery_next` | 0.15 / 0.29 | 0.13 / 0.14 | 247 | 5,128 |
+| 10,000 | `overview` | 4,626 / 4,649 | 4,737 / 4,805 | 254 | 1,147,210 |
+| 10,000 | `decoded_images` | 1,163 / 1,173 | 1,187 / 1,246 | 247 | 582 |
+| 10,000 | `compared_vectors` | 1,438 / 1,463 | 1,388 / 1,463 | 247 | 642 |
 
 These are one machine's numbers, not guarantees.
 
-- **Time grows linearly with the trunk**, about 0.28 ms per asset for a query, a drill-down or a
-  gallery page. At 10,000 images each of them takes about 2.8 s.
-- **Opening the view costs 12.5 to 12.8 s of server time at 10,000 images** when its requests run
+- **Time grows linearly with the trunk**, about 0.12 ms per asset for a query, a drill-down or the
+  first gallery page. At 10,000 images each of them takes about 1.2 s.
+- **A later gallery page takes well under 1 ms at every size**, because it is cut from the members
+  the first page resolved. After any commit to the workspace, the next page costs a first page again.
+- **Opening the view costs 4.6 to 4.8 s of server time at 10,000 images** when its requests run
   one after another, as they do here. A browser sends some of them at once, which was not measured.
-- **Cold and warm are close.** The first call in a process costs about 40 ms more at 500 images, and
+- **Cold and warm are close.** The first call in a process costs about 45 ms more at 500 images, and
   the difference is lost in the trunk read at 10,000.
 - **A bound refuses before the expensive part, not before the read.** Over 1,000 images nothing is
   decoded and over 500 vectors nothing is compared, but the refusal still costs a trunk read.
+
+### Before and after block reads
+
+The baseline before [#2062](https://github.com/Robomous/VisionSet/issues/2062) was recorded on
+2026-12-26 on the same machine with the same command. It read a dataset one asset at a time, and
+every page read it again. Warm p50 in ms, and SQL statements:
+
+| Images | Operation | Before | After | Statements before | Statements after |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 500 | `query` | 129 | 45 | 1,006 | 10 |
+| 500 | First gallery page | 131 | 46 | 1,009 | 14 |
+| 500 | Later gallery page | 131 | 0.10 | 1,009 | 0 |
+| 500 | `overview` | 614 | 250 | 4,747 | 261 |
+| 5,000 | `query` | 1,342 | 551 | 10,006 | 37 |
+| 5,000 | First gallery page | 1,351 | 577 | 10,009 | 50 |
+| 5,000 | Later gallery page | 1,351 | 0.11 | 10,009 | 0 |
+| 5,000 | `overview` | 6,076 | 2,226 | 45,247 | 369 |
+| 10,000 | `query` | 2,817 | 1,188 | 20,006 | 67 |
+| 10,000 | First gallery page | 2,817 | 1,213 | 20,009 | 90 |
+| 10,000 | Later gallery page | 2,817 | 0.13 | 20,009 | 0 |
+| 10,000 | `overview` | 12,667 | 4,737 | 90,247 | 489 |
+
+The earlier `gallery` samples walked five pages, first and later alike, so one figure stands for both.
+Peak RSS is within 5 MiB of the earlier run. `compared_vectors` at 500 images did not gain: it still
+reads each vector on its own. Nor did `decoded_images` there, where decoding is nearly all the time.
 
 ### Analytics beside a running job
 
@@ -562,9 +602,9 @@ through the job queue, the dispatcher and its one worker process, as they do in 
 
 | Images | Query alone p50 / p95 (ms) | Query beside a job p50 / p95 (ms) | Cancellation p50 / p95 (ms) |
 | ---: | ---: | ---: | ---: |
-| 500 | 128 / 164 | 129 / 165 | 273 / 521 |
-| 5,000 | 1,346 / 1,430 | 1,377 / 1,422 | 382 / 565 |
-| 10,000 | 2,736 / 2,782 | 2,778 / 2,808 | 407 / 602 |
+| 500 | 45 / 92 | 45 / 86 | 327 / 543 |
+| 5,000 | 556 / 569 | 573 / 579 | 387 / 573 |
+| 10,000 | 1,193 / 1,214 | 1,208 / 1,227 | 415 / 596 |
 
 The worker reads the cancel flag at most every 0.5 s (`VISIONSET_JOB_PROGRESS_MIN_INTERVAL_S`), so
 most of the latency is waiting for the next read. The cancel is sent after a random part of that
@@ -737,7 +777,8 @@ together through a real browser against a large workspace.
   inference.
 - Concurrency: more than one writer, concurrent point-sample decodes, `VISIONSET_JOB_WORKERS` above
   1, two requests at once, and requests while a job runs other than one analytics query.
-- Analytics over trunks from several batches or jobs, with unlabeled images or with video sequences.
+- Analytics over trunks from several batches or jobs, with unlabeled images, with labels a model made
+  or with video sequences.
   Their statement counts can differ from the formulas above.
 - The REST, CLI and MCP surfaces themselves: serialization and transport add cost that is not
   measured here.
@@ -756,7 +797,7 @@ uv run python scripts/bench_baseline.py --profile quick
 # minute (its timed regions took about 48 s); put the work directory on a real disk
 uv run python scripts/bench_baseline.py --profile baseline --workdir workspace-data/bench
 
-# the analytics budgets: about 30 minutes on an idle machine; exits 1 on a breach
+# the analytics budgets: about 20 minutes on an idle machine; exits 1 on a breach
 uv run python scripts/bench_baseline.py --profile analytics --workdir workspace-data/bench-analytics \
   --budgets scripts/analytics_budgets.json
 

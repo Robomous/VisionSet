@@ -66,6 +66,7 @@ from visionset.kernel.errors import (
     WorkspaceCorrupt,
 )
 from visionset.kernel.ports import UnitOfWork
+from visionset.kernel.services._label_blocks import labels_of
 from visionset.kernel.services._sequences import clip_frames_of, manifest_sources_of
 from visionset.kernel.services.batch_service import BatchService, jobs_of
 from visionset.kernel.services.project_service import ProjectService
@@ -254,11 +255,6 @@ class DatasetService:
         ``sequenced_asset_count`` places members by the rule a split by sequence
         cuts with, reading each of the project's sequences once.
 
-        One walk per member asset, the N+1 ``ReleaseService.frozen_assets``
-        and ``JobService.project_progress`` already accept at this scale. The fix
-        when it bites is a method on the port (``annotations.list_for_dataset``),
-        never a SQLAlchemy import in a service.
-
         Raises:
             DatasetNotFound: no such dataset in this workspace.
             WorkspaceCorrupt: a member names an asset that is not stored.
@@ -269,8 +265,7 @@ class DatasetService:
             annotations = 0
             annotated_assets = 0
             per_class: dict[str, list[int]] = {}
-            for asset in assets:
-                found = uow.annotations.list(asset.id)
+            for _, found in labels_of(uow, [asset.id for asset in assets]):
                 if not found:
                     continue
                 annotated_assets += 1
@@ -517,10 +512,9 @@ def assets_of(uow: UnitOfWork, dataset: Dataset) -> list[Asset]:
     ``dataset_member`` would be a second chance to disagree with this one about
     order — or about what to do with a member whose asset is gone.
     """
-    return [
-        _require_asset(uow, dataset, member.asset_id)
-        for member in uow.dataset_members.list(dataset.id)
-    ]
+    member_ids = [member.asset_id for member in uow.dataset_members.list(dataset.id)]
+    stored = uow.assets.get_many(member_ids)
+    return [_stored(stored.get(asset_id), dataset, asset_id) for asset_id in member_ids]
 
 
 def member_asset_ids_of(uow: UnitOfWork, dataset: Dataset) -> frozenset[UUID]:
@@ -574,7 +568,10 @@ def _require_asset(uow: UnitOfWork, dataset: Dataset, asset_id: UUID) -> Asset:
     silently holds less than it says — and a Release built from it would be short
     without anything saying so.
     """
-    asset = uow.assets.get(asset_id)
+    return _stored(uow.assets.get(asset_id), dataset, asset_id)
+
+
+def _stored(asset: Asset | None, dataset: Dataset, asset_id: UUID) -> Asset:
     if asset is None:
         raise WorkspaceCorrupt(
             f"dataset {dataset.name!r} holds asset {asset_id}, which is not stored"

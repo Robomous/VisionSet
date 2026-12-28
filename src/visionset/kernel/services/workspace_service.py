@@ -114,6 +114,7 @@ from visionset.kernel.services._job_start import committed as job_start_committe
 from visionset.kernel.services.assessment_cache import AssessmentCache
 from visionset.kernel.services.backup_service import BackupService
 from visionset.kernel.services.point_sample_cache import PointSampleCache
+from visionset.kernel.services.selection_cache import SelectionCache
 
 #: Which workspace a surface operates on when its command line says nothing.
 #:
@@ -279,6 +280,7 @@ class WorkspaceService:
         )
         self._point_samples = PointSampleCache()
         self._recipe_assessments = AssessmentCache()
+        self._selections = SelectionCache()
 
     # --- composition: the only two ways to get one ------------------------
 
@@ -630,6 +632,16 @@ class WorkspaceService:
         return self._recipe_assessments
 
     @property
+    def selections(self) -> SelectionCache:
+        """Selections already resolved for a page, one cache per open workspace.
+
+        Not a port: it holds nothing on disk. One per workspace so a service built per
+        request still finds the last page's members, and because an entry's change marker
+        means something only to the store it came from.
+        """
+        return self._selections
+
+    @property
     def auth_provider(self) -> AuthProvider:
         """Whether a presented token may operate this workspace.
 
@@ -748,6 +760,7 @@ class WorkspaceService:
         """
         self._metadata_store.close()
         self._point_samples.clear()
+        self._selections.clear()
 
     def __enter__(self) -> WorkspaceService:
         return self

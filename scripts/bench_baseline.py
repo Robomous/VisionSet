@@ -98,6 +98,7 @@ ANALYTICS_OPERATIONS = (
     "drill_down",
     "compare",
     "gallery",
+    "gallery_next",
     "overview",
     "decoded_images",
     "compared_vectors",
@@ -840,6 +841,7 @@ def sc_analytics(ctx: Ctx, meter: Meter) -> dict[str, Any]:
                 if answer.selection is None:
                     raise AssertionError(f"class_counts answered {answer.status.value}")
                 token = answer.selection.token
+                workspace.selections.clear()
                 resolve = partial(service.resolve_selection, token, limit=ANALYTICS_PAGE, offset=0)
                 page = _timed(drilled, resolve)
                 difference = _timed(compared, partial(service.compare, comparison))
@@ -912,6 +914,16 @@ class AnalyticsSession:
         )
         self._opened: Any = None
 
+    def prepare(self, operation: str) -> None:
+        """Put the workspace's selection cache where ``operation`` starts from. Never timed.
+
+        ``gallery_next`` starts with the first page read; every other operation starts with no
+        selection kept, so a repeated call pays for its own evidence read.
+        """
+        self.workspace.selections.clear()
+        if operation == "gallery_next":
+            self.gallery()
+
     def _service(self) -> Any:
         from visionset.kernel.services import AnalyticsService
 
@@ -949,6 +961,13 @@ class AnalyticsSession:
 
     def gallery(self, page: int = 0) -> list[tuple[str, Any]]:
         return self._page(self.token, GALLERY_PAGE, page * GALLERY_PAGE)
+
+    def gallery_next(self, page: int = 1) -> list[tuple[str, Any]]:
+        """A later page of a selection whose first page was read. One-page selections repeat it."""
+        return self.gallery(page % self.gallery_pages())
+
+    def next_pages(self) -> range:
+        return range(1, max(2, self.gallery_pages()))
 
     def decoded_images(self) -> list[tuple[str, Any]]:
         return self._query("quality_issue_counts", mode="compute")
@@ -1168,14 +1187,13 @@ def sc_analytics_counts(ctx: Ctx, meter: Meter) -> dict[str, Any]:
             session.project_id, subjects, session.model, _RandomVectors()
         )
         session.token = session.query()[0][1].selection.token
-        operations = {
-            name: _counted(getattr(session, name))
-            for name in ANALYTICS_OPERATIONS
-            if name != "gallery"
-        }
-        pages = [
-            _counted(partial(session.gallery, page)) for page in range(session.gallery_pages())
-        ]
+        operations = {}
+        for name in ANALYTICS_OPERATIONS:
+            session.prepare(name)
+            if name != "gallery_next":
+                operations[name] = _counted(getattr(session, name))
+                continue
+            pages = [_counted(partial(session.gallery_next, page)) for page in session.next_pages()]
         first_page = session.gallery()[0][1]
     _check(
         all(one.source_id is None for one in first_page.items),
@@ -1183,9 +1201,9 @@ def sc_analytics_counts(ctx: Ctx, meter: Meter) -> dict[str, Any]:
     )
     _check(
         len({(page["statements"], page["decodes"]) for page in pages}) == 1,
-        f"gallery pages cost different counts: {pages}",
+        f"later gallery pages cost different counts: {pages}",
     )
-    operations["gallery"] = max(pages, key=lambda page: page["bytes"])
+    operations["gallery_next"] = max(pages, key=lambda page: page["bytes"])
     items = ctx.state["items"]
     for name, bound in (
         ("decoded_images", ANALYTICS_MAX_DECODED_IMAGES),
@@ -1194,7 +1212,7 @@ def sc_analytics_counts(ctx: Ctx, meter: Meter) -> dict[str, Any]:
         expected = ["available" if items <= bound else "unavailable"]
         _check(operations[name]["status"] == expected, f"{name} answered {operations[name]}")
     return {
-        "details": {"gallery_pages": len(pages), "operations": operations},
+        "details": {"gallery_pages": session.gallery_pages(), "operations": operations},
         "state": {
             "analytics_token": session.token,
             "analytics_model": session.model.model_dump(mode="json"),
@@ -1202,12 +1220,14 @@ def sc_analytics_counts(ctx: Ctx, meter: Meter) -> dict[str, Any]:
     }
 
 
-def _warm(calls: list[Callable[[], Any]]) -> list[float]:
+def _warm(calls: list[Callable[[], Any]], prepare: Callable[[], None]) -> list[float]:
     """``calls`` in turn, over and over: the first ``WARMUP_CALLS`` are not sampled."""
     for call in range(WARMUP_CALLS):
+        prepare()
         calls[call % len(calls)]()
     samples: list[float] = []
     for call in range(WARM_REPETITIONS):
+        prepare()
         _timed(samples, calls[call % len(calls)])
     return samples
 
@@ -1219,9 +1239,9 @@ def sc_analytics_warm(ctx: Ctx, meter: Meter) -> dict[str, Any]:
         session = AnalyticsSession(workspace, ctx.state)
         for name in ANALYTICS_OPERATIONS:
             calls: list[Callable[[], Any]] = [getattr(session, name)]
-            if name == "gallery":
-                calls = [partial(session.gallery, page) for page in range(session.gallery_pages())]
-            details[name] = _percentiles(_warm(calls))
+            if name == "gallery_next":
+                calls = [partial(session.gallery_next, page) for page in session.next_pages()]
+            details[name] = _percentiles(_warm(calls, partial(session.prepare, name)))
     return {"details": details, "state": {}}
 
 
@@ -1231,6 +1251,7 @@ def sc_analytics_cold(ctx: Ctx, meter: Meter) -> dict[str, Any]:
     samples: list[float] = []
     with _open(ctx) as workspace, meter:
         session = AnalyticsSession(workspace, ctx.state)
+        session.prepare(ctx.state["operation"])
         _timed(samples, getattr(session, ctx.state["operation"]))
     return {"details": {"ms": samples[0]}, "state": {}}
 
@@ -1365,7 +1386,7 @@ def sc_analytics_jobs(ctx: Ctx, meter: Meter) -> dict[str, Any]:
             first = _launch(workspace, runner, JOB_TYPE, payload_for(UUID(ctx.state["project_id"])))
             _settle(workspace.job_queue, first.id)
             with meter:
-                alone = _warm([session.query])
+                alone = _warm([session.query], partial(session.prepare, "query"))
                 beside, jobs = _query_beside_a_job(ctx, workspace, runner, session.query)
                 cancelled = _cancellations(ctx, workspace, runner)
         finally:
@@ -1815,12 +1836,16 @@ def _analytics_table(report: dict[str, Any]) -> list[str]:
             if "cold_p50_ms" not in found or "warm_p50_ms" not in found or name not in counts:
                 continue
             lines.append(
-                f"| {items:,} | {name} | {found['cold_p50_ms']:.0f} / {found['cold_p95_ms']:.0f} "
-                f"| {found['warm_p50_ms']:.0f} / {found['warm_p95_ms']:.0f} "
+                f"| {items:,} | {name} | {_ms(found['cold_p50_ms'])} / {_ms(found['cold_p95_ms'])} "
+                f"| {_ms(found['warm_p50_ms'])} / {_ms(found['warm_p95_ms'])} "
                 f"| {found['peak_rss_mb']:.0f} | {counts[name]['statements']:,} "
                 f"| {counts[name]['decodes']:,} | {counts[name]['bytes']:,} |"
             )
     return lines if len(lines) > header else []
+
+
+def _ms(value: float) -> str:
+    return f"{value:.2f}" if value < 1 else f"{value:.0f}"
 
 
 def _notes(details: dict[str, Any]) -> str:

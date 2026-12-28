@@ -10,9 +10,10 @@ frame occurrences from the workspace. No inference port is reachable from here: 
 holds a workspace and nothing else, so ``compute`` can only derive from stored
 evidence.
 
-A selection token re-derives its occurrences on every resolve rather than naming
-stored rows, and it is refused when the scope's evidence revision has moved since
-it was minted.
+A selection token re-derives its occurrences rather than naming stored rows, and it
+is refused when the scope's evidence revision has moved since it was minted. Pages of
+one selection share the members the first page derived while nothing is committed to
+the workspace in between.
 """
 
 from __future__ import annotations
@@ -86,6 +87,7 @@ from visionset.kernel.services._analytics_curation import (
     curation_algorithm,
     curation_digest,
     curation_refusal,
+    reads_pixels,
     reads_vectors,
 )
 from visionset.kernel.services._analytics_scores import measure as measure_curation
@@ -109,6 +111,7 @@ from visionset.kernel.services.embedding_service import EmbeddingService
 from visionset.kernel.services.quality_service import QualityService
 from visionset.kernel.services.release_service import ReleaseService
 from visionset.kernel.services.schema_service import SchemaService
+from visionset.kernel.services.selection_cache import SelectionMembers
 from visionset.kernel.services.workspace_service import WorkspaceService
 
 _NOT_YET = "not computed by this build yet"
@@ -475,18 +478,37 @@ class AnalyticsService:
                 stored vector's blob is gone or does not match its descriptor.
         """
         window = Window(limit=limit, offset=offset)
-        refs = self._resolved(token)
+        found = self._members(token)
         return OccurrencePage(
-            items=tuple(refs[window.offset : window.offset + window.limit]),
-            total=len(refs),
-            assets=len({ref.asset_id for ref in refs}),
+            items=found.occurrences[window.offset : window.offset + window.limit],
+            total=len(found.occurrences),
+            assets=found.assets,
         )
+
+    def _members(self, token: str) -> SelectionMembers:
+        """The token's members, from the last page's while nothing was committed since.
+
+        The marker is taken before the evidence is read, so a commit during the read leaves an
+        entry that no later marker matches.
+        """
+        _nesting(token)
+        algorithms = _algorithms(token)
+        marker = self._workspace.metadata_store.change_marker()
+        reusable = algorithms is not None and marker is not None
+        key = (token, *(algorithms or ()))
+        held = self._workspace.selections.get(key, marker) if reusable else None
+        if held is None:
+            refs = tuple(self._resolved(token))
+            held = SelectionMembers(refs, len({ref.asset_id for ref in refs}))
+            if reusable:
+                self._workspace.selections.keep(key, marker, held)
+        return held
 
     def occurrences(self, token: str) -> tuple[OccurrenceRef, ...]:
         """Every occurrence behind a selection token, ordered by asset then occurrence id.
 
-        Saved views record this order in their ``result_digest``. One evidence read for the whole
-        selection, where paging reads it once per page.
+        Saved views record this order in their ``result_digest``. Always resolved from the
+        evidence as it stands, never from a page's members.
 
         Raises:
             As :meth:`resolve_selection`, but for the window.
@@ -840,6 +862,30 @@ def _nesting(token: str, depth: int = 1) -> int:
             raise _not_a_selection(token)
         inner = [] if payload.within is None else [payload.within]
     return max((_nesting(one, depth + 1) for one in inner), default=depth)
+
+
+def _algorithms(token: str) -> tuple[str, ...] | None:
+    """What every token in ``token`` is judged by now, or ``None`` if resolving decodes images.
+
+    An image's measurements come from its file, which can go missing without a commit.
+    """
+    overlap = read_overlap(token)
+    if overlap is not None:
+        found: tuple[str, ...] = ()
+        inner = [one.within for one in (overlap.side, overlap.other)]
+    else:
+        payload = read_selection(token)
+        if payload is None or reads_pixels(payload.group_by, payload.bucket):
+            return None
+        found = (curation_digest(payload.group_by, payload.embedding_model) or "",)
+        inner = [payload.within]
+    for one in inner:
+        if one is not None:
+            nested = _algorithms(one)
+            if nested is None:
+                return None
+            found += nested
+    return found
 
 
 def _minted(token: str) -> str:

@@ -503,9 +503,7 @@ class CurationViewService:
         if spec.scope.kind is not AnalyticsScopeKind.RELEASE:
             return evidence.revision
         with self._workspace.unit_of_work() as uow:
-            found = occurrences_by_asset(
-                uow, evidence.project_id, {one.asset_id for one in evidence.members}
-            )
+            found = occurrences_by_asset(uow, [one.asset_id for one in evidence.members])
         if not found:
             return evidence.revision
         ids = sorted(str(one) for held in found.values() for one in held)

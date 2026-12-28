@@ -192,12 +192,11 @@ class ProjectService:
         costs no extra query. It is NULL when no asset records an arrival, which
         means *unknown* rather than *never* — see the field's own note.
 
-        One walk per asset — the N+1 ``DatasetService.stats`` and
-        ``JobService.project_progress`` already accept at this scale, and for the
-        same reason: keeping a query language out of ``Repository`` is worth more
-        than the round trips cost. When it does start to cost, the fix is a
-        method on the port (``annotations.count_for_project``) implemented in the
-        adapter, never a SQLAlchemy import in a service.
+        One walk per asset — the N+1 ``JobService.project_progress`` already accepts
+        at this scale, and for the same reason: keeping a query language out of
+        ``Repository`` is worth more than the round trips cost. When it does start to
+        cost, the fix is a method on the port (``annotations.count_for_project``)
+        implemented in the adapter, never a SQLAlchemy import in a service.
 
         Raises:
             ProjectNotFound: no such project in this workspace.

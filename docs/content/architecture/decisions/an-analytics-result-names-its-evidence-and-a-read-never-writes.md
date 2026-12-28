@@ -54,6 +54,20 @@ what was read cannot be forgotten. It costs a read of the whole scope, which is 
 [measured today](../../performance.md#analytics), and it is the cost to reduce without giving up
 the identity.
 
+### What may skip the read
+
+The database itself can say that nothing was committed since an earlier moment, whoever would have
+done it. SQLite keeps that number (`PRAGMA data_version`), so no writer has to remember anything.
+While it has not moved, a digest already checked still holds, and the pages of one selection share
+the members the first page resolved ([#2062](https://github.com/Robomous/VisionSet/issues/2062)).
+
+- It only ever says "unchanged". Once it moves, the evidence is read and compared as before, even
+  if the commit had nothing to do with the dataset.
+- It is not evidence and it names nothing. It means something only inside one open workspace, so it
+  never goes into a revision, a token, a cursor, a stored answer or a response.
+- It covers the database only. A result that depends on something outside it, such as the pixels of
+  an image file, is not reused this way.
+
 ## Why not store an answer on read
 
 A read that stores its answer makes looking at a dataset change the workspace: a report could fail

@@ -43,6 +43,7 @@ from visionset.kernel.domain import (
     Dataset,
     DatasetChange,
     DatasetMember,
+    FrameOccurrence,
     GeometryType,
     InferenceConnection,
     InferenceProvenance,
@@ -1092,3 +1093,97 @@ def test_refusing_a_workspace_from_the_future_leaves_the_file_untouched(tmp_path
     raw = sqlite3.connect(db_path)
     assert raw.execute("PRAGMA journal_mode").fetchone() == ("delete",)
     raw.close()
+
+
+def _assets_with_labels(uow: UnitOfWork, count: int) -> list[UUID]:
+    """``count`` assets, the first unlabeled and each other with two labels made by one model."""
+    uow.workspaces.add(workspace := Workspace(name="w"))
+    uow.projects.add(project := Project(workspace_id=workspace.id, name="p", description=""))
+    assets = [
+        Asset(project_id=project.id, uri=f"{n}.png", content_hash=f"{n:064x}") for n in range(count)
+    ]
+    uow.assets.add_many(assets)
+    uow.annotations.add_many(
+        [
+            Annotation(
+                asset_id=asset.id,
+                label_class=name,
+                schema_version=1,
+                geometry=ClassificationGeometry(),
+                provenance="model",
+                model_ref="m",
+                inference=InferenceProvenance(model_id="m", model_revision=f"r{number}"),
+            )
+            for name in ("late", "early")
+            for number, asset in enumerate(assets[1:])
+        ]
+    )
+    return [asset.id for asset in assets]
+
+
+def test_bulk_reads_agree_with_one_read_each_across_a_block(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sqlite_metadata_store, "_BULK_READ", 3)
+    store = _store(tmp_path)
+    with store.unit_of_work() as uow:
+        ids = _assets_with_labels(uow, 8)
+    unknown = uuid4()
+    asked = [*ids, unknown, ids[2]]
+
+    with store.unit_of_work() as uow, executed_statements() as statements:
+        assets = uow.assets.get_many(asked)
+        labels = uow.annotations.list_many(asked)
+        bulk = len(statements)
+        assert assets == {one: uow.assets.get(one) for one in ids}
+        assert labels == {one: uow.annotations.list(one) for one in ids[1:]}
+        assert uow.assets.get_many([]) == {} == uow.annotations.list_many([])
+        with pytest.raises(ValueError, match="root entity"):
+            uow.workspaces.list_many([unknown])
+    # Three blocks of assets, three of labels, and one read of the model records per block.
+    assert bulk == 9
+
+
+def test_occurrences_showing_reads_the_named_assets_alone(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    with store.unit_of_work() as uow:
+        first, second, still = _assets_with_labels(uow, 3)
+        project_id = uow.projects.list()[0].id
+        source = Source(project_id=project_id, kind=SourceKind.IMAGE_DIRECTORY, locator="frames")
+        uow.sources.add(source)
+        shown = [
+            FrameOccurrence(source_id=source.id, position=n, timestamp=None, asset_id=asset)
+            for n, asset in enumerate((first, second, first))
+        ]
+        uow.frame_occurrences.add_many(shown)
+
+    with store.unit_of_work() as uow:
+        assert uow.occurrences_showing([first, still]) == [shown[0], shown[2]]
+        assert uow.occurrences_showing([still]) == uow.occurrences_showing([]) == []
+
+
+def test_the_change_marker_moves_with_a_commit_and_with_nothing_else(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    marker = store.change_marker()
+    assert marker is not None
+
+    with store.unit_of_work() as uow:
+        uow.workspaces.list()
+    with pytest.raises(RuntimeError), store.unit_of_work() as uow:
+        uow.workspaces.add(Workspace(name="undone"))
+        raise RuntimeError
+    assert store.change_marker() == marker
+
+    with store.unit_of_work() as uow:
+        uow.workspaces.add(Workspace(name="mine"))
+    mine = store.change_marker()
+    assert mine != marker
+
+    other = _store(tmp_path)
+    with other.unit_of_work() as uow:
+        uow.workspaces.add(Workspace(name="another opener's"))
+    assert store.change_marker() != mine
+
+    other.close()
+    store.close()
+    assert store.change_marker() is None

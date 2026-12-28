@@ -1,4 +1,5 @@
 # usage: from visionset.kernel.services.preview_scope_service import PreviewScopeService
+
 """What an ingest attempt, a batch, a proposed split or an export holds, and its exact members.
 
 Each is its own population, reported under its own kind and its own revision, never as a dataset
@@ -80,6 +81,7 @@ from visionset.kernel.errors import (
     WorkspaceCorrupt,
 )
 from visionset.kernel.ports import Exporter, PreprocessingDriver
+from visionset.kernel.services._label_blocks import labels_of
 from visionset.kernel.services._scope_evidence import Window, placed_occurrences
 from visionset.kernel.services.batch_service import BatchService, jobs_of
 from visionset.kernel.services.dataset_service import DatasetService
@@ -348,13 +350,14 @@ class PreviewScopeService:
                 for job in jobs_of(uow, batch)
                 for asset_id, progress in job.progress.items()
             }
-            for asset_id in batch.asset_ids:
-                asset = uow.assets.get(asset_id)
+            assets = uow.assets.get_many(batch.asset_ids)
+            for asset_id, found in labels_of(uow, batch.asset_ids):
+                asset = assets.get(asset_id)
                 if asset is None:
                     raise WorkspaceCorrupt(f"batch {batch.id} holds asset {asset_id}, not stored")
                 job_id, progress = held.get(asset_id, (None, None))
                 members.append(_batch_asset(asset_id, progress))
-                stored = sorted(uow.annotations.list(asset_id), key=lambda one: str(one.id))
+                stored = sorted(found, key=lambda one: str(one.id))
                 labels += [
                     AnnotationMember(
                         annotation_id=one.id, asset_id=asset_id, label_class=one.label_class

@@ -2337,8 +2337,7 @@ not mean the labels are right or the dataset is fit to use.
 - The browser shows the `draft` and `release` reports but not a `target` report, and lists no
   evidence ids; an asset has no address of its own in the app to link to. Evidence is available
   through the SDK, REST, the CLI and MCP.
-- Draft scope reads each member's annotations one asset at a time, as `DatasetService.stats` does.
-  It is metadata only, but not free on a very large trunk.
+- Draft scope reads every member and its annotations, in blocks. It is metadata only, but not free on a very large trunk.
 - Evidence is capped at 20 ids per issue. `evidence_total` and `count` are exact.
 - The schema violation check uses the project's active schema; a release is not re-validated against
   its schema, which publish already did.

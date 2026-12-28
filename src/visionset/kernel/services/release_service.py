@@ -75,6 +75,7 @@ from visionset.kernel.domain import (
     Annotation,
     AnnotationSchema,
     Asset,
+    AssetDepth,
     AugmentationResolution,
     AugmentLoss,
     AugmentOp,
@@ -107,6 +108,7 @@ from visionset.kernel.domain import (
     Manifest,
     ManifestAnnotation,
     ManifestAsset,
+    ManifestClipFrame,
     ManifestDepth,
     ManifestObservation,
     ManifestTrack,
@@ -125,6 +127,7 @@ from visionset.kernel.domain import (
     ResizeStep,
     ResizeStrategy,
     SemanticEffect,
+    Source,
     SplitAssignment,
     SplitGrouping,
     SplitPreview,
@@ -184,6 +187,8 @@ from visionset.kernel.errors import (
     AugmentationIncompatible,
     AugmentationRequiresSplit,
     AugmentationTracksUnsupported,
+    CalibrationMissing,
+    CalibrationResolutionMismatch,
     ConstraintViolated,
     EmptyRelease,
     ExportBudgetExceeded,
@@ -218,6 +223,7 @@ from visionset.kernel.ports import (
     driver_version,
     supported_modalities_of,
 )
+from visionset.kernel.services._label_blocks import labels_of
 from visionset.kernel.services._release_manifest import (
     manifest_subject,
     parse_manifest,
@@ -1427,16 +1433,20 @@ def _require_intact_blobs(blobs: BlobStore, manifest: Manifest, *, depth: bool =
 
 
 def frozen_assets(
-    uow: UnitOfWork, assets: list[Asset], *, clip_frames: bool = False
+    uow: UnitOfWork,
+    assets: Sequence[Asset],
+    *,
+    clip_frames: bool = False,
+    refused: Callable[[Asset, CalibrationMissing | CalibrationResolutionMismatch], None]
+    | None = None,
 ) -> tuple[ManifestAsset, ...]:
     """The frozen inventory: every asset in the trunk, with its labels copied in.
 
-    One read per asset for its annotations, because the port has no cross-table
-    query — ``Repository.list`` takes a single ``parent_id``, and an Annotation's
-    parent is its Asset. That is N + 1 reads, and it is the same trade
-    ``SchemaService`` makes for the same reason: when it starts to cost, the fix
-    is a method on the port (``annotations.list_for_dataset``), never a SQLAlchemy
-    import in a service.
+    Labels are read a block of assets at a time, so a large trunk is never held twice
+    over: once as labels read and once as the inventory built from them.
+
+    ``refused`` is told of each asset with a calibration problem, which is then left
+    out; without it the first such problem is raised.
 
     Nothing is sorted here. The canonical order is the manifest's own rule and
     the models apply it on construction, so this hands over the trunk's order and
@@ -1468,39 +1478,58 @@ def frozen_assets(
     """
     positions = clip_frames_of(uow, {asset.project_id for asset in assets}) if clip_frames else {}
     depths = uow.asset_depths.get_many([asset.id for asset in assets])
+    sources = uow.sources.get_many([one.source_id for one in assets if one.source_id is not None])
     built = []
-    for asset in assets:
-        annotations = uow.annotations.list(asset.id)
-        source = None if asset.source_id is None else uow.sources.get(asset.source_id)
-        calibration = None
-        if any(
-            geometry_needs_calibration(a.geometry, modality=asset.modality) for a in annotations
-        ):
-            calibration = require_calibration(asset, source)
-        frame = None
-        if asset.modality == "point_cloud" or any(
-            geometry_needs_scan_frame(a.geometry, modality=asset.modality) for a in annotations
-        ):
-            frame = require_scan_frame(asset, source)
-        depth = depths.get(asset.id)
-        built.append(
-            ManifestAsset(
-                asset_id=asset.id,
-                content_hash=asset.content_hash,
-                uri=asset.uri,
-                width=asset.width,
-                height=asset.height,
-                annotations=tuple(_manifest_annotation(a) for a in annotations),
-                calibration=calibration,
-                modality=asset.modality,
-                point_cloud=asset.point_cloud,
-                frame=frame,
-                group_label=asset.group_label,
-                clip_frames=positions.get(asset.id, ()),
-                depth=None if depth is None else ManifestDepth.of(depth),
+    labels = labels_of(uow, [asset.id for asset in assets])
+    for asset, (_, held) in zip(assets, labels, strict=True):
+        source = None if asset.source_id is None else sources.get(asset.source_id)
+        try:
+            built.append(
+                _frozen(
+                    asset,
+                    held,
+                    source,
+                    depths.get(asset.id),
+                    positions.get(asset.id, ()),
+                )
             )
-        )
+        except (CalibrationMissing, CalibrationResolutionMismatch) as problem:
+            if refused is None:
+                raise
+            refused(asset, problem)
     return tuple(built)
+
+
+def _frozen(
+    asset: Asset,
+    annotations: Sequence[Annotation],
+    source: Source | None,
+    depth: AssetDepth | None,
+    clip_frames: tuple[ManifestClipFrame, ...],
+) -> ManifestAsset:
+    calibration = None
+    if any(geometry_needs_calibration(a.geometry, modality=asset.modality) for a in annotations):
+        calibration = require_calibration(asset, source)
+    frame = None
+    if asset.modality == "point_cloud" or any(
+        geometry_needs_scan_frame(a.geometry, modality=asset.modality) for a in annotations
+    ):
+        frame = require_scan_frame(asset, source)
+    return ManifestAsset(
+        asset_id=asset.id,
+        content_hash=asset.content_hash,
+        uri=asset.uri,
+        width=asset.width,
+        height=asset.height,
+        annotations=tuple(_manifest_annotation(a) for a in annotations),
+        calibration=calibration,
+        modality=asset.modality,
+        point_cloud=asset.point_cloud,
+        frame=frame,
+        group_label=asset.group_label,
+        clip_frames=clip_frames,
+        depth=None if depth is None else ManifestDepth.of(depth),
+    )
 
 
 def _without_estimated_depth(

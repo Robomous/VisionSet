@@ -335,9 +335,10 @@ tiers say which surface carries a capability. A CLI cell names its commands as t
 The supported analytics rows hold within these bounds on every surface. The full contract is in
 [analytics](analytics.md).
 
-- **Every call reads the whole scope.** A query, and each page of a selection, reads every
-  member of the dataset's trunk (one annotation read per member) or the release's manifest.
-  `limit` and `offset` bound the response, not the read, and nothing is cached between calls.
+- **A call reads the whole scope.** A query, and the first page of a selection, reads every
+  member of the dataset's trunk or the release's manifest. `limit` and `offset` bound the response,
+  not the read. Over REST and in the SDK, later pages reuse the first one's members until something
+  is written to the workspace. Each CLI command and MCP call reads the scope again.
 - **Images decoded: at most 1,000.** `quality_issue_counts` and `image_quality_distribution`
   decode images, so they answer only in `compute` mode. Over 1,000 images after the filters, a query answers `unavailable` without
   decoding anything, and a drill-down is 422 `ANALYTICS_TOKEN_INVALID`. Narrow it with class,
