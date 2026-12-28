@@ -39,15 +39,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-from io import BytesIO
 from pathlib import Path
 from typing import Any, Final
 from uuid import UUID
 
-from PIL import Image, ImageOps
-
 from visionset.inference import _device, _fp16, _memory, evidence
 from visionset.inference._extra import imported
+from visionset.inference._picture import upright_rgb
 from visionset.inference.availability import require_safetensors_snapshot
 from visionset.inference.cache import DEFAULT_EMBEDDING_CAPACITY, BoundedCache, KeyedLocks
 from visionset.inference.hub_cache import hub_cache_dir
@@ -545,7 +543,7 @@ class LocalSamProvider:
             held = self._embeddings.get(target.asset_id)
             if held is not None:
                 return held
-            image = ImageOps.exif_transpose(Image.open(BytesIO(target.content))).convert("RGB")
+            image = upright_rgb(target.content)
             size = (image.height, image.width)
             inputs = processor(images=image, return_tensors="pt").to(device)
             self._encodes += 1

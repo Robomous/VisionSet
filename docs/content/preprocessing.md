@@ -774,7 +774,8 @@ Drivers are plugins on the `PreprocessingDriver` port, discovered over the
 `visionset.preprocessing` entry-point group the way exporters are, and the kernel takes driver
 instances rather than names. The built-in pair uses Pillow, the only image dependency: a JPEG
 comes back a JPEG at quality 95 with its chroma subsampling kept, a PNG a lossless PNG, and any
-other encoding a PNG. No metadata travels.
+other encoding a PNG. A 16-bit greyscale PNG comes back at 8 bits per channel, scaled over
+[its full range](media.md#greyscale-deeper-than-8-bits). No metadata travels.
 
 ## Depth maps through a recipe
 

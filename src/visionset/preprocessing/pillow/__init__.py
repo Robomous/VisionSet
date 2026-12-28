@@ -32,6 +32,7 @@ from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageOps
 from PIL.JpegImagePlugin import get_sampling
 
 from visionset import __version__
+from visionset.kernel.adapters.pillow_image_processor import eight_bit
 from visionset.kernel.domain import (
     AugmentOp,
     AugmentStep,
@@ -123,6 +124,7 @@ def _decode(data: bytes) -> _Decoded:
 
 
 def _converted(image: Image.Image) -> Image.Image:
+    image = eight_bit(image)
     has_alpha = image.mode in _ALPHA_MODES or "transparency" in image.info
     return image.convert("RGBA" if has_alpha else "RGB")
 

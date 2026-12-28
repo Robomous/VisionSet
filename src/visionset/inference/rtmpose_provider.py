@@ -35,14 +35,14 @@ libraries are missing, and that fallback is refused here rather than run.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence
-from io import BytesIO
 from pathlib import Path
 from typing import Any, Final
 
-from PIL import Image, ImageOps
+from PIL import Image
 
 from visionset.inference import evidence
 from visionset.inference._extra import ONNX_CUDA_INSTALL, onnx_runtime
+from visionset.inference._picture import upright_rgb
 from visionset.inference.families import family_of
 from visionset.inference.pinned_artifacts import (
     artifact_inventory,
@@ -298,7 +298,7 @@ class RtmPoseEstimator:
     ) -> tuple[EstimatedPose, ...]:
         import numpy as np
 
-        image = ImageOps.exif_transpose(Image.open(BytesIO(target.content))).convert("RGB")
+        image = upright_rgb(target.content)
         windows = [crop_window(box) for box in boxes]
         mean = np.asarray(MEAN, dtype=np.float32)
         std = np.asarray(STD, dtype=np.float32)

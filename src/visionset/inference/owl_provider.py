@@ -38,14 +38,12 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from io import BytesIO
 from pathlib import Path
 from typing import Any, Final
 
-from PIL import Image, ImageOps
-
 from visionset.inference import _device, _fp16, _memory, evidence
 from visionset.inference._extra import imported
+from visionset.inference._picture import upright_rgb
 from visionset.inference.availability import require_safetensors_snapshot
 from visionset.inference.hub_cache import hub_cache_dir
 from visionset.inference.nms import DEFAULT_IOU_THRESHOLD, suppressed
@@ -352,7 +350,7 @@ class OwlDetector:
         minimum_confidence: float,
     ) -> AssetPrediction:
         with _memory.translated(torch, device=device, model_ref=self.model_ref):
-            image = ImageOps.exif_transpose(Image.open(BytesIO(target.content))).convert("RGB")
+            image = upright_rgb(target.content)
             inputs = processor(
                 text=[texts], images=image, truncation=False, return_tensors="pt"
             ).to(device)

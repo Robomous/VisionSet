@@ -39,6 +39,7 @@ from visionset.inference.availability import require_safetensors_snapshot
 from visionset.inference.hub_cache import hub_cache_dir
 from visionset.inference.nms import DEFAULT_IOU_THRESHOLD, suppressed
 from visionset.inference.weights import HuggingFaceWeights, not_cached
+from visionset.kernel.adapters.pillow_image_processor import eight_bit
 from visionset.kernel.domain import (
     AssetPrediction,
     BboxGeometry,
@@ -261,7 +262,7 @@ class LocalTransformersProvider:
         otherwise reach a three-channel model as the wrong shape, and a palette
         PNG is an ordinary thing to find in a dataset.
         """
-        return Image.open(BytesIO(target.content)).convert("RGB")
+        return eight_bit(Image.open(BytesIO(target.content))).convert("RGB")
 
     def _ready(self) -> tuple[Any, Any, str, bool]:
         """The processor, the model, the device it is on, and whether it is half.
