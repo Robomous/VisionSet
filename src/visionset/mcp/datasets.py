@@ -132,9 +132,7 @@ def get_image_measurements(project: ProjectRef) -> shapes.ImageMeasurementStatus
 
 def measure_images(
     project: ProjectRef,
-    limit: Annotated[
-        int, Field(ge=1, le=5000, description="Most images to measure.")
-    ] = 500,
+    limit: Annotated[int, Field(ge=1, le=5000, description="Most images to measure.")] = 500,
 ) -> shapes.ImageMeasurementRun:
     """Measure and keep the quality of a dataset's images, up to `limit` of them.
 

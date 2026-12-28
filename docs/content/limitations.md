@@ -70,8 +70,9 @@ stored vectors; see [similarity search](quality.md#similarity-search),
 [near-duplicate limits](quality.md#near-duplicate-limits) and [curation views](curation.md).
 Which sequence and curation capabilities each surface carries, and which are experimental or
 unavailable, is the [support tiers](surfaces.md#support-tiers) table.
-Dataset analytics read the whole dataset or release on every call, decode at most 1,000 images and
-compare at most 500 embedding vectors per query. Points selected on the embedding map of the
+Dataset analytics read the whole dataset or release on every call, decode at most 1,000 images that
+have no [kept measurement](quality.md#keeping-measurements), and compare at most 500 embedding
+vectors per query. Points selected on the embedding map of the
 browser's Analytics view cannot be sent to
 [correction](batches.md#correcting-an-analytics-selection); see the
 [analytics bounds](surfaces.md#analytics-bounds).
