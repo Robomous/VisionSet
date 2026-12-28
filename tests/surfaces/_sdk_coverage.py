@@ -437,6 +437,14 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
         orchestration="delete_with_annotations",
         lookup="seeds",
     ),
+    "VectorComparisonService": _service(
+        {
+            "status": "get_vector_comparison",
+            "launch": "launch_vector_comparison",
+            "compare": "launch_vector_comparison",
+        },
+        lookup="kept",
+    ),
     "VectorIndexService": _service(
         {"search": "search_similar"},
         only={

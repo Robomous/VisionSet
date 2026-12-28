@@ -14,6 +14,7 @@ the log it appends to.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Final
 from uuid import UUID
@@ -39,6 +40,7 @@ from visionset.cli._quality import (
 )
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
+from visionset.cli.analytics import ReleaseOption, _scope
 from visionset.cli.embed import (
     ContextMarginOption,
     MaskOutsideOption,
@@ -46,7 +48,9 @@ from visionset.cli.embed import (
     NoSquareOption,
     _extraction,
 )
+from visionset.cli.ingest import EXIT_CANCELLED
 from visionset.inference import workspace_embedder
+from visionset.inference.vector_blocks import vector_block_comparer
 from visionset.kernel.domain import (
     DEFAULT_REGION_EXTRACTION,
     DatasetActor,
@@ -78,6 +82,7 @@ from visionset.kernel.services import (
     ProjectService,
     QualityService,
     ReleaseService,
+    VectorComparisonService,
 )
 from visionset.kernel.services.dataset_service import file_name_of
 
@@ -670,6 +675,83 @@ def _predictions(path: Path | None) -> SuspectPredictions:
         if isinstance(exc, ValidationError):
             raise typer.BadParameter(validation_summary(exc)) from exc
         raise typer.BadParameter(f"{path} is not readable JSON: {exc}") from exc
+
+
+@dataset_app.command("compare-vectors")
+def dataset_compare_vectors(
+    project: ProjectOption,
+    release: ReleaseOption = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Compare every two current vectors of this dataset, or of a release, and keep the answer.
+
+    Near-duplicate analytics then answer over all of them, however many, until a vector
+    is added, removed or replaced. At most 10,000 vectors. Ctrl-C stops it: nothing is
+    kept and the exit status is 1.
+    """
+    with opened_workspace(workspace) as service:
+        scope = _scope(service, project, release)
+        model = workspace_embedder(service).model
+        with interrupt_cancels(
+            "Cancelling; no comparison will be kept. Press Ctrl-C again to interrupt now."
+        ) as should_stop:
+            outcome = VectorComparisonService(service, comparer=vector_block_comparer()).compare(
+                scope, model, on_progress=_pairs_noted(), should_stop=should_stop
+            )
+    if json_out:
+        document(wire.vector_comparison_run(outcome))
+    if outcome.stopped_early:
+        note("Cancelled: no comparison was kept.")
+        raise typer.Exit(code=EXIT_CANCELLED)
+    if json_out:
+        return
+    done = "already compared, nothing to do" if outcome.reused else "compared and kept"
+    typer.echo(
+        f"{outcome.vectors} vector(s), {outcome.pairs} pair(s): {done}. "
+        f"Left out: {outcome.stale} asset(s) with an outdated vector, {outcome.missing} with none."
+    )
+
+
+@dataset_app.command("vector-comparison")
+def dataset_vector_comparison(
+    project: ProjectOption,
+    release: ReleaseOption = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Show whether this dataset's vectors, or a release's, are compared. Compares nothing."""
+    with opened_workspace(workspace) as service:
+        scope = _scope(service, project, release)
+        model = workspace_embedder(service).model
+        found = VectorComparisonService(service).status(scope, model)
+    if json_out:
+        document(wire.vector_comparison_status(found))
+        return
+    typer.echo(
+        f"{found.vectors} current vector(s), {'compared' if found.compared else 'not compared'}; "
+        f"one comparison takes at most {found.max_vectors}. "
+        f"Left out: {found.stale} asset(s) with an outdated vector, {found.missing} with none."
+    )
+    if found.job is not None:
+        typer.echo(
+            f"Latest background comparison {found.job.id}: {found.job.state.value}, "
+            f"{found.job.processed} of {found.job.total or 0} pair(s)."
+        )
+
+
+def _pairs_noted() -> Callable[[int, int], None]:
+    """A progress callback that notes each tenth of the pairs once."""
+    noted = -1
+
+    def on_progress(done: int, total: int) -> None:
+        nonlocal noted
+        tenth = done * 10 // total if total else 10
+        if tenth > noted:
+            noted = tenth
+            note(f"Compared {done} of {total} pair(s) ({tenth * 10}%).")
+
+    return on_progress
 
 
 @dataset_app.command("suspect-annotations")

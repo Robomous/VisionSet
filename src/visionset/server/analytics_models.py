@@ -42,9 +42,10 @@ from visionset.kernel.domain import (
     GeometryType,
     OccurrencePage,
     SplitFold,
+    VectorComparisonStatus,
 )
 from visionset.server.embedding_models import EmbeddingModelOut
-from visionset.server.models import WIRE_TEXT_MAX_LENGTH, BatchOut
+from visionset.server.models import WIRE_TEXT_MAX_LENGTH, BackgroundJobOut, BatchOut
 from visionset.server.page import Page
 
 _FLAGS = GeometryThresholds()
@@ -389,3 +390,48 @@ class CreatedCorrectionsOut(BaseModel):
 
     batches: list[BatchOut]
     left_out: list[CorrectionLeftOutOut]
+
+
+class VectorComparisonBody(BaseModel):
+    """The dataset's trunk or release whose stored vectors to compare, and the model of them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    scope: AnalyticsScopeBody
+    embedding_model: AnalyticsEmbeddingModel = AnalyticsEmbeddingModel.CURATED
+
+    def to_scope(self) -> AnalyticsScopeRef:
+        return AnalyticsScopeRef(kind=self.scope.kind, id=self.scope.id)
+
+
+class ComparedScopeOut(BaseModel):
+    kind: AnalyticsScopeKind
+    id: UUID
+
+
+class VectorComparisonStatusOut(BaseModel):
+    """The vectors a scope holds now, whether they are compared, and the latest background run."""
+
+    scope: ComparedScopeOut
+    model: EmbeddingModelOut
+    revision: str
+    vectors: int
+    stale: int
+    missing: int
+    max_vectors: int
+    compared: bool
+    job: BackgroundJobOut | None
+
+    @classmethod
+    def of(cls, status: VectorComparisonStatus) -> Self:
+        return cls(
+            scope=ComparedScopeOut(kind=status.scope.kind, id=status.scope.id),
+            model=EmbeddingModelOut.of(status.model),
+            revision=status.revision,
+            vectors=status.vectors,
+            stale=status.stale,
+            missing=status.missing,
+            max_vectors=status.max_vectors,
+            compared=status.compared,
+            job=None if status.job is None else BackgroundJobOut.of(status.job),
+        )

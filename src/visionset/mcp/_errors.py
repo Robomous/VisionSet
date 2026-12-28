@@ -79,6 +79,7 @@ from visionset.kernel import (
     ReleaseHasUnreviewedWork,
     SchemaNotFound,
     ThumbnailNotCached,
+    VectorComparisonSuperseded,
     VisionSetError,
 )
 from visionset.kernel.error_codes import (
@@ -242,6 +243,10 @@ _HINTS: Final[dict[type[BaseException], str]] = {
     PreLabelRunOwnerAlive: (
         "Its process is running on this machine: `cancel_pre_label` stops it. Ask the "
         "operator before anything else."
+    ),
+    VectorComparisonSuperseded: (
+        "The scope's vectors changed while they were compared, so nothing was kept. Call "
+        "`compare_vectors` again."
     ),
 }
 """A next step this surface can add under the kernel's sentence.

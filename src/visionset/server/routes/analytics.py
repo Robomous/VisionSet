@@ -1,9 +1,10 @@
 # usage: from visionset.server.routes import analytics
 """Dataset analytics: the metric catalogue, queries over a dataset or a release, and selections.
 
-A query is a ``POST`` because its filters are a document, not because it writes. The one
-route here that writes is ``POST /analytics/selections/{token}/corrections``. Handlers are
-``def``, not ``async def``, for the reason ``projects.py`` gives.
+A query is a ``POST`` because its filters are a document, not because it writes. Two
+routes here write: ``POST /analytics/selections/{token}/corrections`` and
+``POST /analytics/vector-comparison-jobs``. Handlers are ``def``, not ``async def``, for the
+reason ``projects.py`` gives.
 """
 
 from __future__ import annotations
@@ -11,12 +12,13 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Query
+from fastapi import Query, Response, status
 
 from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
     ANALYTICS_DEFAULT_LIMIT,
     ANALYTICS_MAX_LIMIT,
+    AnalyticsEmbeddingModel,
     AnalyticsScopeKind,
     AnalyticsScopeRef,
     EmbeddingModel,
@@ -27,6 +29,7 @@ from visionset.kernel.services import (
     CorrectionService,
     DatasetService,
     JobService,
+    VectorComparisonService,
     WorkspaceService,
 )
 from visionset.server.analytics_models import (
@@ -41,10 +44,12 @@ from visionset.server.analytics_models import (
     CreatedCorrectionsOut,
     OccurrenceRefPage,
     SelectionCorrectionBody,
+    VectorComparisonBody,
+    VectorComparisonStatusOut,
 )
-from visionset.server.dependencies import WorkspaceDep, protected_router
+from visionset.server.dependencies import RunnerDep, WorkspaceDep, protected_router
 from visionset.server.errors import documented
-from visionset.server.models import BatchOut, OffsetQuery
+from visionset.server.models import BackgroundJobOut, BatchOut, OffsetQuery
 
 dataset_router = protected_router(prefix="/datasets/{dataset_id}/analytics", tags=["analytics"])
 release_router = protected_router(prefix="/releases/{release_id}/analytics", tags=["analytics"])
@@ -105,6 +110,50 @@ def compare_analytics(
     """
     model = None if body.embedding_model is None else workspace_embedder(workspace).model
     return AnalyticsComparisonOut.of(AnalyticsService(workspace).compare(body.to_query(model)))
+
+
+@router.get("/vector-comparison", responses=documented(404))
+def get_vector_comparison(
+    workspace: WorkspaceDep,
+    scope_kind: Annotated[
+        AnalyticsScopeKind, Query(description="`dataset` or `release`; `view` is refused.")
+    ],
+    scope_id: Annotated[UUID, Query(description="The dataset's or the release's id.")],
+    embedding_model: Annotated[
+        AnalyticsEmbeddingModel, Query(description="Whose stored vectors: `curated`.")
+    ] = AnalyticsEmbeddingModel.CURATED,
+) -> VectorComparisonStatusOut:
+    """How many current vectors a scope holds, and whether their comparison is kept. Read-only.
+
+    With `compared` true, `diversity` and `split_leakage` answer over any number of the scope's
+    vectors. `job` is the latest background comparison of this scope and model, live or settled,
+    whatever vectors it was for, or `null`. A `view` scope is 422 `ANALYTICS_SCOPE_UNSUPPORTED`.
+    """
+    scope = AnalyticsScopeRef(kind=scope_kind, id=scope_id)
+    model = workspace_embedder(workspace).model
+    return VectorComparisonStatusOut.of(VectorComparisonService(workspace).status(scope, model))
+
+
+@router.post(
+    "/vector-comparison-jobs", status_code=status.HTTP_202_ACCEPTED, responses=documented(404)
+)
+def launch_vector_comparison(
+    workspace: WorkspaceDep, runner: RunnerDep, response: Response, body: VectorComparisonBody
+) -> BackgroundJobOut:
+    """Queue a comparison of every two current vectors of a scope, and answer at once.
+
+    The remedy for `diversity` and `split_leakage` over more vectors than a query compares. Poll
+    the job the `Location` header names; `processed` and `total` count pairs. A launch while a
+    comparison of the same vectors is live answers that one. Cancelling, or a crash, keeps
+    nothing, and one whose vectors change while it runs fails `VECTOR_COMPARISON_SUPERSEDED`.
+    More than 10,000 current vectors are 422 `EMBEDDING_INVALID`, and a `view` scope is 422
+    `ANALYTICS_SCOPE_UNSUPPORTED`; neither queues anything.
+    """
+    model = workspace_embedder(workspace).model
+    job = VectorComparisonService(workspace).launch(body.to_scope(), model)
+    runner.wake()
+    response.headers["Location"] = f"/background-jobs/{job.id}"
+    return BackgroundJobOut.of(job)
 
 
 @router.get("/selections/{token}/occurrences", responses=documented(404, 409))

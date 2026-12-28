@@ -25,8 +25,10 @@ from tests.mcp._flow import call as mcp_call
 from tests.surfaces._scenario import ALL, Scenario
 from tests.surfaces._surfaces import PROJECT, Outcome, _envelope, ok, plain, refused
 from tests.surfaces._world import TAG, World
+from tests.surfaces.families._read import shape
 from tests.surfaces.families.batches import _normal_batch, _sdk_batch
 
+from visionset import wire
 from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
     ANALYTICS_MAX_TOKEN_LENGTH,
@@ -66,6 +68,7 @@ from visionset.kernel.services import (
     ReleaseService,
     SchemaService,
     SourceService,
+    VectorComparisonService,
     WorkspaceService,
 )
 from visionset.wire import analytics as wire_analytics
@@ -530,8 +533,28 @@ class _Analytics:
             **self._scrub({**body, "batches": [_normal_batch(one) for one in body["batches"]]})
         )
 
+    def _an_vectors(self: Any, body: dict[str, Any]) -> Any:
+        """Without the job, which only REST queues, and the revision, a digest over run ids."""
+        assert _DIGEST.fullmatch(body["revision"]), body
+        return shape({k: v for k, v in body.items() if k not in ("job", "revision")}, self.names)
+
+    def vector_comparison_read(self: Any, scope: str = "dataset") -> Outcome:
+        answer = self._a_vectors_status(scope)
+        return ok(**self._an_vectors(answer["body"])) if "body" in answer else answer
+
+    def vector_comparison_run(self: Any, scope: str = "dataset") -> Outcome:
+        runs = []
+        for _ in range(2):
+            answer = self._a_vectors_run(scope)
+            if "body" not in answer:
+                return answer
+            runs.append(self._an_vectors(answer["body"]))
+        return ok(runs=runs, compared=self._a_vectors_status(scope)["body"]["compared"])
+
 
 def _sdk_scope(world: World, scope: str) -> AnalyticsScopeRef:
+    if scope == "ghost":
+        return AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=uuid4())
     if scope == "release":
         return AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=world.release_id)
     found = world.named["other"] if scope == "other" else world.dataset_id
@@ -645,6 +668,22 @@ class SdkVerbs(_Analytics):
 
         return self._try(act)
 
+    def _a_vectors_status(self: Any, scope: str) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            model = workspace_embedder(ws).model
+            found = VectorComparisonService(ws).status(_sdk_scope(self.world, scope), model)
+            return {"body": plain(wire.vector_comparison_status(found))}
+
+        return self._try(act)
+
+    def _a_vectors_run(self: Any, scope: str) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            model = workspace_embedder(ws).model
+            done = VectorComparisonService(ws).compare(_sdk_scope(self.world, scope), model)
+            return {"body": plain(wire.vector_comparison_run(done))}
+
+        return self._try(act)
+
 
 class RestVerbs(_Analytics):
     def _an_rest(self: Any, response: Any, expected: int = 200) -> Outcome:
@@ -690,10 +729,27 @@ class RestVerbs(_Analytics):
         path = f"/analytics/selections/{token}/corrections"
         return self._an_rest(self.client.post(path, json={"name": name}), 201)
 
+    def _a_vectors_status(self: Any, scope: str) -> Outcome:
+        found = _sdk_scope(self.world, scope)
+        params = {"scope_kind": str(found.kind), "scope_id": str(found.id)}
+        return self._an_rest(self.client.get("/analytics/vector-comparison", params=params))
+
+    def _a_vectors_run(self: Any, scope: str) -> Outcome:
+        found = _sdk_scope(self.world, scope)
+        body = {"scope": {"kind": str(found.kind), "id": str(found.id)}}
+        launched = self._an_rest(
+            self.client.post("/analytics/vector-comparison-jobs", json=body), 202
+        )
+        if "refused" in launched:
+            return launched
+        job = self.client.get(f"/background-jobs/{launched['body']['id']}").json()
+        assert job["state"] == "succeeded", job
+        return {"body": job["result"]}
+
 
 def _scope_flags(scope: str) -> list[str]:
-    if scope == "release":
-        return ["--project", PROJECT, "--release", TAG]
+    if scope in ("release", "ghost"):
+        return ["--project", PROJECT, "--release", TAG if scope == "release" else scope]
     return ["--project", OTHER if scope == "other" else PROJECT]
 
 
@@ -779,10 +835,18 @@ class CliVerbs(_Analytics):
     def _a_correct(self: Any, token: str, name: str) -> Outcome:
         return self._an_cli("correct", token, "--name", name)
 
+    def _a_vectors_status(self: Any, scope: str) -> Outcome:
+        code, body = self._run("dataset", "vector-comparison", *_scope_flags(scope))
+        return self._fold(code, body, lambda document: {"body": document})
+
+    def _a_vectors_run(self: Any, scope: str) -> Outcome:
+        code, body = self._run("dataset", "compare-vectors", *_scope_flags(scope))
+        return self._fold(code, body, lambda document: {"body": document})
+
 
 def _mcp_scope(scope: str) -> dict[str, Any]:
-    if scope == "release":
-        return {"project": PROJECT, "tag": TAG}
+    if scope in ("release", "ghost"):
+        return {"project": PROJECT, "tag": TAG if scope == "release" else scope}
     return {"project": OTHER if scope == "other" else PROJECT}
 
 
@@ -824,6 +888,12 @@ class McpVerbs(_Analytics):
 
     def _a_correct(self: Any, token: str, name: str) -> Outcome:
         return self._an_mcp("create_selection_corrections", token=token, name=name)
+
+    def _a_vectors_status(self: Any, scope: str) -> Outcome:
+        return self._an_mcp("get_vector_comparison", **_mcp_scope(scope))
+
+    def _a_vectors_run(self: Any, scope: str) -> Outcome:
+        return self._an_mcp("compare_vectors", **_mcp_scope(scope))
 
 
 _COUNTS: Final = {"metric": "class_counts"}
@@ -1148,6 +1218,52 @@ CORRECTED: tuple[Scenario, ...] = tuple(
 )
 
 
+VECTORS: tuple[Scenario, ...] = tuple(
+    Scenario(
+        f"vector-comparison-{name}",
+        "promoted",
+        verb,
+        {"scope": scope},
+        ALL,
+        refusal=code,
+        expected=expected,
+        prepare=seeded_with_vectors,
+    )
+    for name, verb, scope, code, expected in (
+        (
+            "before-a-run",
+            "vector_comparison_read",
+            "dataset",
+            None,
+            {"vectors": 3, "stale": 0, "missing": 0, "max_vectors": 10_000, "compared": False},
+        ),
+        (
+            "of-a-dataset-compares-then-reuses",
+            "vector_comparison_run",
+            "dataset",
+            None,
+            {
+                "compared": True,
+                "runs.0.pairs": 3,
+                "runs.0.reused": False,
+                "runs.0.stopped_early": False,
+                "runs.1.pairs": 3,
+                "runs.1.reused": True,
+            },
+        ),
+        (
+            "of-a-release",
+            "vector_comparison_run",
+            "release",
+            None,
+            {"compared": True, "runs.0.scope.kind": "release", "runs.0.vectors": 3},
+        ),
+        ("of-no-release", "vector_comparison_read", "ghost", "RELEASE_NOT_FOUND", {}),
+        ("run-of-no-release", "vector_comparison_run", "ghost", "RELEASE_NOT_FOUND", {}),
+    )
+)
+
+
 SCENARIOS: tuple[Scenario, ...] = (
     Scenario("analytics-catalogue", "promoted", "analytics_metrics", {}, ALL, prepare=seeded),
     Scenario(
@@ -1257,4 +1373,5 @@ SCENARIOS: tuple[Scenario, ...] = (
     *COMPOSED,
     *COMPARED,
     *CORRECTED,
+    *VECTORS,
 )

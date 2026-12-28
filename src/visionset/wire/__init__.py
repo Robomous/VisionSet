@@ -225,6 +225,7 @@ from visionset.kernel.domain import (
     TransformedAnnotation,
     UnmeasuredCounts,
     VectorComparisonRun,
+    VectorComparisonStatus,
     VertexVisibility,
     VideoIngestResult,
     VideoProvenance,
@@ -2880,6 +2881,21 @@ def vector_comparison_run(value: VectorComparisonRun) -> shapes.VectorComparison
         "pairs": value.pairs,
         "reused": value.reused,
         "stopped_early": value.stopped_early,
+    }
+
+
+def vector_comparison_status(value: VectorComparisonStatus) -> shapes.VectorComparisonStatus:
+    """The vectors a scope holds now, whether they are compared, and the latest background run."""
+    return {
+        "scope": {"kind": value.scope.kind.value, "id": str(value.scope.id)},
+        "model": embedding_model(value.model),
+        "revision": value.revision,
+        "vectors": value.vectors,
+        "stale": value.stale,
+        "missing": value.missing,
+        "max_vectors": value.max_vectors,
+        "compared": value.compared,
+        "job": None if value.job is None else background_job(value.job),
     }
 
 

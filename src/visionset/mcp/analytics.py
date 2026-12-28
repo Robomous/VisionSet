@@ -13,6 +13,7 @@ from pydantic import Field
 
 from visionset import wire
 from visionset.inference import workspace_embedder
+from visionset.inference.vector_blocks import vector_block_comparer
 from visionset.kernel.domain import (
     ANALYTICS_DEFAULT_BINS,
     ANALYTICS_DEFAULT_LIMIT,
@@ -35,6 +36,7 @@ from visionset.kernel.services import (
     JobService,
     ProjectService,
     ReleaseService,
+    VectorComparisonService,
     WorkspaceService,
 )
 from visionset.mcp._errors import Refusal, from_arguments, refused
@@ -42,6 +44,7 @@ from visionset.mcp._resolve import ProjectRef
 from visionset.mcp._surface import mcp_batch
 from visionset.mcp._workspace import opened_workspace
 from visionset.wire import analytics as shapes
+from visionset.wire.shapes import VectorComparisonRun, VectorComparisonStatus
 
 ScopeTag = Annotated[
     str | None,
@@ -145,7 +148,8 @@ def query_analytics(
         Field(
             description="The stored vectors `diversity`, `embedding_score_distribution` and "
             "`split_leakage` compare: `curated`, "
-            "the model `get_embedding_evidence` judges. Omitted, no vector is read."
+            "the model `get_embedding_evidence` judges. Omitted, no vector is read. Over 500 "
+            "vectors, `diversity` and `split_leakage` need `compare_vectors` first."
         ),
     ] = None,
     min_relative_area: MinRelativeArea = _FLAGS.min_relative_area,
@@ -287,6 +291,40 @@ def compare_analytics(
                 }
             )
         return shapes.comparison(AnalyticsService(workspace).compare(query))
+
+
+def get_vector_comparison(
+    project: ProjectRef, tag: ScopeTag = None
+) -> VectorComparisonStatus | Refusal:
+    """How many current vectors a scope holds, and whether they are compared. Reads only.
+
+    With `compared` true, `query_analytics` answers `diversity` and `split_leakage` over any
+    number of them. `vectors` above `max_vectors` cannot be compared; `stale` and `missing`
+    count members whose vector is outdated or absent. `job` is the latest background
+    comparison, or null: `compare_vectors` makes none.
+    """
+    with opened_workspace() as workspace:
+        scope = _scope(workspace, project, tag)
+        model = workspace_embedder(workspace).model
+        found = VectorComparisonService(workspace).status(scope, model)
+    return wire.vector_comparison_status(found)
+
+
+def compare_vectors(project: ProjectRef, tag: ScopeTag = None) -> VectorComparisonRun | Refusal:
+    """Compare every two current vectors of a dataset, or of a release with `tag`, and keep it.
+
+    Do this when `diversity` or `split_leakage` says the scope is too large: afterwards both
+    answer over all of its vectors, until one is added, removed or replaced. At most 10,000
+    vectors; more are `EMBEDDING_INVALID`. The call returns when it is done and cannot be
+    cancelled: 10,000 vectors take about 15 seconds, and 20 minutes or more where numpy is not
+    installed. A comparison already kept is `reused`. No image, label or vector is changed.
+    """
+    with opened_workspace() as workspace:
+        scope = _scope(workspace, project, tag)
+        model = workspace_embedder(workspace).model
+        service = VectorComparisonService(workspace, comparer=vector_block_comparer())
+        outcome = service.compare(scope, model)
+    return wire.vector_comparison_run(outcome)
 
 
 def list_selection_occurrences(

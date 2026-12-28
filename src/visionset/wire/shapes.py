@@ -2397,6 +2397,19 @@ class VectorComparisonRun(TypedDict):
 
 
 @closed
+class VectorComparisonStatus(TypedDict):
+    scope: SimilarityScope
+    model: EmbeddingModelIdentity
+    revision: str
+    vectors: int
+    stale: int
+    missing: int
+    max_vectors: int
+    compared: bool
+    job: BackgroundJob | None
+
+
+@closed
 class SimilarityHitRow(TypedDict):
     key: str
     asset_id: str

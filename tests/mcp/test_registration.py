@@ -131,6 +131,8 @@ SHIPPED = {
     "list_analytics_metrics",
     "query_analytics",
     "compare_analytics",
+    "get_vector_comparison",
+    "compare_vectors",
     "list_selection_occurrences",
     "get_selection_correction_plan",
     "create_selection_corrections",
