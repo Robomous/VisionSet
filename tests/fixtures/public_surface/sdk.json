@@ -618,6 +618,9 @@
     "UploadTooLarge": [
       "VisionSetError"
     ],
+    "VectorComparisonSuperseded": [
+      "VisionSetError"
+    ],
     "VideoDecodeFailed": [
       "CorruptMedia"
     ],
@@ -909,6 +912,7 @@
     "UnsupportedRuntimeVersion": "UNSUPPORTED_RUNTIME_VERSION",
     "UnsupportedTask": "UNSUPPORTED_TASK",
     "UploadTooLarge": "UPLOAD_TOO_LARGE",
+    "VectorComparisonSuperseded": "VECTOR_COMPARISON_SUPERSEDED",
     "VideoDecodeFailed": "VIDEO_DECODE_FAILED",
     "VideoDecoderUnavailable": "VIDEO_DECODER_UNAVAILABLE",
     "VideoImportIncomplete": "VIDEO_IMPORT_INCOMPLETE",
@@ -1635,6 +1639,21 @@
         "status": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "track_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}], "returns": "TrackStatus"},
         "unobserve": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "track_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "occurrence_id"}], "returns": "TrackDetail"},
         "unobserve_many": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "track_id"}, {"annotation": "Sequence[UUID]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "occurrence_ids"}], "returns": "TrackDetail"}
+      }
+    },
+    "VectorComparisonService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}, {"annotation": "VectorBlockComparer | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "comparer"}],
+        "returns": "None"
+      },
+      "members": {
+        "compare": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "AnalyticsScopeRef", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "scope"}, {"annotation": "EmbeddingModel", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "model"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "revision"}, {"annotation": "Callable[[int, int], None] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "on_progress"}, {"annotation": "Callable[[], bool]", "default": "<function>", "kind": "KEYWORD_ONLY", "name": "should_stop"}, {"annotation": "Callable[[], bool]", "default": "<function>", "kind": "KEYWORD_ONLY", "name": "still_held"}], "returns": "VectorComparisonRun"},
+        "kept": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "Judged", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "judged"}, {"annotation": "EmbeddingModel", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "model"}], "returns": "NearPairs | None"},
+        "launch": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "AnalyticsScopeRef", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "scope"}, {"annotation": "EmbeddingModel", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "model"}], "returns": "BackgroundJob"},
+        "status": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "AnalyticsScopeRef", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "scope"}, {"annotation": "EmbeddingModel", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "model"}], "returns": "VectorComparisonStatus"}
       }
     },
     "VectorIndexService": {

@@ -4,16 +4,17 @@ Only whole-asset vectors are compared. A member's vector is current when it is s
 the key ``asset_embedding_key`` gives its content and the model now, the judgement embedding
 evidence makes; a member holding asset vectors none of which is current is stale, and one
 holding none is missing. Region vectors never count. Stale vectors are reported and never
-compared. The current ones are counted before any blob is read, and a scope over the bound
-reads none. A current vector that cannot be compared, all zero or of a minority dimension,
-is counted missing rather than refused.
+compared. A comparison kept for the whole scope's vectors answers for any of its members and
+any number of them. Without one the current vectors are counted before any blob is read, and
+more than the bound are not compared. A current vector that cannot be compared, all zero or of a
+minority dimension, is counted missing rather than refused.
 """
 
 from __future__ import annotations
 
 import hashlib
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Protocol
 from uuid import UUID
@@ -26,20 +27,16 @@ from visionset.kernel.domain import (
     asset_embedding_key,
 )
 from visionset.kernel.domain.analytics import (
+    ANALYTICS_MAX_BACKGROUND_VECTORS,
     ANALYTICS_MAX_COMPARED_VECTORS,
     ANALYTICS_NEAR_DUPLICATE_COSINE,
 )
+from visionset.kernel.domain.near_pairs import Compared, NearPairs
 from visionset.kernel.domain.vector_similarity import near_duplicate_groups, unit
 from visionset.kernel.errors import EmbeddingInvalid
 
 NEAR_DUPLICATE_VERSION: Final = 1
 _CHUNK: Final = 500
-
-
-class VectorSource(Protocol):
-    def held(self, asset_ids: Sequence[UUID]) -> Mapping[UUID, Sequence[StoredEmbedding]]: ...
-
-    def read(self, asset_id: UUID, key: str) -> EmbeddingVector: ...
 
 
 class _Hashed(Protocol):
@@ -49,23 +46,68 @@ class _Hashed(Protocol):
     def content_hash(self) -> str: ...
 
 
+class Descriptors(Protocol):
+    def held(self, asset_ids: Sequence[UUID]) -> Mapping[UUID, Sequence[StoredEmbedding]]: ...
+
+
+class VectorSource(Descriptors, Protocol):
+    @property
+    def scope(self) -> Sequence[_Hashed]:
+        """Every member of the scope, whatever a query narrows it to."""
+        ...
+
+    def read(self, asset_id: UUID, key: str) -> EmbeddingVector: ...
+
+    def kept(self, whole: Judged, model: EmbeddingModel) -> NearPairs | None:
+        """The kept comparison of the whole scope's current vectors, or ``None``."""
+        ...
+
+
 @dataclass(frozen=True)
 class Judged:
-    current: dict[UUID, str]
-    stale: int
-    missing: int
+    current: dict[UUID, StoredEmbedding]
+    outdated: frozenset[UUID]
+    absent: frozenset[UUID]
+
+    @property
+    def stale(self) -> int:
+        return len(self.outdated)
+
+    @property
+    def missing(self) -> int:
+        return len(self.absent)
 
     @property
     def digest(self) -> str:
         """Which vectors are current, so a selection or cursor is refused once that moves."""
-        lines = sorted(f"{asset_id}:{key}" for asset_id, key in self.current.items())
-        return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
+        return _digest(f"{asset_id}:{row.key}" for asset_id, row in self.current.items())
+
+    @property
+    def revision(self) -> str:
+        """:attr:`digest` with the content of each vector, so a kept comparison is of these."""
+        return _digest(
+            f"{asset_id}:{row.key}:{row.content_hash}" for asset_id, row in self.current.items()
+        )
+
+    def among(self, asset_ids: Collection[UUID]) -> Judged:
+        """The same judgement of some of the members."""
+        named = frozenset(asset_ids)
+        return Judged(
+            current={one: row for one, row in self.current.items() if one in named},
+            outdated=self.outdated & named,
+            absent=self.absent & named,
+        )
 
 
-def judge(source: VectorSource, members: Sequence[_Hashed], model: EmbeddingModel) -> Judged:
+def _digest(lines: Iterable[str]) -> str:
+    return hashlib.sha256("\n".join(sorted(lines)).encode("utf-8")).hexdigest()
+
+
+def judge(source: Descriptors, members: Sequence[_Hashed], model: EmbeddingModel) -> Judged:
     """Which members hold a current asset vector under ``model``. Reads descriptors only."""
-    current: dict[UUID, str] = {}
-    stale = missing = 0
+    current: dict[UUID, StoredEmbedding] = {}
+    outdated: set[UUID] = set()
+    absent: set[UUID] = set()
     for start in range(0, len(members), _CHUNK):
         chunk = members[start : start + _CHUNK]
         held = source.held([one.asset_id for one in chunk])
@@ -76,13 +118,14 @@ def judge(source: VectorSource, members: Sequence[_Hashed], model: EmbeddingMode
                 if row.kind is EmbeddingSubjectKind.ASSET
             ]
             key = asset_embedding_key(member.content_hash, model)
-            if any(row.key == key for row in rows):
-                current[member.asset_id] = key
+            found = next((row for row in rows if row.key == key), None)
+            if found is not None:
+                current[member.asset_id] = found
             elif rows:
-                stale += 1
+                outdated.add(member.asset_id)
             else:
-                missing += 1
-    return Judged(current=current, stale=stale, missing=missing)
+                absent.add(member.asset_id)
+    return Judged(current, frozenset(outdated), frozenset(absent))
 
 
 def too_many(judged: Judged) -> str | None:
@@ -96,13 +139,25 @@ def too_many(judged: Judged) -> str | None:
     )
 
 
-@dataclass(frozen=True)
-class Compared:
-    groups: tuple[tuple[UUID, ...], ...]
-    #: The current vectors compared: every one but the unusable.
-    usable: frozenset[UUID]
-    #: Current vectors that are all zero, or of another dimension than most of the scope's.
-    unusable: int
+def near_duplicates(
+    source: VectorSource, members: Sequence[_Hashed], model: EmbeddingModel
+) -> tuple[Judged, Compared | str]:
+    """Which of ``members`` hold a current vector, and their groups or why they have none.
+
+    The whole scope is judged, because its vectors are what a comparison is kept for. The groups
+    are the same whether they come from a kept comparison or are compared now.
+    """
+    whole = judge(source, source.scope, model)
+    judged = whole.among([one.asset_id for one in members])
+    pairs = source.kept(whole, model)
+    if pairs is not None:
+        return judged, pairs.groups(judged.current)
+    refusal = too_many(judged)
+    if refusal is None:
+        return judged, groups_of(source, judged)
+    if len(whole.current) <= ANALYTICS_MAX_BACKGROUND_VECTORS:
+        refusal += ", or compare the scope's vectors first"
+    return judged, refusal
 
 
 def groups_of(source: VectorSource, judged: Judged) -> Compared:
@@ -113,8 +168,8 @@ def groups_of(source: VectorSource, judged: Judged) -> Compared:
     (the smaller on a tie).
     """
     read = {
-        asset_id: source.read(asset_id, key).values
-        for asset_id, key in sorted(judged.current.items(), key=lambda pair: str(pair[0]))
+        asset_id: source.read(asset_id, row.key).values
+        for asset_id, row in sorted(judged.current.items(), key=lambda pair: str(pair[0]))
     }
     directed = {asset_id: values for asset_id, values in read.items() if _directed(values)}
     sizes = Counter(len(values) for values in directed.values())

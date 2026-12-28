@@ -231,6 +231,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.TooManyOpenVideoImports: "TOO_MANY_OPEN_VIDEO_IMPORTS",
     errors.UnknownAttribute: "UNKNOWN_ATTRIBUTE",
     errors.UnknownJobType: "UNKNOWN_JOB_TYPE",
+    errors.VectorComparisonSuperseded: "VECTOR_COMPARISON_SUPERSEDED",
     errors.UnserializableManifest: "UNSERIALIZABLE_MANIFEST",
     errors.UnsupportedGeometry: "UNSUPPORTED_GEOMETRY",
     errors.UnsupportedMedia: "UNSUPPORTED_MEDIA",

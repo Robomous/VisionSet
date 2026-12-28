@@ -43,13 +43,12 @@ from visionset.kernel.domain.embedding_representativeness import (
     EMBEDDING_REPRESENTATIVENESS_VERSION,
 )
 from visionset.kernel.domain.image_signals import IMAGE_SIGNALS_VERSION
+from visionset.kernel.domain.near_pairs import Compared
 from visionset.kernel.services._analytics_geometry import GEOMETRY_VERSION, anomaly_thresholds
 from visionset.kernel.services._analytics_similarity import (
     NEAR_DUPLICATE_VERSION,
     VectorSource,
-    groups_of,
-    judge,
-    too_many,
+    near_duplicates,
 )
 from visionset.kernel.services.image_measurement_service import KeptMeasurements
 from visionset.kernel.services.quality_service import QualityService, content_groups
@@ -130,6 +129,8 @@ class Curated:
     histogram: AnalyticsHistogram | None = None
     #: What an available answer left out, and why.
     reason: str | None = None
+    #: A digest of the current vectors an available answer did not compare.
+    uncompared: str | None = None
     #: A digest of every image measured and its value, for an image-measurement histogram.
     measured: str | None = None
 
@@ -358,13 +359,15 @@ def _leakage(
     for ids in content_groups((one.asset_id, one.content_hash) for one in folded).values():
         spread("", ids)
     coverage = AnalyticsCoverage(total=len(scope), measured=len(scope), missing=0, stale=0)
-    judged = None
+    digest = uncompared = reason = None
     if model is not None and vectors is not None:
-        judged = judge(vectors, folded, model)
-        if refusal := too_many(judged):
-            refusal += "; or drop embedding_model for the exact-hash buckets alone"
-            return _refused(scope, members, refusal, model, judged.digest)
-        compared = groups_of(vectors, judged)
+        judged, compared = near_duplicates(vectors, folded, model)
+        if isinstance(compared, Compared):
+            digest = judged.digest
+        else:
+            uncompared = judged.digest
+            reason = f"only identical content is counted; vectors were not compared: {compared}"
+            compared = Compared((), frozenset(), unusable=len(judged.current))
         for group in compared.groups:
             spread(SIMILAR, group)
         coverage = AnalyticsCoverage(
@@ -383,7 +386,9 @@ def _leakage(
         thresholds=None if model is None else _near_duplicate_thresholds(),
         version=_LEAKAGE_VERSION,
         embedding_model=model,
-        vectors=None if judged is None else judged.digest,
+        vectors=digest,
+        reason=reason,
+        uncompared=uncompared,
     )
 
 
@@ -393,10 +398,9 @@ def _diversity(
     model: EmbeddingModel,
     vectors: VectorSource,
 ) -> Curated:
-    judged = judge(vectors, members, model)
-    if refusal := too_many(judged):
-        return _refused(scope, members, refusal, model, judged.digest)
-    compared = groups_of(vectors, judged)
+    judged, compared = near_duplicates(vectors, members, model)
+    if isinstance(compared, str):
+        return _refused(scope, members, compared, model, judged.digest)
     groups = compared.groups
     grouped = {asset_id for group in groups for asset_id in group}
     alone = set(compared.usable) - grouped

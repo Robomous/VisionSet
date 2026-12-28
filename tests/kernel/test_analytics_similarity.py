@@ -201,7 +201,7 @@ def test_a_scope_over_the_vector_bound_is_refused_before_any_read(
     assert over.status is AnalyticsStatus.UNAVAILABLE
     assert over.reason == (
         "scope too large: 4 vectors exceed the 3 an analytics query compares; "
-        "narrow it with class, geometry or split filters"
+        "narrow it with class, geometry or split filters, or compare the scope's vectors first"
     )
     with pytest.raises(AnalyticsTokenInvalid, match="4 vectors exceed the 3"):
         service.resolve_selection(token)
@@ -400,22 +400,6 @@ def test_a_model_is_ignored_by_metrics_that_compare_no_vectors(tmp_path: Path) -
         )
         assert named.model_dump(exclude={"scope"}) == plain.model_dump(exclude={"scope"})
         assert named.scope.evidence_revision == plain.scope.evidence_revision
-
-
-def test_leakage_over_the_bound_with_a_model_says_how_to_get_the_exact_buckets(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fixture, _ = _four(tmp_path)
-    release = _split(fixture)
-    service = AnalyticsService(fixture.workspace)
-    monkeypatch.setattr(_analytics_similarity, "ANALYTICS_MAX_COMPARED_VECTORS", 3)
-
-    named = service.query(_leak(release.id))
-    plain = service.query(_leak(release.id, None))
-
-    assert named.status is AnalyticsStatus.UNAVAILABLE
-    assert named.reason is not None and "drop embedding_model" in named.reason
-    assert plain.status is AnalyticsStatus.AVAILABLE
 
 
 @pytest.mark.parametrize("case", ["zero", "dimension"])
