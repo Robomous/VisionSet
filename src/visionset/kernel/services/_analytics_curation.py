@@ -4,8 +4,8 @@ Nothing here scores anything. Image signals are ``QualityService.measure_images`
 default thresholds, kept measurements first, and a duplicate group is ``content_groups``, the
 grouping the release quality report names ``DUPLICATE_CONTENT`` by. A leaking group is one of
 those groups whose assets sit in more than one fold of the release's own assignment; with an
-embedding model, a near-duplicate group of their stored vectors whose assets do too. Diversity counts those
-near-duplicate groups and the assets in none. Reads only, decodes pixels only for the
+embedding model, a near-duplicate group of their stored vectors whose assets do too. Diversity
+counts those near-duplicate groups and the assets in none. Reads only, decodes pixels only for the
 buckets that are image signals, and reads vectors only for the buckets that compare them.
 The score distributions (``_analytics_scores``) share the groupings' rules held here.
 """

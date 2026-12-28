@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from concurrent.futures import Executor, Future
 from pathlib import Path
+from typing import Any
 
 import pytest
-from tests.jobs.test_dispatcher import InlineExecutor
 from tests.kernel.test_image_measurements import _filled
 from tests.kernel.test_image_signals import Trunk
 
@@ -21,6 +22,20 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.error_codes import error_code
 from visionset.kernel.services import ImageMeasurementService, image_measurement_service
+
+
+class InlineExecutor(Executor):
+    """Runs now, on this thread, so a test can act in the middle of a decode."""
+
+    def submit(  # type: ignore[override]
+        self, fn: Any, /, *args: Any, **kwargs: Any
+    ) -> Future[Any]:
+        future: Future[Any] = Future()
+        try:
+            future.set_result(fn(*args, **kwargs))
+        except BaseException as exc:  # noqa: BLE001
+            future.set_exception(exc)
+        return future
 
 
 @pytest.fixture
