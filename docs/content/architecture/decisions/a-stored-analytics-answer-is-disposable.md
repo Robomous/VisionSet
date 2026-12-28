@@ -2,7 +2,8 @@
 
 Status: **accepted** ([#2080](https://github.com/Robomous/VisionSet/issues/2080)). In force in
 `kernel/domain/derived_result.py`, the `DerivedResultStore` port and `SqliteDerivedResultStore`.
-[Image measurements](../backend/analytics.md#image-measurements) are kept in it.
+[Image measurements](../backend/analytics.md#image-measurements) and
+[vector comparisons](../backend/analytics.md#vector-comparisons) are kept in it.
 
 Some answers cost a read of a whole dataset, or more. An operation a person asked for may keep such
 an answer so the next question is quick. This decision says what that copy is, what identifies it

@@ -36,7 +36,8 @@ what it was computed from, and nothing about asking for it changes that populati
   either's name or revision. Those have [scope kinds of their own](../backend/analytics.md#preview-scopes).
 - **Records and evidence are never evicted.** Release manifests and saved view revisions are
   records, and stored vectors are evidence that only a model run can produce again. No metric's
-  answer is stored today, only the image measurements some are computed from. One kept only to answer sooner is neither: it can be deleted at any time,
+  answer is stored today, only the image measurements and
+  near-duplicate pairs some are computed from. One kept only to answer sooner is neither: it can be deleted at any time,
   it rebuilds to the same answer, and no record depends on it. Where one would be kept is
   [decided separately](a-stored-analytics-answer-is-disposable.md).
 - **The kernel owns the contract.** The models in `visionset.kernel.domain` define a result.

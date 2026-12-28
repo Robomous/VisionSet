@@ -56,8 +56,8 @@ flowchart LR
 Reads and writes meet only in the workspace. No metric runs as a
 [background job](jobs.md), and nothing a query computes is kept for the next one. Only the pages of
 one selection [share what the first one resolved](#paging-a-selection). A
-[store for answers](#keeping-an-answer) holds what an explicit operation published. Image
-measurements are the one thing kept there, and [a job makes them](#image-measurements).
+[store for answers](#keeping-an-answer) holds what an explicit operation published:
+[image measurements](#image-measurements) and [vector comparisons](#vector-comparisons).
 
 The services reach the workspace through ports, so the same calculation runs over any adapter:
 
@@ -66,7 +66,8 @@ The services reach the workspace through ports, so the same calculation runs ove
 | `MetadataStore` | `SqliteMetadataStore` | members, labels, review state, occurrences, vector descriptors |
 | `BlobStore` | `FilesystemBlobStore` | release manifests, stored vectors, image files |
 | `ImageSignalMeter` | `PillowImageSignalMeter` | sharpness, brightness, contrast and clipping of one image |
-| `DerivedResultStore` | `SqliteDerivedResultStore` | nothing yet; it holds answers that can be computed again |
+| `DerivedResultStore` | `SqliteDerivedResultStore` | the kept measurements of an image, and which pairs of a scope's vectors are near-duplicates, once somebody compared them |
+| `VectorBlockComparer` | `NumpyBlockComparer`, or `ExactBlockComparer` without numpy | nothing in a query; it judges two blocks of vectors during a comparison |
 
 Nothing announces that an answer went out of date. The revision is worked out again on the next
 call and compared:
@@ -96,6 +97,7 @@ sequenceDiagram
 | Members of a selection | `AnalyticsService.resolve_selection` | `SelectionCache`, in the memory of one open workspace | any commit to the workspace, whoever makes it | later pages of the same token |
 | Image measurement | `ImageMeasurementService.measure`, when asked | `derived/results.sqlite`, disposable | never: another content, decoder or rule gives another key. It is evicted when the budget is full | analytics, quality |
 | Image signals | `QualityService`, on every call, from kept measurements and a decode of the rest | nowhere | the images measured, or their values, change | analytics, quality |
+| Vector comparison | `VectorComparisonService.compare`, when asked | `derived/results.sqlite`, disposable | never: another set of vectors, model or rule gives another key. It is evicted when the budget is full | analytics, saved views |
 | Embedding vectors | `EmbeddingService`, when asked | a row and a content-addressed file | the content or the model revision changes; the old vector stays and is judged stale | analytics, quality, saved views |
 | Saved view revision | `CurationViewService`, when asked | SQLite, as a record | never replaced; a read reports `fresh`, `stale` or `missing` | curation views |
 | Release manifest | `ReleaseService.publish` | a content-addressed file, as a record | never | analytics, exports |
@@ -271,6 +273,51 @@ Two limits follow from identifying evidence by content. An ingest resumed to an 
 keeps its old token valid. And every page reads the whole scope again: a preview does not use the
 selection cache.
 
+## Vector comparisons
+
+`diversity` and `split_leakage` need every pair of a scope's vectors.
+[`VectorComparisonService`](../../../../src/visionset/kernel/services/vector_comparison_service.py)
+compares them once, when asked, and a query groups what was kept:
+
+```mermaid
+flowchart TD
+    Query["query or drill-down:<br/>diversity, split_leakage + model"] --> Judge["judge the whole scope's vectors:<br/>current, stale, missing"]
+    Judge --> Look{"pairs kept for<br/>these vectors?"}
+    Look -->|"yes"| Group["group the vectors the filters leave"]
+    Look -->|"no"| Few{"500 or fewer<br/>after the filters?"}
+    Few -->|"yes"| Now["compare them now, keep nothing"]
+    Few -->|"no"| Refuse["diversity: unavailable<br/>split_leakage: identical content only"]
+
+    Ask["compare: REST job, CLI, MCP or SDK"] --> Bound{"10,000 or fewer?"}
+    Bound -->|"no"| Invalid["EMBEDDING_INVALID, nothing read"]
+    Bound -->|"yes"| Blocks["compare every pair, block by block;<br/>progress and cancel between blocks"]
+    Blocks --> Same{"same vectors,<br/>run still held?"}
+    Same -->|"yes"| Pairs[("near pairs in<br/>derived/results.sqlite")]
+    Same -->|"no"| Superseded["VECTOR_COMPARISON_SUPERSEDED"]
+    Pairs --> Look
+```
+
+- **Pairs are kept, not groups.** A group is everything reachable through near pairs, so leaving a
+  vector out can split one. A filter, a fold or a selection picks some of the vectors, and
+  `NearPairs.groups` answers for those what comparing them alone would.
+- **The key names the vectors.** It holds the project, the model with its revision, the threshold, the
+  rule's version, and a digest of each member's id, embedding key and vector content. A dataset and a
+  release with the same vectors find the same entry. One vector more, and nothing is found.
+- **The result is exact on both adapters.** `NumpyBlockComparer` multiplies blocks of 512 vectors, and
+  gives any pair too close to the threshold for that arithmetic to the kernel's own sum.
+  `ExactBlockComparer` uses that sum for every pair. The kernel does not depend on numpy, so the
+  adapter lives in `visionset.inference`, and the job, the CLI and MCP pass it in. A service made
+  without one uses the slow comparer.
+- **An entry is published once, at the end.** A cancelled, failed or killed run leaves nothing. The
+  scope's vectors, and for a job whether its row is still its own, are read again just before.
+- **The answer does not say where it came from.** Buckets, provenance and revisions are the same
+  either way. Tokens too, except where `split_leakage` answered in part.
+- **Exact pairs are what an approximate index would be judged by.** None is used. A proposal has to
+  show first its recall against these pairs, at each threshold, on stated data.
+
+What it costs is in [Performance](../../performance.md#vector-comparison), and what a caller sees in
+[comparing a large scope's vectors](../../analytics.md#comparing-a-large-scopes-vectors).
+
 ## Coverage and missing states
 
 | Situation | What the answer says |
@@ -278,6 +325,7 @@ selection cache.
 | Measured, and there are none | `available`, with no bucket or a zero value, and full `coverage` |
 | Some items could not be measured | `available`, with the rest in `coverage.missing` or `coverage.stale` |
 | Items the metric does not apply to, or too few vectors to score | `available`; `coverage.measured` leaves them out and `reason` says why, except that `quality_issue_counts` shows assets that are not images only as the gap between `total` and `measured` |
+| `split_leakage` over too many vectors, none compared beforehand | `available` for identical content only; `coverage.measured` is 0, the vectors are in `coverage.missing` and `reason` says so |
 | The question cannot be answered here | `unavailable`, with a `reason` |
 | The evidence moved since a token or cursor was minted | refused as `ANALYTICS_SELECTION_STALE` |
 

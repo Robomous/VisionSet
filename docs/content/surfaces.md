@@ -75,6 +75,8 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Analytics of a dataset or a release, and the occurrences behind a count (the catalogue of a release: CLI and MCP only) | yes, the Dataset section's *Analytics* view | `GET /datasets/{id}/analytics/metrics`, `POST /datasets/{id}/analytics/query`, `POST /releases/{id}/analytics/query`, `GET /analytics/selections/{token}/occurrences` | `analytics metrics`, `analytics query`, `analytics occurrences` | `list_analytics_metrics`, `query_analytics`, `list_selection_occurrences` |
 | Send an analytics selection to correction, and preview it ([contract](batches.md#correcting-an-analytics-selection)) | yes, *Correct selection* in the *Analytics* view; not from the embedding map | `GET /analytics/selections/{token}/correction-plan`, `POST /analytics/selections/{token}/corrections` | `analytics correct` | `get_selection_correction_plan`, `create_selection_corrections` |
 | Compare the analytics of two selections, trunks or releases | yes, *Compare* in the *Analytics* view; a selection is a bar kept from the open version | `POST /analytics/compare` | `analytics compare` | `compare_analytics` |
+| Compare a dataset's or a release's vectors once and keep the comparison ([contract](analytics.md#comparing-a-large-scopes-vectors)) | **no** | `POST /analytics/vector-comparison-jobs` | `dataset compare-vectors` | `compare_vectors` |
+| Whether a dataset's or a release's vectors are compared | **no** | `GET /analytics/vector-comparison` | `dataset vector-comparison` | `get_vector_comparison` |
 | Saved curation views: create, list, show, revise, run, freeze, review status and delete ([contract](curation.md)) | yes, *Save view* and *Saved views* in the *Analytics* view; not revise, and it creates `analytics_selection` views only | `/projects/{id}/curation-views` and its `{name}`, `run`, `freeze`, `item-status` | `curation view create/list/show/revise/run/freeze/status/delete` | `create_curation_view`, `list_curation_views`, `get_curation_view`, `revise_curation_view`, `run_curation_view`, `freeze_curation_view`, `set_curation_item_status`, `delete_curation_view` |
 | Suspect annotations of a dataset | **no** | `POST /datasets/{id}/suspect-annotations` | `dataset suspect-annotations` | `get_suspect_annotations` |
 | Suggested missing annotations of a dataset | **no** | **no** | `dataset missing-annotations` | `get_missing_annotations` |
@@ -311,6 +313,7 @@ tiers say which surface carries a capability. A CLI cell names its commands as t
 | Split report of a release | supported: each fold's share and asset count in the release history | supported | supported | supported: `release split-report` | supported |  |
 | Analytics of composition and geometry: `class_counts`, `class_distribution`, `split_breakdown`, `image_dimensions`, `object_count_histogram`, `spatial_distribution`, `geometry_distribution` | supported: the Dataset section's Analytics view | supported | supported | supported: `analytics metrics`, `analytics query` | supported | Within the [analytics bounds](#analytics-bounds). The browser shows no [object geometry](analytics.md#object-geometry) percentile rows and no threshold controls |
 | Analytics of curation quality: `quality_issue_counts`, `split_leakage`, `diversity`, `image_quality_distribution`, `embedding_score_distribution` | supported: the Analytics view, scores as histograms and split pairs as a matrix | supported | supported | supported: `analytics query` | supported | Within the [analytics bounds](#analytics-bounds). A finding is for a person to review: nothing is deleted, merged or moved to another fold |
+| Kept vector comparisons: compare up to 10,000 vectors once, reuse | unavailable, no tracking issue yet | supported | supported: a background job | supported: `dataset compare-vectors`, `dataset vector-comparison` | supported | Only REST queues a job; the CLI and MCP compare inline. See [comparing a large scope's vectors](analytics.md#comparing-a-large-scopes-vectors) |
 | Analytics of review: `label_verification`, `confidence_distribution`, `review_queue`, `review_status_breakdown`, `reviewed_negatives` | supported: the Analytics view | supported | supported | supported: `analytics query` | supported | From stored labels and job progress only. A reported confidence is not a calibrated probability, and the queue never accepts or edits a label |
 | The occurrences behind an analytics count (selection tokens) | supported: the Analytics view's gallery | supported | supported | supported: `analytics occurrences` | supported | Refused as stale once the scope's evidence moves; query again |
 | Sending a selection to correction | supported: the Analytics view, not from the embedding map | supported: `CorrectionService` | supported | supported: `analytics correct` | supported | One correction draft per original batch; what cannot be corrected is counted by reason. See [correcting an analytics selection](batches.md#correcting-an-analytics-selection) |
@@ -348,11 +351,15 @@ The supported analytics rows hold within these bounds on every surface. The full
   without one. Over 1,000 of those after the filters, a query answers `unavailable` without decoding
   anything, and a drill-down is 422 `ANALYTICS_TOKEN_INVALID`. Run a measurement pass, or narrow it
   with class, geometry or split filters.
-- **Vectors compared: at most 500.** `diversity`, `embedding_score_distribution`, and
+- **Vectors compared by a query: at most 500.** `diversity`, `embedding_score_distribution`, and
   `split_leakage` with an `embedding_model`, compare every pair of stored whole-asset vectors in pure Python, so the time grows with the
   square of their number: about 3 seconds for 500 vectors of 768 dimensions on a laptop, per query
-  page and per drill-down page. Over 500 the query is `unavailable`. No vector is computed by a
-  query, and region vectors are not compared.
+  page and per drill-down page. Over 500, `diversity` and `embedding_score_distribution` are
+  `unavailable`, and `split_leakage` counts identical content alone and says so. No vector is computed
+  by a query, and region vectors are not compared.
+- **Vectors compared beforehand: at most 10,000.** Once
+  [a scope's vectors are compared](analytics.md#comparing-a-large-scopes-vectors), `diversity` and
+  `split_leakage` answer over all of them. `embedding_score_distribution` stays at 500.
 - **A zero is not a clean bill.** Exact-hash `split_leakage` over a release cut by a split recipe
   always reads zero, because the recipe keeps identical bytes in one fold, and
   `DUPLICATE_CONTENT` over a dataset's trunk is always zero, because a project holds one asset

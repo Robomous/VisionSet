@@ -83,7 +83,7 @@ Every query and the first page of a selection read the whole scope: a dataset's 
 a release's manifest. `limit` and `offset` bound the response, not the read.
 [Later pages](#evidence-revisions-and-selection-tokens) can reuse that read.
 
-No answer is kept and nothing refreshes by itself: to see evidence that changed, query again. A
+A query keeps nothing and nothing refreshes by itself: to see evidence that changed, query again. A
 token or cursor minted before the change is refused as `ANALYTICS_SELECTION_STALE`. What a query,
 a drill-down and a comparison cost at 500 to 10,000 images, on one machine, is in
 [Performance](performance.md#analytics).
@@ -101,7 +101,8 @@ when its population is empty), a `facet` (a second key some metrics split a buck
 otherwise), and its own `selection`, which resolves to exactly those assets.
 A result also carries `quantiles` and `quantile_rows`, the percentile table of
 [`geometry_distribution`](#object-geometry); every other metric answers `[]` and 0.
-An available result may still carry a `reason`: it names what `coverage.missing` counts.
+An available result may still carry a `reason`: it names what `coverage.missing` counts, or what the
+answer left out.
 
 `coverage` counts assets for most metrics, annotations for `spatial_distribution` and
 `geometry_distribution`, model labels
@@ -114,6 +115,11 @@ split grouping or filter over a scope without split folds, `quality_issue_counts
 query decodes, `diversity`
 or `embedding_score_distribution` without an `embedding_model`, or a comparison of more vectors
 than a query compares answers `unavailable` with a `reason`. That is a normal result, not an error.
+
+Two things change that last case. `split_leakage` over too many vectors is `available` for identical
+content alone and says so in `reason`. And once [the scope's vectors are
+compared](#comparing-a-large-scopes-vectors), `diversity` and `split_leakage` answer over all of
+them.
 
 ## Metrics
 
@@ -250,9 +256,14 @@ groups in the two folds. A copy with identical bytes has an identical vector, so
 group whose copies both hold a current vector is also a near-duplicate one: the exact and
 `similar:` buckets overlap, and summing them counts the same leak twice. `coverage.measured`,
 `missing` and `stale` then count the vectors, and the vector bound below applies. Without a model
-nothing changes. Over the vector bound the model-bound query is `unavailable` as a whole, exact
-buckets included, and its reason says so; the same query without `embedding_model` reads no
-vector and still answers the exact-hash buckets.
+nothing changes and no vector is read.
+
+Over the vector bound, with no comparison kept, the answer is partial. It is `available` with the
+exact-hash buckets and no `similar:` ones, `coverage.measured` is 0, the vectors left uncompared count
+in `coverage.missing`, and `reason` starts with `only identical content is counted; vectors were not
+compared`. **Check `coverage.measured` before reading a missing `similar:` bucket as no leak.** A
+[comparison of two sides](#comparing-two-sides) reports the difference in `coverage` and withholds
+every delta, and the answer cannot be saved as a [curation view](curation.md).
 
 `diversity` (grouped by `similarity`) answers only when the query names an `embedding_model`;
 without one it is `unavailable` with a reason that says to name one. It compares the whole-asset
@@ -283,15 +294,62 @@ a [diverse subset](quality.md#embedding-subsets) is a separate preview, and a
 [two-dimensional projection](quality.md#embedding-projection) is a separate picture, which the
 browser draws as the [embedding map](#the-embedding-map).
 
-**Vector bound.** Every pair of vectors is compared in pure Python, so the time grows with the
-square of their number: 500 vectors of 768 dimensions take about 3 seconds on a laptop, per
-query page and per drill-down page, with nothing cached. `ANALYTICS_MAX_COMPARED_VECTORS` is 500,
-counted after the filters over current vectors only, before any vector is read. A query over it
-answers `unavailable` with `scope too large: N vectors exceed the 500 an analytics query compares;
-narrow it with class, geometry or split filters`, and a drill-down over it is
-`ANALYTICS_TOKEN_INVALID` with the same sentence. Exact-hash `split_leakage` buckets and their
+**Vector bound.** When no comparison of the scope is kept, a query compares every pair of vectors
+itself, in pure Python, so the time grows with the square of their number: 500 vectors of 768
+dimensions take about 3 seconds on a laptop, per query page and per drill-down page.
+`ANALYTICS_MAX_COMPARED_VECTORS` is 500, counted after the filters over current vectors only, before
+any vector is read. Over it, `diversity` answers `unavailable` with `scope too large: N vectors
+exceed the 500 an analytics query compares; narrow it with class, geometry or split filters, or
+compare the scope's vectors first`, a drill-down is `ANALYTICS_TOKEN_INVALID` with the same sentence,
+and `split_leakage` answers in part, as above. The last clause is left out when the scope holds more
+vectors than a comparison takes. Exact-hash `split_leakage` buckets and their
 drill-downs read no vector. The scope's members themselves are still read whole, one annotation
 read per member as for every metric, and held in memory for the query; that read is not bounded.
+
+### Comparing a large scope's vectors
+
+Compare the vectors of a dataset or a release once, and `diversity` and `split_leakage` answer over
+all of them, whatever filter, fold or selection narrows the query. The comparison takes every pair of
+current whole-asset vectors, up to 10,000 vectors (`ANALYTICS_MAX_BACKGROUND_VECTORS`), and keeps
+which pairs are near-duplicates.
+
+| Surface | Compare | See whether it is done |
+| --- | --- | --- |
+| SDK | `VectorComparisonService.compare(scope, model)`, or `launch` to queue it | `VectorComparisonService.status(scope, model)` |
+| REST | `POST /analytics/vector-comparison-jobs` with `scope` and `embedding_model` | `GET /analytics/vector-comparison?scope_kind=dataset&scope_id=ID` |
+| CLI | `visionset dataset compare-vectors -p PROJECT [--release TAG]` | `visionset dataset vector-comparison -p PROJECT [--release TAG]` |
+| MCP | `compare_vectors(project, tag?)` | `get_vector_comparison(project, tag?)` |
+
+- **The answer is exact.** Every pair is compared, and the numbers, buckets and tokens are the ones a
+  query comparing the vectors itself would give. Nothing is sampled.
+- **It is kept for exactly these vectors.** Adding, removing or replacing one, or another model
+  revision, needs another comparison, which compares everything again. Until then a query falls back
+  to the vector bound. A label edit needs none. A dataset and a release holding the same vectors
+  share one.
+- **Over REST it is a [background job](background-jobs.md)** with progress in pairs. A launch while a
+  comparison of the same vectors is waiting or running returns that one. The CLI and MCP compare
+  inline and queue nothing.
+- **Cancelling keeps nothing**, and neither does a crash. Running it again starts over and gives the
+  same answer.
+- **Vectors that change during a run** fail it with `VECTOR_COMPARISON_SUPERSEDED`, and nothing is
+  kept. Start it again.
+- **Over 10,000 current vectors** it is refused with `EMBEDDING_INVALID` before any vector is read.
+  Compare a smaller dataset or a release.
+- **It uses numpy when that is installed**, as it is wherever VisionSet runs models. Without numpy the
+  answer is the same and takes far longer. Times are in [Performance](performance.md#vector-comparison).
+  From Python, pass `comparer=vector_block_comparer()` from `visionset.inference.vector_blocks` to
+  `VectorComparisonService`, or it compares without numpy.
+- **It can be dropped.** What is kept is
+  [disposable](architecture/decisions/a-stored-analytics-answer-is-disposable.md): it can be evicted
+  to make room, is not in a backup, and is made again by comparing again.
+
+The status counts `vectors` (current), `stale` and `missing` members, `max_vectors` and whether they
+are `compared`. `job` is the latest background comparison of the scope, or null.
+
+**There is no approximate index.** Exact comparison is what sets the 10,000 limit. A proposal to use
+an approximate index must first show its recall, measured against this exact answer: the share of
+these pairs it finds, at each threshold it would serve, on data that is named and can be obtained. A
+pair it misses is a leak or a duplicate nobody is told about.
 
 ### Object geometry
 
@@ -395,8 +453,8 @@ binned, and `reason` names how many of each.
 
 `embedding_score_distribution` reads the same current whole-asset vectors of the named model as
 `diversity`, with the same `coverage.stale` and `coverage.missing` (an all-zero vector, or one of a
-minority dimension, counts as missing), the same vector bound checked before any vector is read, the
-same `+` on the evidence revision, and the same refusal without a model. It scores them as one group
+minority dimension, counts as missing), at most 500 vectors, checked before any is read and whether or
+not the scope's vectors are compared, the same `+` on the evidence revision, and the same refusal without a model. It scores them as one group
 under the reports' default parameters:
 
 - `uniqueness` is a vector's mean cosine distance to its `k` nearest others, 0 to 2, higher being
@@ -562,8 +620,10 @@ itself included, and a comparison side's token at most 2, so the tokens the comp
 around it still resolve. A comparison therefore measures at most 6 times: with `mode=compute`,
 `quality_issue_counts` and two selection sides that each nest a signal-bucket token, up to 6,000
 images are decoded, or 3,000 vectors compared under the vector bound. Resolving a token at the
-occurrences route measures at most 4 times. A side over a bound is `unavailable`, which is then an
-incompatibility. Each side reads its whole scope as a query does.
+occurrences route measures at most 4 times. A side over a bound is `unavailable`, or for
+`split_leakage` partial, and either is an incompatibility. A
+[kept comparison](#comparing-a-large-scopes-vectors) of a side's scope lifts the vector bound for that
+side, narrowed by a token or not. Each side reads its whole scope as a query does.
 
 The tokens a comparison mints nest its sides' tokens, so each nesting grows a token by a third, and
 an overlap token carries both. Before anything is measured, a comparison is refused as
@@ -603,7 +663,9 @@ distributions and `geometry_anomaly`, and for a query that compared
 vectors the model and a digest of which stored vectors were current, with a digest over them, and
 is at most 8192 characters. A vector stored or replaced since then makes a token that compared
 vectors, and a cursor of such a query, `ANALYTICS_SELECTION_STALE`; a cursor under another model
-is `ANALYTICS_TOKEN_INVALID`, checked even when the answer is `unavailable`. A token is not an
+is `ANALYTICS_TOKEN_INVALID`, checked even when the answer is `unavailable`. Comparing a scope's
+vectors changes no token that compared them already. It makes a selection of everything a partial
+`split_leakage` answer counted stale, because the answer now holds more. A token is not an
 authorization, and it is not secret: anyone holding it can read what it encodes, and the model it
 names is trusted on resolve within the project its scope belongs to.
 Resolving it lists occurrences, each with its `asset_id`, `occurrence_id`, `source_id` and `position`
@@ -623,8 +685,8 @@ thing done with a selection that writes, and it creates draft batches only.
 
 | Refusal | When |
 | --- | --- |
-| 409 `ANALYTICS_SELECTION_STALE` | The scope's evidence revision is not the token's or cursor's, a token's thresholds or algorithm version are not the current ones, the stored vectors it compared changed, checked before the vector bound, or the images an image-measurement bin measured, or their values, changed. Run the query again |
-| 422 `ANALYTICS_TOKEN_INVALID` | The token or cursor is malformed, too long, altered, nests more than 3 tokens, from another query, or names a metric, grouping or split its scope cannot answer, a signal or image-measurement bucket over more images than a query decodes, a vector bucket over more vectors than a query compares, or a `diversity` or embedding-score selection naming no model |
+| 409 `ANALYTICS_SELECTION_STALE` | The scope's evidence revision is not the token's or cursor's, a token's thresholds or algorithm version are not the current ones, the stored vectors it compared changed, checked before the vector bound, or a partial `split_leakage` answer's vectors have been compared since, or the images an image-measurement bin measured, or their values, changed. Run the query again |
+| 422 `ANALYTICS_TOKEN_INVALID` | The token or cursor is malformed, too long, altered, nests more than 3 tokens, from another query, or names a metric, grouping or split its scope cannot answer, a signal or image-measurement bucket over more images than a query decodes, a vector bucket over more vectors than a query compares whose comparison is not kept, or no longer, or a `diversity` or embedding-score selection naming no model |
 | 422 `ANALYTICS_SCOPE_UNSUPPORTED` | The scope kind is `view`, which is reserved, or the token is a [preview's](#previewing-other-populations) |
 | 404 `DATASET_NOT_FOUND`, `RELEASE_NOT_FOUND` | The scope does not exist |
 

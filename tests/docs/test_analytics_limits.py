@@ -12,6 +12,7 @@ from tests.docs._fences import REPO
 from visionset.kernel.domain.analytics import (
     ANALYTICS_DEFAULT_BINS,
     ANALYTICS_DEFAULT_LIMIT,
+    ANALYTICS_MAX_BACKGROUND_VECTORS,
     ANALYTICS_MAX_BINS,
     ANALYTICS_MAX_COMPARED_VECTORS,
     ANALYTICS_MAX_DECODED_IMAGES,
@@ -48,6 +49,9 @@ STATED: dict[str, str] = {
     "compared vectors refusal": (
         f"vectors exceed the {ANALYTICS_MAX_COMPARED_VECTORS} an analytics query compares; "
         "narrow it with class, geometry or split filters"
+    ),
+    "vectors compared beforehand": (
+        f"up to {ANALYTICS_MAX_BACKGROUND_VECTORS:,} vectors (`ANALYTICS_MAX_BACKGROUND_VECTORS`)"
     ),
     "near-duplicate cosine": (
         f"at least {ANALYTICS_NEAR_DUPLICATE_COSINE} (`ANALYTICS_NEAR_DUPLICATE_COSINE`)"

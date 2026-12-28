@@ -76,6 +76,13 @@ vectors per query. Points selected on the embedding map of the
 browser's Analytics view cannot be sent to
 [correction](batches.md#correcting-an-analytics-selection); see the
 [analytics bounds](surfaces.md#analytics-bounds).
+Near-duplicate analytics can go past those 500 vectors. Once
+[a scope's vectors are compared](analytics.md#comparing-a-large-scopes-vectors), `diversity` and
+`split_leakage` answer over up to 10,000, exactly; there is no approximate index. That does not change
+two other limits: the near-duplicate report and the standalone
+[split-leakage report](quality.md#split-leakage-limits) still compare at most 1,000 vectors, and
+embedding scores at most 500. The browser neither starts a comparison nor asks for near-duplicate
+leakage.
 The [object geometry](analytics.md#object-geometry) metric measures labels by their enclosing box and
 returns at most 200 percentile rows; the browser shows neither those rows nor its thresholds'
 controls.

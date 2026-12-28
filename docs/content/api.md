@@ -151,6 +151,8 @@ GET    /datasets/{dataset_id}/projection                  stored vectors project
 GET    /datasets/{dataset_id}/subset                      a preview of a diverse subset of stored vectors under a budget; changes nothing
 POST   /datasets/{dataset_id}/suspect-annotations         reviewed labels evidence says may be wrong; a read, predictions in the body
 POST   /datasets/{dataset_id}/review-queue                supplied review candidates ranked; a read, candidates in the body
+GET    /analytics/vector-comparison                       ?scope_kind=&scope_id=; whether a scope's vectors are compared, and the latest run
+POST   /analytics/vector-comparison-jobs                  launch; compares every two vectors of a scope, or joins the live run
 POST   /batches/{batch_id}/promote                        the one gate into the trunk
 POST   /datasets/{dataset_id}/releases                    exclude_estimated_depth leaves estimated depth maps out
 GET    /datasets/{dataset_id}/releases

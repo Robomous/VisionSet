@@ -321,6 +321,8 @@ annotation write already did. There is no `get_track`; every write answers the w
 | `list_analytics_metrics` | The analytics catalogue for a project's dataset (or a release with `tag`): each metric's unit, groupings and whether this build computes it. See [analytics](analytics.md). |
 | `query_analytics` | One metric over a project's dataset trunk, or a release with `tag`: unit, denominator, coverage, provenance, the evidence revision and buckets in key order, at most `limit` (default 50, at most 200) with `next_cursor`, each with a `selection.token`. `min_relative_area` and `max_aspect_ratio` set what `geometry_distribution` flags as [unusual](analytics.md#object-geometry). An unserved metric is `status=unavailable` with a reason. Reads only. |
 | `compare_analytics` | One metric over two sides of a project, each its trunk, a release (`*_tag`) or a selection token (`*_selection`): both full results, `compatible` with the `incompatibilities` that withhold every delta, per-key `deltas`, and `overlap` tokens for the shared and one-sided assets. Sides of two projects are `ANALYTICS_COMPARISON_REFUSED`. Reads only. See [analytics](analytics.md#comparing-two-sides). |
+| `get_vector_comparison` | Whether the current vectors of a project's dataset, or a release with `tag`, are compared: `vectors`, `stale`, `missing`, `max_vectors`, `compared` and the latest background `job`. Reads only. See [comparing a large scope's vectors](analytics.md#comparing-a-large-scopes-vectors). |
+| `compare_vectors` | Compare every two of those vectors, at most 10,000, and keep which are near-duplicates, so `query_analytics` answers `diversity` and `split_leakage` over all of them. Returns when it is done. Changes no image, label or vector. |
 | `list_selection_occurrences` | The asset and frame-occurrence ids behind a selection token, paged with `limit` and `offset`. A token whose scope changed is `ANALYTICS_SELECTION_STALE`: query again. |
 | `get_selection_correction_plan` | What sending a selection to correction would create: one draft per original batch with its final name, what is `left_out` by reason, and `can_create`. Reads only. See [correcting an analytics selection](batches.md#correcting-an-analytics-selection). |
 | `create_selection_corrections` | Create those drafts, all or none, each with its `parent_batch_id`. `NOTHING_TO_CORRECT` when every asset is left out. No release changes. |
@@ -589,6 +591,11 @@ A pre-labeling call cancelled by its client stops at its next asset boundary, st
 job, reports `stopped_early: true` on the item it stopped, and its run reads `cancelled` in
 `get_job`; `cancel_pre_label` stops a run another call or
 another surface started the same way ([batches.md](batches.md#pre-labeling)).
+
+**`compare_vectors` is synchronous too.** It sends no progress and does not stop when the call is
+cancelled, and it keeps its comparison only at the end. 10,000 vectors take well under a minute with
+numpy, and can take 20 minutes or more without it. To poll or cancel a run, start it over REST
+(`POST /analytics/vector-comparison-jobs`).
 
 **Pre-labeling is one live run per job, and the fan-outs return a report.** The whole selection is
 checked before any job runs. A job that already has a live run asked the same way is not run twice:
