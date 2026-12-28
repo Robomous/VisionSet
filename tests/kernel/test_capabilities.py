@@ -403,6 +403,9 @@ def _invoke_batch(fixture: Fixture, action: BatchAction) -> Callable[[], None]:
         assert fixture.spare in grown.batch.asset_ids
         assert grown.changed == (fixture.spare,)
 
+    def rename() -> None:
+        assert fixture.batches.rename(batch_id, "renamed").name == "renamed"
+
     def delete() -> None:
         # The one action whose effect is the subject's absence, so the assertion
         # is a refusal: `get` on a deleted batch is `BatchNotFound`, which is
@@ -437,6 +440,7 @@ def _invoke_batch(fixture: Fixture, action: BatchAction) -> Callable[[], None]:
         BatchAction.CREATE_CORRECTION: create_correction,
         BatchAction.PRE_LABEL: pre_label,
         BatchAction.EDIT_MEMBERSHIP: edit_membership,
+        BatchAction.RENAME: rename,
         BatchAction.DELETE: delete,
     }[action]
 
@@ -884,6 +888,7 @@ def test_declaration_order_is_stable(tmp_path: Path) -> None:
     assert batch_actions(BatchState.DRAFT, progress={}) == [
         BatchAction.APPROVE,
         BatchAction.EDIT_MEMBERSHIP,
+        BatchAction.RENAME,
         # Last, and deliberately: the only batch action that ends the resource
         # rather than moving it along, so a listing whose order doubles as the
         # workflow does not put a dead end in the middle of it.

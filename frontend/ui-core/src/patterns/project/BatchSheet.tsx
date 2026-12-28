@@ -132,6 +132,15 @@ function ownedByAControl(target: EventTarget | null): boolean {
   return el.closest?.("[role=menu],[role=dialog],[role=listbox]") != null;
 }
 
+/**
+ * Letters typed in a field, or pressed while a dialog is open over the panel, are not steps.
+ * The page is searched, not the target: a control disabled under the focus drops it on the body.
+ */
+function ownedByWhatItOpened(target: EventTarget | null, panel: HTMLElement | null): boolean {
+  if (target instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)) return true;
+  return [...document.querySelectorAll("[role=dialog],[role=alertdialog]")].some((dialog) => !dialog.contains(panel));
+}
+
 export function BatchSheet({ row, position, onStep, onClose, jobs, jobsError, noJobs, details, actions, tools, onBrowseAssets, onOpenDataset }: BatchSheetProps): JSX.Element {
   const root = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
@@ -183,6 +192,7 @@ export function BatchSheet({ row, position, onStep, onClose, jobs, jobsError, no
       }
       // The table's own J/K moves focus between its rows; the panel follows it, so the two agree.
       if (event.key !== "j" && event.key !== "k") return;
+      if (ownedByWhatItOpened(event.target, root.current)) return;
       onStep(event.key === "j" ? 1 : -1);
     }
     document.addEventListener("keydown", onKey);

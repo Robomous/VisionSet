@@ -169,6 +169,7 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "jobs": "list_batch_jobs",
             "list": "list_batches",
             "remove_assets": "remove_batch_assets",
+            "rename": "rename_batch",
             "repin": "repin_batch",
             "start": "start_batch",
         },

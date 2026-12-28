@@ -1232,6 +1232,21 @@ class SqlUnitOfWork:
             raise EntityNotFound(f"no batch {batch_id}")
         return BatchState(stored)
 
+    def set_batch_name(self, batch_id: UUID, name: str) -> bool:
+        return self._set_batch_columns(batch_id, name=name)
+
+    def set_batch_schema_version(self, batch_id: UUID, schema_version: int) -> bool:
+        return self._set_batch_columns(batch_id, schema_version=schema_version)
+
+    def _set_batch_columns(self, batch_id: UUID, **values: Any) -> bool:
+        result = cast(
+            "CursorResult[Any]",
+            self._session.execute(
+                update(t.BatchRow).where(t.BatchRow.id == batch_id).values(**values)
+            ),
+        )
+        return result.rowcount == 1
+
     def set_video_import_state(
         self,
         import_id: UUID,

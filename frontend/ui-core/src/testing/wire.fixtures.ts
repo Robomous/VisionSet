@@ -30,10 +30,10 @@ type AssetAction = KnownMembers["AssetAction"];
 
 /** `kernel/domain/capabilities.py::batch_actions`, per state. */
 const BATCH_ACTIONS: Record<BatchState, readonly BatchAction[]> = {
-  draft: ["approve", "edit_membership", "delete"],
-  approved: ["start", "repin", "delete"],
-  in_annotation: ["complete", "repin", "pre_label", "delete"],
-  completed: ["promote", "create_correction"],
+  draft: ["approve", "edit_membership", "rename", "delete"],
+  approved: ["start", "repin", "rename", "delete"],
+  in_annotation: ["complete", "repin", "pre_label", "rename", "delete"],
+  completed: ["promote", "create_correction", "rename"],
 };
 
 /** `job_actions`, given an open batch and whether every asset has settled. */

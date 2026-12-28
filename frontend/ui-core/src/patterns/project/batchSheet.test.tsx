@@ -324,6 +324,21 @@ describe("the batch's panel", () => {
     expect(onStep.mock.calls).toEqual([[1], [-1]]);
   });
 
+  it("does not step while a dialog is open over the panel, even with the focus dropped on the page", async () => {
+    const { onStep } = renderSheet();
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.append(dialog);
+    (document.activeElement as HTMLElement | null)?.blur();
+
+    await userEvent.keyboard("j");
+    expect(onStep).not.toHaveBeenCalled();
+
+    dialog.remove();
+    await userEvent.keyboard("j");
+    expect(onStep.mock.calls).toEqual([[1]]);
+  });
+
   it("lists each job as one row that opens it, saying its state, who holds it and how far it has come", async () => {
     const open = vi.fn();
     const done = vi.fn();

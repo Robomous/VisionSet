@@ -92,6 +92,7 @@ GET    /projects/{project_id}/assets/{asset_id}/occurrences frame occurrences in
 GET    /projects/{project_id}/batches
 POST   /projects/{project_id}/batches                     curate one by hand
 GET    /batches/{batch_id}
+PATCH  /batches/{batch_id}                                rename, in any state; nothing else changes
 GET    /batches/{batch_id}/deletion                       what deleting it would delete and keep; 409 BATCH_IMMUTABLE once completed
 DELETE /batches/{batch_id}                                ?confirm=true; its assets go too, unless used elsewhere
 POST   /batches/{batch_id}/approve                        with a partition spec
@@ -348,7 +349,7 @@ carry `allowed_actions` - a list of names, closed and published in the spec as `
 
 ```
 GET /batches/{id}   →  { "state": "in_annotation",
-                         "allowed_actions": ["complete", "repin", "delete"], … }
+                         "allowed_actions": ["complete", "repin", "rename", "delete"], … }
 ```
 
 **A capability nothing can perform is withdrawn, not declared.** The rule above cuts both ways:

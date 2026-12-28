@@ -714,6 +714,24 @@ class UnitOfWork(Protocol):
         """
         ...
 
+    def set_batch_name(self, batch_id: UUID, name: str) -> bool:
+        """Write a batch's name and no other column.
+
+        ``Repository.update`` replaces the whole row, so a rename decided on an
+        older read could put back an older state or pin. ``False`` when there is
+        no such batch.
+        """
+        ...
+
+    def set_batch_schema_version(self, batch_id: UUID, schema_version: int) -> bool:
+        """Write a batch's schema pin and no other column.
+
+        :meth:`set_batch_name`'s sibling, for the same reason in the other
+        direction. Unguarded: a pin that may orphan annotations moves through
+        :meth:`repin_batch_unless_annotated`. ``False`` when there is no such batch.
+        """
+        ...
+
     def set_video_import_state(
         self,
         import_id: UUID,

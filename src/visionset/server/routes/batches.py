@@ -65,6 +65,7 @@ from visionset.server.models import (
     BatchMembershipOut,
     BatchOut,
     BatchPage,
+    BatchUpdate,
     ConfirmQuery,
     GeometriesQuery,
     JobOut,
@@ -184,6 +185,26 @@ def approve_batch(
     partition = None if body is None else body.to_domain()
     batches = BatchService(workspace)
     batch = batches.approve(batch_id, partition)
+    return BatchOut.of(
+        batch,
+        JobService(workspace).batch_progress(batch.id),
+        promoted=DatasetService(workspace).promoted_asset_ids(batch.project_id),
+        pre_label_run=batches.latest_pre_label_job(batch_id),
+        modalities=batches.modalities(batch.project_id).get(batch.id, ()),
+    )
+
+
+@router.patch("/{batch_id}", responses=documented(404))
+def rename_batch(workspace: WorkspaceDep, batch_id: UUID, body: BatchUpdate) -> BatchOut:
+    """Rename a batch, in any state, `completed` included.
+
+    Only the name changes: the id, state, schema pin, membership, jobs and
+    progress stay as they are, and so does every published release. Names need not
+    be unique. A blank name, one over 255 characters or one with a control
+    character is 422 `INVALID_NAME`.
+    """
+    batches = BatchService(workspace)
+    batch = batches.rename(batch_id, body.name)
     return BatchOut.of(
         batch,
         JobService(workspace).batch_progress(batch.id),

@@ -88,10 +88,10 @@ export function projectDigest(overrides: Partial<Wire["ProjectDigestOut"]> = {})
 // against each other; typing catches a member that left the vocabulary, and that
 // comparison catches the two drifting apart while both remain spellable.
 const BATCH_ACTIONS: Record<Wire["BatchState"], readonly Wire["BatchAction"][]> = {
-  draft: ["approve", "edit_membership", "delete"],
-  approved: ["start", "repin", "delete"],
-  in_annotation: ["complete", "repin", "pre_label", "delete"],
-  completed: ["promote", "create_correction"],
+  draft: ["approve", "edit_membership", "rename", "delete"],
+  approved: ["start", "repin", "rename", "delete"],
+  in_annotation: ["complete", "repin", "pre_label", "rename", "delete"],
+  completed: ["promote", "create_correction", "rename"],
 };
 
 const JOB_ACTIONS: Record<Wire["AnnotationJobState"], readonly Wire["JobAction"][]> = {

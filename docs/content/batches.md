@@ -67,6 +67,21 @@ progress decision the record keeps rather than a membership edit that erases it.
 decided not to label that asset, and that decision is worth more than a tidy list. The
 progress states themselves belong to the job service - see [jobs.md](jobs.md).
 
+## Renaming is allowed in every state
+
+```python
+batches.rename(batch.id, "Morning drive")
+```
+
+A batch is referenced by id and its name is not part of the record of the work, so
+`batches.rename` works in every state, `completed` included. The id, state, schema pin,
+membership, jobs and progress stay as they are, and so does every published release: a release
+does not hold batch names. Two batches may share a name. The new name follows the rules a batch
+is created under: blank, over 255 characters or holding a control character is `InvalidName`.
+
+Only the name is written, and approval, `repin` and schema publication write only the pin, so a
+rename that lands at the same time as one of them, or as a state change, loses neither.
+
 ## Approval pins the schema version
 
 `Batch.schema_version` is `None` while a draft, and set once at approval from the project's
@@ -376,15 +391,15 @@ same table and named sets this service enforces with - never a second copy of th
 
 | State | Declares | From |
 | --- | --- | --- |
-| `draft` | `approve`, `edit_membership`, `delete` | `BATCH_TRANSITIONS`, `EDITABLE_STATES`, `DELETABLE_STATES` |
-| `approved` | `start`, `repin`, `delete` | `BATCH_TRANSITIONS`, `REPINNABLE_STATES`, `DELETABLE_STATES` |
-| `in_annotation` | `complete` (once every asset is settled), `repin`, `pre_label`, `delete` | as above, plus `PRE_LABELABLE_STATES` and `SETTLED_PROGRESS` over the batch's tally |
-| `completed` | `promote`, `create_correction` | `PROMOTABLE_STATES`, `CORRECTABLE_STATES` |
+| `draft` | `approve`, `edit_membership`, `rename`, `delete` | `BATCH_TRANSITIONS`, `EDITABLE_STATES`, `EVERY_BATCH_STATE`, `DELETABLE_STATES` |
+| `approved` | `start`, `repin`, `rename`, `delete` | `BATCH_TRANSITIONS`, `REPINNABLE_STATES`, `EVERY_BATCH_STATE`, `DELETABLE_STATES` |
+| `in_annotation` | `complete` (once every asset is settled), `repin`, `pre_label`, `rename`, `delete` | as above, plus `PRE_LABELABLE_STATES` and `SETTLED_PROGRESS` over the batch's tally |
+| `completed` | `promote`, `create_correction`, `rename` | `PROMOTABLE_STATES`, `CORRECTABLE_STATES`, `EVERY_BATCH_STATE` |
 
 Reading a [pre-label plan](#pre-labeling) is not an action and changes nothing, so no row declares
 it; it is answered in every state of `PLANNABLE_STATES` - `draft`, `approved` and `in_annotation`.
 
-Six of the nine change no state at all and so appear in no row of `BATCH_TRANSITIONS` - which
+Seven of the ten change no state at all and so appear in no row of `BATCH_TRANSITIONS` - which
 is why those sets are named rather than written inline. Promotion is the clearest: it moves
 assets into the trunk and leaves the batch exactly where it was. `pre_label` is declared from
 the batch's state alone - whether the local runtime is installed and
@@ -955,6 +970,7 @@ otherwise loop, which is the shape `SchemaChangeWouldOrphan` already argues for.
 visionset batch list --project road-signs
 visionset batch create --project road-signs --name curated --asset "$ASSET"
 visionset batch show "$BATCH"
+visionset batch rename "$BATCH" --name "Morning drive"
 visionset batch add-assets "$BATCH" --asset "$ASSET"
 visionset batch remove-assets "$BATCH" --asset "$ASSET"
 visionset batch repin "$BATCH" [--allow-destructive]
@@ -991,9 +1007,9 @@ If it is ever wanted it arrives as `--segments FILE.json`.
 `--jobs-of` carries `min=1` at the Click layer, because `BySize.size` is `gt=0` and a pydantic error
 is not a `VisionSetError` - it would print a traceback rather than a sentence.
 
-**`create`, `add-assets`, `remove-assets`, `repin`, `show` and `delete` are each one `BatchService`
-call**, so a CLI-only user can assemble, re-pin and discard a batch without an ingest or a
-correction batch. `delete` asks unless `--yes`, and a `completed` batch is refused before any
+**`create`, `rename`, `add-assets`, `remove-assets`, `repin`, `show` and `delete` are each one
+`BatchService` call**, so a CLI-only user can assemble, rename, re-pin and discard a batch
+without an ingest or a correction batch. `delete` asks unless `--yes`, and a `completed` batch is refused before any
 question is asked, because no confirmation lifts `BATCH_IMMUTABLE`. Neither membership edit deletes
 an asset.
 
@@ -1008,6 +1024,7 @@ The [API](api.md) is this service with the curation half left off.
 GET  /projects/{id}/batches                          → 200 BatchPage
 GET  /batches/{id}                                   → 200 BatchOut, with per-state counts
                                                         and the pre_label_run to show
+PATCH /batches/{id}          { "name": … }           → 200 BatchOut
 POST /batches/{id}/approve   { "partition": … }      → 200 BatchOut
 POST /batches/{id}/start                             → 200 BatchOut
 POST /batches/{id}/repin?allow_destructive=          → 200 BatchOut
@@ -1103,7 +1120,7 @@ query; the partition is exact, so every asset appears under exactly one job.
 
 The Overview's Batches table lists a project's batches, and a batch's panel beside it offers the
 actions the row of `BATCH_TRANSITIONS` a batch is on allows - never a revert, because there
-is none. A batch shows no schema pin until approval, since that is when the pin
-happens. The approval
+is none. *Rename…* is in the row's menu and in the panel, in every state. A batch shows no
+schema pin until approval, since that is when the pin happens. The approval
 dialog offers `single` and `by_size`; `by_segments` is the SDK's and the API's. See
 [ui.md](ui.md#batches-and-a-machine-that-only-goes-forwards).

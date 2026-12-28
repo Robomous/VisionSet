@@ -195,6 +195,31 @@ def test_a_batch_name_is_normalized_never_blank_and_need_not_be_unique(tmp_path:
     fixture.close()
 
 
+@pytest.mark.parametrize("state", list(BatchState))
+def test_a_rename_changes_the_name_and_nothing_else(tmp_path: Path, state: BatchState) -> None:
+    fixture = Fixture(tmp_path)
+    batch_id = fixture.in_state(state)
+    fixture.batches.create(fixture.project.id, "taken")
+    before, jobs = fixture.batches.get(batch_id), fixture.batches.jobs(batch_id)
+
+    renamed = fixture.batches.rename(batch_id, "  taken ")
+
+    assert renamed == before.model_copy(update={"name": "taken"})
+    assert fixture.batches.get(batch_id) == renamed
+    assert fixture.batches.jobs(batch_id) == jobs
+    fixture.close()
+
+
+def test_a_refused_rename_keeps_the_name(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    batch = fixture.batches.create(fixture.project.id, "first")
+    for name in ("   ", "x" * 256, "two\nlines", "bell\x07"):
+        with pytest.raises(InvalidName, match="batch name"):
+            fixture.batches.rename(batch.id, name)
+    assert fixture.batches.get(batch.id).name == "first"
+    fixture.close()
+
+
 def test_assets_can_be_added_and_removed_while_it_is_a_draft(tmp_path: Path) -> None:
     """A draft has no jobs, so nothing downstream describes an asset that leaves."""
     fixture = Fixture(tmp_path)

@@ -402,6 +402,7 @@ CLI_JSON: dict[str, Any] = {
     ),
     "batch promote": shapes.Page[shapes.Asset],
     "batch remove-assets": mcp_batches.BatchMembershipChanged,
+    "batch rename": mcp_batches.BatchWithJobs,
     "batch repin": mcp_batches.BatchWithJobs,
     "batch show": mcp_batches.BatchWithJobs,
     "batch start": shapes.Batch,

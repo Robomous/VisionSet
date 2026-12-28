@@ -77,6 +77,7 @@ ACTIONS: Final[dict[Enum, tuple[str, str, str]]] = {
     ),
     BatchAction.PRE_LABEL: ("pre_label_batch", "POST", "/batches/{batch_id}/pre-label"),
     BatchAction.EDIT_MEMBERSHIP: ("remove_batch_assets", "DELETE", "/batches/{batch_id}/assets"),
+    BatchAction.RENAME: ("rename_batch", "PATCH", "/batches/{batch_id}"),
     BatchAction.DELETE: ("delete_batch", "DELETE", "/batches/{batch_id}"),
     JobAction.START: ("start_job", "POST", "/jobs/{job_id}/start"),
     JobAction.PRE_LABEL: ("pre_label_job", "POST", "/jobs/{job_id}/pre-label"),

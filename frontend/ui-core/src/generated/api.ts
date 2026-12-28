@@ -303,7 +303,16 @@ export interface paths {
         delete: operations["delete_batch"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Rename Batch
+         * @description Rename a batch, in any state, `completed` included.
+         *
+         *     Only the name changes: the id, state, schema pin, membership, jobs and
+         *     progress stay as they are, and so does every published release. Names need not
+         *     be unique. A blank name, one over 255 characters or one with a control
+         *     character is 422 `INVALID_NAME`.
+         */
+        patch: operations["rename_batch"];
         trace?: never;
     };
     "/batches/{batch_id}/approve": {
@@ -6736,7 +6745,7 @@ export interface components {
          * @description What can be asked of a batch. Declaration order is display order.
          * @enum {string}
          */
-        BatchAction: "approve" | "start" | "complete" | "repin" | "promote" | "create_correction" | "pre_label" | "edit_membership" | "delete" | (string & {});
+        BatchAction: "approve" | "start" | "complete" | "repin" | "promote" | "create_correction" | "pre_label" | "edit_membership" | "rename" | "delete" | (string & {});
         /**
          * BatchApprove
          * @description How to cut the batch into jobs. One job for the whole batch by default.
@@ -6940,6 +6949,14 @@ export interface components {
          * @enum {string}
          */
         BatchState: "draft" | "approved" | "in_annotation" | "completed";
+        /**
+         * BatchUpdate
+         * @description A batch's new name, by the rules it was created under.
+         */
+        BatchUpdate: {
+            /** Name */
+            name: string;
+        };
         /**
          * BboxBody
          * @description An axis-aligned rectangle: top-left corner plus size, in asset pixels.
@@ -15092,6 +15109,77 @@ export interface operations {
             };
             /** @description The resource's state refuses this request */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    rename_batch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -28129,7 +28217,7 @@ export type OpenMember<A extends string> = A | (string & {});
 /** The members this build compiled against, per vocabulary the contract may grow. */
 export interface KnownMembers {
   AssetAction: "annotate" | "observe" | "skip" | "restore" | "confirm" | "submit_for_review" | "accept" | "return_to_annotator";
-  BatchAction: "approve" | "start" | "complete" | "repin" | "promote" | "create_correction" | "pre_label" | "edit_membership" | "delete";
+  BatchAction: "approve" | "start" | "complete" | "repin" | "promote" | "create_correction" | "pre_label" | "edit_membership" | "rename" | "delete";
   ConnectionAction: "download_weights" | "check_integrity" | "test_endpoint" | "update" | "update_model" | "delete";
   JobAction: "start" | "pre_label" | "complete";
   LabelKind: "classification" | "bbox" | "obb" | "polygon" | "mask" | "lane" | "keypoints" | "image_3d" | "scan" | "text" | "panoptic";

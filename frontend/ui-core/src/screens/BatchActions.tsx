@@ -10,7 +10,7 @@
  * "fix a finished batch's labels". First, what ends or branches the batch:
  * *Delete batch* (quiet like the rest, in the destructive colour under the
  * pointer or the focus; not drawn on a completed batch, which can never be
- * deleted) and *Correct* on a completed one. Then — parted by the spacer the
+ * deleted), then *Rename batch*, and *Correct* on a completed one. Then — parted by the spacer the
  * bar draws as a hairline — the forward step: *Approve*, *Start annotating*,
  * *Annotate*, *Complete* (a press opens its confirmation, whose switch decides
  * whether the images go into the dataset too) and *Add to dataset*. The one the
@@ -43,6 +43,7 @@ import { CorrectionButton } from "./CorrectionBatch";
 import { DeleteBatchButton } from "./DeleteBatch";
 import { PromoteButton } from "./PromoteButton";
 import type { Batch } from "./queries";
+import { RenameBatchButton } from "./RenameBatch";
 
 export interface BatchActionsProps {
   readonly batch: Batch;
@@ -66,6 +67,7 @@ export function BatchActions({ batch, projectId, phase, existingCorrections, onA
   return (
     <>
       <DeleteBatchButton batch={batch} projectId={projectId} {...(onDeleted === undefined ? {} : { onDeleted })} />
+      <RenameBatchButton batch={batch} />
       <CorrectionButton batch={batch} projectId={projectId} existingCorrections={existingCorrections} inBar {...(onOpenBatch === undefined ? {} : { onOpenBatch })} />
       {/* What ends or branches the batch at the start; the forward step at the end. */}
       <span aria-hidden="true" className="flex-1" />

@@ -146,6 +146,7 @@ the exact tool names, parameters, and descriptions served to clients.
 | `create_batch` | Start a draft over a chosen set of a project's assets. |
 | `add_batch_assets` | Put assets into a draft. |
 | `remove_batch_assets` | Take assets out of a draft. Deletes nothing. |
+| `rename_batch` | Give it a new name, in any state. Nothing else changes, published releases included. |
 | `approve_batch` | Freeze it, pin the schema, cut it into jobs. `start: true` opens it for annotation in the same call, and `started` in the answer says whether that happened. |
 | `start_batch` | Open it for annotation. |
 | `get_pre_label_plan` | Which classes a run of a connection would ask about, which it would leave out, and what shapes it writes. |

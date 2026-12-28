@@ -166,6 +166,14 @@ confirmation is for destroying something the caller is allowed to destroy.
 """
 
 
+EVERY_BATCH_STATE: Final[frozenset[BatchState]] = frozenset(BatchState)
+"""The states that refuse nothing, which is what renaming a batch is gated on.
+
+A batch is referenced by id and its name is not part of the record of the work, so
+``completed`` is in it too.
+"""
+
+
 class Batch(BaseModel):
     """A curated slice of a Project's assets that moves through annotation together.
 

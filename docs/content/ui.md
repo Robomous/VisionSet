@@ -556,7 +556,8 @@ kernel's `promote`.
 **First, what ends or branches the batch:** *Delete batch*, quiet like the rest and in the
 destructive colour only under the pointer or the focus, and disabled with its reason wherever the
 batch does not declare `delete`, its confirmation handing the focus back to it when dismissed
-with Escape or *Cancel*; and on a completed batch *Correct*, a ghost button that says its name (its tooltip: *Create correction
+with Escape or *Cancel*; *Rename batch* beside it ([below](#renaming-a-batch)), wherever the batch
+declares `rename`; and on a completed batch *Correct*, a ghost button that says its name (its tooltip: *Create correction
 batch*), whose new correction then opens in the panel. A hairline parts them from what follows,
 and is drawn only where it parts something. **Then
 one forward step per state**, as
@@ -581,7 +582,8 @@ there is no frame grid, no bulk moving of frames between states, no removing fra
 and no thumbnail density here or anywhere in the app - per-frame work happens in the annotator.
 
 Nothing on a row appears on hover. A menu - the only column of controls - carries everything
-the row can do: *Jobs and details*, the forward step, and *Auto-label*. The table is paged from
+the row can do: *Jobs and details*, the forward step, *Auto-label*, *Rename…* and, in a group of
+its own, *Delete batch…*. The table is paged from
 the footer every full table carries (`DESIGN.md`, *Paging a table*): *1–8 of 8 batches*, rows per
 page from 10, and the four steps, always there because it is also the table's count. The forward step is a pointer labelled from the batch's `allowed_actions` -
 *Review and approve*, *Review and start*, *Review and add to dataset*, *Annotate* - and opens the batch's
@@ -1741,6 +1743,17 @@ Without one, the batch keeps its existing controls and the run card says in word
 what approving needs, with the way to the schema section beside it, and keeps *Open
 batch* filled. Only a schema that does not exist counts as none - any other failure of
 that read says nothing about the project, and the card offers what it always did.
+
+#### Renaming a batch
+
+*Rename…* in the row's menu and the pencil in the panel's bar open one dialog
+(`screens/RenameBatch.tsx`), drawn wherever the batch declares `rename`, which is every state,
+`completed` included. It opens on the current name, selected; Enter sends the new one, and a blank
+or unchanged name cannot be sent. A refusal is said in the dialog, with what was typed kept. The new
+name then shows in the row and, when the panel is open, in its title, with the panel still on the
+batch; the focus returns to the button or the row's `⋯`. A correction whose name does not
+say so is still listed with *— correction* after it. While a field has the focus, or a dialog is
+open over the panel, J and K do not walk the batches.
 
 #### Deleting a batch
 

@@ -16,9 +16,10 @@ is what makes the pair safe to chain without any new rule.
 
 ``correct`` opens a correction draft over a completed batch.
 
-``create``, ``show``, ``repin``, ``add-assets``, ``remove-assets`` and ``delete`` are one
-``BatchService`` call each. ``delete`` asks unless ``--yes``; it lets the kernel refuse a
-completed batch first, so no question is asked about a remedy that does not exist.
+``create``, ``show``, ``rename``, ``repin``, ``add-assets``, ``remove-assets`` and
+``delete`` are one ``BatchService`` call each. ``delete`` asks unless ``--yes``; it lets the
+kernel refuse a completed batch first, so no question is asked about a remedy that does not
+exist.
 
 ``--jobs-of N`` is the ``BySize`` partition, and no flag spells ``BySegments``.
 That variant's own docstring says the caller has already decided the split, and
@@ -489,6 +490,28 @@ def batch_show(
     )
     if not jobs:
         note("No jobs yet; approve the batch to cut them.")
+
+
+@batch_app.command("rename")
+def batch_rename(
+    batch: BatchArgument,
+    name: Annotated[str, typer.Option("--name", help="What to call the batch from now on.")],
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Give a batch a new name, in any state, completed included.
+
+    Nothing else changes: the id, state, schema pin, assets, jobs and progress stay
+    as they are, and so does every published release. Names need not be unique.
+    """
+    with opened_workspace(workspace) as service:
+        renamed = BatchService(service).rename(batch, name)
+        payload = batch_detail_document(service, renamed)
+    if json_out:
+        document(payload)
+        return
+    note(f"Batch {renamed.id} is now called {renamed.name!r}.")
+    typer.echo(str(renamed.id))
 
 
 @batch_app.command("repin")

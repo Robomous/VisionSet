@@ -2752,6 +2752,7 @@
           "create_correction",
           "pre_label",
           "edit_membership",
+          "rename",
           "delete"
         ],
         "title": "BatchAction",
@@ -3335,6 +3336,21 @@
         ],
         "title": "BatchState",
         "type": "string"
+      },
+      "BatchUpdate": {
+        "additionalProperties": false,
+        "description": "A batch's new name, by the rules it was created under.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "BatchUpdate",
+        "type": "object"
       },
       "BboxBody": {
         "additionalProperties": false,
@@ -20965,6 +20981,103 @@
           }
         ],
         "summary": "Get Batch",
+        "tags": [
+          "batches"
+        ]
+      },
+      "patch": {
+        "description": "Rename a batch, in any state, `completed` included.\n\nOnly the name changes: the id, state, schema pin, membership, jobs and\nprogress stay as they are, and so does every published release. Names need not\nbe unique. A blank name, one over 255 characters or one with a control\ncharacter is 422 `INVALID_NAME`.",
+        "operationId": "rename_batch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Rename Batch",
         "tags": [
           "batches"
         ]

@@ -112,6 +112,7 @@ async function serveApi(page: Page, sent: Request[], options: Options = {}): Pro
   // server derives `promoted_asset_count` per read.
   let promoted = 0;
   let deleted = false;
+  let name = NAME;
   let correction: Wire["BatchOut"] | null = null;
 
   const countsFor = (state: Wire["BatchState"]): Wire["ProgressCounts"] =>
@@ -122,7 +123,7 @@ async function serveApi(page: Page, sent: Request[], options: Options = {}): Pro
     return {
       id: BATCH,
       project_id: PROJECT,
-      name: NAME,
+      name,
       state: current,
       schema_version: current === "draft" ? null : 3,
       asset_count: 48,
@@ -312,6 +313,10 @@ async function serveApi(page: Page, sent: Request[], options: Options = {}): Pro
       }
       deleted = true;
       return route.fulfill({ status: 204 });
+    }
+    if (method === "PATCH" && path === `/batches/${BATCH}`) {
+      ({ name } = request.postDataJSON() as { name: string });
+      return route.fulfill({ json: batchOut() });
     }
     if (method === "GET" && path === `/batches/${BATCH}`) return route.fulfill({ json: batchOut() });
     if (method === "GET" && path === `/batches/${CORRECTION}` && correction !== null) {
@@ -561,6 +566,33 @@ test("a completed batch is corrected from its panel, and the panel moves to the 
   await expect(panel.getByTestId("batch-phase")).toHaveText("Draft");
   await expect(panel.getByTestId("approve-batch")).toBeVisible();
   await expect(page.getByTestId(`overview-batch-${NAME}`)).toBeVisible();
+});
+
+// --- renaming ------------------------------------------------------------------
+
+test("a completed batch is renamed from its row's menu and from its panel, and each hands the focus back", async ({ page }) => {
+  const sent: Request[] = [];
+  await openAt(page, sent, `/projects/${PROJECT}/overview`, { state: "completed", settled: true });
+  const dialog = page.getByTestId("rename-batch-dialog");
+
+  await page.getByTestId(`batch-menu-${NAME}`).click();
+  await page.getByTestId("menu-rename").click();
+  // The old name arrives selected, so typing replaces it.
+  await expect(dialog.getByTestId("rename-batch-input")).toBeFocused();
+  await page.keyboard.type("dusk");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("batch-menu-dusk")).toBeFocused();
+
+  await page.locator(`[data-row-open="${BATCH}"]`).click();
+  const panel = page.getByTestId("batch-sheet");
+  const trigger = panel.getByTestId("rename-batch");
+  await trigger.click();
+  await page.keyboard.type("dark junk");
+  await page.keyboard.press("Enter");
+  await expect(panel.getByRole("heading", { level: 2, name: "dark junk" })).toBeVisible();
+  await expect(trigger).toBeFocused();
+  expect(writes(sent)).toEqual([`PATCH /batches/${BATCH}`, `PATCH /batches/${BATCH}`]);
 });
 
 // --- deleting ------------------------------------------------------------------

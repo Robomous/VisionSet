@@ -250,7 +250,7 @@ export const checkBatchDeletionOut: Check<Schemas["BatchDeletionOut"]> =
   /*#__PURE__*/ object({ "annotations_deleted": [true, isInteger], "assets_deleted": [true, isInteger], "assets_kept": [true, isInteger] } as const);
 
 export const checkBatchAction: Check<Schemas["BatchAction"]> =
-  /*#__PURE__*/ openOneOf(["approve", "start", "complete", "repin", "promote", "create_correction", "pre_label", "edit_membership", "delete"] as const);
+  /*#__PURE__*/ openOneOf(["approve", "start", "complete", "repin", "promote", "create_correction", "pre_label", "edit_membership", "rename", "delete"] as const);
 
 export const checkBatchState: Check<Schemas["BatchState"]> =
   /*#__PURE__*/ oneOf(["draft", "approved", "in_annotation", "completed"] as const);
@@ -1281,6 +1281,7 @@ export const checkRegisterImageSource = checkSourceOut;
 export const checkRegisterPointCloudSource = checkSourceOut;
 export const checkRemoveBatchAssets = checkBatchMembershipOut;
 export const checkRemoveDatasetAsset = checkNoContent;
+export const checkRenameBatch = checkBatchOut;
 export const checkRepinBatch = checkBatchOut;
 export const checkResumeIngest = checkIngestJobOut;
 export const checkReviewSequenceProposals = checkSequenceReviewOut;

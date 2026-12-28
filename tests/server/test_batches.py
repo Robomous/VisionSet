@@ -641,6 +641,26 @@ def test_a_batch_can_be_created_from_a_chosen_asset_set(
     assert "edit_membership" in body["allowed_actions"]
 
 
+def test_renaming_a_batch_answers_with_it_and_takes_only_a_name(
+    client: TestClient, ingested: str
+) -> None:
+    target = f"/batches/{ingested}"
+    before = client.get(target).json()
+
+    renamed = client.patch(target, json={"name": "Morning drive"})
+
+    assert renamed.status_code == 200
+    assert renamed.json() == {**before, "name": "Morning drive"}
+    assert client.get(target).json() == renamed.json()
+    for body in ({}, {"name": None}, {"name": "x", "state": "completed"}):
+        assert client.patch(target, json=body).json()["code"] == "VALIDATION_ERROR"
+    blank = client.patch(target, json={"name": " "})
+    assert (blank.status_code, blank.json()["code"]) == (422, "INVALID_NAME")
+    missing = client.patch(f"/batches/{uuid4()}", json={"name": "x"})
+    assert (missing.status_code, missing.json()["code"]) == (404, "BATCH_NOT_FOUND")
+    assert client.get(target).json() == renamed.json()
+
+
 # --- corrections (audit G7) ---------------------------------------------------
 
 
@@ -775,6 +795,7 @@ def test_every_route_agrees_with_what_the_batch_declares(
     assert ("edit_membership" in actions) is (state == "draft")
     assert ("create_correction" in actions) is (state == "completed")
     assert ("delete" in actions) is (state != "completed")
+    assert "rename" in actions
 
     added = client.post(f"/batches/{ingested}/assets", json={"asset_ids": [spare]})
     removed = client.request("DELETE", f"/batches/{ingested}/assets", params={"id": [spare]})

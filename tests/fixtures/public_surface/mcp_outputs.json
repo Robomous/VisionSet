@@ -456,6 +456,7 @@
     "query_analytics": {"registered_by_default": true, "result": {"anyOf": [{"$ref": "#/$defs/AnalyticsResult"}, {"$ref": "#/$defs/Refusal"}], "type": "object"}},
     "refresh_sequence_proposals": {"registered_by_default": true, "result": {"anyOf": [{"$ref": "#/$defs/Refusal"}, {"$ref": "#/$defs/SequenceRunShape"}], "type": "object"}},
     "remove_batch_assets": {"registered_by_default": true, "result": {"anyOf": [{"$ref": "#/$defs/BatchMembershipChanged"}, {"$ref": "#/$defs/Refusal"}], "type": "object"}},
+    "rename_batch": {"registered_by_default": true, "result": {"anyOf": [{"$ref": "#/$defs/BatchWithJobs"}, {"$ref": "#/$defs/Refusal"}], "type": "object"}},
     "repin_batch": {"registered_by_default": true, "result": {"anyOf": [{"$ref": "#/$defs/BatchWithJobs"}, {"$ref": "#/$defs/Refusal"}], "type": "object"}},
     "replay_export_report": {"registered_by_default": true, "result": {"anyOf": [{"$ref": "#/$defs/ExportReplay"}, {"$ref": "#/$defs/Refusal"}], "type": "object"}},
     "restore_workspace": {"registered_by_default": true, "result": {"anyOf": [{"$ref": "#/$defs/Refusal"}, {"$ref": "#/$defs/RestoreSummary"}], "type": "object"}},

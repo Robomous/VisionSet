@@ -43,6 +43,7 @@ from visionset.kernel.domain.batch import (
     CORRECTABLE_STATES,
     DELETABLE_STATES,
     EDITABLE_STATES,
+    EVERY_BATCH_STATE,
     PRE_LABELABLE_STATES,
     PROMOTABLE_STATES,
     REPINNABLE_STATES,
@@ -97,6 +98,7 @@ class BatchAction(OpenVocabulary):
     CREATE_CORRECTION = "create_correction"
     PRE_LABEL = "pre_label"
     EDIT_MEMBERSHIP = "edit_membership"
+    RENAME = "rename"
     DELETE = "delete"
 
 
@@ -210,9 +212,10 @@ BATCH_GATES: Final[Mapping[BatchAction, frozenset[BatchState]]] = {
     BatchAction.CREATE_CORRECTION: CORRECTABLE_STATES,
     BatchAction.PRE_LABEL: PRE_LABELABLE_STATES,
     BatchAction.EDIT_MEMBERSHIP: EDITABLE_STATES,
+    BatchAction.RENAME: EVERY_BATCH_STATE,
     BatchAction.DELETE: DELETABLE_STATES,
 }
-"""The six batch actions that change no state, and so appear in no table row.
+"""The seven batch actions that change no state, and so appear in no table row.
 
 ``create_correction`` is the odd one even here, and worth naming: every other
 action in this file is something done **to** the resource declaring it, while
@@ -225,7 +228,8 @@ into.
 Each is the named set its own service gate consults, referenced rather than
 restated — which is the whole point of those sets being named. Promotion is the
 clearest case: it moves assets into the trunk and leaves the batch exactly where
-it was, so ``BATCH_TRANSITIONS`` has nothing to say about it.
+it was, so ``BATCH_TRANSITIONS`` has nothing to say about it. ``rename`` is legal
+everywhere, so ``BatchService.rename`` has no gate to consult.
 
 ``delete`` is the odd one in the other direction: it ends the resource rather
 than changing it, so a client renders it apart from the rest — but "may this
