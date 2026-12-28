@@ -132,12 +132,13 @@ function ownedByAControl(target: EventTarget | null): boolean {
   return el.closest?.("[role=menu],[role=dialog],[role=listbox]") != null;
 }
 
-/** Letters typed in a field, or pressed in a dialog opened over the panel, are not steps. The panel is a dialog itself. */
+/**
+ * Letters typed in a field, or pressed while a dialog is open over the panel, are not steps.
+ * The page is searched, not the target: a control disabled under the focus drops it on the body.
+ */
 function ownedByWhatItOpened(target: EventTarget | null, panel: HTMLElement | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable) return true;
-  const dialog = target.closest("[role=dialog]");
-  return dialog !== null && !dialog.contains(panel);
+  if (target instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)) return true;
+  return [...document.querySelectorAll("[role=dialog],[role=alertdialog]")].some((dialog) => !dialog.contains(panel));
 }
 
 export function BatchSheet({ row, position, onStep, onClose, jobs, jobsError, noJobs, details, actions, tools, onBrowseAssets, onOpenDataset }: BatchSheetProps): JSX.Element {

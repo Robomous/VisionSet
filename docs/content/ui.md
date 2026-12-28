@@ -1751,8 +1751,9 @@ that read says nothing about the project, and the card offers what it always did
 `completed` included. It opens on the current name, selected; Enter sends the new one, and a blank
 or unchanged name cannot be sent. A refusal is said in the dialog, with what was typed kept. The new
 name then shows in the row and, when the panel is open, in its title, with the panel still on the
-batch; the focus returns to the button or the row's `⋯`. While a field or a dialog opened from the
-panel has the focus, J and K are letters and do not walk the batches.
+batch; the focus returns to the button or the row's `⋯`. A correction whose name does not
+say so is still listed with *— correction* after it. While a field has the focus, or a dialog is
+open over the panel, J and K do not walk the batches.
 
 #### Deleting a batch
 
