@@ -418,7 +418,9 @@ def test_a_frame_declared_again_during_the_blob_writes_refuses_the_commit(
     run = IngestService(workspace).ingest(other.id)
     (scan,) = run.assets
     assert run.batch_id is not None
-    BatchService(workspace).delete(run.batch_id, confirm=True)
+    # An older build's batch deletion left the assets and their labels in no batch.
+    with workspace.unit_of_work() as uow:
+        uow.batches.delete(run.batch_id)
     imports = ImportService(workspace)
     assert not imports.inspect(project.id, KittiImporter(), src).conflicts
 
