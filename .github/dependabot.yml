@@ -86,6 +86,15 @@ updates:
 
       # Moves in lockstep with Python `onnxruntime`; see the uv entry above.
       - dependency-name: "onnxruntime-web"
+
+      # jsdom 31.3.0 moved the generated bindings Vitest reads `Blob` bytes
+      # through, so under Vitest 5.1.2 every `URL.createObjectURL` on a jsdom
+      # Blob throws and most of the ui-core suite fails with it.
+      #
+      # Remove this when a stable Vitest release carries the fix merged in
+      # https://github.com/vitest-dev/vitest/pull/12353, and take both together.
+      - dependency-name: "jsdom"
+        versions: [">= 31.3.0"]
     open-pull-requests-limit: 10
     commit-message:
       prefix: "chore(deps)"
