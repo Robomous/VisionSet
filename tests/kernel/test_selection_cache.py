@@ -227,7 +227,7 @@ def test_a_changed_algorithm_refuses_the_kept_selection(
 
 @pytest.mark.parametrize("nested", [False, True])
 def test_a_selection_that_decodes_images_is_never_kept(tmp_path: Path, nested: bool) -> None:
-    fixture, _ = _seeded(tmp_path)
+    fixture, (first, *_) = _seeded(tmp_path)
     query = _ask(
         DATASET,
         fixture.dataset_id,
@@ -242,7 +242,10 @@ def test_a_selection_that_decodes_images_is_never_kept(tmp_path: Path, nested: b
         token = found.token
     _page(fixture.workspace, token)
     assert len(fixture.workspace.selections) == 0
-    next(one for one in (fixture.workspace.root / "blobs").rglob("*") if one.is_file()).unlink()
+    with fixture.workspace.unit_of_work() as uow:
+        measured = uow.assets.get(first)
+    assert measured is not None
+    next((fixture.workspace.root / "blobs").rglob(measured.content_hash)).unlink()
 
     with pytest.raises(AnalyticsSelectionStale, match="images measured"):
         _page(fixture.workspace, token)
