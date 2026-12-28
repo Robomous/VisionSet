@@ -55,9 +55,9 @@ flowchart LR
 
 Reads and writes meet only in the workspace. No metric runs as a
 [background job](jobs.md), and nothing a query computes is kept for the next one. Only the pages of
-one selection [share what the first one resolved](#paging-a-selection). There is a
-[store for answers](#keeping-an-answer) that an explicit operation can publish to, and no metric
-uses it yet.
+one selection [share what the first one resolved](#paging-a-selection). A
+[store for answers](#keeping-an-answer) holds what an explicit operation published. Image
+measurements are the one thing kept there, and [a job makes them](#image-measurements).
 
 The services reach the workspace through ports, so the same calculation runs over any adapter:
 
@@ -94,8 +94,8 @@ sequenceDiagram
 | Members and labels of a scope, with their revision | `ScopeEvidence`, on every call but a later page of a selection | nowhere | any change to what it digests | analytics, saved views |
 | Metric answer | `AnalyticsService`, on every call | nowhere | its tokens and cursors are refused once the scope, vectors or parameters they bind move | every surface |
 | Members of a selection | `AnalyticsService.resolve_selection` | `SelectionCache`, in the memory of one open workspace | any commit to the workspace, whoever makes it | later pages of the same token |
-| Stored answer | an explicit operation; none does yet | `derived/results.sqlite`, disposable | never: moved evidence gives another key. It is evicted when the budget is full | nobody yet |
-| Image signals | `QualityService`, on every call | nowhere | the images measured, or their values, change | analytics, quality |
+| Image measurement | `ImageMeasurementService.measure`, when asked | `derived/results.sqlite`, disposable | never: another content, decoder or rule gives another key. It is evicted when the budget is full | analytics, quality |
+| Image signals | `QualityService`, on every call, from kept measurements and a decode of the rest | nowhere | the images measured, or their values, change | analytics, quality |
 | Embedding vectors | `EmbeddingService`, when asked | a row and a content-addressed file | the content or the model revision changes; the old vector stays and is judged stale | analytics, quality, saved views |
 | Saved view revision | `CurationViewService`, when asked | SQLite, as a record | never replaced; a read reports `fresh`, `stale` or `missing` | curation views |
 | Release manifest | `ReleaseService.publish` | a content-addressed file, as a record | never | analytics, exports |
@@ -147,8 +147,8 @@ sequenceDiagram
   selection of more than about 65,000 occurrences is served and not kept, so each of its pages
   resolves it again.
 - **A selection that decodes images is never kept**: image quality bins, the signal buckets of
-  `quality_issue_counts`, and anything narrowed by one. Each of its pages decodes the scope's images
-  again.
+  `quality_issue_counts`, and anything narrowed by one. Each of its pages decodes the images without a
+  [kept measurement](#image-measurements) again.
 - **Saving a view and sending to correction do not use it.** They write, so they resolve the token
   from the evidence.
 - **A kept answer can outlive damage outside the database.** If a release manifest or a stored
@@ -209,6 +209,34 @@ Whoever publishes a metric's answer must:
 - **Publish from an operation somebody asked for**, never from a query, and read the evidence again
   in `still_current`.
 - **Treat a miss as normal.** Compute the answer, whatever was published before.
+
+### Image measurements
+
+`ImageMeasurementService` keeps one entry per distinct image content. The key holds the content hash,
+a digest of the decoder's settings and the version of the measurement. Thresholds are not in it: they
+are applied when a report is made, so changing one reuses every entry.
+
+```mermaid
+flowchart LR
+    Launch["launch: one live run per dataset and images"] --> Run["measure"]
+    Run --> Pending["contents with no entry"]
+    Pending --> Decode["decode one, check its hash"]
+    Decode -->|"measured"| Buffer["buffer"]
+    Decode -->|"missing, bit depth, undecodable"| Count["counted, never kept"]
+    Buffer -->|"64 images, 5 s, cancel or end"| Check{"same images,<br/>run still held?"}
+    Check -->|"yes"| Keep["publish all, or none"]
+    Check -->|"no"| Superseded["IMAGE_MEASUREMENT_SUPERSEDED"]
+    Keep --> Pending
+```
+
+- **A job is bound to a revision**: a digest of the version, the settings and the dataset's image
+  contents. The run reads it at the start and again inside every publish.
+- **A run that lost its row publishes nothing.** The handler checks that the row is still running
+  under its own worker in the same place.
+- **Two runs may overlap**, a CLI pass beside a job for example. They write the same bytes under the
+  same keys, and each looks for the other's entries every 64 images, so little is decoded twice.
+- **An entry is not proof the file is still there.** Reading an entry also checks that the content
+  exists, so lost media is reported and not hidden by an old measurement.
 
 ## Preview scopes
 

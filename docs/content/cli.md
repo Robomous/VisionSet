@@ -112,6 +112,8 @@ visionset release quality TAG --project P [--format F | --target T] [--json]   #
 visionset dataset quality --project P [--json]
 visionset dataset embeddings --project P [--mask-outside] [--json]   # read-only coverage and stale vectors
 visionset dataset image-signals --project P [--min-short-edge N] [--min-sharpness X] [--json]   # info only, always exit 0 when produced
+visionset dataset measure-images --project P [--limit N] [--json]   # measures what is not measured yet; Ctrl-C keeps it
+visionset dataset image-measurements --project P [--json]   # read-only
 visionset dataset outliers --project P [--kind asset|region] [--method lof|knn] [--k N] [--json]   # info only, always exit 0 when produced
 visionset dataset representativeness --project P [--kind asset|region] [--group-by none|label_class] [--k N] [--clusters N] [--json]   # info only, always exit 0 when produced
 visionset dataset projection --project P [--kind asset|region] [--method pca] [--limit N] [--k N] [--seed N] [--min-per-class N] [--json]   # a read-only picture, always exit 0 when produced
@@ -1001,6 +1003,11 @@ changes nothing (see [quality.md](quality.md#embedding-evidence)).
 `QualityService.assess_image_signals`: blur, exposure and resolution signals for every image in the
 trunk, each one `info` and never a defect (see [quality.md](quality.md#image-signals)). An omitted
 threshold takes its default; one out of range exits 1 with `INVALID_IMAGE_SIGNAL_THRESHOLDS`.
+`measure-images --project P [--limit N]` → `ImageMeasurementService.measure`: decodes the images
+with no kept measurement and keeps each one, so signals and analytics answer without decoding.
+Ctrl-C stops after the current image and keeps the rest; run it again to continue.
+`image-measurements --project P` → `ImageMeasurementService.status`: how many are measured, reads
+only (see [quality.md](quality.md#keeping-measurements)).
 `outliers --project P [--kind asset|region] [--method lof|knn] [--k N] [--max-lof X]
 [--max-knn-distance X] [--context-margin F] [--min-side N] [--no-square] [--mask-outside]` →
 `QualityService.assess_embedding_outliers`: the stored vectors of one kind unlike their neighbours

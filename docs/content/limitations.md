@@ -29,8 +29,10 @@ the CLI has no point-click suggestion or class detection. The list, with the rea
 [surfaces](surfaces.md#intended-limits). The browser's quality report lists findings but no
 evidence ids and no `target` report.
 Image-quality signals (blur, exposure, resolution) are reported per image on every surface but the
-browser, whose Analytics view shows them, like the embedding scores below, only as histograms. A 16-bit greyscale PNG is clamped to 8 bits rather than scaled, so its exposure and
-clipping signals say nothing about it; see [image signals](quality.md#image-signals).
+browser, whose Analytics view shows them, like the embedding scores below, only as histograms. A 16-bit greyscale PNG is
+not measured and is counted as an unsupported bit depth; see
+[image signals](quality.md#bit-depth-and-colour). Measuring images once and keeping the result is
+not in the browser either.
 Embedding outliers are scored on every surface but the browser, over at most 500 stored vectors
 per call, by brute force; above that nothing is judged, and every flag is a signal, never a
 defect. They were evaluated on synthetic data only; see

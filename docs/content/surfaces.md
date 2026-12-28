@@ -65,6 +65,8 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Semantic text search over embedded images or regions | **no** | `POST /projects/{id}/embeddings/search` with `text` | `embed search --text` | `search_similar` with `text` |
 | Exact and near-duplicate evidence over stored vectors | **no** | `POST /projects/{id}/embeddings/near-duplicates` | `embed near-duplicates` | `find_near_duplicates` |
 | Image-quality signals of a dataset | **no** | `GET /datasets/{id}/image-signals` | `dataset image-signals` | `get_image_signals` |
+| Measure a dataset's images and keep the measurements | **no** | `POST /datasets/{id}/image-measurement-jobs` | `dataset measure-images` | `measure_images` |
+| How many of a dataset's images are measured | **no** | `GET /datasets/{id}/image-measurements` | `dataset image-measurements` | `get_image_measurements` |
 | Embedding outliers of a dataset | **no** | `GET /datasets/{id}/outliers` | `dataset outliers` | `get_embedding_outliers` |
 | Embedding uniqueness and representativeness of a dataset | **no** | `GET /datasets/{id}/representativeness` | `dataset representativeness` | `get_embedding_representativeness` |
 | Project a dataset's embeddings to a plane | yes, the *Embedding map* of the *Analytics* view | `GET /datasets/{id}/projection` | `dataset projection` | `get_embedding_projection` |
@@ -301,6 +303,7 @@ tiers say which surface carries a capability. A CLI cell names its commands as t
 | Embedding projections | supported: the Analytics view's embedding map, with the default parameters | supported | supported | supported: `dataset projection` | supported | Seeded PCA to two dimensions over at most 500 sampled vectors; a picture, never a similarity. See [embedding projection](quality.md#embedding-projection) |
 | Quality report of a dataset, a release or an export target | supported: draft and release reports, as a summary | supported | supported | supported: `dataset quality`, `release quality` | supported | The browser's summary is an [intended limit](#intended-limits) |
 | Image-quality signals (blur, exposure, resolution) | unavailable, no tracking issue yet | supported | supported | supported: `dataset image-signals` | supported | Per image; the Analytics view bins them (`image_quality_distribution`). See [image signals](quality.md#image-signals) |
+| Kept image measurements: measure once, resume, reuse | unavailable, no tracking issue yet | supported | supported: a background job | supported: `dataset measure-images`, `dataset image-measurements` | supported | Only REST queues a job; the CLI and MCP measure inline. See [keeping measurements](quality.md#keeping-measurements) |
 | Embedding outliers | unavailable, no tracking issue yet | supported | supported | supported: `dataset outliers` | supported | Per vector; the Analytics view bins the scores (`embedding_score_distribution`). Up to 500 stored vectors per call; every flag is a signal. See [embedding outliers](quality.md#embedding-outliers) |
 | Suspect annotations from supplied predictions and duplicate labels | unavailable, no tracking issue yet | supported | supported | supported: `dataset suspect-annotations` | supported | See [suspect annotations](quality.md#suspect-annotations) |
 | Embedding-based suspicion of incorrect annotations | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | Embeddings are stored, but no suspect-annotation finding reads them. See [what is weighed](quality.md#suspect-annotations) |
@@ -339,10 +342,11 @@ The supported analytics rows hold within these bounds on every surface. The full
   member of the dataset's trunk or the release's manifest. `limit` and `offset` bound the response,
   not the read. Over REST and in the SDK, later pages reuse the first one's members until something
   is written to the workspace. Each CLI command and MCP call reads the scope again.
-- **Images decoded: at most 1,000.** `quality_issue_counts` and `image_quality_distribution`
-  decode images, so they answer only in `compute` mode. Over 1,000 images after the filters, a query answers `unavailable` without
-  decoding anything, and a drill-down is 422 `ANALYTICS_TOKEN_INVALID`. Narrow it with class,
-  geometry or split filters.
+- **Images decoded: at most 1,000.** `quality_issue_counts` and `image_quality_distribution` use
+  [kept measurements](quality.md#keeping-measurements), and in `compute` mode decode the images
+  without one. Over 1,000 of those after the filters, a query answers `unavailable` without decoding
+  anything, and a drill-down is 422 `ANALYTICS_TOKEN_INVALID`. Run a measurement pass, or narrow it
+  with class, geometry or split filters.
 - **Vectors compared: at most 500.** `diversity`, `embedding_score_distribution`, and
   `split_leakage` with an `embedding_model`, compare every pair of stored whole-asset vectors in pure Python, so the time grows with the
   square of their number: about 3 seconds for 500 vectors of 768 dimensions on a laptop, per query

@@ -148,7 +148,8 @@ quality.assess_image_signals(dataset.id, ImageSignalThresholds(min_short_edge=32
 | MCP | `get_image_signals(project, min_short_edge?, ...)` |
 
 All four return the same report for the same state and thresholds. The CLI exits 0 whenever the
-report was produced.
+report was produced. The report decodes every image that has no [kept
+measurement](#keeping-measurements), however many there are.
 
 ### What is measured
 
@@ -174,7 +175,7 @@ any resolution.
 | `IMAGE_OVEREXPOSED` | mean brightness, 0 to 255 | above `max_brightness` | 215 | 0 to 255 |
 | `IMAGE_CLIPPED` | share of pixels at 0-2 or 253-255 | above `max_clipped_fraction` | 0.25 | 0 to 1 |
 | `IMAGE_LOW_CONTRAST` | standard deviation of brightness | below `min_contrast` | 10 | 0 to 128 |
-| `IMAGE_UNMEASURABLE` | none: the blob is missing or does not decode | | | |
+| `IMAGE_UNMEASURABLE` | none: the file is missing, does not decode or has an unsupported bit depth | | | |
 
 One image can raise several codes: a very dark frame is usually also low-contrast and soft. Every
 threshold is optional; an omitted one takes its default. A value outside its range, a value that is
@@ -184,8 +185,8 @@ deliberately loose, so the report starts quiet; tighten them for the camera and 
 
 ### What the report carries
 
-The report carries `version` (currently 1), `subject_id` (the dataset's id), `assets` (trunk
-members), `measured` (images decoded), `skipped` (members that are not images, such as point-cloud
+The report carries `version` (currently 2), `subject_id` (the dataset's id), `assets` (trunk
+members), `measured` (images measured), `unmeasured` (how many were not, by reason), `skipped` (members that are not images, such as point-cloud
 scans), `flagged` (distinct assets with at least one signal), the `thresholds` it was measured
 against, `signals`, `truncated` and `limits`. Each signal has a `code`, `severity` (always `info`),
 `message`, `remedy`, `count` (exact) and at most 20 `evidence` rows sorted by asset id, each with
@@ -193,18 +194,63 @@ against, `signals`, `truncated` and `limits`. Each signal has a `code`, `severit
 code. The report carries no time, so the same images and thresholds give the same bytes. Adding a
 code does not change `version`; removing, renaming or re-meaning a code or a measurement does.
 
-Missing or corrupt media is `IMAGE_UNMEASURABLE` here and is never a crash; the quality report's
-`MEDIA_MISSING` and `MEDIA_CORRUPT` are where that is a finding.
+An image that cannot be measured is `IMAGE_UNMEASURABLE` here and is never a crash; the quality
+report's `MEDIA_MISSING` and `MEDIA_CORRUPT` are where missing or corrupt media is a finding.
+`unmeasured` counts these images under three reasons:
+
+| Reason | What it means |
+| --- | --- |
+| `missing_media` | the workspace no longer holds the file |
+| `unsupported_bit_depth` | the image has one channel of more than 8 bits, which is not measured |
+| `undecodable` | the file does not decode, or its bytes are not the image it is stored as |
+
+### Keeping measurements
+
+Decoding is nearly all the cost of a report, and an image's measurements do not depend on the
+thresholds. So a **measurement pass** measures the images once and keeps the numbers in the
+workspace. After it, this report and the [analytics](analytics.md) over image quality answer from
+what is kept, at any threshold, without decoding.
+
+| Surface | Start or continue a pass | See how much is measured |
+| --- | --- | --- |
+| SDK | `ImageMeasurementService.measure(dataset_id)`, or `launch` to queue it | `ImageMeasurementService.status(dataset_id)` |
+| REST | `POST /datasets/{id}/image-measurement-jobs` | `GET /datasets/{id}/image-measurements` |
+| CLI | `visionset dataset measure-images -p PROJECT [--limit N]` | `visionset dataset image-measurements -p PROJECT` |
+| MCP | `measure_images(project, limit?)` | `get_image_measurements(project)` |
+
+- **Only what is new is decoded.** A measurement belongs to the image's content, the decoder's
+  settings and the version of the measurement. An added or changed image, another decoder version or
+  a new rule is measured again; everything else is reused. Two images with the same content are one.
+- **A pass can stop at any point.** It keeps what it measured every 64 images or 5 seconds.
+  Cancelling keeps everything measured so far, and a crash loses at most the last of those steps.
+  The next pass continues from there.
+- **Failures are not kept.** An image that could not be measured is tried again by every pass and
+  every report, so putting a missing file back is enough.
+- **A pass is for the images it was started on.** If the dataset's images change while it runs, it
+  stops with `IMAGE_MEASUREMENT_SUPERSEDED` and keeps what it
+  had. Starting it again measures the rest.
+- **Over REST it is a [background job](background-jobs.md)** with progress and cancel. A launch while
+  a pass over the same images is waiting or running returns that one. The CLI and MCP measure
+  inline and queue nothing.
+- **Reading never measures.** The status and every report leave the workspace as it was.
+
+The status counts distinct image contents: `images`, `measured`, `missing_media` and `unmeasured`,
+the ones a pass would try. `job` is the latest queued pass, or null. A pass answers with `images`,
+`reused`, `measured`, `unmeasured` by reason, `remaining` (not reached, because of a cancel or a
+`limit`) and `stopped_early`.
+
+Kept measurements are [disposable](architecture/decisions/a-stored-analytics-answer-is-disposable.md):
+they sit in the workspace's `derived/` folder, are not in a backup, and deleting them only means
+measuring again.
 
 ### Bit depth and colour
 
 Every measurement is on 8 bits. A colour, palette or alpha image is converted to luma as above;
 alpha is ignored, so the colour stored under a transparent pixel counts. A PNG with 16 bits per
 colour channel is reduced to 8 bits per channel when it is decoded, and measures exactly as its
-8-bit version does. **A 16-bit greyscale PNG is not scaled:** every sample above 255 reads as
-white, so such an image measures as bright and clipped whatever it shows, and its exposure,
-clipping, contrast and sharpness signals say nothing about it. JPEG is always 8 bits here. The
-kernel's tests hold each of these behaviours, the 16-bit greyscale one included.
+8-bit version does. **A 16-bit greyscale PNG is not measured:** how its samples map to 8 bits
+depends on the sensor, so it is reported as `unsupported_bit_depth` instead of with numbers that
+say nothing about it. JPEG is always 8 bits here. The kernel's tests hold each of these behaviours.
 
 ### What image signals cannot tell you
 

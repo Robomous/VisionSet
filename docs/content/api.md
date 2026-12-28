@@ -142,6 +142,8 @@ DELETE /datasets/{dataset_id}/assets/{asset_id}           curation, not deletion
 GET    /datasets/{dataset_id}/changes
 GET    /datasets/{dataset_id}/quality                     the quality report for what a publish would freeze
 GET    /datasets/{dataset_id}/image-signals               blur, exposure and resolution signals; thresholds as query parameters
+GET    /datasets/{dataset_id}/image-measurements          how many images have a kept measurement, and the latest pass
+POST   /datasets/{dataset_id}/image-measurement-jobs      launch; measures the images without one, or joins the live pass
 GET    /datasets/{dataset_id}/outliers                    stored vectors unlike their neighbours; parameters as query parameters
 GET    /datasets/{dataset_id}/representativeness          uniqueness and representativeness of stored vectors; parameters as query parameters
 GET    /datasets/{dataset_id}/projection                  stored vectors projected to a plane (method pca); parameters as query parameters
