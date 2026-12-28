@@ -184,10 +184,11 @@ Negative zero is written as zero and an equivalent run-length encoding of a mask
 geometry hash, so a vector is recomputed for either; both are cheap and neither is wrong.
 
 Only a 16-bit greyscale PNG reaches the embedder with its 16 bits: ingest keeps PNG and JPEG as
-they are and converts every other format to JPEG, which clips a 16-bit TIFF, PGM or JPEG 2000 at
-ingest. Changing that conversion is out of scope here. Classification, the other providers and
-gallery thumbnails still clip 16-bit greyscale, so embedding and classification can see
-different pixels of the same 16-bit PNG.
+they are, converts every other format to JPEG and refuses a converted file with
+[greyscale deeper than 8 bits](../../media.md#greyscale-deeper-than-8-bits). Gallery thumbnails
+scale a 16-bit greyscale PNG by the same rule as the embedder. Classification and the other
+providers still clip it, so embedding and classification can see different pixels of the same
+16-bit PNG.
 
 ## What it rules out
 

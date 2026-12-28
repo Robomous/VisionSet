@@ -1607,6 +1607,24 @@ def test_a_mixed_directory_yields_stills_frames_and_one_refusal(tmp_path: Path) 
     fixture.close()
 
 
+def test_deep_greyscale_files_are_reported_and_never_merged_into_one_asset(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    for index in range(3):
+        deep = Image.new("I;16", (32, 24), 20_000 + index * 10_000)
+        deep.save(fixture.stills / f"scan_{index}.tiff")
+        deep.save(fixture.stills / f"scan_{index}.png")
+    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
+
+    result = fixture.ingest.ingest(source.id)
+
+    assert (result.created, result.deduplicated, result.failed) == (3, 0, 3)
+    assert {Path(asset.uri).suffix for asset in fixture.assets()} == {".png"}
+    assert [(failure.name, failure.kind) for failure in result.failures] == [
+        (f"scan_{index}.tiff", IngestFailureKind.UNSUPPORTED) for index in range(3)
+    ]
+    fixture.close()
+
+
 def test_a_decomposed_frame_records_its_position_and_a_converted_still_does_not(
     tmp_path: Path,
 ) -> None:

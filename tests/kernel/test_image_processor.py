@@ -28,6 +28,7 @@ the event bus: the port's own file is where "can this be injected?" is asked.
 from __future__ import annotations
 
 import io
+import struct
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -325,6 +326,22 @@ def test_a_transparent_image_is_composited_onto_an_opaque_background(tmp_path: P
     assert thumbnail.getpixel((0, 0)) == (255, 255, 255)
 
 
+@pytest.mark.parametrize("transparent", [None, 0], ids=["opaque", "transparent-black"])
+def test_a_16_bit_greyscale_png_previews_at_its_full_range(
+    tmp_path: Path, transparent: int | None
+) -> None:
+    path = tmp_path / "deep.png"
+    shades = [0, 4095, 32768, 65535]
+    row = struct.pack("<64H", *(shade for shade in shades for _ in range(16)))
+    options = {} if transparent is None else {"transparency": transparent}
+    Image.frombytes("I;16", (64, 16), row * 16).save(path, **options)
+
+    preview = _decoded(_thumbnail(path)).convert("L")
+
+    seen = [preview.getpixel((8 + 16 * index, 8)) for index in range(4)]
+    assert seen == pytest.approx([0 if transparent is None else 255, 16, 128, 255], abs=2)
+
+
 def test_a_max_edge_below_one_is_a_programming_error(tmp_path: Path) -> None:
     """A ``ValueError``, deliberately outside the ``MediaError`` family an ingest catches."""
     path = write_image(tmp_path / "frame.png")
@@ -439,6 +456,38 @@ def test_a_webp_or_an_heic_arrives_as_a_repeatable_jpeg_payload(tmp_path: Path) 
         decoded = _decoded(still.payload)
         assert (decoded.format, decoded.size) == ("JPEG", (32, 24))
         assert _stills(path)[0].payload == still.payload
+
+
+@pytest.mark.parametrize(
+    ("mode", "image_format", "named"),
+    [
+        ("I;16", "TIFF", "16-bit"),
+        ("I;16B", "TIFF", "16-bit"),
+        ("I;16", "JPEG2000", "16-bit"),
+        ("I", "TIFF", "integer"),
+        ("I", "PPM", "integer"),
+        ("F", "TIFF", "floating-point"),
+    ],
+)
+def test_greyscale_deeper_than_8_bits_is_refused_rather_than_clipped(
+    tmp_path: Path, mode: str, image_format: str, named: str
+) -> None:
+    path = tmp_path / "deep"
+    Image.new(mode, (32, 24), 1).save(path, format=image_format)
+
+    with pytest.raises(UnsupportedMedia, match=f"{named} greyscale deeper than 8 bits") as refusal:
+        _stills(path)
+
+    assert refusal.value.name == str(path)
+
+
+def test_a_deep_page_refuses_the_whole_file(tmp_path: Path) -> None:
+    path = tmp_path / "pages.tiff"
+    pages = [Image.new("L", (8, 8), 90), Image.new("I;16", (8, 8), 40_000)]
+    pages[0].save(path, save_all=True, append_images=pages[1:])
+
+    with pytest.raises(UnsupportedMedia, match="16-bit greyscale"):
+        _stills(path)
 
 
 def test_an_oriented_webp_is_transposed_before_encoding(tmp_path: Path) -> None:
