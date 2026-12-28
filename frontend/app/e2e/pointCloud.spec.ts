@@ -34,6 +34,17 @@ const CAR: Wire["AnnotationOut"] = {
   inference: null,
 };
 
+/** Behind the car, on open ground, three vertices. */
+const LANE_POINTS = [[-4.5, 12, -0.8], [-6, 7.5, -0.8], [-4.5, 3, -0.8]] satisfies Wire["Polyline3DBody"]["points"];
+
+const LANE: Wire["AnnotationOut"] = {
+  ...CAR,
+  id: "lane-3d",
+  label_class: "lane",
+  geometry: { type: "polyline_3d", points: LANE_POINTS },
+  provenance: "human",
+};
+
 interface ScanBuffer {
   readonly body: Buffer;
   readonly count: number;
@@ -781,7 +792,7 @@ async function signInAgain(page: Page): Promise<void> {
   }
 }
 
-test("with the Top view picked, a polyline drawn on the ground saves, and a dragged vertex saves only that label", async ({ page }) => {
+test("with the Top view picked, a polyline drawn on the ground saves, and a reload brings it back", async ({ page }) => {
   const sent = await openScan(page, { schema: POLYLINE_SCHEMA });
   const view = page.getByTestId("point-cloud-canvas");
   await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
@@ -821,7 +832,17 @@ test("with the Top view picked, a polyline drawn on the ground saves, and a drag
   await page.reload();
   await signInAgain(page);
   await expect(page.getByTestId("object-count")).toHaveText("2");
+  await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
+  await pickView(page, "top");
+  await page.getByTestId("tool-select").click();
+  await page.getByTestId("object-select-1").click();
+  await expect(page.getByTestId("scan-vertex-2")).toBeVisible();
+});
 
+test("with the Top view picked, dragging a vertex of a stored polyline saves only that label, and a reload keeps the move", async ({ page }) => {
+  const sent = await openScan(page, { schema: POLYLINE_SCHEMA, seeded: [CAR, LANE] });
+  const view = page.getByTestId("point-cloud-canvas");
+  await expect(page.getByTestId("object-count")).toHaveText("2");
   await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
   await pickView(page, "top");
   await page.getByTestId("tool-select").click();
@@ -847,8 +868,8 @@ test("with the Top view picked, a polyline drawn on the ground saves, and a drag
   expect(updated).toHaveLength(1);
   const geometry = updated[0]?.geometry as Wire["Polyline3DBody"];
   expect(geometry.points).toHaveLength(3);
-  expect(geometry.points.slice(0, 2)).toEqual(drawn.points.slice(0, 2));
-  expect(geometry.points[2]).not.toEqual(drawn.points[2]);
+  expect(geometry.points.slice(0, 2)).toEqual(LANE_POINTS.slice(0, 2));
+  expect(geometry.points[2]).not.toEqual(LANE_POINTS[2]);
   expect(geometry.points[2]?.[2]).toBeCloseTo(-0.8, 1);
 
   await page.reload();
