@@ -86,8 +86,9 @@ _FOLD_ORDER: Final = ("train", "val", "test")
 _EMBEDDING_METRIC: Final = "embedding_score_distribution"
 _LEAKAGE_VERSION: Final = 1
 _NOT_MEASURED: Final = (
-    "{pending} of {images} images have no kept measurement; measure the dataset's images, or "
-    "query with mode=compute to decode them now"
+    "{pending} of {images} images have no kept measurement; query with mode=compute to decode "
+    "them now, or measure the dataset's images first. An image that does not decode, or has left "
+    "the dataset, never gets one"
 )
 
 

@@ -200,9 +200,9 @@ thresholds and without its evidence cap. `provenance.thresholds` lists the thres
 into every selection token, so a cursor minted under other thresholds or another version is
 `ANALYTICS_TOKEN_INVALID` and a token is `ANALYTICS_SELECTION_STALE`.
 
-It reads [kept measurements](quality.md#keeping-measurements) first. `read` answers when every image
-in scope has one or has lost its media, and otherwise is `unavailable` and says how many are not
-measured. `compute` decodes the ones not kept. Both give the same numbers. A token minted by a
+It reads [kept measurements](quality.md#keeping-measurements) first. `read` answers when no image in
+scope is left to decode, and otherwise is `unavailable` and says how many are. One image that does
+not decode is enough for that, because it never gets a measurement; `compute` reports it. `compute` decodes the ones not kept. Both give the same numbers. A token minted by a
 `compute` query, or built by hand, resolves to exactly what a `compute` query would show.
 `coverage.total` is every asset in the scope, whatever the filters, as for `class_counts`.
 `coverage.measured` counts the images measured among the assets the filters keep, and
@@ -220,8 +220,8 @@ or imported. A zero means none were found by hash, not that no two images look a
 **Cost.** Each query page and each drill-down page of a signal bucket decodes every image in scope
 that has no kept measurement, one at a time, and keeps nothing itself. A [measurement
 pass](quality.md#keeping-measurements) over the dataset is what makes the next call quick, and what
-makes a larger scope answerable at all. A release's images have the dataset's measurements, because
-they are kept by content. `limit` bounds the buckets returned, not the images decoded. What bounds
+makes a larger scope answerable at all. A release uses the dataset's measurements, because they are kept
+by content; an image that left the dataset before it was measured has none, and is decoded. `limit` bounds the buckets returned, not the images decoded. What bounds
 the decoding is `ANALYTICS_MAX_DECODED_IMAGES`, 1,000 images, counted after the class, geometry and
 split filters and over images that would be decoded only. A query over more answers
 `unavailable` without decoding anything, with the reason `scope too large: N images exceed the 1000

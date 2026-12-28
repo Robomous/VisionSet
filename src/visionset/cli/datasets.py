@@ -333,7 +333,7 @@ def dataset_image_signals(
 def dataset_measure_images(
     project: ProjectOption,
     limit: Annotated[
-        int | None, typer.Option(min=1, help="Decode at most this many images. Omit for all.")
+        int | None, typer.Option(min=1, help="Measure at most this many images. Omit for all.")
     ] = None,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
@@ -383,7 +383,8 @@ def dataset_image_measurements(
         return
     typer.echo(
         f"{found.images} distinct image(s): {found.measured} measured, {found.unmeasured} "
-        f"without a measurement, {found.missing_media} whose media is missing."
+        f"not measured yet, {found.missing_media} whose media is missing, "
+        f"{found.unsupported_bit_depth} with an unsupported bit depth."
     )
     if found.job is not None:
         typer.echo(

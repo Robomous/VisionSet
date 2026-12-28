@@ -7,8 +7,9 @@ Thresholds are applied to a measurement later and are not part of its identity.
 
 Reading never writes: :meth:`ImageMeasurementService.kept` and
 :meth:`~ImageMeasurementService.status` answer from what is there. Only
-:meth:`~ImageMeasurementService.measure` keeps anything, and only what was measured: an image
-that could not be is tried again by every pass.
+:meth:`~ImageMeasurementService.measure` keeps anything: a measurement, or that the content has an
+unsupported bit depth, which is as much a fact about it. An image that did not decode is tried
+again by every pass, because its file may be put right.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import random
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
@@ -47,11 +49,17 @@ from visionset.kernel.services.workspace_service import WorkspaceService
 DATASET_KEY: Final = "dataset_id"
 REVISION_KEY: Final = "revision"
 
-#: A pass keeps what it measured after this many images, or after this many seconds.
-CHECKPOINT_IMAGES: Final = 64
+#: A pass keeps what it measured after this many images, or after this many seconds. Each time it
+#: reads the dataset's images again, so the first is high enough for the second to decide.
+CHECKPOINT_IMAGES: Final = 512
 CHECKPOINT_SECONDS: Final = 5.0
 
 _ALGORITHM: Final = "image_measurement"
+_UNSUPPORTED: Final = b'{"unmeasured":"unsupported_bit_depth"}'
+
+
+#: Reasons that say something about the file rather than the content it should hold.
+_TRIED_AGAIN: Final = (UnmeasuredReason.MISSING_MEDIA, UnmeasuredReason.UNDECODABLE)
 
 
 @dataclass(frozen=True)
@@ -61,10 +69,20 @@ class KeptMeasurements:
     found: Mapping[str, ImageMeasurement]
     #: Contents with no file in the workspace, whatever was measured before.
     missing: frozenset[str]
+    #: Contents already found to have a bit depth that is not measured.
+    unsupported: frozenset[str] = frozenset()
+
+    def of(self, content: str) -> ImageMeasurement | UnmeasuredReason | None:
+        """The measurement, or why there will be none, or ``None`` if only a decode can say."""
+        if content in self.missing:
+            return UnmeasuredReason.MISSING_MEDIA
+        if content in self.unsupported:
+            return UnmeasuredReason.UNSUPPORTED_BIT_DEPTH
+        return self.found.get(content)
 
     def pending(self, contents: Iterable[str]) -> list[str]:
         """The contents only a decode can say more about, in the order and number given."""
-        return [one for one in contents if one not in self.found and one not in self.missing]
+        return [one for one in contents if self.of(one) is None]
 
 
 @dataclass(frozen=True)
@@ -94,12 +112,16 @@ class ImageMeasurementService:
         missing = frozenset(one for one in distinct if not blobs.exists(one))
         keys = {self._key(project_id, one): one for one in distinct if one not in missing}
         found: dict[str, ImageMeasurement] = {}
+        unsupported: set[str] = set()
         for key, payload in self._workspace.derived_results.get_many(keys).items():
+            if payload == _UNSUPPORTED:
+                unsupported.add(keys[key])
+                continue
             try:
                 found[keys[key]] = ImageMeasurement.model_validate_json(payload)
             except ValidationError:
                 continue
-        return KeptMeasurements(found=found, missing=missing)
+        return KeptMeasurements(found=found, missing=missing, unsupported=frozenset(unsupported))
 
     def decode(
         self, content: str, *, name: str | None = None
@@ -139,6 +161,7 @@ class ImageMeasurementService:
             images=len(scope.contents),
             measured=len(kept.found),
             missing_media=len(kept.missing),
+            unsupported_bit_depth=len(kept.unsupported),
             unmeasured=len(kept.pending(scope.contents)),
             job=next(
                 (one for one in jobs if one.payload.get(DATASET_KEY) == str(dataset_id)), None
@@ -188,7 +211,8 @@ class ImageMeasurementService:
         What is measured is kept every ``CHECKPOINT_IMAGES`` images or ``CHECKPOINT_SECONDS``
         seconds, so a pass that is stopped or killed loses at most that, and the next one
         starts from what is there. Just before keeping, the dataset's images and ``still_held``
-        are read again. ``limit`` is the most images this pass decodes. ``should_stop`` is asked
+        are read again. ``limit`` is the most images this pass settles for good; one that does not
+        decode is not counted, so a repeated call always gets further. ``should_stop`` is asked
         between images; stopping keeps what was measured. ``on_progress`` is told how many
         images are settled, how many there are, and how many could not be measured.
 
@@ -204,20 +228,28 @@ class ImageMeasurementService:
             raise _superseded(dataset_id)
         kept = self.kept(scope.project_id, scope.contents)
         pending = kept.pending(scope.contents)
-        reasons = [UnmeasuredReason.MISSING_MEDIA] * len(kept.missing)
+        # Passes that run side by side meet different images, so each finds the other's work.
+        random.shuffle(pending)
+        reasons = dict.fromkeys(UnmeasuredReason, 0)
+        reasons[UnmeasuredReason.MISSING_MEDIA] = len(kept.missing)
+        reasons[UnmeasuredReason.UNSUPPORTED_BIT_DEPTH] = len(kept.unsupported)
         total = len(scope.contents)
         reused = len(kept.found)
         measured = 0
-        fresh: dict[str, ImageMeasurement] = {}
+        spent = 0
+        fresh: dict[str, ImageMeasurement | UnmeasuredReason] = {}
         stopped = False
         opened = time.monotonic()
 
         def settled() -> int:
-            return reused + measured + len(reasons)
+            return reused + measured + sum(reasons.values())
+
+        def unmeasured() -> UnmeasuredCounts:
+            return UnmeasuredCounts(**{str(reason): count for reason, count in reasons.items()})
 
         def report() -> None:
             if on_progress is not None:
-                on_progress(settled(), total, UnmeasuredCounts.of(reasons))
+                on_progress(settled(), total, unmeasured())
 
         def current() -> bool:
             return still_held() and self._scope(dataset_id).revision == scope.revision
@@ -229,25 +261,27 @@ class ImageMeasurementService:
             opened = time.monotonic()
 
         report()
-        for index, content in enumerate(pending[:limit]):
+        for index, content in enumerate(pending):
+            if limit is not None and spent >= limit:
+                break
             if should_stop():
                 stopped = True
                 break
-            if index % CHECKPOINT_IMAGES == 0 and index:
-                # Another pass, such as a command beside the server, may be ahead of this one.
-                ahead = self.kept(scope.project_id, pending[index : index + CHECKPOINT_IMAGES])
-                kept = KeptMeasurements({**kept.found, **ahead.found}, kept.missing)
-            if content in kept.found:
-                reused += 1
+            known = kept.of(content)
+            found = known or self.decode(content)
+            if isinstance(found, UnmeasuredReason):
+                reasons[found] += 1
+            elif known is None:
+                measured += 1
             else:
-                found = self.decode(content)
-                if isinstance(found, UnmeasuredReason):
-                    reasons.append(found)
-                else:
-                    fresh[content] = found
-                    measured += 1
+                reused += 1
+            if known is None and found not in _TRIED_AGAIN:
+                fresh[content] = found
+                spent += 1
             if len(fresh) >= CHECKPOINT_IMAGES or time.monotonic() - opened >= CHECKPOINT_SECONDS:
                 checkpoint()
+                # Another pass, such as a command beside the server, may have kept some of the rest.
+                kept = self.kept(scope.project_id, pending[index + 1 :])
             report()
         checkpoint()
         return ImageMeasurementRun(
@@ -256,7 +290,7 @@ class ImageMeasurementService:
             images=total,
             reused=reused,
             measured=measured,
-            unmeasured=UnmeasuredCounts.of(reasons),
+            unmeasured=unmeasured(),
             remaining=total - settled(),
             stopped_early=stopped,
         )
@@ -265,13 +299,18 @@ class ImageMeasurementService:
         self,
         project_id: UUID,
         dataset_id: UUID,
-        fresh: Mapping[str, ImageMeasurement],
+        fresh: Mapping[str, ImageMeasurement | UnmeasuredReason],
         current: Callable[[], bool],
     ) -> None:
         if not fresh:
             return
         entries = [
-            (self._key(project_id, content), found.model_dump_json().encode("utf-8"))
+            (
+                self._key(project_id, content),
+                _UNSUPPORTED
+                if isinstance(found, UnmeasuredReason)
+                else found.model_dump_json().encode("utf-8"),
+            )
             for content, found in fresh.items()
         ]
         store = self._workspace.derived_results
@@ -312,5 +351,6 @@ class ImageMeasurementService:
 def _superseded(dataset_id: UUID) -> ImageMeasurementSuperseded:
     return ImageMeasurementSuperseded(
         f"dataset {dataset_id} no longer holds the images this measurement was started for, the "
-        "decoder changed, or its job was settled; what it measured is kept, so start it again"
+        "decoder changed, or its job was settled; what it had already saved is reused, so start it "
+        "again"
     )

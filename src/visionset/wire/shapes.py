@@ -1202,6 +1202,7 @@ class ImageMeasurementStatus(TypedDict):
     images: int
     measured: int
     missing_media: int
+    unsupported_bit_depth: int
     unmeasured: int
     job: BackgroundJob | None
 

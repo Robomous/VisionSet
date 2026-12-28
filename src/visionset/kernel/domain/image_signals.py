@@ -177,9 +177,9 @@ class ImageMeasurementRun(BaseModel):
 class ImageMeasurementStatus(BaseModel):
     """How much of a dataset has kept measurements now, and its latest background pass.
 
-    Counts are of distinct contents, and ``images`` is the sum of the other three.
-    ``unmeasured`` holds what no pass has reached and what a pass could not measure; the
-    latest ``job`` says which, by reason.
+    Counts are of distinct contents, and ``images`` is the sum of the other four.
+    ``unmeasured`` is what a pass would try: images none has reached, and images that did not
+    decode.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -190,6 +190,7 @@ class ImageMeasurementStatus(BaseModel):
     images: int = Field(ge=0)
     measured: int = Field(ge=0)
     missing_media: int = Field(ge=0)
+    unsupported_bit_depth: int = Field(ge=0)
     unmeasured: int = Field(ge=0)
     job: BackgroundJob | None = None
 

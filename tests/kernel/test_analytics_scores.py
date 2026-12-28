@@ -150,8 +150,9 @@ def test_read_mode_names_why_image_measurements_need_compute(trunk: Trunk, tmp_p
 
     assert result.status is AnalyticsStatus.UNAVAILABLE
     assert result.reason == (
-        "9 of 9 images have no kept measurement; measure the dataset's images, or query with "
-        "mode=compute to decode them now"
+        "9 of 9 images have no kept measurement; query with mode=compute to decode them now, or "
+        "measure the dataset's images first. An image that does not decode, or has left the "
+        "dataset, never gets one"
     )
 
 

@@ -232,7 +232,7 @@ _HINTS: Final[dict[type[BaseException], str]] = {
         "stays. Read `get_job` and tell the operator before starting a new run."
     ),
     ImageMeasurementSuperseded: (
-        "The dataset's images changed while they were measured. What was measured is kept; "
+        "The dataset's images changed while they were measured. What was already saved is reused; "
         "call `measure_images` again to measure the rest."
     ),
     PreLabelRunStale: (

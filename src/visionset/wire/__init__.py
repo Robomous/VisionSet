@@ -1656,6 +1656,7 @@ def image_measurement_status(value: ImageMeasurementStatus) -> shapes.ImageMeasu
         "images": value.images,
         "measured": value.measured,
         "missing_media": value.missing_media,
+        "unsupported_bit_depth": value.unsupported_bit_depth,
         "unmeasured": value.unmeasured,
         "job": None if value.job is None else background_job(value.job),
     }

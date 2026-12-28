@@ -221,21 +221,30 @@ what is kept, at any threshold, without decoding.
 - **Only what is new is decoded.** A measurement belongs to the image's content, the decoder's
   settings and the version of the measurement. An added or changed image, another decoder version or
   a new rule is measured again; everything else is reused. Two images with the same content are one.
-- **A pass can stop at any point.** It keeps what it measured every 64 images or 5 seconds.
+- **A pass can stop at any point.** It keeps what it measured every 5 seconds, or every 512
+  images if that is sooner.
   Cancelling keeps everything measured so far, and a crash loses at most the last of those steps.
   The next pass continues from there.
-- **Failures are not kept.** An image that could not be measured is tried again by every pass and
-  every report, so putting a missing file back is enough.
+- **An image that failed is tried again.** Missing and undecodable files are tried by every pass
+  and every report, so putting the file back is enough. An unsupported bit depth is a fact about the
+  image, so it is kept like a measurement and not decoded again.
+- **`--limit` counts images settled for good.** One that does not decode does not count, so calling
+  again always gets further, and `remaining` reaches 0.
 - **A pass is for the images it was started on.** If the dataset's images change while it runs, it
-  stops with `IMAGE_MEASUREMENT_SUPERSEDED` and keeps what it
-  had. Starting it again measures the rest.
+  stops with `IMAGE_MEASUREMENT_SUPERSEDED`. What it had already saved is reused, and starting it
+  again measures the rest.
 - **Over REST it is a [background job](background-jobs.md)** with progress and cancel. A launch while
   a pass over the same images is waiting or running returns that one. The CLI and MCP measure
   inline and queue nothing.
+- **It covers the dataset, not a release.** A release reuses these measurements, because they belong
+  to the content. An image that has since left the dataset is measured by no pass.
+- **A file changed in place is not noticed.** Stored files are named by their content and never
+  rewritten. If something else damages one after it was measured, its measurement still describes the
+  image as ingested, and the damage is the quality report's `MEDIA_CORRUPT`.
 - **Reading never measures.** The status and every report leave the workspace as it was.
 
-The status counts distinct image contents: `images`, `measured`, `missing_media` and `unmeasured`,
-the ones a pass would try. `job` is the latest queued pass, or null. A pass answers with `images`,
+The status counts distinct image contents: `images`, `measured`, `missing_media`,
+`unsupported_bit_depth` and `unmeasured`, the ones a pass would try. `job` is the latest queued pass, or null. A pass answers with `images`,
 `reused`, `measured`, `unmeasured` by reason, `remaining` (not reached, because of a cancel or a
 `limit`) and `stopped_early`.
 

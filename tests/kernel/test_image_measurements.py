@@ -10,7 +10,7 @@ import signal
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 from uuid import UUID
 
 import pytest
@@ -195,7 +195,8 @@ def test_what_cannot_be_measured_is_counted_by_reason_and_tried_again(
     assert (first.measured, first.unmeasured, first.remaining) == (1, reasons, 0)
     assert (second.reused, second.measured, second.unmeasured) == (1, 0, reasons)
     status = service.status(trunk.dataset_id)
-    assert (status.images, status.measured, status.missing_media, status.unmeasured) == (4, 1, 1, 2)
+    assert (status.images, status.measured, status.missing_media) == (4, 1, 1)
+    assert (status.unsupported_bit_depth, status.unmeasured) == (1, 1)
     answer = AnalyticsService(trunk.workspace).query(
         _ask(trunk, "image_quality_distribution", "compute")
     )
@@ -271,7 +272,7 @@ def test_two_passes_at_once_share_what_the_other_kept(
         trunk.dataset_id, on_progress=race
     )
 
-    assert (outcome.measured, outcome.reused, meter.decoded) == (2, 6, 2)
+    assert (outcome.measured, outcome.reused, meter.decoded) == (4, 4, 4)
 
 
 def test_a_limit_bounds_what_one_pass_decodes(trunk: Trunk, tmp_path: Path) -> None:
@@ -281,6 +282,60 @@ def test_a_limit_bounds_what_one_pass_decodes(trunk: Trunk, tmp_path: Path) -> N
     first = service.measure(trunk.dataset_id, limit=2)
     assert (first.measured, first.remaining, first.stopped_early) == (2, 1, False)
     assert service.measure(trunk.dataset_id, limit=2).remaining == 0
+
+
+def test_repeated_limited_calls_finish_whatever_cannot_be_measured(
+    trunk: Trunk, tmp_path: Path
+) -> None:
+    _filled(trunk, 6)
+    for index in range(5):
+        trunk.add(f"bad-{index}", _damaged(tmp_path, index))
+        deep = tmp_path / f"deep-{index}.png"
+        Image.new("I;16", (64, 64), 30_000 + index).save(deep)
+        trunk.add(f"deep-{index}", deep)
+    service = ImageMeasurementService(trunk.workspace)
+
+    runs = [service.measure(trunk.dataset_id, limit=2) for _ in range(6)]
+
+    assert runs[-1].remaining == 0
+    assert runs[-1].unmeasured == UnmeasuredCounts(unsupported_bit_depth=5, undecodable=5)
+    assert service.status(trunk.dataset_id).measured == 6
+
+
+def _measure_beside(root: Path, dataset_id: UUID, start: float, answers: Any) -> None:
+    image_measurement_service.CHECKPOINT_IMAGES = 10
+    with WorkspaceService.open(root) as workspace:
+        service = ImageMeasurementService(workspace)
+        time.sleep(max(0.0, start - time.time()))
+        run = service.measure(dataset_id, on_progress=lambda *_: time.sleep(0.005))
+    answers.put((run.measured, run.reused))
+
+
+def test_two_processes_started_together_share_the_work(trunk: Trunk) -> None:
+    _filled(trunk, 200)
+    context = multiprocessing.get_context("spawn")
+    answers = context.Queue()
+    start = time.time() + 5
+    children = [
+        context.Process(
+            target=_measure_beside, args=(trunk.workspace.root, trunk.dataset_id, start, answers)
+        )
+        for _ in range(2)
+    ]
+    for child in children:
+        child.start()
+    runs = [answers.get(timeout=60) for _ in children]
+    for child in children:
+        child.join()
+
+    assert all(measured + reused == 200 for measured, reused in runs)
+    assert sum(measured for measured, _ in runs) < 350, "alone, each would decode all 200"
+
+
+def _damaged(root: Path, index: int) -> Path:
+    path = root / f"damaged-{index}.png"
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes([index]) * 40)
+    return path
 
 
 def test_a_store_that_cannot_keep_anything_fails_the_pass(

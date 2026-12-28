@@ -491,10 +491,7 @@ class QualityService:
         What ``kept`` knows is used; every other image is decoded, one at a time.
         """
         for asset_id, content_hash in images:
-            if kept is not None and content_hash in kept.missing:
-                yield asset_id, UnmeasuredReason.MISSING_MEDIA
-                continue
-            found = None if kept is None else kept.found.get(content_hash)
+            found = None if kept is None else kept.of(content_hash)
             yield asset_id, found or self._images.decode(content_hash, name=asset_id)
 
     def assess_suspect_annotations(

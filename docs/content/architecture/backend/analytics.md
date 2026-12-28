@@ -221,9 +221,9 @@ flowchart LR
     Launch["launch: one live run per dataset and images"] --> Run["measure"]
     Run --> Pending["contents with no entry"]
     Pending --> Decode["decode one, check its hash"]
-    Decode -->|"measured"| Buffer["buffer"]
-    Decode -->|"missing, bit depth, undecodable"| Count["counted, never kept"]
-    Buffer -->|"64 images, 5 s, cancel or end"| Check{"same images,<br/>run still held?"}
+    Decode -->|"measured, or bit depth"| Buffer["buffer"]
+    Decode -->|"missing, undecodable"| Count["counted, never kept"]
+    Buffer -->|"5 s, 512 images, cancel or end"| Check{"same images,<br/>run still held?"}
     Check -->|"yes"| Keep["publish all, or none"]
     Check -->|"no"| Superseded["IMAGE_MEASUREMENT_SUPERSEDED"]
     Keep --> Pending
@@ -234,7 +234,8 @@ flowchart LR
 - **A run that lost its row publishes nothing.** The handler checks that the row is still running
   under its own worker in the same place.
 - **Two runs may overlap**, a CLI pass beside a job for example. They write the same bytes under the
-  same keys, and each looks for the other's entries every 64 images, so little is decoded twice.
+  same keys, and each takes the images in an order of its own and looks for the other's entries whenever it saves,
+  so they share most of the work.
 - **An entry is not proof the file is still there.** Reading an entry also checks that the content
   exists, so lost media is reported and not hidden by an old measurement.
 

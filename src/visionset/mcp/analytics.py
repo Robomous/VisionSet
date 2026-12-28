@@ -136,7 +136,8 @@ def query_analytics(
         AnalyticsMode,
         Field(
             description="`read` uses stored evidence; `compute` may derive from it, and "
-            "decodes every image for `quality_issue_counts` and `image_quality_distribution`."
+            "decodes the images `measure_images` has not kept for `quality_issue_counts` and "
+            "`image_quality_distribution`."
         ),
     ] = AnalyticsMode.READ,
     embedding_model: Annotated[

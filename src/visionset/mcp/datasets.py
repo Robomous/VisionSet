@@ -119,7 +119,8 @@ def get_image_signals(
 def get_image_measurements(project: ProjectRef) -> shapes.ImageMeasurementStatus:
     """How many images of a project's dataset have a kept quality measurement. Reads only.
 
-    `unmeasured` images are what `measure_images` would try; `missing_media` have no file left.
+    `unmeasured` images are what `measure_images` would try; `missing_media` have no file left and
+    `unsupported_bit_depth` are never measured.
     Counts are of distinct image contents. `job` is the latest background pass, or null.
     """
     with opened_workspace() as workspace:
@@ -131,7 +132,9 @@ def get_image_measurements(project: ProjectRef) -> shapes.ImageMeasurementStatus
 
 def measure_images(
     project: ProjectRef,
-    limit: Annotated[int, Field(ge=1, le=5000, description="Most images this call decodes.")] = 500,
+    limit: Annotated[
+        int, Field(ge=1, le=5000, description="Most images to measure.")
+    ] = 500,
 ) -> shapes.ImageMeasurementRun:
     """Measure and keep the quality of a dataset's images, up to `limit` of them.
 

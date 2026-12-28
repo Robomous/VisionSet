@@ -99,6 +99,7 @@ class ImageMeasurementStatusOut(BaseModel):
     images: int
     measured: int
     missing_media: int
+    unsupported_bit_depth: int
     unmeasured: int
     job: BackgroundJobOut | None
 
@@ -111,6 +112,7 @@ class ImageMeasurementStatusOut(BaseModel):
             images=status.images,
             measured=status.measured,
             missing_media=status.missing_media,
+            unsupported_bit_depth=status.unsupported_bit_depth,
             unmeasured=status.unmeasured,
             job=None if status.job is None else BackgroundJobOut.of(status.job),
         )
