@@ -75,6 +75,20 @@ class AnalyticsHistogram(TypedDict):
 
 
 @closed
+class AnalyticsQuantiles(TypedDict):
+    label_class: str | None
+    split: str | None
+    annotations: int
+    missing: int
+    assets: int
+    p5: float | None
+    p25: float | None
+    p50: float | None
+    p75: float | None
+    p95: float | None
+
+
+@closed
 class SelectionRef(TypedDict):
     token: str
     assets: int
@@ -105,6 +119,8 @@ class AnalyticsResult(TypedDict):
     provenance: AnalyticsProvenance | None
     buckets: list[AnalyticsBucket]
     histogram: AnalyticsHistogram | None
+    quantiles: list[AnalyticsQuantiles]
+    quantile_rows: int
     next_cursor: str | None
     selection: SelectionRef | None
 
@@ -231,6 +247,21 @@ def bucket(value: domain.AnalyticsBucket) -> AnalyticsBucket:
     }
 
 
+def quantiles(value: domain.AnalyticsQuantiles) -> AnalyticsQuantiles:
+    return {
+        "label_class": value.label_class,
+        "split": value.split,
+        "annotations": value.annotations,
+        "missing": value.missing,
+        "assets": value.assets,
+        "p5": value.p5,
+        "p25": value.p25,
+        "p50": value.p50,
+        "p75": value.p75,
+        "p95": value.p95,
+    }
+
+
 def result(value: domain.AnalyticsResult) -> AnalyticsResult:
     """What a query measured, over what, by which algorithm, and how completely."""
     scope = value.scope
@@ -282,6 +313,8 @@ def result(value: domain.AnalyticsResult) -> AnalyticsResult:
         "histogram": None
         if histogram is None
         else {"edges": list(histogram.edges), "counts": list(histogram.counts)},
+        "quantiles": [quantiles(one) for one in value.quantiles],
+        "quantile_rows": value.quantile_rows,
         "next_cursor": value.next_cursor,
         "selection": None if value.selection is None else selection_ref(value.selection),
     }

@@ -22,6 +22,7 @@ import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from functools import partial
 from typing import Final
 from uuid import UUID
 
@@ -51,6 +52,7 @@ from visionset.kernel.domain import (
     AnalyticsStatus,
     ComparisonSideRef,
     EmbeddingVector,
+    GeometryThresholds,
     OccurrencePage,
     OccurrenceRef,
     OverlapPart,
@@ -90,6 +92,12 @@ from visionset.kernel.services._analytics_curation import (
     reads_pixels,
     reads_vectors,
 )
+from visionset.kernel.services._analytics_geometry import (
+    GEOMETRY_GROUPINGS,
+    GEOMETRY_VERSION,
+    anomaly_thresholds,
+    geometry_distribution,
+)
 from visionset.kernel.services._analytics_scores import measure as measure_curation
 from visionset.kernel.services._scope_evidence import (
     NO_SPLITS,
@@ -123,12 +131,15 @@ CATALOGUE: Final[tuple[AnalyticsMetricInfo, ...]] = (
         group_by=(AnalyticsGroupBy.CLASS, AnalyticsGroupBy.GEOMETRY_KIND, AnalyticsGroupBy.SPLIT),
         available=True,
     ),
+    AnalyticsMetricInfo(
+        name=AnalyticsMetric.GEOMETRY_DISTRIBUTION,
+        unit="annotations",
+        group_by=GEOMETRY_GROUPINGS,
+        available=True,
+    ),
     *(
         AnalyticsMetricInfo(name=metric, unit=unit, group_by=(), available=False, reason=_NOT_YET)
-        for metric, unit in (
-            (AnalyticsMetric.GEOMETRY_DISTRIBUTION, "annotations"),
-            (AnalyticsMetric.COMPARISON, "annotations"),
-        )
+        for metric, unit in ((AnalyticsMetric.COMPARISON, "annotations"),)
     ),
     *(
         AnalyticsMetricInfo(name=metric, unit=unit, group_by=group_by, available=True)
@@ -224,6 +235,15 @@ _REVISION_LENGTH: Final = {AnalyticsScopeKind.RELEASE: 36, AnalyticsScopeKind.DA
 MEASURES: Final[Mapping[AnalyticsMetric, Measure]] = {**COMPOSITION, **review.MEASURES}
 
 
+_ANOMALY: Final = AnalyticsGroupBy.GEOMETRY_ANOMALY
+
+
+def _measure(metric: AnalyticsMetric, flags: GeometryThresholds | None) -> Measure | None:
+    if metric is AnalyticsMetric.GEOMETRY_DISTRIBUTION:
+        return partial(geometry_distribution, thresholds=flags or GeometryThresholds())
+    return MEASURES.get(metric)
+
+
 _PREVIEWED: Final[Mapping[PreviewScopeKind, str]] = {
     PreviewScopeKind.INGEST: "an ingest attempt",
     PreviewScopeKind.BATCH: "a batch",
@@ -311,7 +331,8 @@ class AnalyticsService:
         info = _INFO[query.metric]
         group_by = (query.group_by or info.group_by[0]) if info.group_by else None
         model = query.embedding_model if compares_vectors(group_by) else None
-        params = query.params_hash(group_by, curation_algorithm(group_by, model))
+        flags = query.geometry_thresholds if group_by is _ANOMALY else None
+        params = query.params_hash(group_by, curation_algorithm(group_by, model, flags))
         bound = _bound(query, params)
         cursor = read_cursor(query.cursor, bound)
         after = None if cursor is None else cursor[0]
@@ -339,6 +360,7 @@ class AnalyticsService:
         if refusal := review.unanswerable(query.metric, scope.kind):
             return unavailable(refusal)
 
+        measure = _measure(query.metric, flags)
         compared: str | None = None
         measured: str | None = None
 
@@ -351,18 +373,16 @@ class AnalyticsService:
                 group_by=group_by,
                 bucket=bucket,
                 filters=query.filters,
-                bins=query.bins
-                if query.metric in MEASURES or group_by in SCORE_GROUPINGS
-                else None,
-                algorithm=curation_digest(group_by, model),
+                bins=query.bins if measure is not None or group_by in SCORE_GROUPINGS else None,
+                algorithm=curation_digest(group_by, model, flags),
                 embedding_model=model,
                 vectors=compared if reads_vectors(group_by, bucket) else None,
                 measured=measured,
+                geometry_thresholds=flags,
                 within=within,
             )
             return SelectionRef(token=_minted(selection_token(payload)), assets=asset_count)
 
-        measure = MEASURES.get(query.metric)
         if measure is not None:
             return answer(
                 measure(evidence.members, query.filters, group_by, query.bins),
@@ -371,7 +391,12 @@ class AnalyticsService:
                 unit=info.unit,
                 group_by=group_by,
                 provenance=AnalyticsProvenance(
-                    algorithm=str(query.metric), version=_ALGORITHM_VERSION, params_hash=params
+                    algorithm=str(query.metric),
+                    version=GEOMETRY_VERSION
+                    if query.metric is AnalyticsMetric.GEOMETRY_DISTRIBUTION
+                    else _ALGORITHM_VERSION,
+                    params_hash=params,
+                    thresholds=None if flags is None else anomaly_thresholds(flags),
                 ),
                 after=after,
                 limit=limit,
@@ -652,6 +677,11 @@ class AnalyticsService:
             )
             for scope, side in zip(scopes, (query.baseline, query.proposed), strict=True)
         ]
+        flags = (
+            query.geometry_thresholds
+            if query.metric is AnalyticsMetric.GEOMETRY_DISTRIBUTION and query.group_by is _ANOMALY
+            else None
+        )
         shortest = [
             overlap_token(OverlapPayload(overlap=OverlapPart.SHARED, side=refs[0], other=refs[1]))
         ]
@@ -662,9 +692,11 @@ class AnalyticsService:
                     id=ref.id,
                     revision=ref.revision,
                     metric=query.metric,
-                    group_by=None,
+                    group_by=_ANOMALY if flags else None,
                     bucket=None,
                     filters=query.filters,
+                    algorithm=curation_digest(_ANOMALY, None, flags) if flags else None,
+                    geometry_thresholds=flags,
                     within=ref.within,
                 )
                 shortest.append(selection_token(payload))
@@ -716,6 +748,11 @@ class AnalyticsService:
         answerable = group_by in info.group_by if info.group_by else group_by is None
         if not info.available or not answerable or review.unanswerable(info.name, payload.kind):
             raise AnalyticsTokenInvalid("the selection token names no answerable metric grouping")
+        flags = payload.geometry_thresholds
+        if (flags is not None) != (group_by is _ANOMALY):
+            raise AnalyticsTokenInvalid(
+                "the selection token's geometry thresholds do not fit its grouping"
+            )
         scope = AnalyticsScopeRef(kind=payload.kind, id=payload.id)
         evidence = self._read(scope, reads)
         if needs_folds(group_by, payload.filters) and not evidence.has_folds:
@@ -726,14 +763,14 @@ class AnalyticsService:
             raise AnalyticsSelectionStale(
                 f"the {payload.kind}'s evidence changed since this selection was made; query again"
             )
-        if payload.algorithm != curation_digest(group_by, payload.embedding_model):
+        if payload.algorithm != curation_digest(group_by, payload.embedding_model, flags):
             raise AnalyticsSelectionStale(
                 "the metric's thresholds or algorithm changed since this selection was made; "
                 "query again"
             )
         if payload.within is not None:
             evidence = self._within(scope, evidence, payload.within, reads)
-        measure = MEASURES.get(payload.metric)
+        measure = _measure(payload.metric, flags)
         curated = measure_curation(
             self._quality,
             evidence.members,
@@ -877,7 +914,10 @@ def _algorithms(token: str) -> tuple[str, ...] | None:
         payload = read_selection(token)
         if payload is None or reads_pixels(payload.group_by, payload.bucket):
             return None
-        found = (curation_digest(payload.group_by, payload.embedding_model) or "",)
+        digest = curation_digest(
+            payload.group_by, payload.embedding_model, payload.geometry_thresholds
+        )
+        found = (digest or "",)
         inner = [payload.within]
     for one in inner:
         if one is not None:

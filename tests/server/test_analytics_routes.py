@@ -45,6 +45,7 @@ def test_the_catalogue_lists_every_metric(client: TestClient, dataset: str) -> N
         "image_dimensions",
         "object_count_histogram",
         "spatial_distribution",
+        "geometry_distribution",
         "quality_issue_counts",
         "split_leakage",
         "diversity",
@@ -104,6 +105,9 @@ def test_out_of_bounds_queries_are_422(client: TestClient, dataset: str) -> None
         {"metric": "class_counts", "filters": {"classes": [f"c{i}" for i in range(17)]}},
         {"metric": "class_counts", "filters": {"classes": ["x" * 256]}},
         {"metric": "nothing"},
+        {"metric": "class_counts", "geometry_thresholds": {"min_relative_area": 1.1}},
+        {"metric": "class_counts", "geometry_thresholds": {"max_aspect_ratio": 0.9}},
+        {"metric": "class_counts", "geometry_thresholds": {"tiny": 0.1}},
     ):
         response = client.post(f"/datasets/{dataset}/analytics/query", json=body)
         assert response.status_code == 422, body

@@ -15,7 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DatasetScreen } from "./DatasetScreen";
 import { sourceNames } from "./dataset/analytics/occurrenceWords";
 import { analyticsReducer, INITIAL_ANALYTICS, occurrenceKey, queryBody } from "./dataset/analytics/analyticsState";
-import { coverageNoun } from "./dataset/analytics/analyticsWords";
+import { bucketLabel, coverageNoun, reviewNote, savedBucketLabel, scoreThresholds, valueText } from "./dataset/analytics/analyticsWords";
+import type { AnalyticsBucket, AnalyticsResult } from "./analyticsQueries";
 import { spotsOf, stepSpot } from "./dataset/analytics/mapPoints";
 import { visionSetQueryClient } from "../data/queryClient";
 import { renderWithData } from "../testing/dataHarness";
@@ -158,6 +159,8 @@ function result(overrides: Record<string, unknown> = {}): Record<string, unknown
     buckets: [bucket("vehicle", 5, "tok-vehicle"), bucket("lane", 3, "tok-lane"), bucket("sign", 1, "tok-sign")],
     histogram: null,
     next_cursor: null,
+    quantiles: [],
+    quantile_rows: 0,
     selection: { token: "tok-all", assets: 3 },
     ...overrides,
   };
@@ -706,6 +709,22 @@ describe("the score distributions' knobs", () => {
     const scores = queryBody({ ...INITIAL_ANALYTICS, metric: "embedding_score_distribution", groupBy: "uniqueness" });
     expect([scores.mode, scores.embedding_model, scores.group_by]).toEqual(["read", "curated", "uniqueness"]);
     expect(coverageNoun("embedding_score_distribution", 2)).toBe("vectors");
+  });
+});
+
+describe("the words for label size and shape", () => {
+  it("names anomaly buckets and thresholds as labels' own, and keeps a small threshold visible", () => {
+    const answer = result({
+      metric: "geometry_distribution",
+      group_by: "geometry_anomaly",
+      provenance: { algorithm: "geometry_distribution", version: 1, params_hash: "p", thresholds: { min_relative_area: 0.001, max_aspect_ratio: 10 }, embedding_model: null },
+    }) as unknown as AnalyticsResult;
+    expect(bucketLabel(answer, bucket("outside_image", 1, "tok-sign") as unknown as AnalyticsBucket)).toBe("Partly outside the image");
+    expect(scoreThresholds(answer).map((one) => `${one.label} ${valueText(one.value)}`)).toEqual(["Tiny below 0.001", "Very long or thin above 10"]);
+    expect(reviewNote(answer)).toMatch(/Labels are counted, not images.*never a verdict/);
+    expect(savedBucketLabel("geometry_distribution", "geometry_anomaly", "tiny")).toBe("Tiny");
+    expect(savedBucketLabel("geometry_distribution", null, "2")).toBe("bar 3");
+    expect(coverageNoun("geometry_distribution", 2)).toBe("labels");
   });
 });
 

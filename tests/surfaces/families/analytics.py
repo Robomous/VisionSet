@@ -542,7 +542,15 @@ def _filters(knobs: dict[str, Any]) -> dict[str, Any]:
     return {k: knobs[k] for k in ("classes", "geometry_kinds", "splits") if k in knobs}
 
 
-_BODY_KEYS: Final = ("metric", "group_by", "bins", "limit", "mode", "embedding_model")
+_BODY_KEYS: Final = (
+    "metric",
+    "group_by",
+    "bins",
+    "limit",
+    "mode",
+    "embedding_model",
+    "geometry_thresholds",
+)
 
 
 def _body(knobs: dict[str, Any]) -> dict[str, Any]:
@@ -689,6 +697,16 @@ def _scope_flags(scope: str) -> list[str]:
     return ["--project", OTHER if scope == "other" else PROJECT]
 
 
+def _threshold_flags(knobs: dict[str, Any]) -> list[str]:
+    given = knobs.get("geometry_thresholds", {})
+    return [f"--{name.replace('_', '-')}={value}" for name, value in given.items()]
+
+
+def _mcp_arguments(knobs: dict[str, Any]) -> dict[str, Any]:
+    flat = {**knobs, **knobs.get("geometry_thresholds", {})}
+    return {k: v for k, v in flat.items() if v is not None and k != "geometry_thresholds"}
+
+
 class CliVerbs(_Analytics):
     def _an_cli(self: Any, *argv: str) -> Outcome:
         result = cli_run(self.world.root, "analytics", *argv, "--json")
@@ -721,6 +739,7 @@ class CliVerbs(_Analytics):
         ):
             if key in knobs:
                 argv += [flag, str(knobs[key])]
+        argv += _threshold_flags(knobs)
         if knobs.get("cursor") is not None:
             argv += ["--cursor", knobs["cursor"]]
         return self._an_cli(*argv)
@@ -743,6 +762,7 @@ class CliVerbs(_Analytics):
         ):
             if key in knobs:
                 argv += [flag, str(knobs[key])]
+        argv += _threshold_flags(knobs)
         return self._an_cli(*argv)
 
     def _a_occurrences(self: Any, token: str, limit: int | None, offset: int | None) -> Outcome:
@@ -781,13 +801,13 @@ class McpVerbs(_Analytics):
         return self._an_mcp("list_analytics_metrics", **_mcp_scope(scope))
 
     def _a_query(self: Any, scope: str, knobs: dict[str, Any]) -> Outcome:
-        arguments = {k: v for k, v in knobs.items() if v is not None}
+        arguments = _mcp_arguments(knobs)
         return self._an_mcp("query_analytics", **_mcp_scope(scope), **arguments)
 
     def _a_compare(
         self: Any, baseline: dict[str, Any], proposed: dict[str, Any], knobs: dict[str, Any]
     ) -> Outcome:
-        arguments = {k: v for k, v in knobs.items() if v is not None}
+        arguments = _mcp_arguments(knobs)
         for name, spec in (("baseline", baseline), ("proposed", proposed)):
             if spec.get("scope") == "release":
                 arguments[f"{name}_tag"] = TAG
@@ -860,7 +880,67 @@ def _composed(name: str, refusal: str | None = None, **knobs: Any) -> Scenario:
     )
 
 
+#: `composed` by hand: a 10x8 sign on 32x24 and on 64x48, an 8x7 lane on each, and a tag.
+_GEOMETRY: tuple[Scenario, ...] = (
+    _composed(
+        "analytics-geometry-widths",
+        metric="geometry_distribution",
+        group_by="width",
+        bins=2,
+        expected={
+            "status": "available",
+            "rows": [["0", 2, 2], ["1", 2, 2]],
+            "histogram": {"edges": [8.0, 9.0, 10.0], "counts": [2, 2]},
+            "coverage": {"total": 5, "measured": 4, "missing": 1, "stale": 0},
+            "denominator": {"name": "annotations", "value": 4},
+            "provenance.thresholds": None,
+            "quantile_rows": 4,
+            "quantiles.0.p50": 9.0,
+            "quantiles.1.label_class": "lane",
+            "quantiles.3": {
+                "label_class": "scene",
+                "split": None,
+                "annotations": 0,
+                "missing": 1,
+                "assets": 0,
+                **dict.fromkeys(("p5", "p25", "p50", "p75", "p95")),
+            },
+        },
+    ),
+    _composed(
+        "analytics-geometry-anomalies-by-thresholds",
+        metric="geometry_distribution",
+        group_by="geometry_anomaly",
+        geometry_thresholds={"min_relative_area": 0.02, "max_aspect_ratio": 1.2},
+        expected={
+            "rows": [
+                ["tiny", 1, 1],
+                ["extreme_aspect_ratio", 2, 2],
+                ["zero_side", 0, 0],
+                ["outside_image", 0, 0],
+            ],
+            "provenance.thresholds": {
+                "min_relative_area": 0.02,
+                "max_aspect_ratio": 1.2,
+                "frame_tolerance_px": 0.01,
+            },
+            "quantiles": [],
+            "quantile_rows": 0,
+        },
+    ),
+    *(
+        _composed(
+            f"analytics-geometry-{name.replace('_', '-')}-out-of-bounds",
+            "VALIDATION_ERROR",
+            metric="geometry_distribution",
+            geometry_thresholds={name: value},
+        )
+        for name, value in (("min_relative_area", 1.5), ("max_aspect_ratio", 0.5))
+    ),
+)
+
 COMPOSED: tuple[Scenario, ...] = (
+    *_GEOMETRY,
     _composed(
         "analytics-class-distribution",
         metric="class_distribution",

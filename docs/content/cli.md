@@ -120,8 +120,8 @@ visionset dataset suspect-annotations --project P [--predictions FILE] [--json] 
 visionset dataset missing-annotations --project P [--predictions FILE] [--json]   # suggestions only, always exit 0 when produced
 visionset dataset review-queue --project P [--evidence FILE] [--size N] [--seed N] [--reopen KEY]... [--reopen-all] [--vectors] [--json]   # a ranking only, always exit 0 when produced
 visionset analytics metrics --project P [--release TAG] [--json]
-visionset analytics query --project P [--release TAG] --metric M [--class C]... [--geometry G]... [--split S]... [--group-by D] [--bins N] [--limit N] [--cursor C] [--json]   # read-only; unavailable exits 0
-visionset analytics compare --project P --metric M [--baseline-release TAG | --baseline-selection TOKEN] [--proposed-release TAG | --proposed-selection TOKEN] [--class C]... [--geometry G]... [--split S]... [--group-by D] [--bins N] [--json]   # read-only
+visionset analytics query --project P [--release TAG] --metric M [--class C]... [--geometry G]... [--split S]... [--group-by D] [--bins N] [--min-relative-area F] [--max-aspect-ratio F] [--limit N] [--cursor C] [--json]   # read-only; unavailable exits 0
+visionset analytics compare --project P --metric M [--baseline-release TAG | --baseline-selection TOKEN] [--proposed-release TAG | --proposed-selection TOKEN] [--class C]... [--geometry G]... [--split S]... [--group-by D] [--bins N] [--min-relative-area F] [--max-aspect-ratio F] [--json]   # read-only
 visionset analytics occurrences TOKEN [--limit N] [--offset N] [--json]
 visionset analytics correct TOKEN --name N [--dry-run] [--json]   # a correction draft per original batch; --dry-run writes nothing
 visionset curation view create NAME --project P --kind K [--release TAG] [--spec FILE] [--frozen] [--json]

@@ -48,6 +48,11 @@ ANALYTICS_MAX_DECODED_IMAGES = 1000
 ANALYTICS_MAX_COMPARED_VECTORS = 500
 #: The cosine at or above which two asset vectors are near-duplicates.
 ANALYTICS_NEAR_DUPLICATE_COSINE = 0.95
+#: The quantile rows one result returns; ``quantile_rows`` says how many there are.
+ANALYTICS_MAX_QUANTILE_ROWS = 200
+#: How far a box may pass an image edge and still count as inside: it absorbs the rounding of a
+#: rotated or a normalized shape.
+GEOMETRY_FRAME_TOLERANCE_PX = 0.01
 _TOKEN_DIGEST_HEX = 32
 
 
@@ -106,6 +111,9 @@ class AnalyticsGroupBy(StrEnum):
     UNIQUENESS = "uniqueness"
     REPRESENTATIVENESS = "representativeness"
     OUTLIER_SCORE = "outlier_score"
+    RELATIVE_BOX_AREA = "relative_box_area"
+    MASK_AREA = "mask_area"
+    GEOMETRY_ANOMALY = "geometry_anomaly"
 
 
 class AnalyticsMode(StrEnum):
@@ -173,6 +181,17 @@ class AnalyticsFilters(BaseModel):
         return tuple(sorted(set(value)))
 
 
+class GeometryThresholds(BaseModel):
+    """What `geometry_anomaly` flags: a value beyond a threshold, never one equal to it."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    #: ``tiny`` is an enclosing box covering less of the asset than this.
+    min_relative_area: float = Field(default=0.001, ge=0.0, le=1.0)
+    #: ``extreme_aspect_ratio`` is a long side more than this many times the short one.
+    max_aspect_ratio: float = Field(default=10.0, ge=1.0, le=1000.0)
+
+
 class AnalyticsQuery(BaseModel):
     """One metric over one scope."""
 
@@ -188,6 +207,8 @@ class AnalyticsQuery(BaseModel):
     mode: AnalyticsMode = AnalyticsMode.READ
     #: The model whose stored asset vectors similarity metrics compare.
     embedding_model: EmbeddingModel | None = None
+    #: What ``geometry_anomaly`` flags by; every other grouping ignores it.
+    geometry_thresholds: GeometryThresholds = GeometryThresholds()
 
     def params_hash(
         self, group_by: AnalyticsGroupBy | None, algorithm: dict[str, Any] | None = None
@@ -217,7 +238,8 @@ class AnalyticsDenominator(BaseModel):
 class AnalyticsCoverage(BaseModel):
     """Of what a metric considered: how many were measured, missing or stale.
 
-    It counts assets for most metrics, annotations for `spatial_distribution`, model labels for
+    It counts assets for most metrics, annotations for `spatial_distribution` and
+    `geometry_distribution` (masks only for `mask_area`), model labels for
     `confidence_distribution`, and vectors for `diversity`, `embedding_score_distribution` and
     `split_leakage` with a model, whatever the metric's `unit` says.
     Where it counts assets, ``total`` is every asset in the scope, whatever the filters.
@@ -252,6 +274,27 @@ class AnalyticsHistogram(BaseModel):
 
     edges: tuple[float, ...]
     counts: tuple[int, ...]
+
+
+class AnalyticsQuantiles(BaseModel):
+    """The quantiles of one class and fold, null for every class or every fold together.
+
+    ``annotations`` were measured, on ``assets`` distinct assets, and ``missing`` were left out.
+    A quantile is ``None`` when nothing was measured.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    label_class: str | None = None
+    split: SplitFold | None = None
+    annotations: int = Field(ge=0)
+    missing: int = Field(ge=0)
+    assets: int = Field(ge=0)
+    p5: float | None = None
+    p25: float | None = None
+    p50: float | None = None
+    p75: float | None = None
+    p95: float | None = None
 
 
 class SelectionRef(BaseModel):
@@ -296,6 +339,10 @@ class AnalyticsResult(BaseModel):
     provenance: AnalyticsProvenance | None = None
     buckets: tuple[AnalyticsBucket, ...] = ()
     histogram: AnalyticsHistogram | None = None
+    #: The same rows on every page: at most ``ANALYTICS_MAX_QUANTILE_ROWS`` of the
+    #: ``quantile_rows`` there are.
+    quantiles: tuple[AnalyticsQuantiles, ...] = ()
+    quantile_rows: int = Field(default=0, ge=0)
     next_cursor: str | None = None
     selection: SelectionRef | None = None
 
@@ -364,6 +411,10 @@ class SelectionPayload(BaseModel):
     vectors: str | None = Field(default=None, exclude_if=lambda value: value is None)
     #: A digest of every image an image-measurement bucket binned, and its value.
     measured: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The thresholds a geometry-anomaly bucket was flagged by.
+    geometry_thresholds: GeometryThresholds | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     #: The selection token a comparison side narrowed this scope's members to.
     within: str | None = Field(default=None, exclude_if=lambda value: value is None)
 

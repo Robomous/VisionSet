@@ -5766,6 +5766,13 @@ export interface components {
              *     }
              */
             filters: components["schemas"]["AnalyticsFiltersBody"];
+            /**
+             * @default {
+             *       "max_aspect_ratio": 10,
+             *       "min_relative_area": 0.001
+             *     }
+             */
+            geometry_thresholds: components["schemas"]["GeometryThresholdsBody"];
             group_by?: components["schemas"]["AnalyticsGroupBy"] | null;
             metric: components["schemas"]["AnalyticsMetric"];
             /** @default read */
@@ -5870,7 +5877,7 @@ export interface components {
          * @description The one dimension a metric's buckets are keyed by.
          * @enum {string}
          */
-        AnalyticsGroupBy: "class" | "geometry_kind" | "split" | "width" | "height" | "aspect_ratio" | "issue" | "split_pair" | "similarity" | "provenance" | "sharpness" | "brightness" | "contrast" | "clipped_fraction" | "short_edge" | "uniqueness" | "representativeness" | "outlier_score";
+        AnalyticsGroupBy: "class" | "geometry_kind" | "split" | "width" | "height" | "aspect_ratio" | "issue" | "split_pair" | "similarity" | "provenance" | "sharpness" | "brightness" | "contrast" | "clipped_fraction" | "short_edge" | "uniqueness" | "representativeness" | "outlier_score" | "relative_box_area" | "mask_area" | "geometry_anomaly";
         /** AnalyticsHistogramOut */
         AnalyticsHistogramOut: {
             /** Counts */
@@ -5945,6 +5952,32 @@ export interface components {
             version: number;
         };
         /**
+         * AnalyticsQuantilesOut
+         * @description One class and fold; a null `label_class` or `split` is all of them together.
+         */
+        AnalyticsQuantilesOut: {
+            /** Annotations */
+            annotations: number;
+            /** Assets */
+            assets: number;
+            /** Label Class */
+            label_class: string | null;
+            /** Missing */
+            missing: number;
+            /** P25 */
+            p25: number | null;
+            /** P5 */
+            p5: number | null;
+            /** P50 */
+            p50: number | null;
+            /** P75 */
+            p75: number | null;
+            /** P95 */
+            p95: number | null;
+            /** Split */
+            split: ("train" | "val" | "test") | null;
+        };
+        /**
          * AnalyticsQueryBody
          * @description One metric over this scope. Read-only whatever the mode.
          */
@@ -5965,6 +5998,13 @@ export interface components {
              *     }
              */
             filters: components["schemas"]["AnalyticsFiltersBody"];
+            /**
+             * @default {
+             *       "max_aspect_ratio": 10,
+             *       "min_relative_area": 0.001
+             *     }
+             */
+            geometry_thresholds: components["schemas"]["GeometryThresholdsBody"];
             group_by?: components["schemas"]["AnalyticsGroupBy"] | null;
             /**
              * Limit
@@ -5992,6 +6032,10 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
             provenance: components["schemas"]["AnalyticsProvenanceOut"] | null;
+            /** Quantile Rows */
+            quantile_rows: number;
+            /** Quantiles */
+            quantiles: components["schemas"]["AnalyticsQuantilesOut"][];
             /** Reason */
             reason: string | null;
             /** Schema Version */
@@ -9062,6 +9106,22 @@ export interface components {
             items: components["schemas"]["GeometryOut"][];
             /** Total */
             total: number;
+        };
+        /**
+         * GeometryThresholdsBody
+         * @description What `geometry_anomaly` flags. Any other grouping ignores it.
+         */
+        GeometryThresholdsBody: {
+            /**
+             * Max Aspect Ratio
+             * @default 10
+             */
+            max_aspect_ratio: number;
+            /**
+             * Min Relative Area
+             * @default 0.001
+             */
+            min_relative_area: number;
         };
         /**
          * GeometryType

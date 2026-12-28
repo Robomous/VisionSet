@@ -17,11 +17,14 @@ from visionset.kernel.domain.analytics import (
     ANALYTICS_MAX_DECODED_IMAGES,
     ANALYTICS_MAX_FILTER_CLASSES,
     ANALYTICS_MAX_LIMIT,
+    ANALYTICS_MAX_QUANTILE_ROWS,
     ANALYTICS_MAX_SELECTION_DEPTH,
     ANALYTICS_MAX_TOKEN_LENGTH,
     ANALYTICS_MIN_BINS,
     ANALYTICS_NEAR_DUPLICATE_COSINE,
     ANALYTICS_SCHEMA_VERSION,
+    GEOMETRY_FRAME_TOLERANCE_PX,
+    GeometryThresholds,
 )
 from visionset.kernel.domain.names import NAME_MAX_LENGTH
 from visionset.kernel.domain.suspect_annotations import SuspicionThresholds
@@ -56,6 +59,12 @@ STATED: dict[str, str] = {
     "minted token length": f"would exceed {ANALYTICS_MAX_TOKEN_LENGTH} characters",
     "duplicate overlap": f"overlap at IoU {SuspicionThresholds().duplicate_iou} or more",
     "low confidence": f"reporting a confidence below {SuspicionThresholds().min_confidence}",
+    "quantile rows": f"`ANALYTICS_MAX_QUANTILE_ROWS`, {ANALYTICS_MAX_QUANTILE_ROWS} rows",
+    "tiny": f"`min_relative_area`, default {GeometryThresholds().min_relative_area}",
+    "extreme aspect ratio": (
+        f"`max_aspect_ratio`, default {GeometryThresholds().max_aspect_ratio:g}"
+    ),
+    "frame tolerance": f"by more than {GEOMETRY_FRAME_TOLERANCE_PX} px",
     "schema version": f"`schema_version` is {ANALYTICS_SCHEMA_VERSION}.",
 }
 

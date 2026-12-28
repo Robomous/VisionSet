@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -43,6 +43,8 @@ from visionset.kernel.domain import (
     SplitLeakageQuery,
     SubsetParameters,
     canonical_bytes,
+    normalize_curation_spec,
+    spec_digest,
 )
 from visionset.kernel.services import (
     AnalyticsService,
@@ -51,6 +53,7 @@ from visionset.kernel.services import (
     ProjectService,
     QualityService,
     ReleaseService,
+    _analytics_curation,
     curation_view_service,
     quality_service,
 )
@@ -453,6 +456,44 @@ def test_a_changed_threshold_is_stale_where_the_algorithm_judges_by_it(
     assert detail.items and detail.revision.items == 4
 
 
+def test_a_geometry_anomaly_view_runs_by_the_thresholds_its_spec_carries(
+    world: CurationWorld, views: CurationViewService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every box is 4x4 on a 20x20 asset, a relative area of 0.04."""
+    usual = views.create(
+        world.project.id, "usual", world.spec("analytics_selection", parameters=ANOMALIES)
+    )
+    assert usual.revision.spec.thresholds == {"min_relative_area": 0.001, "max_aspect_ratio": 10.0}
+    assert views.run(world.project.id, "usual").revision.items == 0
+
+    spec = world.spec(
+        "analytics_selection",
+        parameters={**ANOMALIES, "bucket": "tiny"},
+        thresholds={"min_relative_area": 0.05},
+    )
+    stored = views.create(world.project.id, "loose", spec, mode=FROZEN)
+    assert stored.revision.spec.thresholds == {"min_relative_area": 0.05, "max_aspect_ratio": 10.0}
+    assert stored.revision.items == len(world.assets)
+    assert normalize_curation_spec(stored.revision.spec) == stored.revision.spec
+
+    monkeypatch.setattr(_analytics_curation, "GEOMETRY_VERSION", 2)
+    detail = views.show(world.project.id, "loose")
+    assert _statuses(detail) == {"scope": "fresh", "algorithm": "stale"}
+
+
+def test_the_digest_of_a_spec_that_takes_no_thresholds_is_what_it_was() -> None:
+    spec = CurationViewSpec.model_validate(
+        {
+            "kind": "analytics_selection",
+            "scope": {"kind": "dataset", "id": str(UUID(int=0))},
+            "parameters": {"metric": "class_counts", "group_by": "class"},
+        }
+    )
+    assert spec_digest(normalize_curation_spec(spec)) == (
+        "6bf074dd4d79d49d24982aa8c8040d6068d2680b1b5e0fa883ed0dcf737e0daf"
+    )
+
+
 def test_a_comparison_stored_before_unanswered_ones_were_refused_reads_as_stale(
     world: CurationWorld, views: CurationViewService
 ) -> None:
@@ -687,6 +728,8 @@ def test_deleting_the_project_deletes_its_views(
 # --- refusals ------------------------------------------------------------------------------
 
 
+ANOMALIES: dict[str, Any] = {"metric": "geometry_distribution", "group_by": "geometry_anomaly"}
+
 INVALID_SPECS: list[tuple[str, dict[str, Any], str]] = [
     ("review_queue", {"version": 2}, "spec version 2"),
     ("review_queue", {"release": True}, "reads a dataset, not a release"),
@@ -718,7 +761,7 @@ INVALID_SPECS: list[tuple[str, dict[str, Any], str]] = [
         {"weights": {"duplicate": 0, "low_confidence": 0, "unreviewed_model": 0}},
         "at least one reason",
     ),
-    ("analytics_selection", {"parameters": {"metric": "geometry_distribution"}}, "not served"),
+    ("analytics_selection", {"parameters": {"metric": "comparison"}}, "not served"),
     (
         "analytics_selection",
         {"parameters": {"metric": "class_counts", "group_by": "issue"}},
@@ -728,6 +771,26 @@ INVALID_SPECS: list[tuple[str, dict[str, Any], str]] = [
         "analytics_selection",
         {"parameters": {"metric": "class_counts", "bucket": 3}},
         "bucket key",
+    ),
+    *(
+        ("analytics_selection", {"parameters": parameters, "thresholds": thresholds}, match)
+        for parameters, thresholds, match in (
+            (ANOMALIES, {"min_relative_area": 1.5}, "min_relative_area"),
+            (ANOMALIES, {"max_aspect_ratio": 0.5}, "max_aspect_ratio"),
+            (ANOMALIES, {"similarity": 0.5}, "unknown threshold similarity"),
+            ({"metric": "geometry_distribution"}, {"min_relative_area": 0.1}, "unknown threshold"),
+            (
+                {"metric": "geometry_distribution", "group_by": "width"},
+                {"max_aspect_ratio": 5.0},
+                "unknown threshold",
+            ),
+            (
+                {"metric": "class_counts", "group_by": "geometry_anomaly"},
+                {"max_aspect_ratio": 5.0},
+                "unknown threshold",
+            ),
+            ({"metric": "class_counts"}, {"min_relative_area": 0.1}, "unknown threshold"),
+        )
     ),
     ("split_leakage", {"release": True, "parameters": {"evidence": []}}, "evidence"),
     (

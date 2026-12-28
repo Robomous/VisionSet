@@ -31,6 +31,7 @@ from visionset.kernel.domain import (
     AssetProgress,
     Dataset,
     EmbeddingModel,
+    GeometryThresholds,
     OccurrencePage,
     OccurrenceRef,
 )
@@ -211,8 +212,12 @@ def test_a_changed_algorithm_refuses_the_kept_selection(
     assert _statements(lambda: _page(fixture.workspace, token)) == 0
     digest = analytics_service.curation_digest
 
-    def moved(group_by: AnalyticsGroupBy | None, model: EmbeddingModel | None = None) -> str | None:
-        return digest(group_by, model) if model is None else "0" * 64
+    def moved(
+        group_by: AnalyticsGroupBy | None,
+        model: EmbeddingModel | None = None,
+        geometry: GeometryThresholds | None = None,
+    ) -> str | None:
+        return digest(group_by, model, geometry) if model is None else "0" * 64
 
     monkeypatch.setattr(analytics_service, "curation_digest", moved)
 

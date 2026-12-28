@@ -57,6 +57,8 @@ function result(overrides: Json = {}): Json {
     buckets: [bucket("vehicle", 5, 2), bucket("lane", 3, 2)],
     histogram: null,
     next_cursor: null,
+    quantiles: [],
+    quantile_rows: 0,
     selection: { token: "tok-all", assets: HELD },
     ...overrides,
   };

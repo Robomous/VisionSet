@@ -14,7 +14,7 @@ import type { AnalyticsBucket, AnalyticsGroupBy, AnalyticsMetric, AnalyticsResul
 export const METRIC_LABELS = {
   class_counts: "Label counts",
   class_distribution: "Class balance",
-  geometry_distribution: "Shapes",
+  geometry_distribution: "Label size and shape",
   split_breakdown: "Labels per split",
   image_dimensions: "Image sizes",
   object_count_histogram: "Labels per image",
@@ -54,6 +54,9 @@ export const GROUP_LABELS = {
   uniqueness: "Uniqueness",
   representativeness: "Representativeness",
   outlier_score: "Outlier score",
+  relative_box_area: "Box share of image",
+  mask_area: "Mask pixels",
+  geometry_anomaly: "Unusual shape",
 } as const satisfies Record<AnalyticsGroupBy, string>;
 
 const SPLITS: Readonly<Record<string, string>> = { train: "Train", val: "Validation", test: "Test" };
@@ -68,6 +71,13 @@ const SIGNALS: Readonly<Record<string, string>> = {
   IMAGE_LOW_CONTRAST: "Low contrast",
   IMAGE_UNMEASURABLE: "Could not be read",
   DUPLICATE_CONTENT: "Identical copies",
+};
+
+const ANOMALIES: Readonly<Record<string, string>> = {
+  tiny: "Tiny",
+  extreme_aspect_ratio: "Very long or thin",
+  zero_side: "No width or height",
+  outside_image: "Partly outside the image",
 };
 
 export const FACET_LABELS: Readonly<Record<string, string>> = {
@@ -113,7 +123,8 @@ export function splitWord(fold: string): string {
 }
 
 function number(value: number): string {
-  return Number.isInteger(value) ? formatCount(value) : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  if (Number.isInteger(value)) return formatCount(value);
+  return value.toLocaleString(undefined, Math.abs(value) < 0.01 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 2 });
 }
 
 /** Decimals enough to tell a histogram's neighbouring edges apart: the bin width's first significant digit, plus one. */
@@ -121,7 +132,7 @@ function edgeDecimals(result: AnalyticsResult): number {
   const [first, second] = result.histogram?.edges ?? [];
   const width = first === undefined || second === undefined ? 0 : Math.abs(second - first);
   if (!(width > 0) || !Number.isFinite(width)) return 2;
-  return Math.min(8, Math.max(0, Math.ceil(-Math.log10(width))) + 1);
+  return Math.min(12, Math.max(0, Math.ceil(-Math.log10(width))) + 1);
 }
 
 /** A histogram edge, or any value on its axis, at the precision that keeps its bins' labels distinct. */
@@ -172,6 +183,8 @@ function wordOf(metric: string, groupBy: string | null, key: string): string {
       const folds = (similar ? parts.slice(1) : parts).map(splitWord).join(" and ");
       return similar ? `Similar in ${folds}` : `Identical in ${folds}`;
     }
+    case "geometry_anomaly":
+      return ANOMALIES[key] ?? spelled(key);
     case "similarity":
       return SIMILARITY[key] ?? spelled(key);
     case "provenance":
@@ -210,6 +223,7 @@ export function coverageNoun(metric: string, count: number, withModel = false): 
   if (metric === "split_leakage" && withModel) return one ? "vector" : "vectors";
   switch (metric) {
     case "spatial_distribution":
+    case "geometry_distribution":
       return one ? "label" : "labels";
     case "confidence_distribution":
       return one ? "model label" : "model labels";
@@ -240,6 +254,13 @@ const DEFINITIONS: Readonly<Record<string, string>> = {
   review_status_breakdown:
     "Assets by how far a person reviewed them: at least one judged label, no label and settled as annotated or accepted, or neither.",
   reviewed_negatives: "Assets with no label, split by whether a job settled them as annotated or accepted.",
+  "geometry_distribution:relative_box_area":
+    "For each label, the area of its enclosing box divided by the image's area. The box is not clipped, so the share can exceed 1.",
+  "geometry_distribution:width": "For each label, the width of its enclosing box in image pixels, not clipped to the image.",
+  "geometry_distribution:height": "For each label, the height of its enclosing box in image pixels, not clipped to the image.",
+  "geometry_distribution:aspect_ratio": "For each label, its enclosing box's width divided by its height. A box of no height has none.",
+  "geometry_distribution:mask_area": "For each mask, its foreground pixels. This is not a box area.",
+  "geometry_distribution:geometry_anomaly": "Labels of an unusual size, shape or position. A label can be under more than one.",
 };
 
 /** The words for a provenance threshold this build knows; any other is spelled from its name. */
@@ -256,6 +277,15 @@ const THRESHOLDS: Readonly<Record<string, string>> = {
   coverage_radius: "Coverage radius",
   max_lof: "Outlier above",
   min_cosine: "Near-duplicate from",
+};
+
+/** Where a metric means something else by a threshold's name. */
+const METRIC_THRESHOLDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  geometry_distribution: {
+    min_relative_area: "Tiny below",
+    max_aspect_ratio: "Very long or thin above",
+    frame_tolerance_px: "Edge tolerance (px)",
+  },
 };
 
 /** The thresholds that sit on a score's own axis, so a histogram can mark where a signal starts. */
@@ -275,6 +305,8 @@ const REVIEW_NOTES: Readonly<Record<string, string>> = {
   quality_issue_counts: "A signal is for a person to review, never a verdict. Nothing is removed on a signal.",
   diversity: "A near-duplicate is for a person to review: nothing is deleted, merged or moved to another fold.",
   split_leakage: "A shared group is for a person to review: nothing is reassigned or removed.",
+  "geometry_distribution:geometry_anomaly":
+    "Labels are counted, not images. A flag is for a person to review, never a verdict: a small or thin object may be exactly what is there.",
 };
 
 /** The thresholds each embedding score is judged by, of those the provenance carries. */
@@ -299,13 +331,13 @@ export function scoreDefinition(metric: string, groupBy: string | null): string 
 }
 
 export function reviewNote(result: AnalyticsResult): string | null {
-  const note = REVIEW_NOTES[result.metric] ?? null;
+  const note = REVIEW_NOTES[`${result.metric}:${result.group_by ?? ""}`] ?? REVIEW_NOTES[result.metric] ?? null;
   if (note === null || result.metric !== "split_leakage" || compared(result)) return note;
   return `${note} Only identical bytes were compared: a zero is not a claim that the folds hold no similar images.`;
 }
 
-function threshold(name: string, value: number): ScoreThreshold {
-  return { name, label: THRESHOLDS[name] ?? spelled(name), value };
+function threshold(metric: string, name: string, value: number): ScoreThreshold {
+  return { name, label: METRIC_THRESHOLDS[metric]?.[name] ?? THRESHOLDS[name] ?? spelled(name), value };
 }
 
 /** The provenance thresholds that bear on this answer: an image score's own, every one otherwise. */
@@ -314,7 +346,7 @@ export function scoreThresholds(result: AnalyticsResult): readonly ScoreThreshol
   const scores = result.metric === "image_quality_distribution" ? MARKS : result.metric === "embedding_score_distribution" ? EMBEDDING_THRESHOLDS : undefined;
   const names = scores === undefined || result.group_by === null ? undefined : (scores[result.group_by] ?? []);
   const own = names === undefined ? undefined : new Set(names);
-  return all.filter(([name]) => own === undefined || own.has(name)).map(([name, value]) => threshold(name, value));
+  return all.filter(([name]) => own === undefined || own.has(name)).map(([name, value]) => threshold(result.metric, name, value));
 }
 
 /** The thresholds a histogram of this answer can draw on its axis, in the provenance's own values. */
@@ -323,7 +355,7 @@ export function scoreMarks(result: AnalyticsResult): readonly ScoreThreshold[] {
   const thresholds = result.provenance?.thresholds ?? {};
   return (names ?? []).flatMap((name) => {
     const value = thresholds[name];
-    return value === undefined ? [] : [threshold(name, value)];
+    return value === undefined ? [] : [threshold(result.metric, name, value)];
   });
 }
 
@@ -348,11 +380,11 @@ export function statusState(result: AnalyticsResult): State {
 }
 
 /** The measures whose bars are a histogram's bins, keyed by their place in it. */
-const BINNED: ReadonlySet<string> = new Set<AnalyticsMetric>(["image_dimensions", "confidence_distribution", "image_quality_distribution", "embedding_score_distribution"]);
+const BINNED: ReadonlySet<string> = new Set<AnalyticsMetric>(["image_dimensions", "geometry_distribution", "confidence_distribution", "image_quality_distribution", "embedding_score_distribution"]);
 
 /** What a measure is grouped by when nobody said, where its keys need words. */
 const DEFAULT_GROUPS: Readonly<Record<string, AnalyticsGroupBy>> = {
-  geometry_distribution: "geometry_kind",
+  geometry_distribution: "relative_box_area",
   split_breakdown: "split",
   quality_issue_counts: "issue",
   split_leakage: "split_pair",

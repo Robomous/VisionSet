@@ -28,6 +28,7 @@ from visionset.kernel.domain import (
     AnalyticsHistogram,
     AnalyticsMode,
     EmbeddingModel,
+    GeometryThresholds,
     ImageSignalThresholds,
     OutlierParameters,
     QualityCode,
@@ -42,6 +43,7 @@ from visionset.kernel.domain.embedding_representativeness import (
     EMBEDDING_REPRESENTATIVENESS_VERSION,
 )
 from visionset.kernel.domain.image_signals import IMAGE_SIGNALS_VERSION
+from visionset.kernel.services._analytics_geometry import GEOMETRY_VERSION, anomaly_thresholds
 from visionset.kernel.services._analytics_similarity import (
     NEAR_DUPLICATE_VERSION,
     VectorSource,
@@ -146,7 +148,9 @@ def curation_refusal(
 
 
 def curation_algorithm(
-    group_by: AnalyticsGroupBy | None, model: EmbeddingModel | None = None
+    group_by: AnalyticsGroupBy | None,
+    model: EmbeddingModel | None = None,
+    geometry: GeometryThresholds | None = None,
 ) -> dict[str, Any] | None:
     """What a query judges by beyond its knobs: thresholds, algorithm versions and model."""
     algorithm: dict[str, Any]
@@ -165,6 +169,11 @@ def curation_algorithm(
             "parameters": RepresentativenessParameters().model_dump(mode="json"),
             "version": EMBEDDING_REPRESENTATIVENESS_VERSION,
         }
+    elif group_by is AnalyticsGroupBy.GEOMETRY_ANOMALY:
+        algorithm = {
+            "thresholds": anomaly_thresholds(geometry or GeometryThresholds()),
+            "version": GEOMETRY_VERSION,
+        }
     else:
         algorithm = {}
     if model is not None and compares_vectors(group_by):
@@ -177,10 +186,12 @@ def curation_algorithm(
 
 
 def curation_digest(
-    group_by: AnalyticsGroupBy | None, model: EmbeddingModel | None = None
+    group_by: AnalyticsGroupBy | None,
+    model: EmbeddingModel | None = None,
+    geometry: GeometryThresholds | None = None,
 ) -> str | None:
     """A digest of :func:`curation_algorithm`, bound into the selection tokens it mints."""
-    algorithm = curation_algorithm(group_by, model)
+    algorithm = curation_algorithm(group_by, model, geometry)
     if algorithm is None:
         return None
     body = json.dumps(algorithm, sort_keys=True, separators=(",", ":")).encode("utf-8")

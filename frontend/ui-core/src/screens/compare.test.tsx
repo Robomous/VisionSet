@@ -69,6 +69,8 @@ function side(name: string, buckets: Json[], overrides: Json = {}): Json {
     buckets,
     histogram: null,
     next_cursor: null,
+    quantiles: [],
+    quantile_rows: 0,
     selection: { token: `${name}-all`, assets: 3 },
     ...overrides,
   };

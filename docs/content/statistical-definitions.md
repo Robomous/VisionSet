@@ -3,8 +3,9 @@
 This page fixes what a number in a dataset metric means: what is counted, over what, what happens to
 a missing value, and how exact the result is. It is the authority for metrics on object geometry,
 class support and balance, sequence concentration, training-resize survival, and co-occurrence and
-drift. Those metrics are being added; this page describes their rules, not a feature you can query
-yet. [Dataset analytics](analytics.md) describes the metrics that exist, and
+drift. Object geometry is served by the `geometry_distribution` metric. The other metrics on this
+list are being added; for them this page describes rules, not a feature you can query yet.
+[Dataset analytics](analytics.md) describes the metrics that exist, and
 [where existing metrics differ](#where-existing-metrics-differ) lists the ones that follow another
 rule.
 
@@ -113,6 +114,9 @@ two stills, has an unweighted share of 4/7 and a sequence-balanced share of 1/4.
 
 ## Object geometry
 
+[`geometry_distribution`](analytics.md#object-geometry) serves these, and uses the composition
+`extent` helper below.
+
 | Measure | Definition |
 | --- | --- |
 | Width and height | Of the axis-aligned box that encloses the shape, in the asset's pixels |
@@ -149,6 +153,10 @@ These are the operators in use today:
 | Near-duplicates | `cosine >= limit` | Flagged |
 | Split leakage by similarity | `cosine >= limit` | Flagged |
 | Duplicate labels | `IoU >= limit` | Flagged |
+| Tiny label (`min_relative_area`) | `relative box area < limit`, both sides above 0 | Not flagged |
+| Extreme label shape (`max_aspect_ratio`) | `long side > limit * short side`, both sides above 0 | Not flagged |
+| Label outside the image (`frame_tolerance_px`, fixed at 0.01) | `distance past an edge > limit` | Not flagged |
+| Zero side | `width == 0` or `height == 0` | Flagged |
 
 ## Precision
 

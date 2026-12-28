@@ -36,6 +36,7 @@ from visionset.kernel.domain import (
     AnalyticsScopeRef,
     AnalyticsStatus,
     CorrectionLeftOut,
+    GeometryThresholds,
     GeometryType,
     OccurrencePage,
     SplitFold,
@@ -60,6 +61,23 @@ ReleaseOption = Annotated[
 ]
 Fold = StrEnum("Fold", {fold: fold for fold in get_args(SplitFold)})  # type: ignore[misc]
 """``SplitFold`` as an enum: Typer reads a list of choices from an enum, not a ``Literal``."""
+
+_FLAGS = GeometryThresholds()
+MinRelativeAreaOption = Annotated[
+    float,
+    typer.Option(
+        "--min-relative-area",
+        help="geometry_anomaly: a box covering less of the asset than this is tiny: 0 to 1.",
+    ),
+]
+MaxAspectRatioOption = Annotated[
+    float,
+    typer.Option(
+        "--max-aspect-ratio",
+        help="geometry_anomaly: a long side over this many times the short one is extreme: "
+        "1 to 1000.",
+    ),
+]
 
 LimitOption = Annotated[int, typer.Option("--limit", help="How many to return: 1 to 200.")]
 
@@ -145,6 +163,8 @@ def analytics_query(
             "`dataset embeddings` judges. Omitted, no vector is read.",
         ),
     ] = None,
+    min_relative_area: MinRelativeAreaOption = _FLAGS.min_relative_area,
+    max_aspect_ratio: MaxAspectRatioOption = _FLAGS.max_aspect_ratio,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -175,6 +195,10 @@ def analytics_query(
                     "embedding_model": None
                     if embedding_model is None
                     else workspace_embedder(service).model,
+                    "geometry_thresholds": {
+                        "min_relative_area": min_relative_area,
+                        "max_aspect_ratio": max_aspect_ratio,
+                    },
                 }
             )
         except ValidationError as exc:
@@ -246,10 +270,37 @@ def _print_result(result: AnalyticsResult) -> None:
             (group, "VALUE", "ASSETS"),
             [[one.key, str(one.value), str(one.assets)] for one in result.buckets],
         )
+    if result.quantiles:
+        _print_quantiles(result)
     if result.selection is not None:
         typer.echo(f"selection ({result.selection.assets} asset(s)): {result.selection.token}")
     if result.next_cursor is not None:
         typer.echo(f"next cursor: {result.next_cursor}")
+
+
+def _print_quantiles(result: AnalyticsResult) -> None:
+    def shown(value: float | None) -> str:
+        return "-" if value is None else repr(value)
+
+    table(
+        ("CLASS", "SPLIT", "MEASURED", "MISSING", "ASSETS", "P5", "P25", "P50", "P75", "P95"),
+        [
+            [
+                "(all)" if one.label_class is None else one.label_class,
+                one.split or "(all)",
+                str(one.annotations),
+                str(one.missing),
+                str(one.assets),
+                *(shown(value) for value in (one.p5, one.p25, one.p50, one.p75, one.p95)),
+            ]
+            for one in result.quantiles
+        ],
+    )
+    if len(result.quantiles) < result.quantile_rows:
+        note(
+            f"Showing {len(result.quantiles)} of {result.quantile_rows} percentile rows; "
+            "--class narrows them."
+        )
 
 
 def _side(
@@ -309,6 +360,8 @@ def analytics_compare(
         AnalyticsEmbeddingModel | None,
         typer.Option("--model", help="curated: the stored vectors each side compares."),
     ] = None,
+    min_relative_area: MinRelativeAreaOption = _FLAGS.min_relative_area,
+    max_aspect_ratio: MaxAspectRatioOption = _FLAGS.max_aspect_ratio,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -345,6 +398,10 @@ def analytics_compare(
                     "embedding_model": None
                     if embedding_model is None
                     else workspace_embedder(service).model,
+                    "geometry_thresholds": {
+                        "min_relative_area": min_relative_area,
+                        "max_aspect_ratio": max_aspect_ratio,
+                    },
                 }
             )
         except ValidationError as exc:

@@ -229,6 +229,9 @@ export const BUCKET_LIMIT = 200;
 /** Bins a histogram is asked for, and the cells on each side of the spatial grid. */
 export const BINS = 20;
 
+/** What `geometry_anomaly` flags by: the view has no controls for other values. */
+export const GEOMETRY_THRESHOLDS = { min_relative_area: 0.001, max_aspect_ratio: 10 } as const;
+
 /** What is measured and how, whether over one scope or two sides. */
 export function measureBody(state: AnalyticsViewState): Omit<AnalyticsQueryBody, "limit" | "cursor"> {
   const { labelClass, geometry, split } = state.filters;
@@ -244,6 +247,7 @@ export function measureBody(state: AnalyticsViewState): Omit<AnalyticsQueryBody,
     mode: "read",
     embedding_model: null,
     ...KNOBS[state.metric],
+    geometry_thresholds: GEOMETRY_THRESHOLDS,
   };
 }
 

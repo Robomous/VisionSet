@@ -162,7 +162,7 @@ sequenceDiagram
 | Population | `scope.kind`, `scope.id` | which dataset or release |
 | Revision | `scope.evidence_revision` | a dataset's members, content, sizes, labels, review state and occurrences, as a SHA-256; a release's own id |
 | Vectors | `+` and a digest after the revision | which stored vectors were current, for a metric that compares them |
-| Parameters | `provenance.params_hash` | filters, grouping, bins, and the thresholds and version of the quality and vector metrics |
+| Parameters | `provenance.params_hash` | filters, grouping, bins, the thresholds and version of the quality and vector metrics, and the thresholds of `geometry_anomaly` |
 | Algorithm | `provenance.algorithm`, `provenance.version` | which rule produced the number |
 | Narrowing | `within`, inside the tokens only | the selection a comparison side was narrowed to; the answer's own fields do not show it |
 
@@ -174,9 +174,10 @@ Anyone reusing an answer, or adding a metric, has to account for these:
   exist, so adding a class nobody has used leaves it unchanged. A metric that reports absent classes
   has to add the schema version it read.
 - **Some metrics do not bind their algorithm version or thresholds.** That is `class_counts`, the
-  composition metrics, the review metrics and the exact-hash rule of `split_leakage`. Their answer states
-  the version, but a selection minted before a change to one of those rules would resolve under the
-  new one. `review_queue` neither binds nor reports the thresholds it judges by.
+  composition metrics, the review metrics, the numeric groupings of `geometry_distribution` and the
+  exact-hash rule of `split_leakage`. Their answer states the version, but a selection minted before a
+  change to one of those rules would resolve under the new one. `review_queue` neither binds nor
+  reports the thresholds it judges by.
 - **Pixels are bound in one place only.** An `image_quality_distribution` selection carries a digest
   of what it measured. Its cursors do not, and neither do the tokens and cursors of
   `quality_issue_counts`, so an image file that disappears changes what those resolve to.
