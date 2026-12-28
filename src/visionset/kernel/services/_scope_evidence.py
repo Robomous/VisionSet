@@ -138,13 +138,15 @@ class ScopeEvidence:
         lines: list[tuple[str, str, list[int | str | None], list[_Line], list[str]]] = []
         jobs: dict[UUID, AnnotationJob | None] = {}
         with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
             dataset = self._datasets.require_dataset(uow, dataset_id)
-            assets = list(assets_of(uow, dataset))
-            occurrences = occurrences_by_asset(uow, dataset.project_id, {a.id for a in assets})
-            stored = {asset.id: uow.annotations.list(asset.id) for asset in assets}
-            settled = _reviewed(uow, [asset_id for asset_id, held in stored.items() if not held])
+            assets = assets_of(uow, dataset)
+            asset_ids = [asset.id for asset in assets]
+            occurrences = occurrences_by_asset(uow, asset_ids)
+            stored = uow.annotations.list_many(asset_ids)
+            settled = _reviewed(uow, [one for one in asset_ids if one not in stored])
             for asset in assets:
-                found = stored[asset.id]
+                found = stored.get(asset.id, [])
                 labels = tuple(
                     Label(
                         a.label_class,
@@ -238,18 +240,11 @@ class ScopeEvidence:
         )
 
 
-def occurrences_by_asset(
-    uow: UnitOfWork, project_id: UUID, asset_ids: Collection[UUID]
-) -> dict[UUID, list[UUID]]:
-    """The frame occurrences of each of ``asset_ids`` that any sequence shows.
-
-    Read once per source, since ``occurrences_of`` would be a query per asset.
-    """
+def occurrences_by_asset(uow: UnitOfWork, asset_ids: Collection[UUID]) -> dict[UUID, list[UUID]]:
+    """The frame occurrences of each of ``asset_ids`` that any sequence shows."""
     found: dict[UUID, list[UUID]] = {}
-    for source in uow.sources.list(project_id):
-        for occurrence in uow.frame_occurrences.list(source.id):
-            if occurrence.asset_id in asset_ids:
-                found.setdefault(occurrence.asset_id, []).append(occurrence.id)
+    for occurrence in uow.occurrences_showing(list(asset_ids)):
+        found.setdefault(occurrence.asset_id, []).append(occurrence.id)
     return found
 
 
@@ -258,16 +253,17 @@ def placed_occurrences(
 ) -> list[OccurrenceRef]:
     """Every occurrence of ``asset_ids``, by source in registration order, then position."""
     sources = sorted(uow.sources.list(project_id), key=lambda one: (one.registered_at, str(one.id)))
+    rank = {source.id: place for place, source in enumerate(sources)}
+    shown = uow.occurrences_showing(list(asset_ids))
+    shown_here = [one for one in shown if one.source_id in rank]
     return [
         OccurrenceRef(
             asset_id=one.asset_id,
             occurrence_id=one.id,
-            source_id=source.id,
+            source_id=one.source_id,
             position=one.position,
         )
-        for source in sources
-        for one in sorted(uow.frame_occurrences.list(source.id), key=lambda one: one.position)
-        if one.asset_id in asset_ids
+        for one in sorted(shown_here, key=lambda one: (rank[one.source_id], one.position))
     ]
 
 

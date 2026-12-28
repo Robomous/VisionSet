@@ -7,9 +7,9 @@ that enforces them and mapped to an issue; the one thing this module decides is
 which reviewed-empty assets are not defects. See
 :mod:`visionset.kernel.domain.quality` for the vocabulary.
 
-Draft scope reads metadata only: one annotation read per member (the same N + 1
-``DatasetService.stats`` accepts) and one ``exists`` per blob, never a blob's
-bytes. Release scope reads blobs exactly as ``ReleaseService.verify`` does.
+Draft scope reads metadata only: the members and their labels in blocks, and one
+``exists`` per blob, never a blob's bytes. Release scope reads blobs exactly as
+``ReleaseService.verify`` does.
 """
 
 from __future__ import annotations
@@ -167,6 +167,7 @@ from visionset.kernel.services._discovery_scope import (
     resolve_scope,
     scope_units,
 )
+from visionset.kernel.services._label_blocks import labels_of
 from visionset.kernel.services._scope_evidence import (
     NO_SPLITS,
     Evidence,
@@ -252,16 +253,16 @@ class QualityService:
             if refusal is not None:
                 issues.append(_unreviewed(scope, refusal))
 
-            built: list[ManifestAsset] = []
             uncalibrated: list[str] = []
             mismatched: list[str] = []
-            for asset in members:
-                try:
-                    built.extend(frozen_assets(uow, [asset]))
-                except CalibrationMissing:
-                    uncalibrated.append(str(asset.id))
-                except CalibrationResolutionMismatch:
-                    mismatched.append(str(asset.id))
+
+            def refused(
+                asset: Asset, problem: CalibrationMissing | CalibrationResolutionMismatch
+            ) -> None:
+                missing_one = isinstance(problem, CalibrationMissing)
+                (uncalibrated if missing_one else mismatched).append(str(asset.id))
+
+            built = frozen_assets(uow, members, refused=refused)
             issues.extend(
                 _listed(scope, code, ids, guard=guard)
                 for code, ids, guard in (
@@ -1617,9 +1618,9 @@ def _scan(
 def _classes_of(uow: UnitOfWork, members: Sequence[Asset]) -> dict[UUID, str]:
     """The class of every annotation of the members, by annotation id."""
     return {
-        annotation.id: annotation.label_class
-        for asset in members
-        for annotation in uow.annotations.list(asset.id)
+        one.id: one.label_class
+        for _, held in labels_of(uow, [asset.id for asset in members])
+        for one in held
     }
 
 

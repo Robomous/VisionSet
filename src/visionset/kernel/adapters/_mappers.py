@@ -145,6 +145,9 @@ class EntityMapping(Generic[T]):
     to_row: Callable[[T], t.Base]
     to_domain: Callable[[Session, Any], T]
     write_children: ChildWriter[T] | None = None
+    #: Reads what ``to_domain`` looks up for each of ``rows`` at once. ``to_domain`` finds it in
+    #: the session for as long as the caller holds what this returns.
+    preload: Callable[[Session, Sequence[Any]], object] | None = None
 
 
 def _columns(row: Any) -> dict[str, Any]:
@@ -403,6 +406,19 @@ def _inference_of(session: Session, inference_id: UUID | None) -> InferenceProve
         }
         | {"components": row.components or ()}
     )
+
+
+#: Ids in one related read, under the host-parameter ceiling builds before 3.32 put at 999.
+_RELATED_READ: Final = 900
+
+
+def _preload_inference(session: Session, rows: Sequence[Any]) -> object:
+    record = t.InferenceProvenanceRow
+    named = list({row.inference_id for row in rows if row.inference_id is not None})
+    return [
+        session.scalars(select(record).where(record.id.in_(named[at : at + _RELATED_READ]))).all()
+        for at in range(0, len(named), _RELATED_READ)
+    ]
 
 
 def _annotation_to_domain(session: Session, row: Any) -> Annotation:
@@ -1038,6 +1054,7 @@ ANNOTATIONS: EntityMapping[Annotation] = EntityMapping(
     to_row=_annotation_to_row,
     to_domain=_annotation_to_domain,
     write_children=_annotation_write_children,
+    preload=_preload_inference,
 )
 #: ``parent_column=None``, like ``Workspace`` and unlike everything else here.
 #:

@@ -20,7 +20,8 @@ import json
 import shutil
 import sqlite3
 import tempfile
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+import threading
+from collections.abc import Callable, Collection, Hashable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
@@ -388,6 +389,9 @@ T = TypeVar("T", bound=m.Entity)
 #: host-parameter ceiling, which builds before 3.32 put at 999.
 _IN_CLAUSE_LIMIT: Final = 900
 
+#: Parents or rows hydrated by one bulk read, which bounds the rows held as ORM objects at once.
+_BULK_READ: Final = 500
+
 
 class SqlRepository(Generic[T]):
     """Generic repository driven by one ``EntityMapping``.
@@ -474,6 +478,39 @@ class SqlRepository(Generic[T]):
         row = self._row(entity_id)
         return None if row is None else self._mapping.to_domain(self._session, row)
 
+    def get_many(self, entity_ids: Sequence[UUID]) -> dict[UUID, T]:
+        return {one.id: one for one in self._bulk("id", entity_ids)}
+
+    def list_many(self, parent_ids: Sequence[UUID]) -> dict[UUID, list[T]]:
+        parent_column = self._mapping.parent_column
+        if parent_column is None:
+            raise ValueError(
+                f"{self._mapping.row.__tablename__} is a root entity: it has no parent"
+            )
+        found: dict[UUID, list[T]] = {}
+        for one in self._bulk(parent_column, parent_ids):
+            found.setdefault(getattr(one, parent_column), []).append(one)
+        return found
+
+    def _bulk(self, column: str, ids: Sequence[UUID]) -> Iterator[T]:
+        """The rows whose ``column`` is one of ``ids``, in insertion order within a block."""
+        wanted = tuple(dict.fromkeys(ids))
+        keyed = getattr(self._mapping.row, column)
+        for start in range(0, len(wanted), _BULK_READ):
+            block = wanted[start : start + _BULK_READ]
+            rows = self._session.scalars(
+                select(self._mapping.row).where(keyed.in_(block)).order_by(text("rowid"))
+            ).all()
+            # Held until the block is mapped: the session keeps only a weak reference.
+            related = (
+                None
+                if self._mapping.preload is None
+                else self._mapping.preload(self._session, rows)
+            )
+            for row in rows:
+                yield self._mapping.to_domain(self._session, row)
+            del related
+
     def list(self, parent_id: UUID | None = None) -> list[T]:
         parent_column = self._mapping.parent_column
         if parent_id is not None and parent_column is None:
@@ -508,10 +545,10 @@ class SqlAssetDepthRepository:
     def get_many(self, asset_ids: Sequence[UUID]) -> dict[UUID, AssetDepth]:
         wanted = list(dict.fromkeys(asset_ids))
         found: dict[UUID, AssetDepth] = {}
-        for start in range(0, len(wanted), _IN_CLAUSE_LIMIT):
+        for start in range(0, len(wanted), _BULK_READ):
             rows = self._session.scalars(
                 select(t.AssetDepthRow).where(
-                    t.AssetDepthRow.asset_id.in_(wanted[start : start + _IN_CLAUSE_LIMIT])
+                    t.AssetDepthRow.asset_id.in_(wanted[start : start + _BULK_READ])
                 )
             )
             found.update((row.asset_id, m.asset_depth_to_domain(row)) for row in rows)
@@ -1515,6 +1552,9 @@ class SqlUnitOfWork:
         ).all()
         return [m.FRAME_OCCURRENCES.to_domain(self._session, row) for row in rows]
 
+    def occurrences_showing(self, asset_ids: Sequence[UUID]) -> list[FrameOccurrence]:
+        return list(SqlRepository(self._session, m.FRAME_OCCURRENCES)._bulk("asset_id", asset_ids))
+
     def source_overlap_tally(self, source_id: UUID) -> SourceOverlapTally:
         """Four aggregates and one grouped read, all keyed on the source's own assets."""
         fo, other = t.FrameOccurrenceRow, aliased(t.FrameOccurrenceRow)
@@ -1797,6 +1837,7 @@ class SqliteMetadataStore:
         self._chain = packaged_chain()
         self._classified: Evidence | None = None
         self._presence: sqlite3.Connection | None = None
+        self._marking = threading.Lock()
 
     @property
     def engine(self) -> Engine:
@@ -2272,10 +2313,26 @@ class SqliteMetadataStore:
                 # call has already returned cleanly.
                 raise _translated(exc, self._db_path) from exc
 
+    def change_marker(self) -> Hashable | None:
+        """SQLite's ``data_version``, read on the presence connection.
+
+        That number moves whenever any other connection commits, in this process or another,
+        and the presence connection never writes. It is comparable only on one connection,
+        which is why no pooled one is asked.
+        """
+        with self._marking:
+            if self._presence is None:
+                return None
+            try:
+                return int(self._presence.execute("PRAGMA data_version").fetchone()[0])
+            except sqlite3.Error:
+                return None
+
     def close(self) -> None:
         """Dispose the engine, then the presence connection, which closed last
         checkpoints and removes the WAL sidecars."""
         self._engine.dispose()
-        presence, self._presence = self._presence, None
-        if presence is not None:
-            presence.close()
+        with self._marking:
+            presence, self._presence = self._presence, None
+            if presence is not None:
+                presence.close()
