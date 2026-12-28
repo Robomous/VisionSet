@@ -291,8 +291,9 @@ flowchart TD
     Ask["compare: REST job, CLI, MCP or SDK"] --> Bound{"10,000 or fewer?"}
     Bound -->|"no"| Invalid["EMBEDDING_INVALID, nothing read"]
     Bound -->|"yes"| Blocks["compare every pair, block by block;<br/>progress and cancel between blocks"]
-    Blocks --> Same{"same vectors,<br/>run still held?"}
+    Blocks --> Same{"not stopped, same vectors,<br/>run still held?"}
     Same -->|"yes"| Pairs[("near pairs in<br/>derived/results.sqlite")]
+    Same -->|"stopped"| Stopped["stopped_early, nothing kept"]
     Same -->|"no"| Superseded["VECTOR_COMPARISON_SUPERSEDED"]
     Pairs --> Look
 ```
@@ -309,7 +310,8 @@ flowchart TD
   adapter lives in `visionset.inference`, and the job, the CLI and MCP pass it in. A service made
   without one uses the slow comparer.
 - **An entry is published once, at the end.** A cancelled, failed or killed run leaves nothing. The
-  scope's vectors, and for a job whether its row is still its own, are read again just before.
+  scope's vectors, whether a stop was asked for, and for a job whether its row is still its own, are
+  read again just before.
 - **The answer does not say where it came from.** Buckets, provenance and revisions are the same
   either way. Tokens too, except where `split_leakage` answered in part.
 - **Exact pairs are what an approximate index would be judged by.** None is used. A proposal has to
@@ -325,7 +327,7 @@ What it costs is in [Performance](../../performance.md#vector-comparison), and w
 | Measured, and there are none | `available`, with no bucket or a zero value, and full `coverage` |
 | Some items could not be measured | `available`, with the rest in `coverage.missing` or `coverage.stale` |
 | Items the metric does not apply to, or too few vectors to score | `available`; `coverage.measured` leaves them out and `reason` says why, except that `quality_issue_counts` shows assets that are not images only as the gap between `total` and `measured` |
-| `split_leakage` over too many vectors, none compared beforehand | `available` for identical content only; `coverage.measured` is 0, the vectors are in `coverage.missing` and `reason` says so |
+| `split_leakage` over too many vectors, with no kept comparison to read | `available` for identical content only; `coverage.measured` is 0, the vectors are in `coverage.missing` and `reason` says so |
 | The question cannot be answered here | `unavailable`, with a `reason` |
 | The evidence moved since a token or cursor was minted | refused as `ANALYTICS_SELECTION_STALE` |
 

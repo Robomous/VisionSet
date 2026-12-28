@@ -128,14 +128,20 @@ def judge(source: Descriptors, members: Sequence[_Hashed], model: EmbeddingModel
     return Judged(current, frozenset(outdated), frozenset(absent))
 
 
-def too_many(judged: Judged) -> str | None:
-    """Why the current vectors are too many to compare, or ``None``."""
+def too_many(judged: Judged, *, keepable: bool = False) -> str | None:
+    """Why the current vectors are too many to compare now, or ``None``.
+
+    ``keepable`` says a kept comparison would have answered. A store that could not be read is
+    the same miss as one that never held it, so the reason allows for both.
+    """
     if len(judged.current) <= ANALYTICS_MAX_COMPARED_VECTORS:
         return None
+    unread = ", and their comparison is not kept or could not be read just now" if keepable else ""
+    remedy = ", or compare the scope's vectors first" if keepable else ""
     return (
         f"scope too large: {len(judged.current)} vectors exceed the "
-        f"{ANALYTICS_MAX_COMPARED_VECTORS} an analytics query compares; narrow it with class, "
-        "geometry or split filters"
+        f"{ANALYTICS_MAX_COMPARED_VECTORS} an analytics query compares{unread}; narrow it with "
+        f"class, geometry or split filters{remedy}"
     )
 
 
@@ -152,12 +158,8 @@ def near_duplicates(
     pairs = source.kept(whole, model)
     if pairs is not None:
         return judged, pairs.groups(judged.current)
-    refusal = too_many(judged)
-    if refusal is None:
-        return judged, groups_of(source, judged)
-    if len(whole.current) <= ANALYTICS_MAX_BACKGROUND_VECTORS:
-        refusal += ", or compare the scope's vectors first"
-    return judged, refusal
+    refusal = too_many(judged, keepable=len(whole.current) <= ANALYTICS_MAX_BACKGROUND_VECTORS)
+    return judged, groups_of(source, judged) if refusal is None else refusal
 
 
 def groups_of(source: VectorSource, judged: Judged) -> Compared:

@@ -200,8 +200,9 @@ def test_a_scope_over_the_vector_bound_is_refused_before_any_read(
     over = service.query(_diversity(fixture.dataset_id))
     assert over.status is AnalyticsStatus.UNAVAILABLE
     assert over.reason == (
-        "scope too large: 4 vectors exceed the 3 an analytics query compares; "
-        "narrow it with class, geometry or split filters, or compare the scope's vectors first"
+        "scope too large: 4 vectors exceed the 3 an analytics query compares, and their "
+        "comparison is not kept or could not be read just now; narrow it with class, geometry or "
+        "split filters, or compare the scope's vectors first"
     )
     with pytest.raises(AnalyticsTokenInvalid, match="4 vectors exceed the 3"):
         service.resolve_selection(token)

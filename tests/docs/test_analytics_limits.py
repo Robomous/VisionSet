@@ -47,8 +47,9 @@ STATED: dict[str, str] = {
     ),
     "compared vectors": f"`ANALYTICS_MAX_COMPARED_VECTORS` is {ANALYTICS_MAX_COMPARED_VECTORS}",
     "compared vectors refusal": (
-        f"vectors exceed the {ANALYTICS_MAX_COMPARED_VECTORS} an analytics query compares; "
-        "narrow it with class, geometry or split filters"
+        f"vectors exceed the {ANALYTICS_MAX_COMPARED_VECTORS} an analytics query compares, "
+        "and their comparison is not kept or could not be read just now; narrow it with class, "
+        "geometry or split filters, or compare the scope's vectors first"
     ),
     "vectors compared beforehand": (
         f"up to {ANALYTICS_MAX_BACKGROUND_VECTORS:,} vectors (`ANALYTICS_MAX_BACKGROUND_VECTORS`)"

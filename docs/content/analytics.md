@@ -260,8 +260,8 @@ nothing changes and no vector is read.
 
 Over the vector bound, with no comparison kept, the answer is partial. It is `available` with the
 exact-hash buckets and no `similar:` ones, `coverage.measured` is 0, the vectors left uncompared count
-in `coverage.missing`, and `reason` starts with `only identical content is counted; vectors were not
-compared`. **Check `coverage.measured` before reading a missing `similar:` bucket as no leak.** A
+in `coverage.missing`, and `reason` starts with `only identical content is counted, not
+near-duplicate vectors`. **Check `coverage.measured` before reading a missing `similar:` bucket as no leak.** A
 [comparison of two sides](#comparing-two-sides) reports the difference in `coverage` and withholds
 every delta, and the answer cannot be saved as a [curation view](curation.md).
 
@@ -299,10 +299,12 @@ itself, in pure Python, so the time grows with the square of their number: 500 v
 dimensions take about 3 seconds on a laptop, per query page and per drill-down page.
 `ANALYTICS_MAX_COMPARED_VECTORS` is 500, counted after the filters over current vectors only, before
 any vector is read. Over it, `diversity` answers `unavailable` with `scope too large: N vectors
-exceed the 500 an analytics query compares; narrow it with class, geometry or split filters, or
-compare the scope's vectors first`, a drill-down is `ANALYTICS_TOKEN_INVALID` with the same sentence,
-and `split_leakage` answers in part, as above. The last clause is left out when the scope holds more
-vectors than a comparison takes. Exact-hash `split_leakage` buckets and their
+exceed the 500 an analytics query compares, and their comparison is not kept or could not be read just
+now; narrow it with class, geometry or split filters, or compare the scope's vectors first`, a
+drill-down is `ANALYTICS_TOKEN_INVALID` with the same sentence, and `split_leakage` answers in part,
+as above. A kept comparison can be missed while another process holds its file, so ask again before
+comparing again. The clauses about comparing are left out when the scope holds more vectors than a
+comparison takes. Exact-hash `split_leakage` buckets and their
 drill-downs read no vector. The scope's members themselves are still read whole, one annotation
 read per member as for every metric, and held in memory for the query; that read is not bounded.
 
@@ -329,14 +331,17 @@ which pairs are near-duplicates.
 - **Over REST it is a [background job](background-jobs.md)** with progress in pairs. A launch while a
   comparison of the same vectors is waiting or running returns that one. The CLI and MCP compare
   inline and queue nothing.
-- **Cancelling keeps nothing**, and neither does a crash. Running it again starts over and gives the
+- **Cancelling keeps nothing**, and neither does a crash. A cancel that arrives while the finished
+  comparison is being stored is too late, and the comparison is kept. Running it again starts over and gives the
   same answer.
 - **Vectors that change during a run** fail it with `VECTOR_COMPARISON_SUPERSEDED`, and nothing is
   kept. Start it again.
 - **Over 10,000 current vectors** it is refused with `EMBEDDING_INVALID` before any vector is read.
   Compare a smaller dataset or a release.
 - **It uses numpy when that is installed**, as it is wherever VisionSet runs models. Without numpy the
-  answer is the same and takes far longer. Times are in [Performance](performance.md#vector-comparison).
+  answer is the same and takes far longer: 10,000 vectors of 768 values took about 2.5 seconds with
+  numpy on one machine, and are estimated, not measured, at 16 minutes without it
+  ([Performance](performance.md#vector-comparison)).
   From Python, pass `comparer=vector_block_comparer()` from `visionset.inference.vector_blocks` to
   `VectorComparisonService`, or it compares without numpy.
 - **It can be dropped.** What is kept is

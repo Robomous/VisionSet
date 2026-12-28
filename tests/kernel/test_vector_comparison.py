@@ -299,12 +299,13 @@ def test_a_stopped_or_failed_run_keeps_nothing_and_the_next_gives_the_same_bytes
     whole = _payload(fixture)
     assert whole is not None
 
-    # Four vectors and one block meet five times; the sixth ask is the one before keeping.
-    for asks in range(6):
+    # Four vectors and one block meet five times; the sixth ask is the one before keeping, and
+    # the last two are around listing the vectors again.
+    for asks in range(8):
         fixture.workspace.derived_results.clear()
         run = _compare(fixture, should_stop=_stop_after(asks))
         assert run.stopped_early and not run.reused
-        assert run.pairs == (6 if asks == 5 else 0)
+        assert run.pairs == (6 if asks >= 5 else 0)
         assert _payload(fixture) is None and not _status(fixture).compared
 
     def fail(done: int, total: int) -> None:
@@ -476,7 +477,8 @@ def test_leakage_over_the_bound_answers_the_identical_content_and_says_what_it_l
     assert (partial.coverage.total, partial.coverage.measured) == (5, 0)
     assert (partial.coverage.missing, partial.coverage.stale) == (5, 0)
     assert partial.reason is not None
-    assert "vectors were not compared" in partial.reason
+    assert "not near-duplicate vectors" in partial.reason
+    assert "is not kept or could not be read just now" in partial.reason
     assert "compare the scope's vectors first" in partial.reason
     assert partial.scope.evidence_revision == str(scope.id)
     tokens = [
@@ -504,7 +506,7 @@ def test_a_partial_selection_is_stale_once_the_vectors_are_compared(
 
     _compare(fixture, scope)
 
-    with pytest.raises(AnalyticsSelectionStale, match="compared since"):
+    with pytest.raises(AnalyticsSelectionStale, match="comparison can be read now"):
         service.resolve_selection(whole)
     with pytest.raises(AnalyticsSelectionStale):
         service.selected_assets(whole)
@@ -529,7 +531,7 @@ def test_a_full_selection_never_resolves_to_less_once_its_comparison_is_gone(
     fixture.workspace.derived_results.clear()
 
     for token in (full.selection.token, *(one.selection.token for one in similar)):
-        with pytest.raises(AnalyticsTokenInvalid, match="vectors were not compared"):
+        with pytest.raises(AnalyticsTokenInvalid, match="not kept or could not be read"):
             service.resolve_selection(token)
     paged = _asked(scope, LEAKAGE, limit=1)
     cursor = service.query(paged).next_cursor
@@ -610,5 +612,5 @@ def test_a_partial_answer_is_not_saved_as_a_view(
     )
     views = CurationViewService(fixture.workspace)
     views.create(fixture.project.id, "leaks", spec)
-    with pytest.raises(CurationViewSpecInvalid, match="partial.*vectors were not compared"):
+    with pytest.raises(CurationViewSpecInvalid, match="partial.*not near-duplicate vectors"):
         views.run(fixture.project.id, "leaks")

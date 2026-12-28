@@ -802,8 +802,8 @@ class AnalyticsService:
             _refuse_uncompared(payload, curated.uncompared, curated.reason)
         if payload.vectors != (curated.vectors if curated else None):
             raise AnalyticsSelectionStale(
-                "the stored embedding vectors changed since this selection was made, or were "
-                "compared since; query again"
+                "the stored embedding vectors changed since this selection was made, or their "
+                "comparison can be read now; query again"
             )
         if curated is not None and curated.refusal is not None:
             raise AnalyticsTokenInvalid(curated.refusal)

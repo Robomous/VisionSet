@@ -366,7 +366,7 @@ def _leakage(
             digest = judged.digest
         else:
             uncompared = judged.digest
-            reason = f"only identical content is counted; vectors were not compared: {compared}"
+            reason = f"only identical content is counted, not near-duplicate vectors: {compared}"
             compared = Compared((), frozenset(), unusable=len(judged.current))
         for group in compared.groups:
             spread(SIMILAR, group)
