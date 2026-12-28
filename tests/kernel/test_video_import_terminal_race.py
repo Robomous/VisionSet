@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -32,9 +33,10 @@ from tests.kernel.test_video_import_concurrency import (
 
 from visionset.kernel.adapters import _mappers as m
 from visionset.kernel.adapters.sqlite_metadata_store import SqlRepository
-from visionset.kernel.domain import VideoImportState
-from visionset.kernel.errors import ConstraintViolated, VideoImportNotOpen
+from visionset.kernel.domain import Batch, VideoImportState, VideoMetadata
+from visionset.kernel.errors import ConstraintViolated, VideoImportNotFound, VideoImportNotOpen
 from visionset.kernel.services import VideoImportService
+from visionset.kernel.services.video_import_service import ABANDONED_AFTER
 
 
 @pytest.fixture()
@@ -144,13 +146,136 @@ def test_a_commit_racing_an_abort_gets_a_typed_answer(
     assert not any(isinstance(exc, ConstraintViolated) for exc in failures)
     assert all(isinstance(exc, VideoImportNotOpen) for exc in failures), failures
     # Exactly one terminal transition took effect, and the stored state says which.
-    assert len(failures) <= 1
+    assert len(failures) == 1
     session = VideoImportService(full.workspace).get(full.import_id)
-    if session.state is VideoImportState.COMMITTED:
-        assert not isinstance(by_name["commit"], BaseException)
+    if isinstance(by_name["abort"], BaseException):
+        assert session.state is VideoImportState.COMMITTED
+        assert session.batch_id == by_name["commit"].id  # type: ignore[attr-defined]
     else:
         assert session.state is VideoImportState.ABORTED
-        assert not isinstance(by_name["abort"], BaseException)
+        assert session.batch_id is None
+
+
+def _after_the_first_read(
+    monkeypatch: pytest.MonkeyPatch, method: str, work: Callable[[], object]
+) -> None:
+    """Run `work` to completion right after the next `method` read of the sessions.
+
+    The caller under test then acts on a row that is already out of date.
+    """
+    original = getattr(SqlRepository, method)
+    pending = [work]
+
+    def gated(self: SqlRepository[Any], *args: Any) -> Any:
+        found = original(self, *args)
+        if self._mapping is m.VIDEO_IMPORTS and pending:  # noqa: SLF001
+            pending.pop()()
+        return found
+
+    monkeypatch.setattr(SqlRepository, method, gated)
+
+
+def _age(full: Fixture) -> None:
+    with full.workspace.unit_of_work() as uow:
+        session = uow.video_imports.get(full.import_id)
+        assert session is not None
+        session.updated_at = datetime.now(UTC) - ABANDONED_AFTER - timedelta(minutes=1)
+        uow.video_imports.update(session)
+
+
+def _start_another(full: Fixture, service: VideoImportService) -> None:
+    service.start(
+        VideoImportService(full.workspace).get(full.import_id).project_id,
+        display_name="next.webm",
+        metadata=VideoMetadata(width=16, height=12, fps=30.0, duration_seconds=2.0, codec="vp9"),
+        extraction_fps=1.0,
+    )
+
+
+def _assert_committed_with_its_provenance(full: Fixture, batch_id: UUID) -> None:
+    session = VideoImportService(full.workspace).get(full.import_id)
+    assert session.state is VideoImportState.COMMITTED
+    assert session.batch_id == batch_id
+    with full.workspace.unit_of_work() as uow:
+        assert uow.sources.get(session.source_id) is not None
+        assert len(uow.frame_occurrences.list(session.source_id)) == WRITERS * PER_WRITER
+
+
+def test_an_abort_that_read_the_session_open_cannot_undo_a_finished_commit(
+    full: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The commit's batch stands, and the next day's sweep leaves its source alone."""
+    here, there = full.writers()
+    batches: list[Batch] = []
+    _after_the_first_read(monkeypatch, "get", lambda: batches.append(here.commit(full.import_id)))
+
+    with pytest.raises(VideoImportNotOpen):
+        there.abort(full.import_id)
+
+    monkeypatch.undo()
+    _age(full)
+    _start_another(full, here)
+    _assert_committed_with_its_provenance(full, batches[0].id)
+
+
+def test_a_sweep_that_listed_the_session_open_cannot_delete_a_finished_commit(
+    full: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here, there = full.writers()
+    _age(full)
+    batches: list[Batch] = []
+    _after_the_first_read(monkeypatch, "list", lambda: batches.append(here.commit(full.import_id)))
+
+    _start_another(full, there)
+
+    monkeypatch.undo()
+    _assert_committed_with_its_provenance(full, batches[0].id)
+
+
+def test_a_sweep_that_listed_the_session_stale_leaves_one_an_append_just_revived(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    partial = Fixture(tmp_path)
+    here, there = partial.writers()
+    here.append_frames(partial.import_id, [_frame(0)])
+    _age(partial)
+    rest = [_frame(ordinal) for ordinal in range(1, WRITERS * PER_WRITER)]
+    _after_the_first_read(monkeypatch, "list", lambda: here.append_frames(partial.import_id, rest))
+
+    _start_another(partial, there)
+
+    monkeypatch.undo()
+    batch = here.commit(partial.import_id)
+    _assert_committed_with_its_provenance(partial, batch.id)
+    partial.close()
+
+
+def test_an_abort_of_a_session_swept_meanwhile_answers_not_found(
+    full: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here, there = full.writers()
+    _age(full)
+    _after_the_first_read(monkeypatch, "get", lambda: _start_another(full, here))
+
+    with pytest.raises(VideoImportNotFound):
+        there.abort(full.import_id)
+
+
+def test_two_sweeps_of_one_abandoned_session_both_open_their_import(
+    full: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here, there = full.writers()
+    project_id = here.get(full.import_id).project_id
+    _age(full)
+    _after_the_first_read(monkeypatch, "list", lambda: _start_another(full, here))
+
+    _start_another(full, there)
+
+    monkeypatch.undo()
+    with full.workspace.unit_of_work() as uow:
+        sessions = uow.video_imports.list(project_id)
+    assert full.import_id not in {session.id for session in sessions}
+    assert len(sessions) == 2
 
 
 def test_a_commit_that_read_the_session_open_cannot_outlive_a_winner_that_already_finished(
