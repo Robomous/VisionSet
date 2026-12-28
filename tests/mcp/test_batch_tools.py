@@ -197,6 +197,19 @@ def test_a_class_created_mid_batch_reaches_it_with_no_second_call(
     assert payload(call("get_batch", batch_id=batch_id))["schema_version"] == 2
 
 
+def test_renaming_a_batch_answers_with_it_and_needs_a_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id = ingested(monkeypatch, tmp_path, count=1)
+    before = payload(call("get_batch", batch_id=batch_id))
+
+    renamed = payload(call("rename_batch", batch_id=batch_id, name="Morning drive"))
+
+    assert renamed == {**before, "name": "Morning drive"}
+    assert "rename" in renamed["allowed_actions"]
+    assert call("rename_batch", batch_id=batch_id).is_error
+
+
 def test_a_narrowing_repin_names_the_flag_that_retries_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

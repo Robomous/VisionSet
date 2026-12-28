@@ -423,6 +423,7 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "create_batch": Operation(_o("batch create"), _o("create_batch"), _v("batch_create")),
     "list_batches": Operation(_o("batch list"), _o("list_batches"), _v("batch_list")),
     "get_batch": Operation(_o("batch show"), _o("get_batch"), _v("batch_show")),
+    "rename_batch": Operation(_o("batch rename"), _o("rename_batch"), _v("batch_rename")),
     "delete_batch": Operation(_o("batch delete"), _o("delete_batch"), _v("batch_delete")),
     "get_batch_deletion": Operation(_o("batch delete"), _o("delete_batch"), _v("batch_deletion")),
     "approve_batch": Operation(

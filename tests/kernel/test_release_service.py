@@ -421,6 +421,20 @@ def test_curating_an_asset_out_of_the_trunk_leaves_a_published_manifest_alone(
     fixture.close()
 
 
+def test_renaming_a_batch_leaves_a_published_release_alone(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    release = fixture.releases.publish(fixture.ready(), "v1")
+    frozen = fixture.releases.manifest(release.id)
+    (batch,) = fixture.batches.list(fixture.project.id)
+
+    fixture.batches.rename(batch.id, "renamed")
+
+    assert fixture.releases.get(release.id) == release
+    assert fixture.releases.manifest(release.id) == frozen
+    assert fixture.releases.verify(release.id).ok
+    fixture.close()
+
+
 def test_promoting_a_second_batch_does_not_change_an_earlier_release(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
     fixture.schemas.create_version(fixture.project.id, [SIGN])

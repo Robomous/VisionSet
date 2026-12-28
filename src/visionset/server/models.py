@@ -2135,6 +2135,14 @@ class BatchCreate(BaseModel):
     asset_ids: list[UUID] = Field(default_factory=list)
 
 
+class BatchUpdate(BaseModel):
+    """A batch's new name, by the rules it was created under."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+
+
 class BatchMembership(BaseModel):
     """Which assets to put in, or take out of, a draft batch."""
 

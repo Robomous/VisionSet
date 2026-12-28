@@ -335,6 +335,25 @@ class BatchService:
                 )
             )
 
+    def rename(self, batch_id: UUID, name: str) -> Batch:
+        """Give the batch a new name, in any state, ``completed`` included.
+
+        A batch is referenced by id, so nothing else moves: not its state, pin,
+        membership, jobs or progress, and no published release. Names need not be
+        unique. Only the name is written, so a state change or a pin that lands at
+        the same time is kept.
+
+        Raises:
+            BatchNotFound: no such batch in this workspace.
+            InvalidName: the name is blank once stripped, too long, or holds a
+                control character.
+        """
+        with self._workspace.unit_of_work() as uow:
+            self.require_batch_head(uow, batch_id)
+            if not uow.set_batch_name(batch_id, normalize_name(name, what="batch")):
+                raise self._not_found(batch_id)
+            return self.require_batch(uow, batch_id)
+
     def create_correction(self, batch_id: UUID, name: str, asset_ids: Sequence[UUID] = ()) -> Batch:
         """Start a draft batch that corrects a completed one.
 
@@ -517,7 +536,9 @@ class BatchService:
             ).id
             for segment in segments
         ]
-        approved = uow.batches.update(batch.model_copy(update={"schema_version": pinned}))
+        if not uow.set_batch_schema_version(batch.id, pinned):
+            raise self._not_found(batch.id)
+        approved = batch.model_copy(update={"schema_version": pinned})
         return approved, BatchApproved(
             batch_id=approved.id,
             project_id=approved.project_id,
@@ -650,7 +671,7 @@ class BatchService:
             self._hold_state(uow, batch, _require_repinnable)
             if not uow.repin_batch_unless_annotated(batch.id, active.version, guarded):
                 self._refuse_orphaning(uow, batch, guarded)
-            return batch.model_copy(update={"schema_version": active.version})
+            return self.require_batch(uow, batch_id)
 
     def complete(self, batch_id: UUID) -> Batch:
         """Close the batch, if every one of its jobs is done.
@@ -906,11 +927,12 @@ class BatchService:
         try:
             return uow.set_batch_state(batch.id, expected=expected, state=state)
         except EntityNotFound as exc:
-            raise BatchNotFound(
-                f"no batch {batch.id} in workspace {self._workspace.workspace.name!r}"
-            ) from exc
+            raise self._not_found(batch.id) from exc
 
     # --- lookups shared by the operations above ----------------------------
+
+    def _not_found(self, batch_id: UUID) -> BatchNotFound:
+        return BatchNotFound(f"no batch {batch_id} in workspace {self._workspace.workspace.name!r}")
 
     def _require_project(self, uow: UnitOfWork, project_id: UUID) -> Project:
         """The project, or refuse because this workspace does not have it."""
@@ -938,9 +960,7 @@ class BatchService:
         """
         batch = uow.batches.get(batch_id)
         if batch is None:
-            raise BatchNotFound(
-                f"no batch {batch_id} in workspace {self._workspace.workspace.name!r}"
-            )
+            raise self._not_found(batch_id)
         self._require_project(uow, batch.project_id)
         return batch
 
@@ -956,9 +976,7 @@ class BatchService:
         """
         batch = uow.batch_head(batch_id)
         if batch is None:
-            raise BatchNotFound(
-                f"no batch {batch_id} in workspace {self._workspace.workspace.name!r}"
-            )
+            raise self._not_found(batch_id)
         self._require_project(uow, batch.project_id)
         return batch
 

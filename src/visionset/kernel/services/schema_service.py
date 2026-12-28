@@ -683,8 +683,8 @@ def _advance_pins(
             )
         if diff_classes(pinned.classes, created.classes).is_destructive:
             continue
-        uow.batches.update(batch.model_copy(update={"schema_version": created.version}))
-        moved.append(batch.id)
+        if uow.set_batch_schema_version(batch.id, created.version):
+            moved.append(batch.id)
     return tuple(moved)
 
 

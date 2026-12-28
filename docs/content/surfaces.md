@@ -29,6 +29,7 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Import a labeled dataset | - | - | `import FORMAT DIR` (a directory on this machine) | `inspect_import`, `import_dataset` (same) |
 | Import a video clip | yes | the video-import session endpoints, which the browser drives, and `POST /projects/{id}/video-ingests` for an upload | `ingest FILE` (needs the system video decoder) | `ingest` with a video path (same) |
 | Build and approve batches | yes | yes | `batch create`, `batch add-assets`, `batch remove-assets`, `batch approve` | `create_batch`, `add_batch_assets`, `remove_batch_assets`, `approve_batch` |
+| Rename a batch, in any state ([rules](batches.md#renaming-is-allowed-in-every-state)) | yes | `PATCH /batches/{id}` | `batch rename … --name` | `rename_batch` |
 | Read a batch or a job; move a batch's schema pin | yes | yes | `batch show`, `job show`, `batch repin` | `get_batch`, `get_job`, `repin_batch` |
 | Work a job: read assets, set progress, name an assignee | yes | yes | `job next`, `job mark`, `job assign` | `next_pending_assets`, `set_asset_progress` |
 | Confirm a job's pre-labeled assets in bulk, unseen | no: **Confirm labels** one frame at a time | `POST /jobs/{id}/confirm-pre-labeled` | `job confirm-pre-labeled` | `confirm_pre_labeled` |

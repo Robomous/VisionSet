@@ -62,6 +62,7 @@ visionset batch list --project P
 visionset batch create --project P --name NAME [--asset ASSET_ID]...
 visionset batch show BATCH_ID
 visionset batch assets BATCH_ID [--job JOB_ID] [--progress STATE]... [--sort membership|confidence] [--limit N] [--offset N]
+visionset batch rename BATCH_ID --name NAME
 visionset batch add-assets|remove-assets BATCH_ID --asset ASSET_ID...
 visionset batch repin BATCH_ID [--allow-destructive]
 visionset batch delete BATCH_ID [--yes]
@@ -822,6 +823,8 @@ not an asset of the batch's project refuses the whole call with `ASSET_NOT_FOUND
 `draft` is `BATCH_NOT_EDITABLE`. Removing takes the asset out of that batch alone; it stays in the
 project, in every other batch and in the blob store. `show` is the batch with its schema pin,
 progress counts and jobs (`--json` is the batch document plus `jobs`, as MCP's `get_batch`).
+`rename` gives a batch a new name in any state and changes nothing else; names need not be unique, and
+a blank, over-long or control-character name is `INVALID_NAME`. `--json` is `show`'s document.
 `repin` moves an open batch's pin onto the active schema version: a narrowing version is refused
 as `DESTRUCTIVE_SCHEMA_CHANGE` until `--allow-destructive`, and one that would orphan this batch's
 annotations is `SCHEMA_CHANGE_WOULD_ORPHAN`, which no flag lifts.
@@ -1429,8 +1432,9 @@ project, so REST has it too, as the background job `POST /projects/{id}/thumbnai
 
 `--json` documents carry `allowed_actions`, which the kernel declares for every surface:
 
-- `batch list --json` can list `repin`, `create_correction`, `edit_membership` and `delete`; each
-  is a command (`batch repin`, `batch correct`, `batch add-assets` / `remove-assets`, `batch delete`).
+- `batch list --json` can list `repin`, `create_correction`, `edit_membership`, `rename` and
+  `delete`; each is a command (`batch repin`, `batch correct`, `batch add-assets` /
+  `remove-assets`, `batch rename`, `batch delete`).
 - `job` documents list `start`, `pre_label` and `complete`; all three are commands.
 
 MCP trims `start` from a pending job's `allowed_actions`, because it has no `start_job` tool: the

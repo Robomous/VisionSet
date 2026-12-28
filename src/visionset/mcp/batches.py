@@ -789,6 +789,22 @@ def pre_label_project(
     }
 
 
+def rename_batch(
+    batch_id: BatchRef,
+    name: Annotated[str, Field(description="What to call the batch from now on.")],
+) -> BatchWithJobs:
+    """Give a batch a new name, in any state, `completed` included.
+
+    Only the name changes: the id, state, schema pin, membership, jobs and
+    progress stay as they are, and so does every published release. Batch names
+    are not unique, so keep using the id. A name that is blank, over 255
+    characters or holds a control character is refused.
+    """
+    with opened_workspace() as workspace:
+        renamed = BatchService(workspace).rename(identifier(batch_id, what="batch_id"), name)
+        return _batch_payload(workspace, renamed.id)
+
+
 def repin_batch(
     batch_id: BatchRef,
     allow_destructive: Annotated[

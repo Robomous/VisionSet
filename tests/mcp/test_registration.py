@@ -65,6 +65,7 @@ SHIPPED = {
     "create_batch",
     "add_batch_assets",
     "remove_batch_assets",
+    "rename_batch",
     "get_job",
     "complete_job",
     "next_pending_assets",

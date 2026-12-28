@@ -359,6 +359,7 @@
     "batch pre-label": {"reason": "cli/batches.py report_wire assembles it from dataclasses; no type yet", "unpinned": "undeclared"},
     "batch promote": {"result": {"$ref": "#/$defs/Page_Asset_"}},
     "batch remove-assets": {"result": {"$ref": "#/$defs/BatchMembershipChanged"}},
+    "batch rename": {"result": {"$ref": "#/$defs/BatchWithJobs"}},
     "batch repin": {"result": {"$ref": "#/$defs/BatchWithJobs"}},
     "batch show": {"result": {"$ref": "#/$defs/BatchWithJobs"}},
     "batch start": {"result": {"$ref": "#/$defs/Batch"}},

@@ -80,6 +80,7 @@ def _stored_in(ws: WorkspaceService, world: World, batch_id: UUID) -> dict[str, 
     batch = batches.get(batch_id)
     trunk = DatasetService(ws).promoted_asset_ids(batch.project_id)
     return {
+        "name": batch.name,
         "state": batch.state.value,
         "schema_version": batch.schema_version,
         "parent": None if batch.parent_batch_id is None else str(batch.parent_batch_id),
@@ -197,6 +198,9 @@ class SdkVerbs:
 
     def batch_start(self, target: str) -> Outcome:
         return self._sdk_move(lambda ws: BatchService(ws).start(_target(self.world, target)))
+
+    def batch_rename(self, target: str, name: str) -> Outcome:
+        return self._sdk_move(lambda ws: BatchService(ws).rename(_target(self.world, target), name))
 
     def batch_repin(self, target: str, allow_destructive: bool) -> Outcome:
         return self._sdk_move(
@@ -361,6 +365,11 @@ class RestVerbs:
     def batch_start(self, target: str) -> Outcome:
         return self._rest_batch(self._rest_post(target, "start"))
 
+    def batch_rename(self, target: str, name: str) -> Outcome:
+        batch_id = _target(self.world, target)
+        answer = self.client.patch(f"/batches/{batch_id}", json={"name": name})
+        return self._rest_batch(self._answer(answer, 200))
+
     def batch_repin(self, target: str, allow_destructive: bool) -> Outcome:
         return self._rest_batch(
             self._rest_post(target, "repin", params={"allow_destructive": allow_destructive})
@@ -481,6 +490,11 @@ class CliVerbs:
     def batch_start(self, target: str) -> Outcome:
         return self._cli_batch(["batch", "start", str(_target(self.world, target))])
 
+    def batch_rename(self, target: str, name: str) -> Outcome:
+        return self._cli_batch(
+            ["batch", "rename", str(_target(self.world, target)), "--name", name]
+        )
+
     def batch_repin(self, target: str, allow_destructive: bool) -> Outcome:
         flags = ["--allow-destructive"] if allow_destructive else []
         return self._cli_batch(["batch", "repin", str(_target(self.world, target)), *flags])
@@ -593,6 +607,9 @@ class McpVerbs:
 
     def batch_start(self, target: str) -> Outcome:
         return self._mcp_batch("start_batch", target)
+
+    def batch_rename(self, target: str, name: str) -> Outcome:
+        return self._mcp_batch("rename_batch", target, name=name)
 
     def batch_repin(self, target: str, allow_destructive: bool) -> Outcome:
         return self._mcp_batch("repin_batch", target, allow_destructive=allow_destructive)
@@ -865,6 +882,30 @@ SCENARIOS: tuple[Scenario, ...] = (
         "open",
         "batch_start",
         {"target": "unknown"},
+        ALL,
+        refusal="BATCH_NOT_FOUND",
+    ),
+    Scenario(
+        "batches-rename-a-completed-batch",
+        "promoted",
+        "batch_rename",
+        {"target": "batch", "name": "  Morning drive  "},
+        ALL,
+        expected={"batch.name": "Morning drive", "stored.name": "Morning drive"},
+    ),
+    Scenario(
+        "batches-rename-to-a-blank-name",
+        "draft",
+        "batch_rename",
+        {"target": "draft", "name": "   "},
+        ALL,
+        refusal="INVALID_NAME",
+    ),
+    Scenario(
+        "batches-rename-unknown",
+        "open",
+        "batch_rename",
+        {"target": "unknown", "name": "renamed"},
         ALL,
         refusal="BATCH_NOT_FOUND",
     ),

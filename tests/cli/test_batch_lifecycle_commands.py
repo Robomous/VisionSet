@@ -1,4 +1,4 @@
-"""``batch create/show/repin/add-assets/remove-assets/delete`` and ``job show/assign``."""
+"""``batch create/show/rename/repin/add-assets/remove-assets/delete`` and ``job show/assign``."""
 
 from __future__ import annotations
 
@@ -58,6 +58,18 @@ def test_show_reports_the_pin_progress_and_jobs(root: Path, tmp_path: Path) -> N
     text = ok(root, "batch", "show", batch)
     assert "Schema version: 1" in text
     assert all(job in text for job in jobs_of(root, batch))
+
+
+def test_rename_prints_only_the_id_and_json_is_the_batch(root: Path, tmp_path: Path) -> None:
+    _, batch = ingested_batch(root, tmp_path)
+
+    result = run(root, "batch", "rename", batch, "--name", "Morning drive")
+    assert (result.exit_code, result.stdout) == (0, f"{batch}\n")
+    assert "'Morning drive'" in result.stderr
+    renamed = payload(root, "batch", "rename", batch, "--name", "Evening drive")
+    assert renamed == payload(root, "batch", "show", batch)
+    assert renamed["name"] == "Evening drive"
+    assert run(root, "batch", "rename", batch).exit_code == 2
 
 
 def test_delete_asks_and_only_a_yes_answer_deletes_the_batch(root: Path, tmp_path: Path) -> None:

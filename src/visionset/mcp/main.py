@@ -137,6 +137,7 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     # `DESTRUCTIVE_TOOLS` and are not registered by default at all.
     (batches.add_batch_assets, WRITES),
     (batches.remove_batch_assets, WRITES),
+    (batches.rename_batch, WRITES),
     (jobs.get_job, READS),
     (jobs.next_pending_assets, READS),
     (assets.list_project_assets, READS),
