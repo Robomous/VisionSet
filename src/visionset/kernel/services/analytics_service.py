@@ -914,7 +914,10 @@ def _algorithms(token: str) -> tuple[str, ...] | None:
         payload = read_selection(token)
         if payload is None or reads_pixels(payload.group_by, payload.bucket):
             return None
-        found = (curation_digest(payload.group_by, payload.embedding_model) or "",)
+        digest = curation_digest(
+            payload.group_by, payload.embedding_model, payload.geometry_thresholds
+        )
+        found = (digest or "",)
         inner = [payload.within]
     for one in inner:
         if one is not None:
