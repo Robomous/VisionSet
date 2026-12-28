@@ -331,9 +331,7 @@ each of its three shards, which resolves to the runner's own core count for the 
 Where `/tmp` is on a disk, `TMPDIR=/dev/shm uv run pytest -n auto` is much faster on Linux: most
 tests commit to a SQLite database, and on a disk every commit waits for a flush. CI does the same.
 Keep the temporary directory outside the checkout, or tests that look for the repository around them
-fail. On some disks `test_a_selection_that_decodes_images_is_never_kept` also fails, whatever you
-changed, because it depends on the order files are listed in
-([#2325](https://github.com/Robomous/VisionSet/issues/2325)).
+fail.
 
 ## The two machine-enforced boundaries
 
