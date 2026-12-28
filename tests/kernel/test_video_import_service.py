@@ -29,7 +29,6 @@ from pydantic import ValidationError
 from visionset.kernel.adapters.sqlite_metadata_store import SqlUnitOfWork
 from visionset.kernel.domain import (
     SAMPLING_POLICY_VERSION,
-    Batch,
     BatchState,
     FrameOccurrence,
     GeometryType,
@@ -37,8 +36,10 @@ from visionset.kernel.domain import (
     IncomingFrame,
     LabelClass,
     Project,
+    Source,
     SourceKind,
     TimeRange,
+    VideoImport,
     VideoImportState,
     VideoMetadata,
     VideoProvenance,
@@ -1020,26 +1021,9 @@ def test_a_target_batch_deleted_while_the_clip_decoded_is_refused_at_commit(
     assert fixture.batches.list(fixture.project.id) == []
 
 
-class _ApprovedAfterFirstRead(BatchService):
-    """Approves `batch_id` from a second workspace right after the first read of a batch."""
-
-    def __init__(self, workspace: WorkspaceService, root: Path, batch_id: UUID) -> None:
-        super().__init__(workspace)
-        self._pending: tuple[Path, UUID] | None = (root, batch_id)
-
-    def require_batch(self, uow: UnitOfWork, batch_id: UUID) -> Batch:
-        batch = super().require_batch(uow, batch_id)
-        pending, self._pending = self._pending, None
-        if pending is not None:
-            other = WorkspaceService.open(pending[0])
-            try:
-                BatchService(other).approve(pending[1])
-            finally:
-                other.close()
-        return batch
-
-
-def test_a_target_approved_while_the_commit_was_deciding_is_refused(fixture: Fixture) -> None:
+def test_a_target_approved_while_the_commit_was_deciding_is_refused(
+    fixture: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Every frame already stored, so nothing is written before the batch is read."""
     first = fixture.batches.get(fixture.filled_batch())
     target = fixture.batches.create(fixture.project.id, "target", first.asset_ids[:1])
@@ -1048,7 +1032,20 @@ def test_a_target_approved_while_the_commit_was_deciding_is_refused(fixture: Fix
     )
     import_id = fixture.start(batch_id=target.id, display_name="again.webm")
     fixture.imports.append_frames(import_id, [_frame(0), _frame(1), _frame(2)])
-    fixture.imports._batches = _ApprovedAfterFirstRead(fixture.workspace, fixture.root, target.id)
+    require_source = VideoImportService._require_source
+
+    def approved_meanwhile(
+        self: VideoImportService, uow: UnitOfWork, session: VideoImport
+    ) -> Source:
+        """The last read before the commit takes the write lock."""
+        other = WorkspaceService.open(fixture.root)
+        try:
+            BatchService(other).approve(target.id)
+        finally:
+            other.close()
+        return require_source(self, uow, session)
+
+    monkeypatch.setattr(VideoImportService, "_require_source", approved_meanwhile)
 
     with pytest.raises(BatchNotEditable):
         fixture.imports.commit(import_id)
@@ -1305,3 +1302,15 @@ def test_a_refused_run_never_names_the_opaque_locator(fixture: Fixture) -> None:
         fixture.ingest.enqueue(source_id)
     assert "video-import:" not in str(refusal.value)
     assert refusal.value.name == "clip.webm"
+
+
+def test_a_clip_imported_again_after_its_batch_was_deleted_starts_over(fixture: Fixture) -> None:
+    """The blobs are still there; the frames arrive as new assets."""
+    first = fixture.batches.get(fixture.filled_batch())
+    fixture.batches.delete(first.id, confirm=True)
+    assert fixture.ingest.assets(fixture.project.id) == []
+
+    again = fixture.batches.get(fixture.filled_batch())
+
+    assert len(again.asset_ids) == 3
+    assert not set(again.asset_ids) & set(first.asset_ids)

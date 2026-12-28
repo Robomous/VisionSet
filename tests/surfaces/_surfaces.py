@@ -468,6 +468,26 @@ def _changed(change: Any) -> dict[str, Any]:
     }
 
 
+def _deletion_fields(body: dict[str, Any]) -> Outcome:
+    return ok(
+        **{one: body[one] for one in ("assets_deleted", "assets_kept", "annotations_deleted")}
+    )
+
+
+def _deletion_refusal(body: dict[str, Any], names: Names) -> Outcome:
+    if body["error"]["code"] != "CONFIRMATION_REQUIRED":
+        return _envelope(body, names)
+    message = body["error"]["message"]
+    going = re.search(r"deletes (\d+) assets? and (\d+) annotations?", message)
+    kept = re.search(r"keeps (\d+) assets?", message)
+    assert going is not None, message
+    return ok(
+        assets_deleted=int(going[1]),
+        assets_kept=int(kept[1]) if kept else 0,
+        annotations_deleted=int(going[2]),
+    )
+
+
 def _membership_fields(document: dict[str, Any], names: dict[str, str]) -> Outcome:
     return ok(
         name=document["name"],
@@ -600,6 +620,12 @@ class Sdk(Surface):
         def act(ws: WorkspaceService) -> Outcome:
             BatchService(ws).delete(self._batch(target), confirm=confirm)
             return ok(deleted=True)
+
+        return self._try(act)
+
+    def batch_deletion(self, target: str) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            return _deletion_fields(BatchService(ws).deletion(self._batch(target)).model_dump())
 
         return self._try(act)
 
@@ -909,6 +935,10 @@ class Rest(Surface):
         )
         return self._fold(self._answer(response, 204), lambda _: ok(deleted=True))
 
+    def batch_deletion(self, target: str) -> Outcome:
+        response = self.client.get(f"/batches/{self._batch(target)}/deletion")
+        return self._fold(self._answer(response, 200), _deletion_fields)
+
     def batch_add_assets(self, target: str, assets: list[int | None]) -> Outcome:
         response = self.client.post(
             f"/batches/{self._batch(target)}/assets",
@@ -1167,6 +1197,12 @@ class Cli(Surface):
             "batch", "delete", str(self._batch(target)), *(["--yes"] if confirm else [])
         )
         return self._fold(code, body, lambda _: ok(deleted=True))
+
+    def batch_deletion(self, target: str) -> Outcome:
+        """The refusal without `--yes` is where the CLI states the numbers under `--json`."""
+        code, body = self._run("batch", "delete", str(self._batch(target)))
+        assert code == 1, body
+        return _deletion_refusal(body, self.names)
 
     def batch_add_assets(self, target: str, assets: list[int | None]) -> Outcome:
         return self._membership("add-assets", target, assets)
@@ -1462,6 +1498,12 @@ class Mcp(Surface):
             batch_id=str(self._batch(target)),
             confirm=confirm,
         )
+
+    def batch_deletion(self, target: str) -> Outcome:
+        """The refusal without `confirm` is where MCP states the numbers."""
+        result = mcp_call_destructive("delete_batch", batch_id=str(self._batch(target)))
+        assert result.structured_content is not None
+        return _deletion_refusal(result.structured_content, self.names)
 
     def batch_add_assets(self, target: str, assets: list[int | None]) -> Outcome:
         return self._fold(

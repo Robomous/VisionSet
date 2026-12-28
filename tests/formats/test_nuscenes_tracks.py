@@ -32,7 +32,6 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.errors import ExportSourceUnreadable, ImportSourceUnreadable
 from visionset.kernel.services import (
-    BatchService,
     ImportService,
     ProjectService,
     SourceService,
@@ -361,7 +360,9 @@ def test_a_re_run_labelling_some_scans_writes_a_sequence_for_their_scene_only(
     src = build(tmp_path / "src", scenes(False)).write(tmp_path / "src")
     first = ImportService(workspace).commit(project.id, NuScenesImporter(), src, consent=EVERYTHING)
     assert first.batch_id is not None
-    BatchService(workspace).delete(first.batch_id, confirm=True)
+    # An older build's batch deletion left the assets and their labels in no batch.
+    with workspace.unit_of_work() as uow:
+        uow.batches.delete(first.batch_id)
     build(tmp_path / "src", scenes(True)).write(tmp_path / "src")
 
     plan = ImportService(workspace).inspect(project.id, NuScenesImporter(), src)

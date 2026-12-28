@@ -145,6 +145,7 @@ from visionset.kernel.domain.batch import (
     REPINNABLE_STATES,
     AssetSort,
     Batch,
+    BatchDeletion,
     BatchState,
     MembershipChange,
 )
@@ -1786,6 +1787,7 @@ __all__ = [
     "Batch",
     "BatchApproved",
     "BatchCompleted",
+    "BatchDeletion",
     "BatchState",
     "BboxGeometry",
     "BlockingAsset",

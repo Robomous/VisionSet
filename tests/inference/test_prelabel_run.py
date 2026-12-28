@@ -53,6 +53,7 @@ from visionset.kernel.domain import (
     BackgroundJob,
     BackgroundJobOutcome,
     BackgroundJobState,
+    BatchDeletion,
     GeometryType,
     InferenceConnection,
     ModelCapability,
@@ -593,6 +594,29 @@ def test_a_failure_part_way_reports_completed_failed_and_skipped(world: Fixture)
     }
     with pytest.raises(InferenceOutOfMemory):
         report.raise_for_failure()
+
+
+def test_a_batch_deleted_under_its_run_fails_that_run_and_writes_nothing(world: Fixture) -> None:
+    batch_id = _open_batch_of_jobs(world, "doomed", 2, per_job=2)
+    launch = prepare_batch_launch(world.workspace, batch_id, asked(world), pool=world.pool)
+    going = set(world.batches.get(batch_id).asset_ids)
+    deleted: list[BatchDeletion] = []
+
+    def delete_the_batch(_asset: UUID) -> None:
+        if not deleted:
+            deleted.append(world.batches.delete(batch_id, confirm=True))
+
+    world.pool.on_asset = delete_the_batch
+    report = run_launch(world.workspace, launch, pool=world.pool)
+
+    (item,) = report.items
+    assert deleted[0].assets_deleted == len(going) == 2
+    assert item.status is PreLabelJobStatus.FAILED
+    assert item.error is not None and item.error.code == "JOB_NOT_FOUND"
+    (row,) = pre_label_rows(world.workspace)
+    assert (row.state, row.settled) == (BackgroundJobState.FAILED, True)
+    with world.workspace.unit_of_work() as uow:
+        assert going.isdisjoint(asset.id for asset in uow.assets.list(world.project.id))
 
 
 def test_a_joined_run_that_failed_elsewhere_raises_its_code_through_the_report(

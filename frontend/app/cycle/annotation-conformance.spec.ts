@@ -1584,7 +1584,7 @@ test("destructive moves as they stand: a shape and an exclusion are instant and 
     expect(members.total).toBe(3);
   });
 
-  await test.step("a batch delete is refused without confirm, cancelled in the dialog, and confirmed leaves the labels", async () => {
+  await test.step("a batch delete is refused without confirm, cancelled in the dialog, and confirmed deletes the images and their labels", async () => {
     const noConfirm = await refusal(await request.delete(`/batches/${batch}`, { headers: headers() }));
     expect(noConfirm).toMatchObject({ status: 409, code: "CONFIRMATION_REQUIRED" });
 
@@ -1593,7 +1593,7 @@ test("destructive moves as they stand: a shape and an exclusion are instant and 
     await openBatch(page, PROJECT, BATCH);
     await page.getByTestId(`delete-batch-${BATCH}`).click();
     const dialog = page.getByTestId("delete-batch-dialog");
-    await expect(dialog).toContainText("The annotations stay.");
+    await expect(dialog).toContainText("permanently deletes 3 images and their 1 annotation.");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toHaveCount(0);
     expect((await request.get(`/batches/${batch}`, { headers: headers() })).status()).toBe(200);
@@ -1607,7 +1607,7 @@ test("destructive moves as they stand: a shape and an exclusion are instant and 
       await request.get(`/projects/${project}/stats`, { headers: headers() }),
       "GET stats",
     );
-    expect(stats).toMatchObject({ asset_count: 3, annotation_count: 1 });
+    expect(stats).toMatchObject({ asset_count: 0, annotation_count: 0 });
   });
 });
 
@@ -2084,7 +2084,7 @@ test("accessible names and states: class rows, tag chips, review moves and the d
     const dialog = page.getByRole("dialog", { name: `Delete ${BATCH}?` });
     await expect(dialog).toBeVisible();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
-    await expect(dialog).toHaveAccessibleDescription(/The annotations stay\./);
+    await expect(dialog).toHaveAccessibleDescription(/permanently deletes/);
     await expect(dialog.getByRole("button", { name: "Cancel" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Delete batch" })).toBeVisible();
 

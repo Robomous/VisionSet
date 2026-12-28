@@ -108,6 +108,7 @@ class ProjectService:
             ProjectNotFound: no such project in this workspace.
         """
         with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
             self._require(uow, project_id)
             return self._preview(uow, project_id)
 
@@ -119,6 +120,7 @@ class ProjectService:
         previewed project — the scale ``stats`` already accepts, for its reason.
         """
         with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
             found: dict[UUID, ProjectPreview] = {}
             for project in uow.projects.list(self._workspace.workspace_id):
                 preview = self._preview(uow, project.id)

@@ -16,6 +16,7 @@ place rather than a habit spread across several.
 
 from __future__ import annotations
 
+import json
 import shutil
 import sqlite3
 import tempfile
@@ -45,6 +46,7 @@ from sqlalchemy import (
     or_,
     select,
     text,
+    true,
     update,
 )
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -83,6 +85,7 @@ from visionset.kernel.domain import (
     BackgroundJobOutcome,
     BackgroundJobState,
     Batch,
+    BatchDeletion,
     BatchState,
     CurationItem,
     CurationItemStatus,
@@ -310,6 +313,23 @@ def _batch_uses(batch_id: UUID, guards: frozenset[OrphanGuard]) -> Any:
         .where(t.BatchAssetRow.batch_id == batch_id)
         .where(_is_one_of(guards))
         .exists()
+    )
+
+
+def _only_in_batch(batch_id: UUID, released: Collection[UUID] = ()) -> Any:
+    """The assets deleting this batch deletes: the one spelling of what is kept.
+
+    ``released`` travels as one JSON parameter, so its size meets no limit on bound
+    parameters.
+    """
+    held, elsewhere = t.BatchAssetRow, aliased(t.BatchAssetRow)
+    named = func.json_each(json.dumps([one.hex for one in released])).table_valued("value")
+    return (
+        select(held.asset_id)
+        .where(held.batch_id == batch_id)
+        .where(~exists().where(elsewhere.asset_id == held.asset_id, elsewhere.batch_id != batch_id))
+        .where(~exists().where(t.DatasetMemberRow.asset_id == held.asset_id))
+        .where(held.asset_id.not_in(select(named.c.value)))
     )
 
 
@@ -1370,6 +1390,65 @@ class SqlUnitOfWork:
             .where(t.BatchAssetRow.asset_id.in_(held))
         )
         return [asset_id for asset_id in wanted if asset_id in held]
+
+    def batch_assets_once_in_dataset(self, batch_id: UUID) -> list[UUID]:
+        logged = func.json_each(t.DatasetChangeRow.subject_ids).table_valued("value")
+        project = select(t.BatchRow.project_id).where(t.BatchRow.id == batch_id).scalar_subquery()
+        named = (
+            select(func.replace(logged.c.value, "-", ""))
+            .select_from(t.DatasetChangeRow)
+            .join(t.DatasetRow, t.DatasetRow.id == t.DatasetChangeRow.dataset_id)
+            .join(logged, true())
+            .where(t.DatasetRow.project_id == project)
+        )
+        return list(
+            self._session.scalars(
+                select(t.AssetRow.id)
+                .where(t.AssetRow.id.in_(_only_in_batch(batch_id)))
+                .where(t.AssetRow.id.in_(named))
+            )
+        )
+
+    def batch_deletion(self, batch_id: UUID, *, released: Collection[UUID]) -> BatchDeletion:
+        going = _only_in_batch(batch_id, released)
+        held = select(func.count()).where(t.BatchAssetRow.batch_id == batch_id)
+        labels = select(func.count()).where(t.AnnotationRow.asset_id.in_(going))
+        members, deleted, annotations = self._session.execute(
+            select(
+                held.scalar_subquery(),
+                select(func.count()).select_from(going.subquery()).scalar_subquery(),
+                labels.scalar_subquery(),
+            )
+        ).one()
+        return BatchDeletion(
+            assets_deleted=deleted,
+            assets_kept=members - deleted,
+            annotations_deleted=annotations,
+        )
+
+    def delete_batch(self, batch_id: UUID, *, released: Collection[UUID]) -> BatchDeletion:
+        deletion = self.batch_deletion(batch_id, released=released)
+        going = _only_in_batch(batch_id, released)
+        seen, left = t.TrackObservationRow, aliased(t.TrackObservationRow)
+        losing = (
+            select(seen.id)
+            .join(t.FrameOccurrenceRow, t.FrameOccurrenceRow.id == seen.occurrence_id)
+            .join(t.AnnotationRow, t.AnnotationRow.id == seen.annotation_id)
+            .where(
+                or_(t.FrameOccurrenceRow.asset_id.in_(going), t.AnnotationRow.asset_id.in_(going))
+            )
+        )
+        # Tracks before assets: once the cascade has run, a track it emptied and one
+        # that was already empty look the same.
+        for statement in (
+            delete(t.TrackRow)
+            .where(t.TrackRow.id.in_(select(seen.track_id).where(seen.id.in_(losing))))
+            .where(~exists().where(left.track_id == t.TrackRow.id, left.id.not_in(losing))),
+            delete(t.AssetRow).where(t.AssetRow.id.in_(going)),
+            delete(t.BatchRow).where(t.BatchRow.id == batch_id),
+        ):
+            self._session.execute(statement.execution_options(synchronize_session=False))
+        return deletion
 
     def recount_video_import_frames(self, import_id: UUID, *, at: datetime) -> int:
         """``COUNT(*)`` as a subquery inside the ``UPDATE`` — see the port for why.

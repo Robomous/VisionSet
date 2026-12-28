@@ -1799,6 +1799,10 @@ describe("the batches panel", () => {
 
     it("closes the panel when its batch is deleted", async () => {
       trio();
+      on("GET", /\/batches\/b-suburbs\/deletion$/, {
+        status: 200,
+        body: { assets_deleted: 1, assets_kept: 0, annotations_deleted: 0 },
+      });
       on("DELETE", /\/batches\/b-suburbs$/, { status: 204 });
       const change = vi.fn();
       renderWithData(<Held onChange={change} />);
@@ -1807,7 +1811,9 @@ describe("the batches panel", () => {
       expect(change).toHaveBeenLastCalledWith(SUBURBS);
 
       await userEvent.click(within(screen.getByTestId("batch-sheet-actions")).getByTestId("delete-batch-Suburbs"));
-      await userEvent.click(await screen.findByTestId("delete-batch-submit"));
+      const submit = (await screen.findByTestId("delete-batch-submit")) as HTMLButtonElement;
+      await waitFor(() => expect(submit.disabled).toBe(false));
+      await userEvent.click(submit);
 
       await waitFor(() => expect(screen.queryByTestId("batch-sheet")).toBeNull());
       expect(change).toHaveBeenLastCalledWith(null);
@@ -2191,9 +2197,20 @@ describe("the batches panel", () => {
     describe("Delete batch", () => {
       const deletes = (): Request[] => sent.filter((request) => request.method === "DELETE");
 
+      beforeEach(() => {
+        on("GET", /\/batches\/[^/]+\/deletion$/, { status: 200, body: { assets_deleted: 2, assets_kept: 1, annotations_deleted: 3 } });
+      });
+
+      // Delete waits for its count, and a disabled button swallows the press.
+      const submit = async (): Promise<HTMLElement> => {
+        const button = await screen.findByTestId("delete-batch-submit");
+        await waitFor(() => expect(button).toHaveProperty("disabled", false));
+        return button;
+      };
+
       async function confirmFromRow(name: string): Promise<void> {
         await userEvent.click(await openMenuItem(name, "menu-delete"));
-        await userEvent.click(await screen.findByTestId("delete-batch-submit"));
+        await userEvent.click(await submit());
       }
 
       it("sends the confirmed delete for that row's batch, once the dialog is confirmed", async () => {
@@ -2205,7 +2222,7 @@ describe("the batches panel", () => {
         await userEvent.click(await openMenuItem("Suburbs", "menu-delete"));
         expect((await screen.findByTestId("delete-batch-dialog")).textContent).toContain("Delete Suburbs?");
         expect(deletes()).toEqual([]);
-        await userEvent.click(screen.getByTestId("delete-batch-submit"));
+        await userEvent.click(await submit());
 
         await waitFor(() => expect(screen.queryByTestId("delete-batch-dialog")).toBeNull());
         expect(deletes().map((request) => new URL(request.url).search)).toEqual(["?confirm=true"]);
@@ -2225,7 +2242,7 @@ describe("the batches panel", () => {
         // The panel is modal, so only an event dispatched at the row reaches it.
         fireEvent.contextMenu(await screen.findByTestId("overview-batch-Suburbs"));
         fireEvent.click(await screen.findByTestId("menu-delete"));
-        fireEvent.click(await screen.findByTestId("delete-batch-submit"));
+        fireEvent.click(await submit());
 
         await waitFor(() => expect(screen.queryByTestId("delete-batch-dialog")).toBeNull());
         expect(open.mock.calls).toEqual(calls);

@@ -136,6 +136,7 @@ class TrackService:
             TrackNotFound: no such track in this workspace.
         """
         with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
             return _detail(uow, self._require_track(uow, track_id))
 
     def list(self, source_id: UUID) -> list[TrackDetail]:
@@ -145,6 +146,7 @@ class TrackService:
             SourceNotFound: no such source in this workspace.
         """
         with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
             self._sources.require_source(uow, source_id)
             return [_detail(uow, track) for track in uow.tracks.list(source_id)]
 
@@ -315,6 +317,7 @@ class TrackService:
             BatchNotFound: no such batch in the track's project.
         """
         with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
             track = self._require_track(uow, track_id)
             batch = self._batches.require_batch(uow, batch_id)
             if batch.project_id != self._project_of(uow, track):

@@ -68,18 +68,25 @@ def test_delete_asks_and_only_a_yes_answer_deletes_the_batch(root: Path, tmp_pat
 
     answered = run(root, "batch", "delete", batch, input="y\n")
     assert answered.exit_code == 0, answered.output
+    assert "permanently deletes 6 assets and 0 annotations." in answered.output
+    assert "6 assets and 0 annotations deleted, 0 assets kept" in answered.output
     assert batch not in ok(root, "batch", "list", "-p", name)
     assert ok(root, "project", "list")
 
 
-def test_delete_yes_reports_a_receipt_and_keeps_the_assets(root: Path, tmp_path: Path) -> None:
+def test_delete_yes_reports_a_receipt_and_keeps_a_shared_asset(root: Path, tmp_path: Path) -> None:
     name, source = ingested_batch(root, tmp_path)
     ids = _asset_ids(root, source)
     other = ok(root, "batch", "create", "-p", name, "--name", "o", "--asset", ids[0])
 
     receipt = payload(root, "batch", "delete", source, "--yes")
 
-    assert receipt["deleted"]["id"] == source
+    assert receipt.pop("deleted")["id"] == source
+    assert receipt == {
+        "assets_deleted": len(ids) - 1,
+        "assets_kept": 1,
+        "annotations_deleted": 0,
+    }
     assert _asset_ids(root, other) == [ids[0]]
     assert _refusal(root, "batch", "show", source)["code"] == "BATCH_NOT_FOUND"
 

@@ -7,13 +7,16 @@ still moves through the one door.
 
 from __future__ import annotations
 
+import sqlite3
 from functools import partial
 from io import BytesIO
 from itertools import product
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import event
 
 from visionset.kernel import (
     AssetNotFound,
@@ -33,6 +36,7 @@ from visionset.kernel import (
     SchemaNotFound,
     WorkspaceCorrupt,
 )
+from visionset.kernel.adapters.sqlite_metadata_store import SqlUnitOfWork
 from visionset.kernel.domain import (
     BATCH_TRANSITIONS,
     REPINNABLE_STATES,
@@ -44,15 +48,22 @@ from visionset.kernel.domain import (
     AttributeValue,
     Batch,
     BatchCompleted,
+    BatchDeletion,
     BatchState,
     BboxGeometry,
     BySegments,
     BySize,
+    DatasetMember,
+    FrameOccurrence,
     Geometry,
     GeometryType,
     LabelClass,
     PolygonGeometry,
     SingleJob,
+    Source,
+    SourceKind,
+    Track,
+    TrackObservation,
 )
 from visionset.kernel.services import (
     BatchService,
@@ -604,26 +615,224 @@ def test_a_batch_from_another_workspace_reads_as_missing(tmp_path: Path) -> None
     stranger.close()
 
 
-def test_deleting_a_batch_takes_its_jobs_and_never_the_annotations(tmp_path: Path) -> None:
-    """Annotations hang off assets, not off batches: deleting the unit of work
-    must never delete the work."""
-    fixture = Fixture(tmp_path)
-    _annotate(fixture, fixture.assets[0], "sign", version=1)
+def test_deleting_a_batch_takes_its_jobs_and_the_assets_nothing_else_uses(tmp_path: Path) -> None:
     for state in (BatchState.DRAFT, BatchState.APPROVED, BatchState.IN_ANNOTATION):
+        fixture = Fixture(tmp_path, state.value)
+        _annotate(fixture, fixture.assets[0], "sign", version=1)
         batch_id = fixture.in_state(state)
-        with pytest.raises(ConfirmationRequired, match="confirm"):
+        spare = fixture._asset("in no batch")
+        with pytest.raises(
+            ConfirmationRequired, match="deletes 4 assets and 1 annotation; confirm"
+        ):
             fixture.batches.delete(batch_id)
         assert fixture.batches.get(batch_id).state is state
+        assert _stored(fixture) == {*fixture.assets, spare}
+        hashes = _hashes(fixture)
 
-        fixture.batches.delete(batch_id, confirm=True)
+        previewed = fixture.batches.deletion(batch_id)
+        assert fixture.batches.delete(batch_id, confirm=True) == previewed
 
+        assert previewed == BatchDeletion(assets_deleted=4, assets_kept=0, annotations_deleted=1)
         with pytest.raises(BatchNotFound):
             fixture.batches.get(batch_id)
-        with fixture.workspace.unit_of_work() as uow:
-            assert uow.task_groups.list(batch_id) == []
-            assert len(uow.annotations.list(fixture.assets[0])) == 1
-            assert uow.assets.get(fixture.assets[0]) is not None
+        assert _stored(fixture) == {spare}
+        for table in ("task_group", "annotation_job", "annotation_job_asset", "annotation"):
+            assert _count(fixture, table) == 0, table
+        assert all(fixture.workspace.blob_store.exists(one) for one in hashes)
+        fixture.close()
+
+
+@pytest.mark.parametrize("other", list(BatchState))
+def test_an_asset_another_batch_holds_in_any_state_is_kept(
+    tmp_path: Path, other: BatchState
+) -> None:
+    """A mixed batch: two assets held elsewhere stay with their labels, two go."""
+    fixture = Fixture(tmp_path)
+    everything = list(fixture.assets)
+    fixture.assets = everything[:2]
+    keeper = fixture.in_state(other)
+    for asset_id in everything:
+        _annotate(fixture, asset_id, "sign", version=1)
+    going = fixture.batches.create(fixture.project.id, "going", everything)
+
+    previewed = fixture.batches.deletion(going.id)
+    assert fixture.batches.delete(going.id, confirm=True) == previewed
+
+    assert previewed == BatchDeletion(assets_deleted=2, assets_kept=2, annotations_deleted=2)
+    assert _stored(fixture) == set(everything[:2])
+    assert fixture.batches.get(keeper).asset_ids == everything[:2]
+    assert _count(fixture, "annotation") == 2
     fixture.close()
+
+
+def test_a_dataset_member_is_kept_without_any_other_batch(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    member, *rest = fixture.assets
+    _annotate(fixture, member, "sign", version=1)
+    batch = fixture.batches.create(fixture.project.id, "going", fixture.assets)
+    with fixture.workspace.unit_of_work() as uow:
+        (dataset,) = uow.datasets.list(fixture.project.id)
+        uow.dataset_members.add(DatasetMember(dataset_id=dataset.id, asset_id=member))
+
+    assert fixture.batches.delete(batch.id, confirm=True) == BatchDeletion(
+        assets_deleted=len(rest), assets_kept=1, annotations_deleted=0
+    )
+    assert _stored(fixture) == {member}
+    assert _count(fixture, "annotation") == 1
+    fixture.close()
+
+
+def test_deleting_a_batch_takes_everything_that_hangs_off_a_deleted_asset(tmp_path: Path) -> None:
+    """Every table that names an asset, so one added later without a cascade fails here."""
+    fixture = Fixture(tmp_path, assets=3)
+    kept, gone, partner = fixture.assets
+    for asset_id in fixture.assets:
+        _annotate(fixture, asset_id, "sign", version=1)
+    fixture.batches.create(fixture.project.id, "keeper", [kept])
+    batch = fixture.batches.create(fixture.project.id, "going", fixture.assets)
+    with fixture.workspace.unit_of_work() as uow:
+        source = uow.sources.add(
+            Source(
+                project_id=fixture.project.id,
+                kind=SourceKind.IMAGE_DIRECTORY,
+                name="clip",
+                locator="/tmp/clip",
+            )
+        )
+        occurrences = [
+            uow.frame_occurrences.add(
+                FrameOccurrence(
+                    source_id=source.id, position=position, timestamp=None, asset_id=asset_id
+                )
+            )
+            for position, asset_id in enumerate(fixture.assets)
+        ]
+        emptied, shared, already_empty = (
+            uow.tracks.add(Track(source_id=source.id, label_class="sign")) for _ in range(3)
+        )
+        for track, index in ((emptied, 1), (shared, 0), (shared, 2)):
+            (label,) = uow.annotations.list(fixture.assets[index])
+            uow.track_observations.add(
+                TrackObservation(
+                    track_id=track.id,
+                    occurrence_id=occurrences[index].id,
+                    annotation_id=label.id,
+                )
+            )
+    with sqlite3.connect(fixture.workspace.root / "visionset.db") as raw:
+        for asset_id in (kept, gone):
+            raw.execute(
+                "INSERT INTO asset_embedding (key, asset_id, kind, model_id, revision, "
+                "preprocessing_hash, dimension, content_hash, created_at) "
+                "VALUES ('k', ?, 'image', 'm', 'r', 'p', 1, 'c', '2026-01-01T00:00:00+00:00')",
+                (asset_id.hex,),
+            )
+    raw.close()
+
+    deletion = fixture.batches.delete(batch.id, confirm=True)
+
+    assert deletion == BatchDeletion(assets_deleted=2, assets_kept=1, annotations_deleted=2)
+    with fixture.workspace.unit_of_work() as uow:
+        assert {track.id for track in uow.tracks.list(source.id)} == {shared.id, already_empty.id}
+        assert [one.asset_id for one in uow.frame_occurrences.list(source.id)] == [kept]
+        assert len(uow.track_observations.list(shared.id)) == 1
+    assert _count(fixture, "asset_embedding") == 1
+    with sqlite3.connect(fixture.workspace.root / "visionset.db") as raw:
+        assert raw.execute("PRAGMA foreign_key_check").fetchall() == []
+        tables = [
+            name
+            for (name,) in raw.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+            if any(column[1] == "asset_id" for column in raw.execute(f"PRAGMA table_info({name})"))
+        ]
+        assert "asset_depth" in tables
+        for table in tables:
+            held = raw.execute(
+                f"SELECT count(*) FROM {table} WHERE asset_id IN (?, ?)", (gone.hex, partner.hex)
+            ).fetchone()
+            assert held == (0,), table
+    raw.close()
+    fixture.close()
+
+
+def test_a_deletion_that_fails_part_way_leaves_everything(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = Fixture(tmp_path)
+    _annotate(fixture, fixture.assets[0], "sign", version=1)
+    batch_id = fixture.in_state(BatchState.IN_ANNOTATION)
+    delete = SqlUnitOfWork.delete_batch
+
+    def fails_after(*args: Any, **kwargs: Any) -> BatchDeletion:
+        delete(*args, **kwargs)
+        raise RuntimeError("the disk went away")
+
+    monkeypatch.setattr(SqlUnitOfWork, "delete_batch", fails_after)
+    with pytest.raises(RuntimeError):
+        fixture.batches.delete(batch_id, confirm=True)
+
+    assert fixture.batches.get(batch_id).asset_ids == fixture.assets
+    assert len(fixture.batches.jobs(batch_id)) == 1
+    assert _count(fixture, "annotation") == 1
+    fixture.close()
+
+
+def test_a_large_batch_is_deleted_in_a_fixed_number_of_small_statements(
+    tmp_path: Path,
+) -> None:
+    """Nothing per asset: neither a round trip nor a bound parameter, which SQLite limits."""
+    fixture = Fixture(tmp_path, assets=0)
+    count = 2_000
+    with fixture.workspace.unit_of_work() as uow:
+        stored = uow.assets.add_many(
+            [
+                Asset(project_id=fixture.project.id, content_hash=f"{n:064x}", uri=f"/{n}.png")
+                for n in range(count)
+            ]
+        )
+    batch = fixture.batches.create(fixture.project.id, "large")
+    with sqlite3.connect(fixture.workspace.root / "visionset.db") as raw:
+        raw.executemany(
+            "INSERT INTO batch_asset (batch_id, asset_id, position) VALUES (?, ?, ?)",
+            [(batch.id.hex, asset.id.hex, index) for index, asset in enumerate(stored)],
+        )
+    raw.close()
+
+    bound: list[int] = []
+    engine = fixture.workspace._metadata_store.engine  # type: ignore[attr-defined]
+    event.listen(engine, "before_cursor_execute", lambda *args: bound.append(len(args[3])))
+    deletion = fixture.batches.delete(batch.id, confirm=True)
+
+    assert deletion.assets_deleted == count
+    assert len(bound) < 25 and max(bound) < 50
+    assert _count(fixture, "asset") == 0
+    fixture.close()
+
+
+def test_the_preview_refuses_a_batch_that_cannot_be_deleted(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    with pytest.raises(BatchImmutable):
+        fixture.batches.deletion(fixture.in_state(BatchState.COMPLETED))
+    with pytest.raises(BatchNotFound):
+        fixture.batches.deletion(uuid4())
+    fixture.close()
+
+
+def _stored(fixture: Fixture) -> set[UUID]:
+    with fixture.workspace.unit_of_work() as uow:
+        return {asset.id for asset in uow.assets.list(fixture.project.id)}
+
+
+def _hashes(fixture: Fixture) -> list[str]:
+    with fixture.workspace.unit_of_work() as uow:
+        return [asset.content_hash for asset in uow.assets.list(fixture.project.id)]
+
+
+def _count(fixture: Fixture, table: str) -> int:
+    raw = sqlite3.connect(fixture.workspace.root / "visionset.db")
+    try:
+        return int(raw.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
+    finally:
+        raw.close()
 
 
 def test_a_completed_batch_cannot_be_deleted_and_no_flag_lifts_it(tmp_path: Path) -> None:

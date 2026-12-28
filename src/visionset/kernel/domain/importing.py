@@ -536,8 +536,9 @@ class ImportRun(BaseModel):
 
     ``batch_id`` is ``None`` when the run wrote nothing: no asset was new and
     every label was already on its asset. That is what a second run of the same
-    source answers while its first batch is untouched, and also after that
-    batch was deleted. A re-run is not a re-sync: once a reviewer has changed
+    source answers while its first batch is untouched. Once that batch is
+    deleted its assets are gone too, so a second run imports them again. A
+    re-run is not a re-sync: once a reviewer has changed
     a label, the source's version of it is new again and lands on an asset a
     batch holds, so the commit refuses with ``AssetNotWritable``.
 

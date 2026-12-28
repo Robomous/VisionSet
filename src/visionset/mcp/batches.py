@@ -17,16 +17,14 @@ model will read it.
 **Removing membership is not deleting an asset**, and both the tool name and its
 description say so — the asset stays in its project and in every other batch. An
 agent that reads "delete" and reaches for it to clean up a project would be doing
-something no tool here can do.
+something only deleting the whole batch does.
 
 ``delete_batch`` is the module's one destructive tool and is registered **only**
 under ``--allow-destructive``, with ``delete_project``, for the reason
 ``DESTRUCTIVE_TOOLS`` gives: when the caller is a model, ``confirm`` is a
 parameter it reads in the same listing it chooses from, so the gate has to sit
-somewhere the agent cannot reach. It destroys the *organisation* of work and
-never the work — the
-distinction the description leads with, because it is the one an agent is most
-likely to get backwards.
+somewhere the agent cannot reach. It deletes the batch's assets and their labels
+with it, except those used elsewhere, which its description leads with.
 
 ``list_batch_jobs`` folds into ``get_batch``: a batch's jobs are how it is worked,
 so an agent asking about a batch is about to ask about its jobs.
@@ -119,6 +117,9 @@ class BatchFinished(BatchCompleted):
 @closed
 class BatchDeleted(TypedDict):
     deleted: BatchWithJobs
+    assets_deleted: int
+    assets_kept: int
+    annotations_deleted: int
 
 
 @closed
@@ -1029,13 +1030,12 @@ def delete_batch(
         ),
     ] = False,
 ) -> BatchDeleted:
-    """Delete a batch and how its work was organised. Destructive; requires `confirm=true`.
+    """Delete a batch and the assets nothing else uses. Destructive; requires `confirm=true`.
 
-    **The annotations survive.** Labels hang off assets rather than off batches,
-    so this never deletes work; the assets stay in the project and in every other
-    batch that carries them, and no image content is touched. What goes is the
-    batch itself, its task groups, its jobs, and the per-asset progress on
-    them — how the work was cut up and how far each frame had got.
+    **The assets go with the batch, permanently, and their annotations with them.**
+    An asset is kept, with its annotations, when another batch holds it in any
+    state, the dataset holds it, or a published release names it. The batch's jobs
+    and the per-asset progress on them always go. Stored image content is not touched.
 
     A `completed` batch cannot be deleted at all, and `confirm=true` does not
     change that. It is the record of what was labeled, against which pinned
@@ -1043,7 +1043,10 @@ def delete_batch(
     and any later correction are read against. To revisit finished work, create a
     correction batch instead.
 
-    Called without `confirm=true` it changes nothing and tells you so.
+    Called without `confirm=true` it changes nothing, and the refusal says how many
+    assets and annotations would be deleted and how many assets kept. Show a person
+    those numbers before calling again. The answer is the batch as it was, with what
+    was actually deleted and kept.
     """
     # The receipt is read **before** the delete, and it is the ordinary batch
     # payload rather than a fourth hand-written spelling of one: the jobs it
@@ -1054,5 +1057,10 @@ def delete_batch(
     with opened_workspace() as workspace:
         resolved = identifier(batch_id, what="batch_id")
         doomed = _batch_payload(workspace, resolved)
-        BatchService(workspace).delete(resolved, confirm=confirm)
-    return {"deleted": doomed}
+        deletion = BatchService(workspace).delete(resolved, confirm=confirm)
+    return {
+        "deleted": doomed,
+        "assets_deleted": deletion.assets_deleted,
+        "assets_kept": deletion.assets_kept,
+        "annotations_deleted": deletion.annotations_deleted,
+    }

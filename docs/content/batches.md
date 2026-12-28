@@ -893,17 +893,38 @@ nothing: no work is frozen or finished by it.
 Guarded by a parameter, like every destructive operation in the kernel:
 
 ```python
-batches.delete(batch_id)  # ConfirmationRequired
+batches.deletion(batch_id)  # BatchDeletion(assets_deleted, assets_kept, annotations_deleted)
+batches.delete(batch_id)  # ConfirmationRequired, stating the same numbers
 batches.delete(batch_id, confirm=True)  # gone
 ```
 
-The cascade is the database's: every foreign key into the batch subtree is
-`ON DELETE CASCADE`, so one statement takes the task groups, the jobs, their per-asset
-progress and the membership rows.
+**The batch's assets go with it, permanently, and so do their annotations.** This is how a
+mistaken ingest is undone. An asset is kept, with its annotations, when any of these is true:
 
-**Annotations are not touched.** They hang off assets, not off batches, so deleting the unit
-of work never deletes the work. Neither the assets nor any blob are touched either - see
-[projects.md](projects.md) for why blobs are never deleted.
+- another batch holds it, in any state;
+- the dataset holds it;
+- a published release names it.
+
+A deleted asset takes everything that belongs to it: annotations, depth map, embeddings, frame
+occurrences and track observations. A track left with no observation by the deletion goes too; a
+track that was already empty stays. The jobs, their per-asset progress and the membership rows go
+with the batch. No blob is deleted - see [projects.md](projects.md) for why - so a published
+release still verifies and exports.
+
+The source and the record of the ingest or video import stay, and the same files can be ingested
+again: they arrive as new assets, in a new batch, with no labels. A saved curation view or a class
+example bank that names a deleted asset reports that entry as stale.
+
+**The kept rule is decided once, under the write lock.** `UnitOfWork.batch_deletion` and
+`delete_batch` share one SQL predicate, so the preview and the deletion cannot disagree about the
+rule, and the deletion evaluates it again after it takes the lock. An asset added to another batch
+before that is kept; adding it afterwards is refused with `AssetNotFound`. A release's manifest is a
+blob SQL cannot read, so the manifests are read only when the dataset's change log names an asset
+that nothing else holds. That takes a batch deleted by a build that still allowed deleting
+completed ones. A manifest that cannot be read refuses the deletion.
+
+A deletion holds the workspace's write lock while it runs, so a very large one (about 50,000 images
+took 5 s when measured) can make other writers wait or be refused as busy.
 
 **A `completed` batch cannot be deleted, and no flag lifts it.**
 
@@ -1009,6 +1030,7 @@ GET  /batches/{id}/assets?limit=&offset=&progress=&sort=   → 200 BatchAssetPag
 POST   /projects/{id}/batches  { "name": …, "asset_ids": […] }  → 201 BatchOut
 POST   /batches/{id}/assets    { "asset_ids": […] }             → 200 BatchMembershipOut
 DELETE /batches/{id}/assets?id=&id=                             → 200 BatchMembershipOut
+GET    /batches/{id}/deletion                                   → 200 BatchDeletionOut
 DELETE /batches/{id}?confirm=true                               → 204
 ```
 

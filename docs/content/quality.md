@@ -263,7 +263,7 @@ was produced.
 `unannotated`, `pre_labeled` or `skipped` (the [keyframe rule](annotations.md#keyframes-a-judged-annotation-at-an-occurrence)):
 nobody judged it, so it is counted in `unreviewed` and never weighed. A typical case is a model's
 pre-label written by an open correction batch onto an asset already in the trunk. A label whose job
-no longer exists (its batch was deleted) is unreviewed too, and so is a model's label written with
+no longer exists (its batch was deleted while the dataset still held the asset) is unreviewed too, and so is a model's label written with
 no job; a person's or an import's label written with no job is reviewed.
 
 ### The protocol

@@ -515,7 +515,7 @@ class BatchAssetRow(Base):
         SaUuid, ForeignKey("batch.id", ondelete="CASCADE"), primary_key=True
     )
     asset_id: Mapped[UUID] = mapped_column(
-        SaUuid, ForeignKey("asset.id", ondelete="CASCADE"), primary_key=True
+        SaUuid, ForeignKey("asset.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     position: Mapped[int] = mapped_column(Integer, nullable=False)
 
@@ -551,7 +551,7 @@ class AnnotationJobAssetRow(Base):
         SaUuid, ForeignKey("annotation_job.id", ondelete="CASCADE"), primary_key=True
     )
     asset_id: Mapped[UUID] = mapped_column(
-        SaUuid, ForeignKey("asset.id", ondelete="CASCADE"), primary_key=True
+        SaUuid, ForeignKey("asset.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     progress: Mapped[str] = mapped_column(String, nullable=False)
     #: The asset's place in the batch, i.e. ingest order. What makes
@@ -744,7 +744,7 @@ class DatasetMemberRow(Base):
         SaUuid, ForeignKey("dataset.id", ondelete="CASCADE"), index=True, nullable=False
     )
     asset_id: Mapped[UUID] = mapped_column(
-        SaUuid, ForeignKey("asset.id", ondelete="CASCADE"), nullable=False
+        SaUuid, ForeignKey("asset.id", ondelete="CASCADE"), index=True, nullable=False
     )
 
 

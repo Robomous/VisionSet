@@ -1833,3 +1833,81 @@ def test_export_refuses_a_file_and_an_uncreatable_destination(tmp_path: Path) ->
     with pytest.raises(ExportDestinationRefused, match="cannot create"):
         fixture.releases.export(release.id, _Recording(), a_file / "below")
     fixture.close()
+
+
+# --- a release and the batches deleted after it -------------------------------
+
+
+def _without_its_completed_batch(fixture: Fixture) -> None:
+    """The state a build that still deleted completed batches could leave: a released
+    asset in no completed batch and, once curated out, in no dataset."""
+    with fixture.workspace.unit_of_work() as uow:
+        for batch in uow.batches.list(fixture.project.id):
+            uow.batches.delete(batch.id)
+    for asset_id in fixture.asset_ids:
+        fixture.datasets.remove_asset(fixture.dataset_id, asset_id)
+
+
+def test_an_asset_only_a_release_names_is_kept_when_its_batch_is_deleted(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    release = fixture.releases.publish(fixture.ready(), "v1")
+    _without_its_completed_batch(fixture)
+    stranger = fixture._asset("never released")
+    batch = fixture.batches.create(fixture.project.id, "going", [*fixture.asset_ids[:2], stranger])
+
+    assert fixture.batches.deletion(batch.id).assets_deleted == 1
+    fixture.batches.delete(batch.id, confirm=True)
+
+    with fixture.workspace.unit_of_work() as uow:
+        stored = {asset.id for asset in uow.assets.list(fixture.project.id)}
+        assert all(len(uow.annotations.list(one)) == 1 for one in fixture.asset_ids)
+    assert stored == set(fixture.asset_ids)
+    assert fixture.releases.verify(release.id).ok
+    fixture.close()
+
+
+def test_an_asset_curated_out_before_any_release_named_it_is_deleted(tmp_path: Path) -> None:
+    """The change log only narrows the search: the manifests decide."""
+    fixture = Fixture(tmp_path)
+    fixture.ready()
+    first, *rest = fixture.asset_ids
+    fixture.datasets.remove_asset(fixture.dataset_id, first)
+    fixture.releases.publish(fixture.dataset_id, "v1")
+    _without_its_completed_batch(fixture)
+    batch = fixture.batches.create(fixture.project.id, "going", fixture.asset_ids)
+
+    deletion = fixture.batches.delete(batch.id, confirm=True)
+
+    assert (deletion.assets_deleted, deletion.assets_kept) == (1, len(rest))
+    fixture.close()
+
+
+def test_a_manifest_that_cannot_be_read_refuses_the_deletion(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    release = fixture.releases.publish(fixture.ready(), "v1")
+    _without_its_completed_batch(fixture)
+    batch = fixture.batches.create(fixture.project.id, "going", fixture.asset_ids)
+    fixture.blob_path(release.manifest_hash).unlink()
+
+    with pytest.raises(WorkspaceCorrupt):
+        fixture.batches.delete(batch.id, confirm=True)
+
+    assert fixture.batches.get(batch.id).asset_ids == fixture.asset_ids
+    fixture.close()
+
+
+def test_a_release_verifies_and_exports_after_every_open_batch_is_deleted(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    release = fixture.releases.publish(fixture.ready(), "v1")
+    before = fixture.releases.manifest(release.id)
+    extra = fixture._asset("extra")
+    batch = fixture.batches.create(fixture.project.id, "going", [*fixture.asset_ids, extra])
+
+    deletion = fixture.batches.delete(batch.id, confirm=True)
+
+    assert (deletion.assets_deleted, deletion.assets_kept) == (1, len(fixture.asset_ids))
+    assert fixture.releases.manifest(release.id) == before
+    assert fixture.releases.verify(release.id).ok
+    exporter = _Recording()
+    fixture.releases.export(release.id, exporter, tmp_path / "out")
+    fixture.close()

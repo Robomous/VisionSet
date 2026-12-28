@@ -1339,8 +1339,8 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
      * which can never be deleted — draws its Delete disabled, with the reason,
      * while a draft shows it live. Second,
      * and the one worth a real database: deleting a batch over frames that are
-     * already in the trunk takes **nothing** out of it — annotations hang off
-     * assets, so the unit of work goes and the work stays.
+     * already in the trunk takes **nothing** out of it — the dataset and the
+     * completed parent both hold them, so every one is kept.
      *
      * The subject is a second correction, cut and then thrown away, so the walk
      * below still has the first one to carry on with.
@@ -1364,7 +1364,8 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     // From the panel, whose subject stops existing — so it must close, and take its
     // `?batch=` with it, rather than be left pointing at a batch that is gone.
     await page.getByTestId("delete-batch-doomed").click();
-    await expect(page.getByTestId("delete-batch-dialog")).toContainText("The annotations stay.");
+    await expect(page.getByTestId("delete-batch-dialog")).toContainText(/3 \w+ stay, with their annotations/);
+    await expect(page.getByTestId("delete-batch-dialog")).not.toContainText("permanently deletes");
     await page.getByTestId("delete-batch-submit").click();
 
     await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/overview$/);

@@ -233,3 +233,39 @@ class MembershipChange(BaseModel):
     #: afterwards. Two fields one dot apart meaning "what moved" and "what is
     #: there now" is a mistake nothing would catch at the call site.
     changed: tuple[UUID, ...] = ()
+
+
+class BatchDeletion(BaseModel):
+    """What deleting a batch does to the assets it holds.
+
+    An asset goes with its batch, and its annotations go with it, unless another
+    batch holds it, the dataset holds it or a published release names it.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    assets_deleted: int = Field(ge=0)
+    assets_kept: int = Field(ge=0)
+    annotations_deleted: int = Field(ge=0)
+
+    def describe(self) -> str:
+        """The consequence as one clause, for a refusal or a prompt."""
+        lost = (
+            f"permanently deletes {_counted(self.assets_deleted, 'asset')} and "
+            f"{_counted(self.annotations_deleted, 'annotation')}"
+        )
+        if not self.assets_kept:
+            return lost
+        return f"{lost}, and keeps {_counted(self.assets_kept, 'asset')} used elsewhere"
+
+    def report(self) -> str:
+        """What a deletion did, for the line that follows one."""
+        return (
+            f"{_counted(self.assets_deleted, 'asset')} and "
+            f"{_counted(self.annotations_deleted, 'annotation')} deleted, "
+            f"{_counted(self.assets_kept, 'asset')} kept"
+        )
+
+
+def _counted(count: int, noun: str) -> str:
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"

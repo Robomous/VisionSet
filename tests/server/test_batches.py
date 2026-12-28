@@ -815,18 +815,36 @@ def test_every_route_agrees_with_what_the_batch_declares(
 # --- delete -------------------------------------------------------------------
 
 
+def test_deleting_a_batch_takes_its_images_and_labels(
+    client: TestClient, tmp_path: Path, runner: InlineDispatcher
+) -> None:
+    batch_id, job_id = open_job(client, runner, tmp_path)
+    project_id = client.get(f"/batches/{batch_id}").json()["project_id"]
+    images = asset_ids(client, batch_id)
+    client.post(f"/jobs/{job_id}/annotations", json=[a_box(one) for one in images])
+    keeper = client.post(
+        f"/projects/{project_id}/batches", json={"name": "keeper", "asset_ids": images[:1]}
+    ).json()["id"]
+
+    preview = client.get(f"/batches/{batch_id}/deletion")
+    assert preview.status_code == 200
+    assert preview.json() == {"assets_deleted": 2, "assets_kept": 1, "annotations_deleted": 2}
+    refused = client.delete(f"/batches/{batch_id}")
+    assert "deletes 2 assets and 2 annotations, and keeps 1 asset" in refused.json()["message"]
+    assert client.delete(f"/batches/{batch_id}", params={"confirm": True}).status_code == 204
+
+    left = client.get(f"/projects/{project_id}/assets").json()
+    assert [one["id"] for one in left["items"]] == images[:1]
+    assert asset_ids(client, keeper) == images[:1]
+    gone = client.get(f"/batches/{batch_id}/deletion")
+    assert (gone.status_code, gone.json()["code"]) == (404, "BATCH_NOT_FOUND")
+
+
 def test_deleting_a_batch_takes_nothing_out_of_the_trunk(
     client: TestClient, tmp_path: Path, runner: InlineDispatcher
 ) -> None:
-    """The invariant, stated directly rather than argued from two other facts.
-
-    Promotion happens only from `completed`, and `completed` cannot be deleted —
-    so a delete can never reach assets that a promotion put in the dataset. The
-    sharp case is the one asserted here: a *second* batch over assets already in
-    the trunk, deleted while it is open, leaves the trunk exactly as it was. That
-    is the shape a correction batch has, and it is the one where "deleting the
-    unit of work never deletes the work" is doing real load-bearing.
-    """
+    """A second batch over assets already in the trunk, deleted while it is open, leaves
+    the trunk and its labels exactly as they were: the dataset holds those assets."""
     project_id, promoted_batch = annotated_batch(client, runner, tmp_path)
     client.post(f"/batches/{promoted_batch}/promote")
     dataset_id = dataset_of(client, project_id)

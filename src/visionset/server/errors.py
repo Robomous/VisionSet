@@ -445,9 +445,6 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # state the caller resolves by committing or aborting one of its own.
     TooManyOpenVideoImports: _Http(409),
     BatchNotEditable: _Http(409),
-    # No route reaches this yet — batch delete is SDK-only. Mapped anyway,
-    # because the exact-correspondence test is what keeps the table honest, and
-    # an unmapped kernel error would answer 500 the day a route appears.
     BatchImmutable: _Http(409),
     BatchNotInAnnotation: _Http(409),
     # 409 rather than 422 for the reason at the top of this block: the annotation

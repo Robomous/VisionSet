@@ -283,13 +283,12 @@ export interface paths {
         post?: never;
         /**
          * Delete Batch
-         * @description Remove a batch, its task groups, its jobs and their progress.
+         * @description Remove a batch, its jobs, and the assets nothing else uses.
          *
-         *     **The work survives.** Annotations hang off assets rather than off batches,
-         *     so deleting the unit of work never deletes the labels; the assets stay in
-         *     their project and in every other batch that carries them, and no blob is
-         *     touched. What goes is the batch's own record of *organisation* — how the work
-         *     was cut into jobs, and how far each asset had got.
+         *     **An asset goes with its batch, permanently, and its annotations go with it**,
+         *     unless another batch holds it in any state, the dataset holds it, or a
+         *     published release names it. `GET /batches/{batch_id}/deletion` says beforehand
+         *     how many. Stored files are not deleted.
          *
          *     A `completed` batch cannot be deleted at all and answers 409
          *     `BATCH_IMMUTABLE`: it is the record of what was labeled, against which pinned
@@ -298,8 +297,8 @@ export interface paths {
          *     also why it is checked before `confirm` — a refusal naming a remedy that does
          *     not work is worse than a blunt one.
          *
-         *     Without `confirm=true` this answers 409 `CONFIRMATION_REQUIRED` and destroys
-         *     nothing.
+         *     Without `confirm=true` this answers 409 `CONFIRMATION_REQUIRED`, whose message
+         *     states the same numbers, and destroys nothing.
          */
         delete: operations["delete_batch"];
         options?: never;
@@ -478,6 +477,30 @@ export interface paths {
          *     on, and it is the ordinary approval mechanism rather than anything new.
          */
         post: operations["create_correction_batch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/batches/{batch_id}/deletion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Batch Deletion
+         * @description What deleting this batch would delete and keep, if it ran now.
+         *
+         *     `DELETE /batches/{batch_id}` decides again when it runs, by the same rule, so
+         *     the numbers move if the batch, the dataset or another batch changes in between.
+         *     A `completed` batch cannot be deleted and answers 409 `BATCH_IMMUTABLE`.
+         */
+        get: operations["get_batch_deletion"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4632,7 +4655,8 @@ export interface paths {
          *
          *     A missing `frame`, or one that is not `lidar_flu`, `camera_rdf` or
          *     `lidar_rfu`, is 422 `VALIDATION_ERROR`, as is a `name` longer than 255 characters; a blank
-         *     `name` is 422 `INVALID_NAME`. An unknown project is 404 `PROJECT_NOT_FOUND`. An
+         *     `name` is 422 `INVALID_NAME`. An unknown project is 404 `PROJECT_NOT_FOUND`, and
+         *     a source deleted while its `frame` was being replaced is 404 `SOURCE_NOT_FOUND`. An
          *     upload over the size caps is 413 `UPLOAD_TOO_LARGE`, as it is for images.
          */
         post: operations["register_point_cloud_source"];
@@ -6728,6 +6752,21 @@ export interface components {
             asset_ids?: string[];
             /** Name */
             name: string;
+        };
+        /**
+         * BatchDeletionOut
+         * @description What deleting a batch would delete and keep.
+         *
+         *     An asset is kept, with its annotations, when another batch holds it in any
+         *     state, the dataset holds it, or a published release names it.
+         */
+        BatchDeletionOut: {
+            /** Annotations Deleted */
+            annotations_deleted: number;
+            /** Assets Deleted */
+            assets_deleted: number;
+            /** Assets Kept */
+            assets_kept: number;
         };
         /**
          * BatchFinishedOut
@@ -15356,6 +15395,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BatchOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_batch_deletion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchDeletionOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

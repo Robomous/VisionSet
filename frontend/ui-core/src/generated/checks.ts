@@ -243,6 +243,9 @@ export const checkBatchAssetOut: Check<Schemas["BatchAssetOut"]> =
 export const checkBatchAssetPage: Check<Schemas["BatchAssetPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkBatchAssetOut)], "total": [true, isInteger] } as const);
 
+export const checkBatchDeletionOut: Check<Schemas["BatchDeletionOut"]> =
+  /*#__PURE__*/ object({ "annotations_deleted": [true, isInteger], "assets_deleted": [true, isInteger], "assets_kept": [true, isInteger] } as const);
+
 export const checkBatchAction: Check<Schemas["BatchAction"]> =
   /*#__PURE__*/ openOneOf(["approve", "start", "complete", "repin", "promote", "create_correction", "pre_label", "edit_membership", "delete"] as const);
 
@@ -1181,6 +1184,7 @@ export const checkGetAssetThumbnail = checkBlob;
 export const checkGetBackgroundJob = checkBackgroundJobOut;
 export const checkGetBackgroundJobArtifact = checkBlob;
 export const checkGetBatch = checkBatchOut;
+export const checkGetBatchDeletion = checkBatchDeletionOut;
 export const checkGetCurationView = checkCurationViewDetailOut;
 export const checkGetDataset = checkDatasetOut;
 export const checkGetHome = checkHomeOut;

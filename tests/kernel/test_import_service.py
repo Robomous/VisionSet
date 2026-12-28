@@ -678,16 +678,19 @@ def test_a_re_run_after_a_reviewer_moved_a_box_refuses_rather_than_re_syncs(
         world.imports.commit(world.project.id, importer, world.src)
 
 
-def test_a_re_run_after_the_batch_was_deleted_returns_no_batch(world: World) -> None:
+def test_a_re_run_after_the_batch_was_deleted_imports_everything_again(world: World) -> None:
     importer = FakeImporter(_labeled())
     first = world.imports.commit(world.project.id, importer, world.src)
     assert first.batch_id is not None
     world.batches.delete(first.batch_id, confirm=True)
+    assert world.labels() == []
 
     second = world.imports.commit(world.project.id, importer, world.src)
 
-    assert second.batch_id is None
-    assert world.batches.list(world.project.id) == []
+    assert second.batch_id is not None
+    assert len(second.created_asset_ids) == 3
+    assert not set(second.created_asset_ids) & set(first.created_asset_ids)
+    assert len(world.labels()) == 3
 
 
 def test_case_colliding_classes_are_a_conflict_inspect_reports(world: World) -> None:

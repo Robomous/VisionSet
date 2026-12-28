@@ -1754,12 +1754,12 @@ and entry are **disabled with the reason**. A `completed` batch's says it is kep
 of finished work. The declaration decides, never the state word: a completed
 batch that does declare `delete` (a newer server) gets them live.
 
-What the dialog says is the **verified** blast radius. The batch, its jobs and the
-per-frame progress go; the frames and their annotations stay, because
-`annotation.asset_id` is a label's only parent and a batch's cascade cannot reach
-one. Both numbers it quotes come off `BatchOut`, already loaded - a count
-of *jobs* would need a second request. A panel showing the deleted batch closes, dropping
-`?batch=` from the address. Dismissed, the dialog returns the focus to its button or the row's `⋯`.
+The dialog reads what the deletion would do from `GET /batches/{id}/deletion`: how many images go
+and how many annotations go with them, permanently, and how many images stay because another batch,
+the dataset or a release uses them. *Delete batch* is disabled until those numbers arrive, and a
+failed read says so with a retry. A panel showing the deleted batch closes, dropping
+`?batch=` from the address, and the project's images and counts are read again. Dismissed, the
+dialog returns the focus to its button or the row's `⋯`.
 
 #### Pre-labeling: the surface `text_detect` was declared for
 

@@ -216,6 +216,8 @@ class SourceService:
             ProjectNotFound: no such project in this workspace.
             InvalidName: ``display_name`` was provided and is blank.
             CalibrationInUse: the frame would change under stored 3D labels.
+            SourceNotFound: the source already there was deleted, with its
+                project, while its frame was being changed.
             FileNotFoundError: there is nothing at ``directory``.
             NotADirectoryError: ``directory`` is there but is not one.
         """
@@ -462,8 +464,13 @@ def _forget_previews(uow: UnitOfWork, source: Source) -> None:
 
 
 def _held(uow: UnitOfWork, source: Source) -> Source:
-    """The source re-read under the store's write lock."""
+    """The source re-read under the store's write lock.
+
+    Raises:
+        SourceNotFound: the source was deleted since it was read.
+    """
     uow.hold_writes()
     fresh = uow.sources.get(source.id)
-    assert fresh is not None
+    if fresh is None:
+        raise SourceNotFound(f"no source {source.id} in project {source.project_id}")
     return fresh

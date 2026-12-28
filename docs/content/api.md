@@ -92,7 +92,8 @@ GET    /projects/{project_id}/assets/{asset_id}/occurrences frame occurrences in
 GET    /projects/{project_id}/batches
 POST   /projects/{project_id}/batches                     curate one by hand
 GET    /batches/{batch_id}
-DELETE /batches/{batch_id}                                ?confirm=true
+GET    /batches/{batch_id}/deletion                       what deleting it would delete and keep; 409 BATCH_IMMUTABLE once completed
+DELETE /batches/{batch_id}                                ?confirm=true; its assets go too, unless used elsewhere
 POST   /batches/{batch_id}/approve                        with a partition spec
 POST   /batches/{batch_id}/start
 GET    /batches/{batch_id}/pre-label?connection_id=&geometries=   the classes a run would ask for, and the shapes it writes

@@ -622,6 +622,18 @@ def test_a_deleted_label_is_reported_never_dropped_and_cleared_by_removing_it(ri
     assert rig.check().current and rig.snapshot() == removed
 
 
+def test_a_deleted_image_is_reported_and_its_entries_can_be_removed(rig: Rig) -> None:
+    label = rig.label(0)
+    rig.add(positives=[rig.ref(0, label)], negatives=[rig.negative(0, _box(20.0))])
+    with rig.workspace.unit_of_work() as uow:
+        uow.assets.delete(rig.assets[0].id)
+
+    assert {one.kind for one in rig.check().changes} == {ExampleChangeKind.DELETED}
+    with pytest.raises(ExampleBankStale):
+        rig.snapshot()
+    assert rig.service.remove(rig.project.id, 1, "sign", positives=[rig.ref(0, label)])
+
+
 def test_a_frame_withdrawn_after_banking_is_reported(rig: Rig) -> None:
     label = rig.label(0)
     rig.add(positives=[rig.ref(0, label)], negatives=[rig.negative(1, _box(20.0))])

@@ -168,6 +168,7 @@ class AnnotationService:
             AnnotationNotFound: no such annotation in this workspace.
         """
         with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
             return self.require_annotation(uow, annotation_id)
 
     def for_asset(self, job_id: UUID, asset_id: UUID) -> list[Annotation]:

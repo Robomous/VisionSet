@@ -1728,7 +1728,7 @@ These are the stable behaviour, checked end to end by
   `confirm=` at the SDK either (above).
 - **No annotator control removes an asset.** Membership is edited while the batch is a `draft`;
   after approval `DELETE /batches/{id}/assets` is 409 `BATCH_NOT_EDITABLE`, and the way to exclude
-  a frame is the job review's Exclude (the `skip` move). Deleting a whole batch is a separate, confirmed act: `DELETE /batches/{id}`
+  a frame is the job review's Exclude (the `skip` move). Deleting a whole batch, its images included, is a separate, confirmed act: `DELETE /batches/{id}`
   without `?confirm=true` is 409 `CONFIRMATION_REQUIRED`, and the browser asks first.
 - **A pose is corrected joint by joint.** There is no whole-person move, scale or mirror, and no
   left/right mapping: the editor never swaps a left joint for a right one. Masks are painted and

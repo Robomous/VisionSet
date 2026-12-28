@@ -397,7 +397,7 @@ is left out of a backup, are in [workspaces.md](workspaces.md#backup-verify-and-
 
 | | |
 | --- | --- |
-| `delete_batch` | **Destructive.** Removes a batch, its task groups, its jobs and the per-asset progress on them. The **annotations survive** - labels hang off assets, not off batches - and so do the assets themselves. A `completed` batch is refused whatever `confirm` says. |
+| `delete_batch` | **Destructive.** Removes a batch, its jobs and the per-asset progress on them, and **permanently deletes its assets with their annotations**. An asset another batch or the dataset holds, or a release names, is kept. Called without `confirm: true`, the refusal states how many assets and annotations would go and how many assets stay; the answer carries the batch as it was in `deleted`, and `assets_deleted`, `assets_kept` and `annotations_deleted` as they turned out. A `completed` batch is refused whatever `confirm` says. |
 | `delete_project` | **Destructive.** Removes the project, its dataset, its batches, its jobs and its annotations. Requires `confirm: true` as well - the parameter is unchanged; what changed is that the tool is not in the listing unless somebody started the server for it. |
 | `delete_inference_connection` | **Destructive.** Removes a model connection's configuration and nothing else: annotations keep their model provenance (identity is copied at write time), and cached weights stay on disk. Requires `confirm: true`. |
 | `delete_preprocessing_recipe` | **Destructive.** Removes a pre-processing recipe and nothing else: every export that used it kept its own copy of the spec. Requires `confirm: true`. |

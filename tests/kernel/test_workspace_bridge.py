@@ -15,7 +15,7 @@ from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import Connection, create_engine, event
 from sqlalchemy.exc import OperationalError, SAWarning
-from tests.fixtures.legacy_workspace import legacy_at_l
+from tests.fixtures.legacy_workspace import POST_BASELINE_INDEXES, legacy_at_l
 from tests.fixtures.released_workspaces import ReleasedWorkspace, released_workspaces
 
 from visionset.kernel.adapters._legacy_tables import LEGACY
@@ -406,7 +406,7 @@ def test_a_file_at_the_end_of_the_legacy_chain_is_stamped_then_upgraded(tmp_path
     schema, counts = _schema(path), _counts(path)
     assert _bridge(path) == HEAD
     assert _markers(path) == ([(HEAD,)], [(1, HEAD_FORMAT)])
-    added = {"alembic_version", *POST_BASELINE}
+    added = {"alembic_version", *POST_BASELINE, *POST_BASELINE_INDEXES}
     columns = {
         ("table", "inference_provenance"): " minimum_confidence FLOAT,",
         ("table", "annotation_job_asset"): " pre_labeled_revision VARCHAR,",

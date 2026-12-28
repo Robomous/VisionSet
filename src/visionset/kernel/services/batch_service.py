@@ -67,6 +67,7 @@ from visionset.kernel.domain import (
     BatchAction,
     BatchApproved,
     BatchCompleted,
+    BatchDeletion,
     BatchState,
     ChangeKind,
     ClassCount,
@@ -107,6 +108,7 @@ from visionset.kernel.errors import (
     WorkspaceCorrupt,
 )
 from visionset.kernel.ports import JobQueue, UnitOfWork
+from visionset.kernel.services._release_manifest import read_manifest
 from visionset.kernel.services.schema_service import SchemaService
 from visionset.kernel.services.workspace_service import WorkspaceService
 
@@ -184,6 +186,7 @@ class BatchService:
             WorkspaceCorrupt: the batch holds an asset that is not stored.
         """
         with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
             return assets_of(uow, self.require_batch(uow, batch_id))
 
     def asset_page(
@@ -210,6 +213,7 @@ class BatchService:
             JobNotFound: ``job`` names a job that is not one of this batch's.
         """
         with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
             batch = self.require_batch(uow, batch_id)
             jobs = jobs_of(uow, batch)
             if job is not None and jobs and all(one.id != job for one in jobs):
@@ -319,6 +323,8 @@ class BatchService:
             AssetNotFound: an asset id is not in this project.
         """
         with self._workspace.unit_of_work() as uow:
+            # A batch deletion may be about to take one of these assets.
+            uow.hold_writes()
             self._require_project(uow, project_id)
             members = _require_assets(uow, project_id, asset_ids)
             return uow.batches.add(
@@ -724,13 +730,17 @@ class BatchService:
         )
         return FinishedBatch(batch=completed, jobs_completed=closed)
 
-    def delete(self, batch_id: UUID, *, confirm: bool = False) -> None:
-        """Remove a batch, its task groups, its jobs and its membership rows.
+    def delete(self, batch_id: UUID, *, confirm: bool = False) -> BatchDeletion:
+        """Remove a batch, its jobs, and the assets nothing else uses.
 
-        The cascade is the database's: every foreign key into the batch subtree
-        is ``ON DELETE CASCADE``. **Annotations are not touched** — they hang off
-        assets, not off batches, so deleting the unit of work never deletes the
-        work. Neither are the assets themselves, nor any blob.
+        An asset goes with the batch, permanently and with its annotations, unless
+        another batch holds it in any state, the dataset holds it, or a published
+        release names it. :meth:`deletion` says beforehand what that comes to, and
+        the refusal below repeats it. Blobs are never deleted: they are addressed by
+        content and shared.
+
+        What goes is decided again once the write lock is held, so an asset another
+        writer put in a batch or in the dataset before this got the lock is kept.
 
         A ``completed`` batch cannot be deleted at all, and no flag lifts it. The
         state check comes **before** the confirmation one, because a refusal
@@ -741,17 +751,52 @@ class BatchService:
             BatchNotFound: no such batch in this workspace.
             BatchImmutable: the batch is ``completed``.
             ConfirmationRequired: ``confirm`` was not ``True``.
+            WorkspaceCorrupt: the manifest of a release that may name one of these
+                assets cannot be read, so nothing is deleted.
         """
         with self._workspace.unit_of_work() as uow:
             batch = self.require_batch(uow, batch_id)
             _require_deletable(batch)
             if not confirm:
+                deletion = uow.batch_deletion(batch.id, released=self._released(uow, batch))
                 raise ConfirmationRequired(
                     f"deleting batch {batch.name!r} destroys its task groups and jobs, including "
-                    f"their progress; confirm to proceed"
+                    f"their progress, and {deletion.describe()}; confirm to proceed"
                 )
             self._hold_state(uow, batch, _require_deletable)
-            uow.batches.delete(batch.id)
+            return uow.delete_batch(batch.id, released=self._released(uow, batch))
+
+    def deletion(self, batch_id: UUID) -> BatchDeletion:
+        """What :meth:`delete` would delete and keep, if it ran now. Writes nothing.
+
+        Raises:
+            BatchNotFound: no such batch in this workspace.
+            BatchImmutable: the batch is ``completed``.
+            WorkspaceCorrupt: as :meth:`delete`.
+        """
+        with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
+            batch = self.require_batch(uow, batch_id)
+            _require_deletable(batch)
+            return uow.batch_deletion(batch.id, released=self._released(uow, batch))
+
+    def _released(self, uow: UnitOfWork, batch: Batch) -> frozenset[UUID]:
+        """The assets of this batch that only a release still keeps.
+
+        Normally none, and then no manifest is read: an asset enters the dataset from
+        a completed batch, which still holds it. A workspace written before completed
+        batches became undeletable can have lost that batch.
+        """
+        suspects = frozenset(uow.batch_assets_once_in_dataset(batch.id))
+        if not suspects:
+            return frozenset()
+        return frozenset(
+            asset.asset_id
+            for dataset in uow.datasets.list(batch.project_id)
+            for release in uow.releases.list(dataset.id)
+            for asset in read_manifest(self._workspace.blob_store, release).assets
+            if asset.asset_id in suspects
+        )
 
     # --- the re-pin gates, mirroring SchemaService's ------------------------
 
