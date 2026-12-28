@@ -22,7 +22,7 @@ from tests.fixtures.point_clouds import write_scans
 from tests.fixtures.video_decoder import IDENTITY, FakeDecoder, real_clip
 from tests.mcp._flow import call, call_with_progress, error, payload, schema
 
-from visionset.kernel.domain import VideoImportState
+from visionset.kernel.domain import ScanFrame, VideoImportState
 from visionset.kernel.services import ProjectService, WorkspaceService
 from visionset.mcp import sources
 from visionset.mcp.main import server
@@ -73,7 +73,9 @@ def test_an_unknown_frame_is_refused_before_any_work(
     result = call("ingest", project=named, path=scans, frame="lidar_up")
 
     assert result.is_error
-    assert "lidar_up" in str(result.content)
+    message = result.content[0].text
+    assert "\nframe\n" in message
+    assert all(frame.value in message for frame in ScanFrame)
     assert payload(call("list_sources", project=named))["total"] == 0
 
 
