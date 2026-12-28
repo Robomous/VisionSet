@@ -431,8 +431,9 @@ cache's 64 MiB entry limit.
 
 **Cancellation through a job** is slower than the table. The job reads its cancel request at most
 once every `VISIONSET_JOB_PROGRESS_MIN_INTERVAL_S` (0.5 s by default), which adds up to that long.
-`compare` also does not ask while it lists the vectors (up to 0.45 s here, after which it stops) or
-while it keeps the answer (0.5 s, after which the answer is kept).
+`compare` does not ask while it first lists the vectors (up to 0.45 s here), and stops right after. It
+asks again while it lists them the second time, before it stores the answer. Only a cancel it has not
+read by then is too late, and the answer is kept.
 
 `scripts/vector_comparison_budgets.json` holds the limits, derived like the
 [analytics budgets](#analytics-budgets) from the worse of the two shapes, except that no

@@ -25,6 +25,7 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.error_codes import error_code
 from visionset.kernel.services import VectorComparisonService
+from visionset.kernel.services.vector_comparison_service import HeldVectors
 
 
 class InlineExecutor(Executor):
@@ -121,6 +122,33 @@ def test_a_cancel_between_blocks_settles_cancelled_and_keeps_nothing(
     assert stopped.state is BackgroundJobState.CANCELLED
     assert stopped.result["stopped_early"] is True
     assert (stopped.processed, stopped.result["pairs"]) == (2, 2)
+    assert not service.status(_scope(fixture), MODEL).compared
+
+
+def test_a_cancel_during_the_last_check_settles_cancelled_and_keeps_nothing(
+    fixture: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, job = _run(fixture)
+    _during(monkeypatch, lambda: None)
+    listed = HeldVectors.held
+    lists = 0
+
+    def held(self: HeldVectors, asset_ids: Any) -> Any:
+        nonlocal lists
+        lists += 1
+        found = listed(self, asset_ids)
+        if lists == 2:
+            fixture.workspace.job_queue.request_cancel(job.id)
+        return found
+
+    monkeypatch.setattr(HeldVectors, "held", held)
+
+    stopped = _drained(fixture, job)
+
+    assert lists == 2
+    assert stopped.state is BackgroundJobState.CANCELLED
+    assert stopped.result["stopped_early"] is True
+    assert (stopped.processed, stopped.result["pairs"]) == (3, 3)
     assert not service.status(_scope(fixture), MODEL).compared
 
 

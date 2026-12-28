@@ -69,6 +69,20 @@ class HeldVectors:
             return uow.embeddings.for_assets(asset_ids)
 
 
+class _Stopped(Exception):
+    """The run was asked to stop while its vectors were listed again."""
+
+
+@dataclass(frozen=True)
+class _StoppableVectors(HeldVectors):
+    should_stop: Callable[[], bool]
+
+    def held(self, asset_ids: Sequence[UUID]) -> dict[UUID, list[StoredEmbedding]]:
+        if self.should_stop():
+            raise _Stopped
+        return super().held(asset_ids)
+
+
 @dataclass(frozen=True)
 class _Content:
     asset_id: UUID
@@ -176,7 +190,8 @@ class VectorComparisonService:
         Vectors already compared are not compared again. The comparison is kept once, at the end,
         after the scope's vectors and ``still_held`` are read again; a run that is stopped, fails
         or is killed keeps nothing, and running again gives the same bytes. ``should_stop`` is
-        asked between vectors read and between blocks compared. ``on_progress`` is told how many
+        asked between vectors read, between blocks compared and, until the comparison is stored,
+        while the scope's vectors are listed again. ``on_progress`` is told how many
         pairs are compared and how many there are.
 
         Raises:
@@ -228,12 +243,22 @@ class VectorComparisonService:
         )
         if pairs is None or should_stop():
             return run(stopped=True)
-        self._keep(
-            scope,
-            self._key(found.project_id, found.judged, model),
-            pairs.to_bytes(),
-            lambda: still_held() and self._vectors(scope, model).revision == found.revision,
-        )
+
+        def current() -> bool:
+            held = self._vectors(scope, model, _StoppableVectors(self._workspace, should_stop))
+            if should_stop():
+                raise _Stopped
+            return still_held() and held.revision == found.revision
+
+        try:
+            self._keep(
+                scope,
+                self._key(found.project_id, found.judged, model),
+                pairs.to_bytes(),
+                current,
+            )
+        except _Stopped:
+            return run(stopped=True)
         return run()
 
     def _keep(
@@ -260,7 +285,9 @@ class VectorComparisonService:
         for asset_id, descriptor in sorted(judged.current.items()):
             yield asset_id, read_stored(blobs, descriptor).values
 
-    def _vectors(self, scope: AnalyticsScopeRef, model: EmbeddingModel) -> _Vectors:
+    def _vectors(
+        self, scope: AnalyticsScopeRef, model: EmbeddingModel, source: HeldVectors | None = None
+    ) -> _Vectors:
         refuse_reserved(scope.kind)
         if scope.kind is AnalyticsScopeKind.DATASET:
             with self._workspace.unit_of_work() as uow:
@@ -273,7 +300,9 @@ class VectorComparisonService:
                 _Content(one.asset_id, one.content_hash)
                 for one in self._releases.manifest(release.id).assets
             ]
-        return _Vectors(dataset.project_id, judge(HeldVectors(self._workspace), members, model))
+        return _Vectors(
+            dataset.project_id, judge(source or HeldVectors(self._workspace), members, model)
+        )
 
     def _key(self, project_id: UUID, judged: Judged, model: EmbeddingModel) -> DerivedResultKey:
         revision = judged.revision
