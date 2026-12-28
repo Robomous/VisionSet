@@ -9,6 +9,7 @@
 
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
+import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DatasetScreen } from "./DatasetScreen";
@@ -46,6 +47,7 @@ type Answer = { readonly status: number; readonly body?: unknown };
 type Handler = (request: Request, url: URL, body: unknown) => Answer | Promise<Answer> | undefined;
 let handlers: Handler[] = [];
 const queried: Record<string, unknown>[] = [];
+const requested: string[] = [];
 
 function on(method: string, pattern: RegExp, answer: Answer | ((url: URL, body: unknown) => Answer | Promise<Answer>)): void {
   handlers.push((request, url, body) => {
@@ -57,6 +59,7 @@ function on(method: string, pattern: RegExp, answer: Answer | ((url: URL, body: 
 beforeEach(() => {
   handlers = [];
   queried.length = 0;
+  requested.length = 0;
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -67,6 +70,7 @@ beforeEach(() => {
   );
   vi.stubGlobal("fetch", async (request: Request) => {
     const url = new URL(request.url);
+    requested.push(`${request.method} ${url.pathname}${url.search}`);
     const body: unknown = request.method === "POST" ? await request.clone().json() : null;
     if (request.method === "POST" && url.pathname.endsWith("/analytics/query")) queried.push(body as Record<string, unknown>);
     for (const handler of handlers) {
@@ -568,6 +572,74 @@ describe("linked selection", () => {
     await userEvent.click(screen.getByTestId("gallery-measure-again"));
     expect(await screen.findByTestId("analytics-gallery")).toBeTruthy();
     expect(status()).toBe("No bar selected · 3 assets counted");
+  });
+});
+
+describe("the requests an overview makes", () => {
+  it("asks once per answer, page and distinct asset, and never per bucket", async () => {
+    const TRUCK = "aaaaaaaa-0000-4000-8000-000000000004";
+    const BUS = "aaaaaaaa-0000-4000-8000-000000000005";
+    const at = (n: number): string => `bbbbbbbb-0000-4000-8000-00000000001${n}`;
+    const pages: Record<string, readonly Ref[]> = {
+      "tok-all?0": [seen(CAR, at(1), CLIP, 1), seen(CAR, at(2), CLIP, 2), still(VAN), still(BIKE)],
+      "tok-7?0": [still(VAN), seen(BIKE, at(3), CLIP, 3), still(TRUCK)],
+      "tok-7?48": [still(CAR), still(BUS)],
+    };
+    on("GET", /\/analytics\/selections\/[^/]+\/occurrences$/, (url) => {
+      const items = pages[`${url.pathname.split("/").at(-2)}?${url.searchParams.get("offset")}`] ?? [];
+      return { status: 200, body: { ...occurrences(items), total: 50 } };
+    });
+    on("GET", /\/assets\/[^/]+$/, (url) => ({ status: 200, body: { ...asset(url.pathname.split("/").at(-1) ?? "", 1), thumbnail_hash: "t" } }));
+    on("GET", /\/thumbnail$/, { status: 200, body: null });
+    dataset();
+    const buckets = Array.from({ length: 30 }, (_, n) => ({ ...bucket(`class-${n}`, 1, `tok-${n}`), assets: 3, selection: { token: `tok-${n}`, assets: 3 } }));
+    answers(result({ buckets }));
+
+    // Never stale, so a slow run cannot add a refetch of its own.
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, refetchOnWindowFocus: false } } });
+    async function settled(tiles: number): Promise<void> {
+      await waitFor(() => {
+        const gallery = screen.getByTestId("analytics-gallery");
+        expect(within(gallery).getAllByRole("option")).toHaveLength(tiles);
+        expect(gallery.getAttribute("aria-busy")).toBe("false");
+        expect(within(gallery).queryAllByTestId("thumbnail-loading")).toHaveLength(0);
+        expect(within(gallery).getAllByTestId(/^thumbnail/)).toHaveLength(tiles);
+        expect(client.isFetching()).toBe(0);
+      });
+    }
+    const taken = (): string[] => requested.splice(0).sort();
+    const assetsOf = (...ids: string[]): string[] => ids.map((id) => `GET /projects/${PROJECT}/assets/${id}`);
+    const thumbnailsOf = (...ids: string[]): string[] => ids.map((id) => `GET /projects/${PROJECT}/assets/${id}/thumbnail`);
+    const pageOf = (token: string, offset: number): string => `GET /analytics/selections/${token}/occurrences?limit=48&offset=${offset}`;
+
+    renderWithData(<DatasetScreen projectId={PROJECT} tab="analytics" />, { queryClient: client });
+    await settled(4);
+    expect(taken()).toEqual(
+      [
+        `GET /projects/${PROJECT}/dataset`,
+        `GET /projects/${PROJECT}/batches`,
+        `GET /projects/${PROJECT}/schema`,
+        `GET /datasets/${DATASET}/changes`,
+        `GET /datasets/${DATASET}/quality`,
+        `GET /datasets/${DATASET}/stats`,
+        `GET /datasets/${DATASET}/releases`,
+        `GET /datasets/${DATASET}/analytics/metrics`,
+        `POST /datasets/${DATASET}/analytics/query`,
+        pageOf("tok-all", 0),
+        `GET /projects/${PROJECT}/sources`,
+        ...assetsOf(CAR, VAN, BIKE),
+        ...thumbnailsOf(CAR, CAR, VAN, BIKE),
+      ].sort(),
+    );
+    expect(queried.map((one) => one.limit)).toEqual([200]);
+
+    await userEvent.click(screen.getByTestId("analytics-bucket-7"));
+    await settled(3);
+    expect(taken()).toEqual([pageOf("tok-7", 0), ...assetsOf(TRUCK), ...thumbnailsOf(BIKE, TRUCK)].sort());
+
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await settled(2);
+    expect(taken()).toEqual([pageOf("tok-7", 48), ...assetsOf(BUS), ...thumbnailsOf(CAR, BUS)].sort());
   });
 });
 

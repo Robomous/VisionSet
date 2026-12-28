@@ -74,7 +74,7 @@ flowchart LR
 | `browse` | `DatasetService.asset_page` with 100 assets per page, at up to 50 offsets spread over the trunk |
 | `publish` | `ReleaseService.publish` with a 0.7/0.2/0.1 split |
 | `verify` | `ReleaseService.verify` (re-hash every blob) and `ReleaseService.assignment` (the split folds) |
-| `analytics` | See [Analytics](#analytics) |
+| `analytics`, `analytics-counts`, `analytics-warm`, `analytics-cold`, `analytics-jobs` | See [Analytics](#analytics) |
 | `assess` | `ReleaseService.assess_recipe` for `ultralytics`, timed cold, then repeated |
 | `export` | `ReleaseService.export` as `ultralytics` (images) or `mot` (sequence), then zip |
 | `export-recipe` | The same export with the recipe above |
@@ -421,56 +421,164 @@ grows with the labels on the asset and not with the job.
 
 ## Analytics
 
-The `analytics` scenario measures what an interactive analytics session costs through
-`AnalyticsService`, after `publish`. It is not part of the recorded baseline above, which predates
-it, and no threshold below covers it yet. Five times over, it times a `class_counts` query over the
-trunk, the drill-down of that answer's selection token (`resolve_selection`, one page of 50), and a
-comparison of the release with the trunk (`compare`, two measurements). Then, in the timed region
-too, one `quality_issue_counts` query in `compute` mode, which decodes every image or answers
-`unavailable` over the 1,000-image bound. In the `baseline` profile only, it then stores one random
-768-dimension vector per asset under the curated model and runs one `diversity` query, outside the
-timed region, which compares every vector or answers `unavailable` over the 500-vector bound.
-Response bytes are the length of each answer's JSON, from the kernel model. CI runs only the
-`quick` profile, so the vector part is measured only by a `baseline` run like the one below.
+The `analytics` profile measures what the server does for the Analytics view, through the same
+services the routes call, at 500, 5,000 and 10,000 images. Its numbers and budgets are committed in
+[`scripts/analytics_budgets.json`](../../scripts/analytics_budgets.json).
+
+| Operation | What is called |
+| --- | --- |
+| `query` | One `class_counts` query over the trunk |
+| `drill_down` | The first 50 occurrences of that answer's selection token |
+| `compare` | `class_counts` of the release against the trunk |
+| `gallery` | One page of 48 occurrences, the page size of the view. A walk covers up to five consecutive pages, and each page is one sample |
+| `overview` | Every request the Dataset screen makes when it opens on Analytics, one after another. See [The overview requests](#the-overview-requests) |
+| `decoded_images` | One `quality_issue_counts` query in `compute` mode. It decodes every image, or answers `unavailable` over 1,000 images |
+| `compared_vectors` | One `diversity` query. It compares one random 768-dimension vector per asset, or answers `unavailable` over 500 vectors |
+
+### The overview requests
+
+Opening the Dataset screen on Analytics sends 106 requests here from 48 images up. The number the
+browser sends is held by `frontend/ui-core/src/screens/analytics.test.tsx`, and `OVERVIEW_REQUESTS`
+in the script names the same set:
+
+- Ten requests, once each: the project's dataset, schema and batches; the dataset's stats, releases,
+  change log and quality report; the metric list; the `class_counts` query; and the first gallery
+  page.
+- One request per distinct asset on that page, up to 48.
+- One thumbnail per tile on that page, up to 48. An asset shown at two frames is two tiles.
+
+Some requests and reads are left out:
+
+- The view asks for the project's sources when a tile comes from a clip or a sequence. None does
+  here, and the run fails if one does.
+- The project page around the screen reads the project and its counts.
+- The browser may ask again for the dataset, schema or releases when the stats take more than 5
+  seconds, because it then treats the earlier answers as stale.
+- Checking the caller's credential is not counted. A browser session costs no SQL statement, and an
+  API token costs one per request.
+
+### How analytics is measured
+
+- **Cold** is the first call in a new process, on a workspace it has just opened. Each operation
+  runs in five separate processes. Starting the interpreter, importing the services and opening the
+  workspace are not in the time. Modules an operation loads on first use are. The operating system's
+  file cache is **not** dropped, so cold does not mean read from a cold disk.
+- **Warm** is ten calls in one process, after two calls that are discarded. For `gallery` the ten
+  calls are two walks of five pages.
+- **p95 is the slowest sample**, because there are five cold samples and ten warm ones.
+- **No two timed samples run at once.** The parent runs one child at a time.
+- **Counts come from their own process** (`analytics-counts`), so counting cannot slow a timed call.
+  It counts the SQL statements SQLAlchemy sends, the calls to the image signal meter, and the bytes
+  of the bodies the REST routes would send, JSON or thumbnail. HTTP itself is not measured.
+- **Peak RSS** is the highest of the five cold processes of an operation, and the whole process for
+  `analytics-warm` and `analytics-jobs`. It does not include the job's worker process.
+- **Seeds**: an image's seed is its index, the split's is 1321, and the delay before a cancel uses
+  2083. A vector is seeded by its embedding key, which comes from the image's bytes and the model.
+  The report records these, the warmup and the repetitions under `measurement`.
+
+### Operation counts
+
+These are exact, for N images in one batch and one job, all labeled. They were derived by counting
+at sizes from 12 to 1,801 images, on both sides of 48, 500, 900 and 1,000.
+
+| Operation | SQL statements | Decodes |
+| --- | --- | --- |
+| `query` | 6 + 2N | 0 |
+| `drill_down`, `gallery` (each page) | 9 + 2N | 0 |
+| `compare` | 25 + 2N | 0 |
+| `overview` | 55 + 9N + 4 x min(N, 48) | 0 |
+| `decoded_images` | 6 + 2N | N up to 1,000 images, then 0 |
+| `compared_vectors` up to 500 images | 6 + 5N + ceil(N / 500) | 0 |
+| `compared_vectors` over 500 images | 6 + 2N + ceil(N / 500) | 0 |
+
+- **2N is one read of the trunk**: each member's asset row and its annotations are read one asset at
+  a time. A release is read from its manifest, so `compare` pays 2N once.
+- **9N in `overview` is four reads of the whole trunk**: the stats, the query and the first gallery
+  page at 2N each, and the quality report at 3N, because it also reads each asset's depth map row.
+  Each asset on the page then costs two statements, and so does each thumbnail.
+- **The bytes of `overview` grow with N**, because the change log names every asset a batch added.
+- **Every gallery page reads the trunk again**, so a page costs the same wherever it is.
+- **`compared_vectors`** lists vectors 500 assets at a time. Under the bound it then reads each
+  vector with three more statements per asset.
+
+Nothing is cached between calls. A token or cursor minted before an edit is refused as stale.
+
+### Recorded analytics baseline
 
 ```
-VisionSet 0.2.0, the analytics scenario as first added, run 2026-12-14
+VisionSet 0.3.1, run 2026-12-26, total 1,510 s, data generation included
 12th Gen Intel Core i7-12700K, 20 logical CPUs, 61.3 GiB RAM
-Linux 7.0.0-48-generic x86_64, CPython 3.13.12, work directory on btrfs (NVMe SSD)
-uv run python scripts/bench_baseline.py --profile baseline --only images \
-  --scenarios import,curate,publish,analytics --workdir <dir>
+Linux 7.0.0-56-generic x86_64, CPython 3.13.12, work directory on btrfs (NVMe SSD)
+uv run python scripts/bench_baseline.py --profile analytics --workdir workspace-data/bench-analytics \
+  --write-budgets scripts/analytics_budgets.json
 ```
 
-These are one machine's measurements from one run, with five samples each, so p95 is the slowest
-of five. They are not guarantees, and nothing here was measured above 5,000 images.
+| Images | Operation | Cold p50 / p95 (ms) | Warm p50 / p95 (ms) | Peak RSS (MiB) | Bytes |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 500 | `query` | 168 / 170 | 129 / 161 | 118 | 2,087 |
+| 500 | `drill_down` | 170 / 171 | 130 / 163 | 118 | 5,336 |
+| 500 | `compare` | 194 / 197 | 152 / 186 | 122 | 5,699 |
+| 500 | `gallery` | 170 / 171 | 131 / 162 | 118 | 5,124 |
+| 500 | `overview` | 669 / 684 | 614 / 647 | 119 | 777,780 |
+| 500 | `decoded_images` | 1,461 / 1,472 | 1,474 / 1,503 | 120 | 1,369 |
+| 500 | `compared_vectors` | 2,747 / 2,758 | 2,698 / 2,745 | 133 | 2,821 |
+| 5,000 | `query` | 1,394 / 1,435 | 1,342 / 1,390 | 179 | 2,097 |
+| 5,000 | `drill_down` | 1,408 / 1,433 | 1,353 / 1,398 | 179 | 5,338 |
+| 5,000 | `compare` | 1,740 / 1,755 | 1,711 / 1,753 | 222 | 5,724 |
+| 5,000 | `gallery` | 1,415 / 1,428 | 1,351 / 1,397 | 179 | 5,126 |
+| 5,000 | `overview` | 6,144 / 6,212 | 6,076 / 6,097 | 182 | 959,034 |
+| 5,000 | `decoded_images` | 1,397 / 1,415 | 1,342 / 1,385 | 179 | 581 |
+| 5,000 | `compared_vectors` | 1,492 / 1,501 | 1,438 / 1,471 | 178 | 641 |
+| 10,000 | `query` | 2,796 / 2,816 | 2,817 / 2,823 | 246 | 2,105 |
+| 10,000 | `drill_down` | 2,794 / 2,803 | 2,819 / 2,866 | 246 | 5,340 |
+| 10,000 | `compare` | 3,621 / 3,627 | 3,628 / 3,727 | 334 | 5,743 |
+| 10,000 | `gallery` | 2,834 / 2,859 | 2,817 / 2,858 | 246 | 5,128 |
+| 10,000 | `overview` | 12,501 / 12,589 | 12,667 / 12,768 | 253 | 1,154,783 |
+| 10,000 | `decoded_images` | 2,802 / 2,829 | 2,841 / 2,853 | 246 | 582 |
+| 10,000 | `compared_vectors` | 2,946 / 2,967 | 3,008 / 3,025 | 246 | 642 |
 
-| Images | Query p50 / p95 (ms) | Drill-down p50 / p95 (ms) | Comparison p50 / p95 (ms) | Wall (s) | Peak RSS (MiB) |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 500 | 160 / 212 | 207 / 258 | 189 / 237 | 4.51 | 137 |
-| 2,000 | 667 / 796 | 820 / 834 | 782 / 807 | 12.19 | 166 |
-| 5,000 | 1,687 / 1,980 | 2,121 / 2,131 | 1,993 / 2,072 | 31.15 | 224 |
+These are one machine's numbers, not guarantees.
 
-| Images | Decode-bound query (s) | Vector-bound query (s) |
-| ---: | --- | --- |
-| 500 | 1.55, 500 images decoded | 2.89, 500 vectors compared |
-| 2,000 | 0.67, `unavailable`: over 1,000 images | 0.67, `unavailable`: over 500 vectors |
-| 5,000 | 1.83, `unavailable`: over 1,000 images | 1.71, `unavailable`: over 500 vectors |
-
-- **Every call reads the whole scope**, so query, drill-down and comparison grow linearly with the
-  trunk, about 0.32 to 0.42 ms per asset. The drill-down costs a little more than the query: it
-  re-reads the scope to resolve the token. A comparison of a release with the trunk measures both sides
-  and took about 1.2 times a trunk query.
+- **Time grows linearly with the trunk**, about 0.28 ms per asset for a query, a drill-down or a
+  gallery page. At 10,000 images each of them takes about 2.8 s.
+- **Opening the view costs 12.5 to 12.8 s of server time at 10,000 images** when its requests run
+  one after another, as they do here. A browser sends some of them at once, which was not measured.
+- **Cold and warm are close.** The first call in a process costs about 40 ms more at 500 images, and
+  the difference is lost in the trunk read at 10,000.
 - **A bound refuses before the expensive part, not before the read.** Over 1,000 images nothing is
-  decoded and over 500 vectors nothing is compared, but the members are still read, so a refusal
-  at 5,000 images took 1.7 to 1.8 s. That is the member read [analytics](analytics.md#a-query) states is
-  unbounded.
-- **Response bytes stay flat**: about 2.1 KB for a query, 3.7 KB for a page of 50 occurrences and
-  5.8 KB for a comparison at every size, because the buckets are per class and a page is bounded.
-- **Peak RSS** grew from 137 to 224 MiB with the trunk. It includes storing a vector per asset,
-  and at 500 images the decoding and the vector comparison.
+  decoded and over 500 vectors nothing is compared, but the refusal still costs a trunk read.
 
-Nothing is cached between calls, so a person re-querying after an edit pays the same again, and a
-token or cursor minted before the edit is refused as stale.
+### Analytics beside a running job
+
+No analytics query runs as a background job today, so two existing jobs stand in for one. Both go
+through the job queue, the dispatcher and its one worker process, as they do in the server.
+
+- **A query beside a job** is the warm `query` while `assets.backfill_thumbnails` renders a preview
+  per image. A sample counts only if the job is still running when the query returns.
+- **Cancellation latency** is the time from `JobQueue.request_cancel` to the job's row reading
+  `cancelled`, on an `export.release` job with a recipe. It is measured ten times. Each time the job
+  must be running with some images read and some left, and must end before it reads them all, or the
+  run fails. The row is polled every 5 ms.
+
+| Images | Query alone p50 / p95 (ms) | Query beside a job p50 / p95 (ms) | Cancellation p50 / p95 (ms) |
+| ---: | ---: | ---: | ---: |
+| 500 | 128 / 164 | 129 / 165 | 273 / 521 |
+| 5,000 | 1,346 / 1,430 | 1,377 / 1,422 | 382 / 565 |
+| 10,000 | 2,736 / 2,782 | 2,778 / 2,808 | 407 / 602 |
+
+The worker reads the cancel flag at most every 0.5 s (`VISIONSET_JOB_PROGRESS_MIN_INTERVAL_S`), so
+most of the latency is waiting for the next read. The cancel is sent after a random part of that
+interval. The dispatcher's own 0.5 s poll only affects how soon a job starts. A thumbnail backfill
+cannot stand in here: it reads the flag before its first image and not again until it has rendered
+them all.
+
+### The `analytics` scenario of the other profiles
+
+The `quick` and `baseline` profiles keep the shorter `analytics` scenario, so their reports stay
+comparable with earlier ones. It times five calls each of the query, the drill-down and the
+comparison in one process with no warmup, then the two bounded queries once. Its earlier results at
+500, 2,000 and 5,000 images were a warm query p50 of 160, 667 and 1,687 ms (VisionSet 0.2.0,
+2026-12-14, on the machine above).
 
 ## Thresholds
 
@@ -509,7 +617,28 @@ Interactive latencies at 5,000 assets, at the same 3x: an unfiltered trunk page 
 p95**, a single annotation write under **8 ms p95**, a cold point sample of a 120,000-point
 scan under **40 ms p95**.
 
-Two mechanisms hold these thresholds:
+### Analytics budgets
+
+`scripts/analytics_budgets.json` holds a budget for each size and operation. `--write-budgets`
+derives it from a report:
+
+| Measured | Budget | Compared |
+| --- | --- | --- |
+| Cold and warm p50 and p95, cancellation latency | 3x, rounded up to the next 10 ms (the next 1 ms below 10 ms) | On the reference machine only |
+| Peak RSS | 3x, rounded up to the next 10 MiB | On the reference machine only |
+| Response bytes | 1.1x, rounded up to the next 100 | Always |
+| SQL statements and decodes | The exact formula, kept by hand | Always |
+
+- `--budgets <file>` exits 1 and names each breach. A size or an operation that is missing from the
+  run is a breach.
+- **A count below its budget also fails**, and the message says to lower the budget. That records
+  the improvement, so it cannot be lost later without anyone noticing.
+- The reference machine is the same CPU model, logical CPU count, operating system and Python minor
+  version. On any other machine the output says that timings and RSS were not compared.
+- `--write-budgets` keeps the count formulas. It refuses to write if the run's counts disagree with
+  them, or if an analytics scenario did not run.
+
+Two mechanisms hold the thresholds above, and the analytics counts in CI:
 
 - **`--compare`** is for the same machine, by hand. `--compare <earlier report.json>` exits 1
   when a scenario of the same dataset and size takes more than `--headroom` (default 3) times
@@ -518,13 +647,15 @@ Two mechanisms hold these thresholds:
   `--scenarios` excluded it, and it refuses a `--report` that would overwrite the file it
   compares against.
 - **`tests/scripts/test_bench_baseline.py`** runs in the default suite. It runs the `quick`
-  profile's image scenarios (12 images, about 6 s) and checks every count, the crash and the
-  recovery. Its bounds are 30 s and 1 GiB per scenario: they catch a broken harness or an
-  order-of-magnitude regression on any CI runner, not a 3x drift. `VISIONSET_BENCH=1` adds the
-  sequence and scan datasets.
+  profile's image scenarios (12 images, about 10 s) and checks every count, the crash and the
+  recovery. It holds the analytics SQL statement and decode counts to the budgets file at 12 images
+  and at 501, which is past a 500-asset chunk and past the vector bound. Its bounds are 30 s and 1
+  GiB per scenario: they catch a broken harness or an order-of-magnitude regression on any CI
+  runner, not a 3x drift. `VISIONSET_BENCH=1` adds the sequence and scan datasets.
 
-The `baseline` profile is not run in CI. A shared runner is not the machine above, and a
-wall-clock gate there fails for reasons that have nothing to do with the change under test.
+The `baseline` and `analytics` profiles are not run in CI, and no timing is compared there. A shared
+runner is not the machine above, and a wall-clock gate there fails for reasons that have nothing to
+do with the change under test.
 
 ## Crash recovery
 
@@ -549,7 +680,8 @@ full ingest.
 
 ## Progress and cancellation
 
-This is what the shipped code does. The harness measured none of it beyond the crash above.
+This is what the shipped code does. The harness measures only the crash above and the cancellation
+of an [export](#analytics-beside-a-running-job).
 
 | Operation | Where it runs | Progress | Cancellation |
 | --- | --- | --- | --- |
@@ -595,19 +727,23 @@ together through a real browser against a large workspace.
 
 ## Not tested
 
-- More than 5,000 images, 3,000 sequence frames or 60 scans. A single scan is measured up to the
-  10,000,000-point cap ([Large scans](#large-scans)); a scan set of more than 120,000 points per scan is not.
+- More than 5,000 images (10,000 for [analytics](#analytics)), 3,000 sequence frames or 60 scans. A
+  single scan is measured up to the 10,000,000-point cap ([Large scans](#large-scans)); a scan set
+  of more than 120,000 points per scan is not.
 - Images larger than 640x480, or byte sizes other than about 119 KB per image.
 - Formats other than COCO and MOT in, and `ultralytics` and `mot` out.
 - Polygons, masks, keypoints and 3D labels at scale. Every generated label is a box.
-- Video imports (`VideoImportService`), thumbnail backfill, pre-labeling and inference.
-- Concurrency: more than one writer, concurrent point-sample decodes, `VISIONSET_JOB_WORKERS` above 1, requests while a job runs.
+- Video imports (`VideoImportService`), the time of a thumbnail backfill, pre-labeling and
+  inference.
+- Concurrency: more than one writer, concurrent point-sample decodes, `VISIONSET_JOB_WORKERS` above
+  1, two requests at once, and requests while a job runs other than one analytics query.
+- Analytics over trunks from several batches or jobs, with unlabeled images or with video sequences.
+  Their statement counts can differ from the formulas above.
 - The REST, CLI and MCP surfaces themselves: serialization and transport add cost that is not
   measured here.
 - Spinning disks, network filesystems, macOS, Windows, and Python versions other than 3.13.
 - A browser session against a large workspace, or one drawing a scan of millions of points.
-- A browser view of analytics: chart rendering, filter persistence and its accessibility are not
-  built or measured here.
+- The browser side of analytics: chart rendering, and the time from opening the view to seeing it.
 - Free-disk exhaustion, and memory pressure.
 
 ## Running it
@@ -619,6 +755,14 @@ uv run python scripts/bench_baseline.py --profile quick
 # about 13 minutes on the machine above before the analytics scenario, which adds about a
 # minute (its timed regions took about 48 s); put the work directory on a real disk
 uv run python scripts/bench_baseline.py --profile baseline --workdir workspace-data/bench
+
+# the analytics budgets: about 30 minutes on an idle machine; exits 1 on a breach
+uv run python scripts/bench_baseline.py --profile analytics --workdir workspace-data/bench-analytics \
+  --budgets scripts/analytics_budgets.json
+
+# record a new analytics baseline and derive its budgets
+uv run python scripts/bench_baseline.py --profile analytics --workdir workspace-data/bench-analytics \
+  --write-budgets scripts/analytics_budgets.json
 
 # one kind, other sizes, a subset of scenarios
 uv run python scripts/bench_baseline.py --profile baseline --only images --images 1000 \

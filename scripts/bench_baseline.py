@@ -9,6 +9,8 @@ Usage:
     uv run python scripts/bench_baseline.py --profile quick
     uv run python scripts/bench_baseline.py --profile baseline --workdir /path/on/disk
     uv run python scripts/bench_baseline.py --compare old/report.json --headroom 3
+    uv run python scripts/bench_baseline.py --profile analytics --workdir /path/on/disk \\
+        --budgets scripts/analytics_budgets.json
 
 See docs/content/performance.md for what is measured, the recorded baseline and
 the thresholds derived from it.
@@ -18,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import platform
 import random
@@ -59,6 +62,52 @@ ANALYTICS_SAMPLES = 5
 ANALYTICS_PAGE = 50
 ANALYTICS_VECTOR_DIMENSIONS = 768
 
+# The `analytics` profile. The gallery page is GALLERY_PAGE in the frontend's analyticsState.ts.
+GALLERY_PAGE = 48
+GALLERY_PAGES = 5
+OVERVIEW_BUCKETS = 200
+WARMUP_CALLS = 2
+WARM_REPETITIONS = 10
+COLD_PROCESSES = 5
+CANCEL_REPETITIONS = 10
+CANCEL_SEED = 2083
+SETTLE_POLL_S = 0.005
+SETTLE_TIMEOUT_S = 900.0
+# Below this many images a job ends before it can be sampled or cancelled.
+JOB_MIN_ITEMS = 200
+
+# What the server is asked for when the Dataset screen opens on Analytics. Each name is a method
+# of `AnalyticsSession` making the service calls its route makes; `page_assets` is one request per
+# distinct asset on the first gallery page, and `page_thumbnails` one per tile.
+OVERVIEW_REQUESTS = (
+    "project_dataset",
+    "schema",
+    "dataset_stats",
+    "releases",
+    "batches",
+    "changes",
+    "quality",
+    "metrics",
+    "class_counts",
+    "first_occurrences",
+    "page_assets",
+    "page_thumbnails",
+)
+ANALYTICS_OPERATIONS = (
+    "query",
+    "drill_down",
+    "compare",
+    "gallery",
+    "overview",
+    "decoded_images",
+    "compared_vectors",
+)
+
+BUDGET_SCHEMA = 1
+BUDGET_HEADROOM = 3.0
+BUDGET_BYTES_HEADROOM = 1.1
+COUNTED = ("statements", "decodes")
+
 
 @dataclass(frozen=True)
 class Profile:
@@ -71,34 +120,8 @@ class Profile:
     scan_points: int
     recipe_variants: int
     analytics_vectors: bool
+    image_scenarios: tuple[str, ...]
 
-
-PROFILES: dict[str, Profile] = {
-    "quick": Profile(
-        images=(12,),
-        image_size=(96, 72),
-        sequence_frames=24,
-        sequence_tracks=3,
-        sequence_size=(96, 54),
-        scans=3,
-        scan_points=2_000,
-        recipe_variants=1,
-        analytics_vectors=False,
-    ),
-    "baseline": Profile(
-        images=(500, 2_000, 5_000),
-        image_size=(640, 480),
-        sequence_frames=3_000,
-        sequence_tracks=12,
-        sequence_size=(640, 360),
-        scans=60,
-        scan_points=120_000,
-        recipe_variants=2,
-        analytics_vectors=True,
-    ),
-}
-
-TIER_NAMES = ("small", "medium", "large")
 
 IMAGE_SCENARIOS = (
     "ingest",
@@ -113,6 +136,57 @@ IMAGE_SCENARIOS = (
     "export-recipe",
     "recovery",
 )
+ANALYTICS_SCENARIOS = (
+    "import",
+    "curate",
+    "publish",
+    "analytics-counts",
+    "analytics-warm",
+    "analytics-cold",
+    "analytics-jobs",
+)
+
+PROFILES: dict[str, Profile] = {
+    "quick": Profile(
+        images=(12,),
+        image_size=(96, 72),
+        sequence_frames=24,
+        sequence_tracks=3,
+        sequence_size=(96, 54),
+        scans=3,
+        scan_points=2_000,
+        recipe_variants=1,
+        analytics_vectors=False,
+        image_scenarios=(*IMAGE_SCENARIOS, "analytics-counts"),
+    ),
+    "baseline": Profile(
+        images=(500, 2_000, 5_000),
+        image_size=(640, 480),
+        sequence_frames=3_000,
+        sequence_tracks=12,
+        sequence_size=(640, 360),
+        scans=60,
+        scan_points=120_000,
+        recipe_variants=2,
+        analytics_vectors=True,
+        image_scenarios=IMAGE_SCENARIOS,
+    ),
+    "analytics": Profile(
+        images=(500, 5_000, 10_000),
+        image_size=(640, 480),
+        sequence_frames=0,
+        sequence_tracks=0,
+        sequence_size=(640, 360),
+        scans=0,
+        scan_points=0,
+        recipe_variants=1,
+        analytics_vectors=True,
+        image_scenarios=ANALYTICS_SCENARIOS,
+    ),
+}
+
+TIER_NAMES = ("small", "medium", "large")
+
 SEQUENCE_SCENARIOS = ("import", "curate", "publish", "verify", "export")
 SCAN_SCENARIOS = ("ingest", "points", "curate", "publish", "verify")
 
@@ -813,6 +887,502 @@ def sc_analytics(ctx: Ctx, meter: Meter) -> dict[str, Any]:
     return {"details": details, "state": {}}
 
 
+class AnalyticsSession:
+    """The analytics calls the server makes, each through a new service as a request does.
+
+    A method answers ``(kind, answer)`` pairs, one per HTTP response; ``_body`` turns a pair
+    into the bytes the route sends.
+    """
+
+    def __init__(self, workspace: Any, state: dict[str, Any]) -> None:
+        from uuid import UUID
+
+        from visionset.kernel.domain import AnalyticsScopeKind, AnalyticsScopeRef, EmbeddingModel
+
+        self.workspace = workspace
+        self.project_id = UUID(state["project_id"])
+        self.dataset_id = UUID(state["dataset_id"])
+        self.items: int = state["items"]
+        self.token: str | None = state.get("analytics_token")
+        model = state.get("analytics_model")
+        self.model = None if model is None else EmbeddingModel.model_validate(model)
+        self.trunk = AnalyticsScopeRef(kind=AnalyticsScopeKind.DATASET, id=self.dataset_id)
+        self.release = AnalyticsScopeRef(
+            kind=AnalyticsScopeKind.RELEASE, id=UUID(state["release_id"])
+        )
+        self._opened: Any = None
+
+    def _service(self) -> Any:
+        from visionset.kernel.services import AnalyticsService
+
+        return AnalyticsService(self.workspace)
+
+    def _query(self, metric: str, **knobs: Any) -> list[tuple[str, Any]]:
+        from visionset.kernel.domain import AnalyticsMetric, AnalyticsQuery
+
+        query = AnalyticsQuery(scope=self.trunk, metric=AnalyticsMetric(metric), **knobs)
+        return [("query", self._service().query(query))]
+
+    def _page(self, token: str | None, limit: int, offset: int = 0) -> list[tuple[str, Any]]:
+        if token is None:
+            raise AssertionError("no selection token: run analytics-counts first")
+        page = self._service().resolve_selection(token, limit=limit, offset=offset)
+        return [("occurrences", page)]
+
+    def query(self) -> list[tuple[str, Any]]:
+        return self._query("class_counts")
+
+    def drill_down(self) -> list[tuple[str, Any]]:
+        return self._page(self.token, ANALYTICS_PAGE)
+
+    def compare(self) -> list[tuple[str, Any]]:
+        from visionset.kernel.domain import AnalyticsComparisonQuery
+
+        query = AnalyticsComparisonQuery.model_validate(
+            {
+                "baseline": {"scope": self.release},
+                "proposed": {"scope": self.trunk},
+                "metric": "class_counts",
+            }
+        )
+        return [("compare", self._service().compare(query))]
+
+    def gallery(self, page: int = 0) -> list[tuple[str, Any]]:
+        return self._page(self.token, GALLERY_PAGE, page * GALLERY_PAGE)
+
+    def decoded_images(self) -> list[tuple[str, Any]]:
+        return self._query("quality_issue_counts", mode="compute")
+
+    def compared_vectors(self) -> list[tuple[str, Any]]:
+        return self._query("diversity", embedding_model=self.model)
+
+    def overview(self) -> list[tuple[str, Any]]:
+        return [pair for request in OVERVIEW_REQUESTS for pair in getattr(self, request)()]
+
+    def project_dataset(self) -> list[tuple[str, Any]]:
+        from visionset.kernel.services import ProjectService
+
+        return [("dataset", ProjectService(self.workspace).get_dataset(self.project_id))]
+
+    def dataset_stats(self) -> list[tuple[str, Any]]:
+        from visionset.kernel.services import DatasetService
+
+        return [("stats", DatasetService(self.workspace).stats(self.dataset_id))]
+
+    def releases(self) -> list[tuple[str, Any]]:
+        from visionset.kernel.services import ReleaseService
+
+        return [("releases", ReleaseService(self.workspace).list(self.dataset_id))]
+
+    def schema(self) -> list[tuple[str, Any]]:
+        from visionset.kernel.services import SchemaService
+
+        return [("schema", SchemaService(self.workspace).get_active(self.project_id))]
+
+    def batches(self) -> list[tuple[str, Any]]:
+        from visionset.kernel.services import BatchService, DatasetService, JobService
+
+        jobs, batches = JobService(self.workspace), BatchService(self.workspace)
+        found = batches.list(self.project_id)
+        promoted = DatasetService(self.workspace).promoted_asset_ids(self.project_id)
+        runs = batches.pre_label_runs()
+        modalities = batches.modalities(self.project_id)
+        rows = [
+            (
+                batch,
+                jobs.batch_progress(batch.id),
+                {
+                    "promoted": promoted,
+                    "pre_label_run": runs.get(batch.id),
+                    "modalities": modalities.get(batch.id, ()),
+                },
+            )
+            for batch in found
+        ]
+        return [("batches", rows)]
+
+    def changes(self) -> list[tuple[str, Any]]:
+        from visionset.kernel.services import DatasetService
+
+        return [("changes", DatasetService(self.workspace).changes(self.dataset_id))]
+
+    def quality(self) -> list[tuple[str, Any]]:
+        from visionset.kernel.services import QualityService
+
+        return [("quality", QualityService(self.workspace).assess_dataset(self.dataset_id))]
+
+    def metrics(self) -> list[tuple[str, Any]]:
+        return [("metrics", self._service().list_metrics(self.trunk))]
+
+    def class_counts(self) -> list[tuple[str, Any]]:
+        answers = self._query("class_counts", limit=OVERVIEW_BUCKETS)
+        self._opened = answers[0][1].selection.token
+        return answers
+
+    def first_occurrences(self) -> list[tuple[str, Any]]:
+        answers = self._page(self._opened, GALLERY_PAGE)
+        self._opened = answers[0][1]
+        return answers
+
+    def page_assets(self) -> list[tuple[str, Any]]:
+        from visionset.kernel.services import IngestService
+
+        asset_ids = dict.fromkeys(one.asset_id for one in self._opened.items)
+        return [
+            ("asset", IngestService(self.workspace).asset(self.project_id, asset_id))
+            for asset_id in asset_ids
+        ]
+
+    def page_thumbnails(self) -> list[tuple[str, Any]]:
+        from visionset.kernel.services import IngestService
+
+        answers: list[tuple[str, Any]] = []
+        for tile in self._opened.items:
+            ingest = IngestService(self.workspace)
+            with ingest.open_thumbnail(ingest.asset(self.project_id, tile.asset_id)) as stream:
+                answers.append(("thumbnail", stream.read()))
+        return answers
+
+    def gallery_pages(self) -> int:
+        return min(GALLERY_PAGES, math.ceil(self.items / GALLERY_PAGE))
+
+
+def _body(kind: str, answer: Any) -> bytes:
+    if kind == "thumbnail":
+        return bytes(answer)
+    from visionset.server.analytics_models import (
+        AnalyticsComparisonOut,
+        AnalyticsMetricInfoOut,
+        AnalyticsMetricPage,
+        AnalyticsResultOut,
+        OccurrenceRefPage,
+    )
+    from visionset.server.models import (
+        AssetOut,
+        BatchOut,
+        BatchPage,
+        DatasetChangeOut,
+        DatasetChangePage,
+        DatasetOut,
+        DatasetStatsOut,
+        QualityReportOut,
+        ReleaseOut,
+        ReleasePage,
+        SchemaVersionOut,
+    )
+
+    shapes: dict[str, Callable[[Any], Any]] = {
+        "asset": AssetOut.of,
+        "batches": lambda rows: BatchPage(
+            items=[BatchOut.of(batch, progress, **facts) for batch, progress, facts in rows],
+            total=len(rows),
+        ),
+        "changes": lambda found: DatasetChangePage(
+            items=[DatasetChangeOut.of(one) for one in found], total=len(found)
+        ),
+        "compare": AnalyticsComparisonOut.of,
+        "dataset": DatasetOut.of,
+        "metrics": lambda found: AnalyticsMetricPage(
+            items=[AnalyticsMetricInfoOut.of(one) for one in found], total=len(found)
+        ),
+        "occurrences": OccurrenceRefPage.of,
+        "quality": QualityReportOut.of,
+        "query": AnalyticsResultOut.of,
+        "releases": lambda found: ReleasePage(
+            items=[ReleaseOut.of(one) for one in found], total=len(found)
+        ),
+        "schema": SchemaVersionOut.of,
+        "stats": DatasetStatsOut.of,
+    }
+    body: str = shapes[kind](answer).model_dump_json()
+    return body.encode()
+
+
+class _Tally:
+    """SQL statements sent by any engine, and image signal decodes, while it is open."""
+
+    def __init__(self) -> None:
+        self.statements = 0
+        self.decodes = 0
+
+    def __enter__(self) -> _Tally:
+        from sqlalchemy import Engine, event
+
+        from visionset.kernel.services import quality_service
+
+        quality: Any = quality_service
+        self._quality = quality
+        tally = self
+        meter: Any = quality.PillowImageSignalMeter
+        self._meter = meter
+
+        class Counting(meter):  # type: ignore[valid-type, misc]
+            def measure(self, *args: Any, **kwargs: Any) -> Any:
+                tally.decodes += 1
+                return super().measure(*args, **kwargs)
+
+        quality.PillowImageSignalMeter = Counting
+        event.listen(Engine, "before_cursor_execute", self._record)
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        from sqlalchemy import Engine, event
+
+        event.remove(Engine, "before_cursor_execute", self._record)
+        self._quality.PillowImageSignalMeter = self._meter
+
+    def _record(self, *args: Any) -> None:
+        self.statements += 1
+
+
+def _counted(act: Callable[[], list[tuple[str, Any]]]) -> dict[str, Any]:
+    with _Tally() as tally:
+        answers = act()
+    return {
+        "requests": len(answers),
+        "statements": tally.statements,
+        "decodes": tally.decodes,
+        "bytes": sum(len(_body(kind, answer)) for kind, answer in answers),
+        "status": [str(a.status) for kind, a in answers if kind == "query"],
+    }
+
+
+def sc_analytics_counts(ctx: Ctx, meter: Meter) -> dict[str, Any]:
+    """Store a vector per asset, then count each operation once. Nothing here is a timing."""
+    from visionset.inference import workspace_embedder
+    from visionset.kernel.domain import EmbeddingSubject
+    from visionset.kernel.domain.analytics import (
+        ANALYTICS_MAX_COMPARED_VECTORS,
+        ANALYTICS_MAX_DECODED_IMAGES,
+    )
+    from visionset.kernel.services import EmbeddingService, IngestService
+
+    with _open(ctx) as workspace, meter:
+        session = AnalyticsSession(workspace, ctx.state)
+        session.model = workspace_embedder(workspace).model
+        subjects = [
+            EmbeddingSubject.of_asset(one.id)
+            for one in IngestService(workspace).assets(session.project_id)
+        ]
+        EmbeddingService(workspace).embed(
+            session.project_id, subjects, session.model, _RandomVectors()
+        )
+        session.token = session.query()[0][1].selection.token
+        operations = {
+            name: _counted(getattr(session, name))
+            for name in ANALYTICS_OPERATIONS
+            if name != "gallery"
+        }
+        pages = [
+            _counted(partial(session.gallery, page)) for page in range(session.gallery_pages())
+        ]
+        first_page = session.gallery()[0][1]
+    _check(
+        all(one.source_id is None for one in first_page.items),
+        "a tile names a source, so the view also asks for the sources and overview must too",
+    )
+    _check(
+        len({(page["statements"], page["decodes"]) for page in pages}) == 1,
+        f"gallery pages cost different counts: {pages}",
+    )
+    operations["gallery"] = max(pages, key=lambda page: page["bytes"])
+    items = ctx.state["items"]
+    for name, bound in (
+        ("decoded_images", ANALYTICS_MAX_DECODED_IMAGES),
+        ("compared_vectors", ANALYTICS_MAX_COMPARED_VECTORS),
+    ):
+        expected = ["available" if items <= bound else "unavailable"]
+        _check(operations[name]["status"] == expected, f"{name} answered {operations[name]}")
+    return {
+        "details": {"gallery_pages": len(pages), "operations": operations},
+        "state": {
+            "analytics_token": session.token,
+            "analytics_model": session.model.model_dump(mode="json"),
+        },
+    }
+
+
+def _warm(calls: list[Callable[[], Any]]) -> list[float]:
+    """``calls`` in turn, over and over: the first ``WARMUP_CALLS`` are not sampled."""
+    for call in range(WARMUP_CALLS):
+        calls[call % len(calls)]()
+    samples: list[float] = []
+    for call in range(WARM_REPETITIONS):
+        _timed(samples, calls[call % len(calls)])
+    return samples
+
+
+def sc_analytics_warm(ctx: Ctx, meter: Meter) -> dict[str, Any]:
+    meter.roots = [ctx.scratch]
+    details: dict[str, Any] = {"warmup": WARMUP_CALLS, "repetitions": WARM_REPETITIONS}
+    with _open(ctx) as workspace, meter:
+        session = AnalyticsSession(workspace, ctx.state)
+        for name in ANALYTICS_OPERATIONS:
+            calls: list[Callable[[], Any]] = [getattr(session, name)]
+            if name == "gallery":
+                calls = [partial(session.gallery, page) for page in range(session.gallery_pages())]
+            details[name] = _percentiles(_warm(calls))
+    return {"details": details, "state": {}}
+
+
+def sc_analytics_cold(ctx: Ctx, meter: Meter) -> dict[str, Any]:
+    """The first call of one operation in this process; the parent repeats the process."""
+    meter.roots = [ctx.scratch]
+    samples: list[float] = []
+    with _open(ctx) as workspace, meter:
+        session = AnalyticsSession(workspace, ctx.state)
+        _timed(samples, getattr(session, ctx.state["operation"]))
+    return {"details": {"ms": samples[0]}, "state": {}}
+
+
+def _settle(queue: Any, job_id: Any) -> Any:
+    deadline = time.monotonic() + SETTLE_TIMEOUT_S
+    while time.monotonic() < deadline:
+        job = queue.get(job_id)
+        if job.settled:
+            return job
+        time.sleep(SETTLE_POLL_S)
+    raise AssertionError(f"job {job_id} never settled")
+
+
+def _launch(workspace: Any, runner: Any, job_type: str, payload: dict[str, Any]) -> Any:
+    from visionset.kernel.domain import BackgroundJobSpec
+
+    job = workspace.job_queue.enqueue(BackgroundJobSpec(type=job_type, payload=payload))
+    runner.wake()
+    return job
+
+
+def _await(queue: Any, job_id: Any, ready: Callable[[Any], bool]) -> Any:
+    deadline = time.monotonic() + SETTLE_TIMEOUT_S
+    while time.monotonic() < deadline:
+        job = queue.get(job_id)
+        if ready(job):
+            return job
+        _check(not job.settled, f"{job.type} settled {job.state.value} too early: {job.error}")
+        time.sleep(SETTLE_POLL_S)
+    raise AssertionError(f"job {job_id} never got going")
+
+
+def _query_beside_a_job(
+    ctx: Ctx, workspace: Any, runner: Any, act: Callable[[], Any]
+) -> tuple[list[float], int]:
+    """Warm samples taken wholly while a thumbnail backfill runs in the worker process."""
+    from uuid import UUID
+
+    from visionset.jobs.thumbnails import JOB_TYPE, payload_for
+
+    queue = workspace.job_queue
+    payload = payload_for(UUID(ctx.state["project_id"]))
+    samples: list[float] = []
+    jobs = 0
+    while len(samples) < WARM_REPETITIONS:
+        _check(jobs < WARM_REPETITIONS, f"{jobs} jobs overlapped only {len(samples)} queries")
+        with sqlite3.connect(ctx.workspace / "visionset.db", timeout=30) as connection:
+            connection.execute("UPDATE asset SET thumbnail_hash = NULL")
+        connection.close()
+        job = _launch(workspace, runner, JOB_TYPE, payload)
+        jobs += 1
+        _await(queue, job.id, lambda row: row.state.value == "running")
+        while len(samples) < WARM_REPETITIONS:
+            one: list[float] = []
+            _timed(one, act)
+            if queue.get(job.id).settled:
+                break
+            samples += one
+        done = _settle(queue, job.id)
+        _check(done.state.value == "succeeded", f"the backfill ended {done.state}: {done.error}")
+    return samples, jobs
+
+
+def _cancellations(ctx: Ctx, workspace: Any, runner: Any) -> list[float]:
+    """From ``request_cancel`` to the row settling, on a recipe export already rendering."""
+    from uuid import UUID
+
+    from visionset.jobs.export import JOB_TYPE, payload_for
+
+    queue = workspace.job_queue
+    payload = payload_for(
+        UUID(ctx.state["release_id"]),
+        "ultralytics",
+        target=None,
+        allow_lossy=True,
+        recipe=("bench", _recipe(ctx.variants)),
+    )
+    rng = random.Random(CANCEL_SEED)
+    samples: list[float] = []
+    for _ in range(CANCEL_REPETITIONS):
+        job = _launch(workspace, runner, JOB_TYPE, payload)
+        _await(queue, job.id, lambda row: row.state.value == "running" and row.processed > 0)
+        # The worker reads the flag once per interval, in step with the progress write just seen.
+        time.sleep(rng.uniform(0.0, runner_intervals()["progress_min_interval_s"]))
+        seen = queue.get(job.id)
+        _check(
+            seen.state.value == "running" and 0 < seen.processed < seen.total,
+            f"the export was not mid-run when cancelled: {seen.state} {seen.processed}",
+        )
+        started = time.perf_counter()
+        queue.request_cancel(job.id)
+        done = _settle(queue, job.id)
+        samples.append((time.perf_counter() - started) * 1000)
+        _check(
+            done.state.value == "cancelled" and done.processed < done.total,
+            f"the export ended {done.state} at {done.processed} of {done.total}",
+        )
+    return samples
+
+
+def runner_intervals() -> dict[str, float]:
+    from visionset.jobs.settings import job_settings
+
+    settings = job_settings()
+    return {
+        "poll_interval_s": settings.job_poll_interval_s,
+        "progress_min_interval_s": settings.job_progress_min_interval_s,
+    }
+
+
+def sc_analytics_jobs(ctx: Ctx, meter: Meter) -> dict[str, Any]:
+    from uuid import UUID
+
+    from visionset.jobs import JobRunner
+    from visionset.jobs.thumbnails import JOB_TYPE, payload_for
+
+    meter.roots = [ctx.scratch]
+    intervals = runner_intervals()
+    with _open(ctx) as workspace:
+        session = AnalyticsSession(workspace, ctx.state)
+        runner = JobRunner(
+            workspace.job_queue,
+            workspace.root,
+            workers=1,
+            poll_interval_s=intervals["poll_interval_s"],
+            progress_min_interval_s=intervals["progress_min_interval_s"],
+        )
+        runner.start()
+        try:
+            # A first job, with nothing to render, pays for starting the worker process.
+            first = _launch(workspace, runner, JOB_TYPE, payload_for(UUID(ctx.state["project_id"])))
+            _settle(workspace.job_queue, first.id)
+            with meter:
+                alone = _warm([session.query])
+                beside, jobs = _query_beside_a_job(ctx, workspace, runner, session.query)
+                cancelled = _cancellations(ctx, workspace, runner)
+        finally:
+            runner.stop()
+    return {
+        "details": {
+            "background_job": "assets.backfill_thumbnails",
+            "background_jobs_run": jobs,
+            "cancelled_job": "export.release",
+            "query_alone": _percentiles(alone),
+            "query_beside_job": _percentiles(beside),
+            "cancel": _percentiles(cancelled),
+        },
+        "state": {},
+    }
+
+
 class _DiesHalfway:
     """An image processor that SIGKILLs its own process on the ``fatal``-th decode."""
 
@@ -915,6 +1485,10 @@ SCENARIOS: dict[str, Scenario] = {
     "export-recipe": sc_export_recipe,
     "points": sc_points,
     "analytics": sc_analytics,
+    "analytics-counts": sc_analytics_counts,
+    "analytics-warm": sc_analytics_warm,
+    "analytics-cold": sc_analytics_cold,
+    "analytics-jobs": sc_analytics_jobs,
     "recovery": sc_recovery,
 }
 
@@ -989,6 +1563,41 @@ def _run_child(args: list[str]) -> int:
             process.wait()
 
 
+def _measured(dataset: Dataset, scenario: str, variants: int, workspace: Path) -> dict[str, Any]:
+    ctx_path = _ctx_file(dataset, variants, workspace)
+    result_path = dataset.scratch / f"result-{scenario}.json"
+    result_path.unlink(missing_ok=True)
+    code = _run_child(["--child", scenario, "--ctx", str(ctx_path), "--result", str(result_path)])
+    if code != 0 or not result_path.exists():
+        raise SystemExit(f"{dataset.name}/{scenario} failed with exit code {code}")
+    result: dict[str, Any] = json.loads(result_path.read_text())
+    return result
+
+
+def _cold(dataset: Dataset, variants: int) -> dict[str, Any]:
+    """Every operation in its own process, ``COLD_PROCESSES`` times, as one report row."""
+    runs: dict[str, list[dict[str, Any]]] = {name: [] for name in ANALYTICS_OPERATIONS}
+    for _ in range(COLD_PROCESSES):
+        for name in ANALYTICS_OPERATIONS:
+            dataset.state["operation"] = name
+            runs[name].append(_measured(dataset, "analytics-cold", variants, dataset.workspace))
+    del dataset.state["operation"]
+    every = [run for repeats in runs.values() for run in repeats]
+    details: dict[str, Any] = {"processes": COLD_PROCESSES}
+    for name, repeats in runs.items():
+        details[name] = _percentiles([run["details"]["ms"] for run in repeats]) | {
+            "peak_rss_mb": max(run["peak_rss_mb"] for run in repeats)
+        }
+    return {
+        "wall_s": round(sum(run["wall_s"] for run in every), 3),
+        **{
+            key: max(run[key] for run in every)
+            for key in ("peak_rss_mb", "startup_rss_mb", "peak_disk_mb", "final_disk_mb")
+        },
+        "details": details,
+    }
+
+
 def run_scenario(dataset: Dataset, scenario: str, variants: int) -> dict[str, Any]:
     workspace = dataset.workspace
     crash: dict[str, Any] = {}
@@ -999,13 +1608,9 @@ def run_scenario(dataset: Dataset, scenario: str, variants: int) -> dict[str, An
         crash = _crash(dataset, workspace, variants)
     if scenario in ("ingest", "import"):
         shutil.rmtree(workspace, ignore_errors=True)
-    ctx_path = _ctx_file(dataset, variants, workspace)
-    result_path = dataset.scratch / f"result-{scenario}.json"
-    result_path.unlink(missing_ok=True)
-    code = _run_child(["--child", scenario, "--ctx", str(ctx_path), "--result", str(result_path)])
-    if code != 0 or not result_path.exists():
-        raise SystemExit(f"{dataset.name}/{scenario} failed with exit code {code}")
-    result = json.loads(result_path.read_text())
+    if scenario == "analytics-cold":
+        return _cold(dataset, variants)
+    result = _measured(dataset, scenario, variants, workspace)
     if scenario == "ingest":
         if dataset.kind == "scans":
             dataset.workspace = workspace
@@ -1140,27 +1745,34 @@ def build_datasets(profile: Profile, data_root: Path, only: set[str]) -> list[Da
     largest = max(profile.images) if profile.images else 0
     for index, count in enumerate(profile.images):
         tier = TIER_NAMES[index] if index < len(TIER_NAMES) else f"tier{index + 1}"
-        scenarios = IMAGE_SCENARIOS if count == largest else IMAGE_SCENARIOS[:-1]
+        scenarios = tuple(
+            name
+            for name in profile.image_scenarios
+            if not (name == "recovery" and count != largest)
+            and not (name == "analytics-jobs" and count < JOB_MIN_ITEMS)
+        )
         make(
             f"images-{tier}",
             "images",
             scenarios,
             partial(generate_images, count=count, size=profile.image_size),
         )
-    make(
-        "sequence",
-        "sequence",
-        SEQUENCE_SCENARIOS,
-        lambda root: generate_sequence(
-            root, profile.sequence_frames, profile.sequence_tracks, profile.sequence_size
-        ),
-    )
-    make(
-        "scans",
-        "scans",
-        SCAN_SCENARIOS,
-        lambda root: generate_scans(root, profile.scans, profile.scan_points),
-    )
+    if profile.sequence_frames:
+        make(
+            "sequence",
+            "sequence",
+            SEQUENCE_SCENARIOS,
+            lambda root: generate_sequence(
+                root, profile.sequence_frames, profile.sequence_tracks, profile.sequence_size
+            ),
+        )
+    if profile.scans:
+        make(
+            "scans",
+            "scans",
+            SCAN_SCENARIOS,
+            lambda root: generate_scans(root, profile.scans, profile.scan_points),
+        )
     return datasets
 
 
@@ -1184,8 +1796,31 @@ def markdown(report: dict[str, Any]) -> str:
             f"| {row['dataset']} | {row['items']} | {row['scenario']} | {row['wall_s']:.2f} "
             f"| {row['peak_rss_mb']:.0f} | {row['peak_disk_mb']:.1f} | {_notes(row['details'])} |"
         )
+    lines += _analytics_table(report)
     lines += ["", "Reproduce:", "", "```", report["command"], "```", ""]
     return "\n".join(lines)
+
+
+def _analytics_table(report: dict[str, Any]) -> list[str]:
+    lines = [
+        "",
+        "| Images | Operation | Cold p50 / p95 (ms) | Warm p50 / p95 (ms) | Peak RSS (MiB) "
+        "| SQL statements | Decodes | Bytes |",
+        "| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    header = len(lines)
+    for items, measured in analytics_metrics(report).items():
+        counts = analytics_counts(report).get(items, {})
+        for name, found in measured.items():
+            if "cold_p50_ms" not in found or "warm_p50_ms" not in found or name not in counts:
+                continue
+            lines.append(
+                f"| {items:,} | {name} | {found['cold_p50_ms']:.0f} / {found['cold_p95_ms']:.0f} "
+                f"| {found['warm_p50_ms']:.0f} / {found['warm_p95_ms']:.0f} "
+                f"| {found['peak_rss_mb']:.0f} | {counts[name]['statements']:,} "
+                f"| {counts[name]['decodes']:,} | {counts[name]['bytes']:,} |"
+            )
+    return lines if len(lines) > header else []
 
 
 def _notes(details: dict[str, Any]) -> str:
@@ -1232,12 +1867,223 @@ def compare(
     return breaches
 
 
+# --- analytics budgets -------------------------------------------------------
+
+
+def _analytics_rows(report: dict[str, Any]) -> dict[int, dict[str, dict[str, Any]]]:
+    tiers: dict[int, dict[str, dict[str, Any]]] = {}
+    for row in report["results"]:
+        if row["scenario"] in ANALYTICS_SCENARIOS and row["scenario"].startswith("analytics-"):
+            tiers.setdefault(row["items"], {})[row["scenario"]] = row
+    return tiers
+
+
+def analytics_counts(report: dict[str, Any]) -> dict[int, dict[str, dict[str, Any]]]:
+    """Images -> operation -> its exact counts, for each size that counted them."""
+    return {
+        items: rows["analytics-counts"]["details"]["operations"]
+        for items, rows in _analytics_rows(report).items()
+        if "analytics-counts" in rows
+    }
+
+
+def analytics_metrics(report: dict[str, Any]) -> dict[int, dict[str, dict[str, float]]]:
+    """Images -> operation or scenario -> each measured value a budget is derived from."""
+    tiers: dict[int, dict[str, dict[str, float]]] = {}
+    for items, rows in _analytics_rows(report).items():
+        found: dict[str, dict[str, float]] = {}
+        for scenario, prefix in (
+            ("analytics-cold", "cold_"),
+            ("analytics-warm", "warm_"),
+            ("analytics-jobs", ""),
+        ):
+            if scenario not in rows:
+                continue
+            for name, value in rows[scenario]["details"].items():
+                if isinstance(value, dict):
+                    entry = found.setdefault(name, {})
+                    entry |= {f"{prefix}{q}_ms": value[f"{q}_ms"] for q in ("p50", "p95")}
+                    if "peak_rss_mb" in value:
+                        entry["peak_rss_mb"] = value["peak_rss_mb"]
+            if scenario != "analytics-cold":
+                found[scenario] = {"peak_rss_mb": rows[scenario]["peak_rss_mb"]}
+        for name, counted in analytics_counts(report).get(items, {}).items():
+            found.setdefault(name, {})["bytes"] = counted["bytes"]
+        tiers[items] = found
+    return tiers
+
+
+def expected_count(forms: list[dict[str, Any]], counted: str, items: int) -> int:
+    """The first form whose ``max_assets`` holds ``items``; the last one has no bound."""
+    form = next(f for f in forms if f["max_assets"] is None or items <= f["max_assets"])[counted]
+    total: int = (
+        form["fixed"]
+        + form["per_asset"] * items
+        + form["per_500_assets"] * math.ceil(items / 500)
+        + form["per_first_page_asset"] * min(items, GALLERY_PAGE)
+    )
+    return total
+
+
+def count_breaches(report: dict[str, Any], budgets: dict[str, Any]) -> list[str]:
+    breaches = []
+    for items, operations in analytics_counts(report).items():
+        for name, forms in budgets["counts"].items():
+            if name not in operations:
+                breaches.append(f"{items} images/{name} was not counted")
+                continue
+            for counted in COUNTED:
+                actual = operations[name][counted]
+                budget = expected_count(forms, counted, items)
+                if actual > budget:
+                    breaches.append(f"{items} images/{name} {counted} {actual} > {budget}")
+                elif actual < budget:
+                    breaches.append(
+                        f"{items} images/{name} {counted} {actual} is below its budget of "
+                        f"{budget}: lower the budget to record the improvement"
+                    )
+        breaches += [
+            f"{items} images/{name} has no count budget"
+            for name in operations
+            if name not in budgets["counts"]
+        ]
+    return breaches
+
+
+def _machine(environment: dict[str, Any]) -> tuple[Any, ...]:
+    """What makes timings comparable: a kernel or Python patch update does not change it."""
+    return (
+        environment["cpu"],
+        environment["logical_cpus"],
+        environment["os"].split()[0],
+        environment["python"].split(".")[:2],
+    )
+
+
+def check_budgets(report: dict[str, Any], budgets: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """Breaches, and notes on what was not compared."""
+    breaches = count_breaches(report, budgets)
+    notes = []
+    same = budgets["reference"] is not None and _machine(report["environment"]) == _machine(
+        budgets["reference"]
+    )
+    if not same:
+        notes.append(
+            "timings and RSS were NOT compared: the budgets were recorded on another machine, "
+            "or not yet"
+        )
+    if not budgets["tiers"]:
+        breaches.append("the budgets file holds no tier: record one with --write-budgets")
+    counts = analytics_counts(report)
+    measured = analytics_metrics(report)
+    for items in measured:
+        if str(items) not in budgets["tiers"]:
+            notes.append(f"{items} images has no recorded tier: only its counts were compared")
+        if items not in counts:
+            breaches.append(f"{items} images has no operation counts in this run")
+    for tier, recorded in budgets["tiers"].items():
+        found = measured.get(int(tier))
+        if found is None:
+            breaches.append(f"{tier} images is budgeted and missing from this run")
+            continue
+        for name, ceilings in recorded["budget"].items():
+            for metric, ceiling in ceilings.items():
+                value = found.get(name, {}).get(metric)
+                if value is None:
+                    breaches.append(f"{tier} images/{name} {metric} is missing from this run")
+                elif value > ceiling and (same or metric == "bytes"):
+                    breaches.append(f"{tier} images/{name} {metric} {value} > {ceiling}")
+    return breaches, notes
+
+
+def _ceiling(metric: str, value: float) -> int:
+    """Timing and RSS at 3x, bytes at 1.1x, rounded up as docs/content/performance.md states."""
+    if metric == "bytes":
+        return math.ceil(value * BUDGET_BYTES_HEADROOM / 100) * 100
+    raised = value * BUDGET_HEADROOM
+    step = 1 if metric.endswith("_ms") and raised < 10 else 10
+    return math.ceil(raised / step) * step
+
+
+def derive_budgets(report: dict[str, Any], counts: dict[str, Any]) -> dict[str, Any]:
+    """A budgets file from one report. The count formulas are kept, never fitted."""
+    environment = report["environment"]
+    return {
+        "schema": BUDGET_SCHEMA,
+        "derivation": {
+            "timing_and_rss": f"{BUDGET_HEADROOM:g} x baseline, rounded up to the next 10 "
+            "(a timing under 10 ms: to the next 1)",
+            "bytes": f"{BUDGET_BYTES_HEADROOM:g} x baseline, rounded up to the next 100",
+            "counts": "exact: a count above or below its formula is a breach",
+        },
+        "reference": {key: environment[key] for key in ("cpu", "logical_cpus", "os", "python")},
+        "source": {
+            "commit": environment["commit"],
+            "dirty": environment["dirty"],
+            "generated_at": report["generated_at"],
+            "command": report["command"],
+            "measurement": report["measurement"],
+        },
+        "counts": counts,
+        "tiers": {
+            str(items): {
+                "baseline": found,
+                "budget": {
+                    name: {metric: _ceiling(metric, value) for metric, value in values.items()}
+                    for name, values in found.items()
+                },
+            }
+            for items, found in analytics_metrics(report).items()
+        },
+    }
+
+
+def unmeasured(report: dict[str, Any]) -> list[str]:
+    """What a baseline would lack: every tier needs all four analytics scenarios."""
+    wanted = [name for name in ANALYTICS_SCENARIOS if name.startswith("analytics-")]
+    tiers = _analytics_rows(report)
+    if not tiers:
+        return ["the run measured no analytics tier"]
+    return [
+        f"{items} images/{name} did not run"
+        for items, rows in tiers.items()
+        for name in wanted
+        if name not in rows
+    ]
+
+
+def measurement() -> dict[str, Any]:
+    return {
+        "warmup_calls": WARMUP_CALLS,
+        "warm_repetitions": WARM_REPETITIONS,
+        "cold_processes": COLD_PROCESSES,
+        "cancel_repetitions": CANCEL_REPETITIONS,
+        "gallery_page": GALLERY_PAGE,
+        "gallery_pages": GALLERY_PAGES,
+        "overview_requests": list(OVERVIEW_REQUESTS),
+        "settle_poll_s": SETTLE_POLL_S,
+        "job_runner": runner_intervals(),
+        "seeds": {
+            "images": "the image's index",
+            "split": SPLIT_SEED,
+            "vectors": "the asset's embedding key",
+            "cancel_delay": CANCEL_SEED,
+        },
+    }
+
+
+def _size(text: str) -> tuple[int, int]:
+    width, _, height = text.partition("x")
+    return int(width), int(height)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--profile", choices=sorted(PROFILES), default="quick")
     parser.add_argument("--images", help="comma-separated image collection sizes, e.g. 500,2000")
+    parser.add_argument("--image-size", type=_size, help="WIDTHxHEIGHT of the generated images")
     parser.add_argument("--sequence-frames", type=int)
     parser.add_argument("--scans", type=int)
     parser.add_argument("--scan-points", type=int)
@@ -1254,6 +2100,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keep", action="store_true", help="keep generated data and workspaces")
     parser.add_argument("--compare", type=Path, help="a previous report.json to compare against")
     parser.add_argument("--headroom", type=float, default=3.0)
+    parser.add_argument(
+        "--budgets", type=Path, help="analytics budgets to hold this run to; exits 1 on a breach"
+    )
+    parser.add_argument(
+        "--write-budgets",
+        type=Path,
+        help="rewrite this budgets file from this run, keeping its count formulas",
+    )
     parser.add_argument("--child", help=argparse.SUPPRESS)
     parser.add_argument("--ctx", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--result", type=Path, help=argparse.SUPPRESS)
@@ -1266,7 +2120,7 @@ def main(argv: list[str] | None = None) -> int:
     base = PROFILES[args.profile]
     profile = Profile(
         images=tuple(int(n) for n in args.images.split(",")) if args.images else base.images,
-        image_size=base.image_size,
+        image_size=args.image_size or base.image_size,
         sequence_frames=args.sequence_frames or base.sequence_frames,
         sequence_tracks=base.sequence_tracks,
         sequence_size=base.sequence_size,
@@ -1274,6 +2128,7 @@ def main(argv: list[str] | None = None) -> int:
         scan_points=args.scan_points or base.scan_points,
         recipe_variants=base.recipe_variants,
         analytics_vectors=base.analytics_vectors,
+        image_scenarios=base.image_scenarios,
     )
     workdir = (args.workdir or Path(tempfile.mkdtemp(prefix="visionset-bench-"))).resolve()
     workdir.mkdir(parents=True, exist_ok=True)
@@ -1288,6 +2143,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"--compare: no such file {args.compare}")
     if args.compare and args.compare.resolve() == stem.with_suffix(".json").resolve():
         parser.error("--compare names the file --report would overwrite")
+    if args.budgets and args.write_budgets:
+        parser.error("--budgets checks a file and --write-budgets replaces it; give one")
+    budgets_path = args.budgets or args.write_budgets
+    budgets: dict[str, Any] = json.loads(budgets_path.read_text()) if budgets_path else {}
 
     started = time.perf_counter()
     datasets = build_datasets(profile, data_root, set(args.only.split(",")))
@@ -1323,6 +2182,7 @@ def main(argv: list[str] | None = None) -> int:
         "schema": REPORT_SCHEMA,
         "profile": args.profile,
         "parameters": asdict(profile),
+        "measurement": measurement(),
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "total_s": round(time.perf_counter() - started, 1),
         "environment": environment(workdir),
@@ -1339,6 +2199,18 @@ def main(argv: list[str] | None = None) -> int:
     if not args.keep:
         shutil.rmtree(data_root, ignore_errors=True)
 
+    if args.budgets:
+        found, notes = check_budgets(report, budgets)
+        breaches += found
+        for note in notes:
+            print(f"note: {note}")
+    if args.write_budgets:
+        refused = unmeasured(report) + count_breaches(report, budgets)
+        if not refused:
+            derived = derive_budgets(report, budgets["counts"])
+            args.write_budgets.write_text(json.dumps(derived, indent=2) + "\n")
+            print(f"budgets: {args.write_budgets}")
+        breaches += [f"budgets not written: {reason}" for reason in refused]
     for breach in breaches:
         print(f"over budget: {breach}")
     return 1 if breaches else 0

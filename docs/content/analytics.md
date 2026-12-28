@@ -83,7 +83,7 @@ so paging through a large dataset reads it once per page.
 
 Nothing is cached and nothing refreshes by itself: to see evidence that changed, query again. A
 token or cursor minted before the change is refused as `ANALYTICS_SELECTION_STALE`. What a query,
-a drill-down and a comparison cost at 500 to 5,000 images, on one machine, is in
+a drill-down and a comparison cost at 500 to 10,000 images, on one machine, is in
 [Performance](performance.md#analytics).
 
 ## A result
