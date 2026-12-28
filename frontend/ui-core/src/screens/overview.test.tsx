@@ -1966,7 +1966,7 @@ describe("the batches panel", () => {
         // Nothing sits on the row at rest or on hover: the pointer is a menu item.
         expect(document.querySelectorAll("[data-testid^=row-]"), one.name).toHaveLength(0);
         await openMenu("Only");
-        const pointers = menuItems().filter((id) => id !== "menu-details" && id !== "menu-prelabel");
+        const pointers = menuItems().filter((id) => id !== "menu-details" && id !== "menu-prelabel" && id !== "menu-delete");
         if (one.key === null) {
           expect(pointers, one.name).toHaveLength(0);
         } else {
@@ -2136,11 +2136,11 @@ describe("the batches panel", () => {
       renderWithData(<OverviewPanel projectId={PROJECT} />);
 
       const expected: Record<string, string[]> = {
-        Live: ["menu-details", "menu-annotate", "menu-prelabel"],
-        Draft: ["menu-details", "menu-approve"],
-        Approved: ["menu-details", "menu-start"],
-        Finished: ["menu-details", "menu-promote"],
-        Everything: ["menu-details"],
+        Live: ["menu-details", "menu-annotate", "menu-prelabel", "menu-delete"],
+        Draft: ["menu-details", "menu-approve", "menu-delete"],
+        Approved: ["menu-details", "menu-start", "menu-delete"],
+        Finished: ["menu-details", "menu-promote", "menu-delete"],
+        Everything: ["menu-details", "menu-delete"],
       };
       for (const [name, items] of Object.entries(expected)) {
         await openMenu(name);
@@ -2186,6 +2186,105 @@ describe("the batches panel", () => {
       expect(screen.getByTestId("menu-prelabel").textContent).toBe("Auto-label");
       await userEvent.click(screen.getByTestId("menu-prelabel"));
       expect(await screen.findByText("Auto-label drive-01")).not.toBeNull();
+    });
+
+    describe("Delete batch", () => {
+      const deletes = (): Request[] => sent.filter((request) => request.method === "DELETE");
+
+      async function confirmFromRow(name: string): Promise<void> {
+        await userEvent.click(await openMenuItem(name, "menu-delete"));
+        await userEvent.click(await screen.findByTestId("delete-batch-submit"));
+      }
+
+      it("sends the confirmed delete for that row's batch, once the dialog is confirmed", async () => {
+        trio();
+        on("DELETE", /\/batches\/b-suburbs$/, { status: 204 });
+        const open = vi.fn();
+        renderWithData(<Held onChange={open} />);
+
+        await userEvent.click(await openMenuItem("Suburbs", "menu-delete"));
+        expect((await screen.findByTestId("delete-batch-dialog")).textContent).toContain("Delete Suburbs?");
+        expect(deletes()).toEqual([]);
+        await userEvent.click(screen.getByTestId("delete-batch-submit"));
+
+        await waitFor(() => expect(screen.queryByTestId("delete-batch-dialog")).toBeNull());
+        expect(deletes().map((request) => new URL(request.url).search)).toEqual(["?confirm=true"]);
+        expect(open).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        { panel: "the deleted batch", initial: SUBURBS, calls: [[null]] },
+        { panel: "another batch", initial: DOWNTOWN, calls: [] },
+      ])("closes the panel only when it shows the deleted batch: $panel", async ({ initial, calls }) => {
+        trio();
+        on("DELETE", /\/batches\/b-suburbs$/, { status: 204 });
+        const open = vi.fn();
+        renderWithData(<Held initial={initial} onChange={open} />);
+        await screen.findByTestId("batch-sheet");
+
+        // The panel is modal, so only an event dispatched at the row reaches it.
+        fireEvent.contextMenu(await screen.findByTestId("overview-batch-Suburbs"));
+        fireEvent.click(await screen.findByTestId("menu-delete"));
+        fireEvent.click(await screen.findByTestId("delete-batch-submit"));
+
+        await waitFor(() => expect(screen.queryByTestId("delete-batch-dialog")).toBeNull());
+        expect(open.mock.calls).toEqual(calls);
+      });
+
+      it.each(["Cancel", "Escape"])("writes nothing on %s and returns the focus to the row's menu button", async (way) => {
+        trio();
+        renderWithData(<OverviewPanel projectId={PROJECT} />);
+
+        await userEvent.click(await openMenuItem("Suburbs", "menu-delete"));
+        await screen.findByTestId("delete-batch-dialog");
+        if (way === "Escape") await userEvent.keyboard("{Escape}");
+        else await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+        await waitFor(() => expect(screen.queryByTestId("delete-batch-dialog")).toBeNull());
+        await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("batch-menu-Suburbs")));
+        expect(deletes()).toEqual([]);
+      });
+
+      it("offers it on a right-click, and returns the focus to that row's menu button", async () => {
+        trio();
+        renderWithData(<OverviewPanel projectId={PROJECT} />);
+
+        fireEvent.contextMenu(await screen.findByTestId("overview-batch-Suburbs"));
+        await userEvent.click(await screen.findByTestId("menu-delete"));
+        await screen.findByTestId("delete-batch-dialog");
+        await userEvent.keyboard("{Escape}");
+
+        await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("batch-menu-Suburbs")));
+      });
+
+      it("stays, disabled with its reason, on a batch that does not declare it", async () => {
+        trio();
+        renderWithData(<OverviewPanel projectId={PROJECT} />);
+
+        const item = await openMenuItem("Downtown", "menu-delete");
+        expect(item.getAttribute("aria-disabled")).toBe("true");
+        expect(item.textContent).toContain("Completed batches are kept as the record of finished work.");
+        fireEvent.click(item);
+        expect(screen.queryByTestId("delete-batch-dialog")).toBeNull();
+      });
+
+      it("shows a refusal in the dialog, and not on the next batch's", async () => {
+        readinessOf({
+          stats: statsOf({ asset_count: 48 }),
+          batches: ["Harbor", "Suburbs"].map((name) => batchOf({ id: `b-${name.toLowerCase()}`, name, state: "draft", allowed_actions: batchActions("draft") })),
+        });
+        on("DELETE", /\/batches\/b-harbor$/, { status: 409, body: { code: "BATCH_IMMUTABLE", message: "batch is completed" } });
+        renderWithData(<OverviewPanel projectId={PROJECT} />);
+
+        await confirmFromRow("Harbor");
+        expect((await screen.findByTestId("delete-batch-error")).textContent).toContain("completed batches are kept");
+
+        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        await waitFor(() => expect(screen.queryByTestId("delete-batch-dialog")).toBeNull());
+        await userEvent.click(await openMenuItem("Suburbs", "menu-delete"));
+        await screen.findByTestId("delete-batch-dialog");
+        expect(screen.queryByTestId("delete-batch-error")).toBeNull();
+      });
     });
   });
 

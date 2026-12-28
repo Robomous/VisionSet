@@ -541,7 +541,7 @@ because a touch screen long-presses for it and a keyboard needs Shift+F10 or the
 | **Absent when the whole mode forbids it.** A read-only frame leaves its writes out rather than greying them; the page states the mode once, where it is seen. | A menu full of greyed verbs only repeats the mode, entry by entry. |
 | **A right-click selects what it lands on**, as a press would, so the menu is always about the selected item. | One rule for what "the selected item" means. |
 | **Non-modal.** A right-click on another item while a menu is open opens that item's menu at once. Closing puts focus back where the keys were working — the row, or the annotator's stage. | Walking down a list, one right-click per row, should not cost a dismissing click each time. |
-| **No new verbs.** An entry is an action the surface already has, a navigation one hop away, or a copy. A batch row's menu holds its pointers into the panel, never the lifecycle action itself (`docs/content/ui/navigation.md`). | The menu is a faster door, not a second place where rules live. |
+| **No new verbs.** An entry is an action the surface already has, a navigation one hop away, or a copy. A batch row's menu holds its pointers into the panel and *Delete batch…*, never a workflow step (`docs/content/ui/navigation.md`). | The menu is a faster door, not a second place where rules live. |
 
 ### Detail panels
 
