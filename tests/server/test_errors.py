@@ -144,6 +144,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "PreLabelRunStale": (409, "PRE_LABEL_RUN_STALE"),
     "PreLabelRunSuperseded": (409, "PRE_LABEL_RUN_SUPERSEDED"),
     "ImageMeasurementSuperseded": (409, "IMAGE_MEASUREMENT_SUPERSEDED"),
+    "VectorComparisonSuperseded": (409, "VECTOR_COMPARISON_SUPERSEDED"),
     "BatchImmutable": (409, "BATCH_IMMUTABLE"),
     "AssetNotWritable": (409, "ASSET_NOT_WRITABLE"),
     "BatchNotComplete": (409, "BATCH_NOT_COMPLETE"),

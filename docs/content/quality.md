@@ -1507,7 +1507,8 @@ pages of one search, read with unchanged evidence, concatenate to the one big pa
   region search was not measured. The cost grows linearly with the project's vectors and the scope's
   members, whatever `limit` asks for.
 - **Depth 1,000.** Pages stop at rank 1,000.
-- **Exact only.** No approximate index; a later one would be measured against this search.
+- **Exact only.** No approximate index; a later one would be measured against this search, as
+  [near-duplicate analytics](analytics.md#comparing-a-large-scopes-vectors) asks of one too.
 
 ## Text search
 
@@ -1771,7 +1772,10 @@ The report itself took under 0.25 s for 80 vectors of 768 values.
 
 - **By stored vectors only.** Nothing is embedded by the report; a subject without a current
   vector is counted in `unembedded` and not compared.
-- **1,000 vectors, and slow near the cap.** Each vector queries the whole scope, so each pair is
+- **1,000 vectors, and slow near the cap.** This is the report's own limit, and so is the 1,000 of the
+  [split-leakage report](#split-leakage-limits). [Comparing a scope's
+  vectors](analytics.md#comparing-a-large-scopes-vectors) takes up to 10,000, but only the analytics
+  metrics `diversity` and `split_leakage` read that comparison; neither report does. Each vector queries the whole scope, so each pair is
   scored from both ends and the work grows with the square of the scope. On one machine (Intel
   Core i7-12700K, Python 3.13, single-threaded, other work running) a report over 1,000 image
   vectors of 768 values took about 22 s; a larger scope is refused.
@@ -2117,7 +2121,9 @@ the threshold on labeled pairs from your own data. Each report took under 0.2 s 
 - **A release with a split recipe only.** Folds exist nowhere else; a dataset is refused.
 - **Images only, by stored vectors only.** Regions are not compared; nothing is embedded, and an
   image with no current vector is counted in `unembedded`. Over 1,000 vectors none is read, and
-  `near_duplicate_status` says so while the manifest's evidence is still reported.
+  `near_duplicate_status` says so while the manifest's evidence is still reported. The analytics
+  metric of the same name has [other limits](analytics.md#comparing-a-large-scopes-vectors), which
+  do not apply here.
 - **Neighbours, not every pair.** A sequence split across folds is reported at its boundaries;
   frames further apart in two folds are implied, not listed. A group label is reported once per
   pair of folds.

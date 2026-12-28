@@ -1095,6 +1095,12 @@ export const checkTrackSplitOut: Check<Schemas["TrackSplitOut"]> =
 export const checkTrackStatusOut: Check<Schemas["TrackStatusOut"]> =
   /*#__PURE__*/ object({ "batch_id": [true, isString], "outside": [true, isInteger], "progress": [true, checkProgressCounts], "settled": [true, isBoolean], "track_id": [true, isString] } as const);
 
+export const checkComparedScopeOut: Check<Schemas["ComparedScopeOut"]> =
+  /*#__PURE__*/ object({ "id": [true, isString], "kind": [true, checkAnalyticsScopeKind] } as const);
+
+export const checkVectorComparisonStatusOut: Check<Schemas["VectorComparisonStatusOut"]> =
+  /*#__PURE__*/ object({ "compared": [true, isBoolean], "job": [true, either([checkBackgroundJobOut, isNull] as const)], "max_vectors": [true, isInteger], "missing": [true, isInteger], "model": [true, checkEmbeddingModelOut], "revision": [true, isString], "scope": [true, checkComparedScopeOut], "stale": [true, isInteger], "vectors": [true, isInteger] } as const);
+
 export const checkVideoImportState: Check<Schemas["VideoImportState"]> =
   /*#__PURE__*/ oneOf(["open", "committed", "aborted"] as const);
 
@@ -1221,6 +1227,7 @@ export const checkGetSourceCalibration = checkSourceCalibrationOut;
 export const checkGetTrack = checkTrackOut;
 export const checkGetTrackProposals = checkTrackProposalSetOut;
 export const checkGetTrackStatus = checkTrackStatusOut;
+export const checkGetVectorComparison = checkVectorComparisonStatusOut;
 export const checkGetVideoImport = checkVideoImportOut;
 export const checkGetWorkspaceSettings = checkWorkspaceSettingsOut;
 export const checkHealth: Check<operations["health"]["responses"][200]["content"]["application/json"]> =
@@ -1228,6 +1235,7 @@ export const checkHealth: Check<operations["health"]["responses"][200]["content"
 export const checkInferenceDownloadSize = checkDownloadSizeOut;
 export const checkLaunchImageMeasurement = checkBackgroundJobOut;
 export const checkLaunchThumbnailBackfill = checkBackgroundJobOut;
+export const checkLaunchVectorComparison = checkBackgroundJobOut;
 export const checkListAnalyticsMetrics = checkAnalyticsMetricPage;
 export const checkListAssetAnnotations = checkAnnotationPage;
 export const checkListAssetBatches = checkBatchPage;

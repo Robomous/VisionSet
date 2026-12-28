@@ -92,6 +92,8 @@ class Evidence:
     #: A release's frozen schema; ``None`` for a trunk, whose schema is read when compared.
     schema_version: int | None = None
     classes: tuple[str, ...] = ()
+    #: Every member of the scope, once ``members`` holds only some of them.
+    everyone: tuple[Member, ...] | None = None
 
 
 class Window(BaseModel):

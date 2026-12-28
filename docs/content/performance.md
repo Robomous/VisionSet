@@ -373,6 +373,88 @@ one at a time to promote them.
 uv run python scripts/bench_vector_index.py --sizes 1 --service-sizes 1000,10000
 ```
 
+## Vector comparison
+
+`scripts/bench_vector_comparison.py` measures the background job's work,
+`VectorComparisonService.compare`, which compares every two vectors of a scope once and keeps which
+are near-duplicates (cosine at least 0.95). It runs at 500, 5,000 and 10,000 vectors of 768 values,
+10,000 being the most one comparison takes. The vectors are synthetic and seeded, in two shapes:
+*random* has no near-duplicates, and *planted* puts a fifth of the vectors in clusters of four and
+adds one chain of ten whose ends are far apart. Synthetic vectors say nothing about how many
+near-duplicates a real dataset holds, or about what any model finds.
+
+- Each size and shape gets a real workspace with asset rows, dataset memberships, embedding
+  descriptors and vector blobs, written through the repositories. Nothing is ingested, labeled or
+  promoted, and seeding is not timed.
+- A fresh process then opens it, uses `vector_block_comparer()` (numpy here), and runs the
+  comparison five times with the kept answer cleared before each. The table gives the medians.
+- *Listing* reads the scope's members and descriptors, *reading* reads and checks the vector blobs,
+  *comparing* is the block products, and *keeping* encodes the answer, lists the vectors again and
+  stores it.
+- *Diversity* is one `diversity` query answered from the kept pairs, the median of five.
+- *Cancel* is the longest of five delays between the moment `should_stop` turns true and `compare`
+  returning.
+- Peak RSS is the process's high-water mark after the five runs, interpreter and imports included.
+  *Above startup* subtracts what it held before the first.
+- At 500 the groups from the kept pairs are checked against `near_duplicate_groups`, and every run
+  must compare exactly n(n-1)/2 pairs.
+- The files were in the operating system's cache. Nothing measures a cold disk.
+
+**Host.** 12th Gen Intel(R) Core(TM) i7-12700K, 20 logical CPUs, 61.3 GiB RAM, Linux
+7.0.0-56-generic, Python 3.13.12, numpy 2.5.3 with its default OpenBLAS threads, 2026-12-28.
+
+| Vectors | Shape | Compare s | Listing s | Reading s | Comparing s | Keeping s | Peak RSS MiB | Above startup MiB | Kept answer KiB | Diversity s | Cancel reading ms | Cancel comparing ms |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 500 | random | 0.12 | 0.03 | 0.04 | 0.01 | 0.03 | 147 | 23 | 8 | 0.02 | 1 | 5 |
+| 500 | planted | 0.12 | 0.03 | 0.05 | 0.01 | 0.03 | 147 | 23 | 9 | 0.02 | 1 | 5 |
+| 5,000 | random | 1.16 | 0.24 | 0.46 | 0.20 | 0.28 | 195 | 70 | 93 | 0.30 | 14 | 15 |
+| 5,000 | planted | 1.10 | 0.22 | 0.48 | 0.16 | 0.27 | 196 | 72 | 105 | 0.29 | 8 | 12 |
+| 10,000 | random | 2.48 | 0.45 | 0.92 | 0.59 | 0.51 | 243 | 118 | 211 | 0.62 | 16 | 23 |
+| 10,000 | planted | 2.46 | 0.45 | 0.92 | 0.58 | 0.51 | 249 | 124 | 237 | 0.64 | 16 | 21 |
+
+The planted sets hold 159, 1,509 and 3,009 near pairs in 26, 251 and 501 groups. The shape changes
+the time and the memory very little, because every pair is compared either way.
+
+Comparing is the part that depends most on an idle machine, since the matrix product uses every
+core. In a run while other processes kept the cores busy, comparing 10,000 vectors took 2.0 s and
+5.6 s in place of 0.6 s.
+
+**Without numpy** the kernel compares in pure Python, with the same answer. On planted sets it took
+2.4 s at 500 vectors and 9.6 s at 1,000 (one run), nearly all of it comparing. Extrapolating
+from 1,000 by the number of pairs gives about 4 minutes at 5,000 and 16 minutes at 10,000.
+Neither was measured.
+
+**Memory.** Above startup, the comparison took at most 124 MiB at 10,000 vectors: the unit vectors
+as float64 are 59 MiB of it, and a bit for every vector against every other is 12 MiB. The kept answer is compressed
+and was under 250 KiB for these sets. Uncompressed it is under 13 MiB at 10,000 vectors, within the
+cache's 64 MiB entry limit.
+
+**Cancellation through a job** is slower than the table. The job reads its cancel request at most
+once every `VISIONSET_JOB_PROGRESS_MIN_INTERVAL_S` (0.5 s by default), which adds up to that long.
+`compare` does not ask while it first lists the vectors (up to 0.45 s here), and stops right after. It
+asks again while it lists them the second time, before it stores the answer. Only a cancel it has not
+read by then is too late, and the answer is kept.
+
+`scripts/vector_comparison_budgets.json` holds the limits, derived like the
+[analytics budgets](#analytics-budgets) from the worse of the two shapes, except that no
+cancellation limit is under 100 ms. `--check` exits 1 on a breach. Timings and RSS are compared on
+the reference machine only, numpy version included; the kept answer's size and the pair counts
+always. Nothing runs it in CI; `tests/scripts/test_bench_vector_comparison.py` runs it on 40
+vectors.
+
+| Vectors | Compare | Diversity | Cancel | Peak RSS | Kept answer |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 500 | 0.35 s | 0.08 s | 100 ms | 450 MiB | 10,600 bytes |
+| 5,000 | 3.47 s | 0.90 s | 100 ms | 590 MiB | 118,800 bytes |
+| 10,000 | 7.45 s | 1.91 s | 100 ms | 750 MiB | 266,800 bytes |
+
+```sh
+# about 3 minutes on the machine above, idle
+uv run python scripts/bench_vector_comparison.py \
+  --workdir workspace-data/bench-comparison \
+  --check scripts/vector_comparison_budgets.json
+```
+
 ## Findings
 
 None of these blocks the envelope above. Each is recorded with its numbers so it is not lost.

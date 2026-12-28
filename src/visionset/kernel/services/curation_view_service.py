@@ -523,6 +523,8 @@ class CurationViewService:
         coverage = None
         if _selects_by_vector(spec):
             counts = result.coverage
+            if result.metric is AnalyticsMetric.SPLIT_LEAKAGE and result.reason is not None:
+                raise CurationViewSpecInvalid(f"the analytics answer is partial: {result.reason}")
             if counts is None or counts.measured == 0:
                 raise _uncompared(NearDuplicateStatus.NO_VECTORS)
             coverage = CurationCoverage(

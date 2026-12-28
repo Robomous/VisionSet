@@ -1434,6 +1434,15 @@ class ImageMeasurementSuperseded(VisionSetError):
     """
 
 
+class VectorComparisonSuperseded(VisionSetError):
+    """The vectors this comparison was started for are no longer the ones to compare.
+
+    The scope's members or their stored vectors changed since it was asked for, or its
+    background job was settled under it. Nothing was kept. The remedy is to start the
+    comparison again.
+    """
+
+
 class InvalidOutlierParameters(VisionSetError):
     """An embedding-outlier parameter is out of range or not finite.
 

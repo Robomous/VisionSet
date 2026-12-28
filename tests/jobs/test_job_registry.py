@@ -25,6 +25,7 @@ SHIPPED = {
     "annotation.pre_label",
     "assets.backfill_thumbnails",
     "analytics.measure_images",
+    "analytics.compare_vectors",
     "video.ingest",
     "annotation.track_proposal",
     "annotation.sequence_proposal",

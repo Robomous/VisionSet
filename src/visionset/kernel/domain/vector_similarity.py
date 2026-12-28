@@ -28,7 +28,7 @@ def unit(values: Sequence[float]) -> tuple[float, ...]:
     Raises:
         EmbeddingInvalid: there are no values, or every one is zero.
     """
-    norm = math.sqrt(_dot(values, values)) if values else 0.0
+    norm = math.sqrt(dot(values, values)) if values else 0.0
     if norm == 0.0:
         raise EmbeddingInvalid("a zero vector has no direction to compare")
     return tuple(value / norm for value in values)
@@ -44,7 +44,7 @@ def cosine(left: Sequence[float], right: Sequence[float]) -> float:
         raise EmbeddingInvalid(
             f"vectors of dimension {len(left)} and {len(right)} cannot be compared"
         )
-    return _dot(unit(left), unit(right))
+    return dot(unit(left), unit(right))
 
 
 def near_duplicate_groups(
@@ -77,7 +77,7 @@ def near_duplicate_groups(
         return at
 
     for left, right in combinations(range(len(given)), 2):
-        if _dot(units[left], units[right]) >= threshold:
+        if dot(units[left], units[right]) >= threshold:
             low, high = sorted((find(left), find(right)))
             parent[high] = low
     members: dict[int, list[str]] = {}
@@ -86,5 +86,6 @@ def near_duplicate_groups(
     return tuple(sorted(tuple(group) for group in members.values() if len(group) > 1))
 
 
-def _dot(left: Sequence[float], right: Sequence[float]) -> float:
+def dot(left: Sequence[float], right: Sequence[float]) -> float:
+    """The inner product: each term rounded once, their sum correctly rounded."""
     return math.fsum(map(mul, left, right))

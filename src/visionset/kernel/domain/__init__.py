@@ -40,6 +40,7 @@ from visionset.kernel.domain.affine import (
 from visionset.kernel.domain.analytics import (
     ANALYTICS_DEFAULT_BINS,
     ANALYTICS_DEFAULT_LIMIT,
+    ANALYTICS_MAX_BACKGROUND_VECTORS,
     ANALYTICS_MAX_BINS,
     ANALYTICS_MAX_FILTER_CLASSES,
     ANALYTICS_MAX_LIMIT,
@@ -1437,6 +1438,11 @@ from visionset.kernel.domain.tracking_metrics import (
     score_tracking,
 )
 from visionset.kernel.domain.transitions import require_move, require_state
+from visionset.kernel.domain.vector_comparison import (
+    VECTOR_COMPARISON_JOB_TYPE,
+    VectorComparisonRun,
+    VectorComparisonStatus,
+)
 from visionset.kernel.domain.video_import import (
     DEFAULT_EXTRACTION_FPS,
     SAMPLING_POLICY_VERSION,
@@ -1501,6 +1507,7 @@ __all__ = [
     "ANALYTICS_SCHEMA_VERSION",
     "ANALYTICS_DEFAULT_BINS",
     "ANALYTICS_DEFAULT_LIMIT",
+    "ANALYTICS_MAX_BACKGROUND_VECTORS",
     "ANALYTICS_MAX_BINS",
     "ANALYTICS_MAX_FILTER_CLASSES",
     "ANALYTICS_MAX_LIMIT",
@@ -2715,5 +2722,8 @@ __all__ = [
     "SequenceSplitRefusal",
     "single_tag",
     "tracks_within",
+    "VECTOR_COMPARISON_JOB_TYPE",
+    "VectorComparisonRun",
+    "VectorComparisonStatus",
     "manifest_within",
 ]

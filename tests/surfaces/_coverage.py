@@ -567,6 +567,14 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "compare_analytics": Operation(
         _o("analytics compare"), _o("compare_analytics"), _v("analytics_compare")
     ),
+    "get_vector_comparison": Operation(
+        _o("dataset vector-comparison"),
+        _o("get_vector_comparison"),
+        _v("vector_comparison_read"),
+    ),
+    "launch_vector_comparison": Operation(
+        _o("dataset compare-vectors"), _o("compare_vectors"), _v("vector_comparison_run")
+    ),
     "list_selection_occurrences": Operation(
         _o("analytics occurrences"),
         _o("list_selection_occurrences"),

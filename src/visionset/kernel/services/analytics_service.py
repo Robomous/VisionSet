@@ -51,6 +51,7 @@ from visionset.kernel.domain import (
     AnalyticsScopeRef,
     AnalyticsStatus,
     ComparisonSideRef,
+    EmbeddingModel,
     EmbeddingVector,
     GeometryThresholds,
     OccurrencePage,
@@ -60,13 +61,13 @@ from visionset.kernel.domain import (
     PreviewScopeKind,
     SelectionPayload,
     SelectionRef,
-    StoredEmbedding,
     overlap_token,
     read_overlap,
     read_preview_token,
     read_selection,
     selection_token,
 )
+from visionset.kernel.domain.near_pairs import NearPairs
 from visionset.kernel.errors import (
     AnalyticsComparisonRefused,
     AnalyticsScopeUnsupported,
@@ -99,6 +100,7 @@ from visionset.kernel.services._analytics_geometry import (
     geometry_distribution,
 )
 from visionset.kernel.services._analytics_scores import measure as measure_curation
+from visionset.kernel.services._analytics_similarity import Judged
 from visionset.kernel.services._scope_evidence import (
     NO_SPLITS,
     Evidence,
@@ -120,6 +122,10 @@ from visionset.kernel.services.quality_service import QualityService
 from visionset.kernel.services.release_service import ReleaseService
 from visionset.kernel.services.schema_service import SchemaService
 from visionset.kernel.services.selection_cache import SelectionMembers
+from visionset.kernel.services.vector_comparison_service import (
+    HeldVectors,
+    VectorComparisonService,
+)
 from visionset.kernel.services.workspace_service import WorkspaceService
 
 _NOT_YET = "not computed by this build yet"
@@ -261,6 +267,7 @@ class AnalyticsService:
         self._releases = ReleaseService(workspace)
         self._quality = QualityService(workspace)
         self._embeddings = EmbeddingService(workspace)
+        self._comparisons = VectorComparisonService(workspace)
         self._schemas = SchemaService(workspace)
         self._scopes = ScopeEvidence(workspace)
 
@@ -285,11 +292,14 @@ class AnalyticsService:
         A metric this build does not compute, a split grouping or filter over a
         scope without folds, image signals or measurements over images with no kept measurement
         in ``read`` mode, or over more of them than ``ANALYTICS_MAX_DECODED_IMAGES``,
-        ``diversity`` or embedding scores without an ``embedding_model``, or a vector comparison
-        over more current vectors than ``ANALYTICS_MAX_COMPARED_VECTORS``, is
-        ``status=unavailable`` with a reason, not an error. A cursor is checked
-        whatever the answer. The model is ignored by a metric that compares no vectors. A stored
-        vector that cannot be compared counts as missing.
+        ``diversity`` or embedding scores without an ``embedding_model``, or ``diversity`` or
+        embedding scores over more current vectors than ``ANALYTICS_MAX_COMPARED_VECTORS``, is
+        ``status=unavailable`` with a reason, not an error. ``diversity`` and ``split_leakage``
+        answer over any number of vectors once ``VectorComparisonService`` keeps a comparison of
+        all of the scope's. Without one, ``split_leakage`` over the bound counts identical
+        content alone and says so: its ``coverage.measured`` is 0 and ``reason`` is set. A
+        cursor is checked whatever the answer. The model is ignored by a metric that compares no
+        vectors. A stored vector that cannot be compared counts as missing.
 
         Raises:
             AnalyticsScopeUnsupported: the scope kind is ``view``.
@@ -410,7 +420,7 @@ class AnalyticsService:
             query.filters,
             group_by,
             model=model,
-            vectors=self._vectors(evidence.project_id),
+            vectors=self._vectors(evidence),
             bins=query.bins,
             project_id=evidence.project_id,
             mode=query.mode,
@@ -492,13 +502,14 @@ class AnalyticsService:
                 ``ANALYTICS_MAX_SELECTION_DEPTH`` tokens, or names a
                 metric, grouping or filter its scope cannot answer, such as a signal bucket
                 over more unmeasured images than ``ANALYTICS_MAX_DECODED_IMAGES``, a vector
-                bucket over more current vectors than ``ANALYTICS_MAX_COMPARED_VECTORS``, or a
-                ``diversity`` selection naming no model.
+                bucket over more current vectors than ``ANALYTICS_MAX_COMPARED_VECTORS`` whose
+                comparison is not kept, or a ``diversity`` selection naming no model.
             AnalyticsScopeUnsupported: the token names a ``view`` scope, or is a preview's.
             AnalyticsSelectionStale: the scope's evidence revision, the metric's thresholds or
                 algorithm version, or the stored vectors it compared moved since the token was
-                minted, checked before the vector bound; or the images an image-measurement bin
-                measured, or their values, changed.
+                minted, or a leakage selection that compared none was minted before their
+                comparison was kept, checked before the vector bound; or the images an
+                image-measurement bin measured, or their values, changed.
             DatasetNotFound: no such dataset in this workspace.
             ReleaseNotFound: no such release in this workspace.
             EmbeddingNotFound: a vector listed for a member was removed before it was read.
@@ -573,7 +584,8 @@ class AnalyticsService:
         A side is a scope or a selection token; a token narrows its own scope to the assets it
         resolves to, and a stale or invalid one fails the whole call. Each side is then answered
         by :meth:`query` unchanged, with every bucket and no cursor, so its bounds, such as
-        ``ANALYTICS_MAX_DECODED_IMAGES`` and ``ANALYTICS_MAX_COMPARED_VECTORS``, apply per side.
+        ``ANALYTICS_MAX_DECODED_IMAGES`` and ``ANALYTICS_MAX_COMPARED_VECTORS``, apply per side;
+        a comparison kept for a side's whole scope answers for its token's assets.
         Sides that differ in schema, classes, provenance, denominators or histogram edges, that
         are not both available, or that measured less than their whole scope, are reported as
         incompatibilities and every delta is withheld. So are folds on one side only, when the
@@ -781,14 +793,17 @@ class AnalyticsService:
             group_by,
             payload.bucket,
             model=payload.embedding_model,
-            vectors=self._vectors(evidence.project_id),
+            vectors=self._vectors(evidence),
             bins=payload.bins or ANALYTICS_DEFAULT_BINS,
             project_id=evidence.project_id,
             mode=AnalyticsMode.COMPUTE,
         )
+        if curated is not None and curated.uncompared is not None:
+            _refuse_uncompared(payload, curated.uncompared, curated.reason)
         if payload.vectors != (curated.vectors if curated else None):
             raise AnalyticsSelectionStale(
-                "the stored embedding vectors changed since this selection was made; query again"
+                "the stored embedding vectors changed since this selection was made, or their "
+                "comparison can be read now; query again"
             )
         if curated is not None and curated.refusal is not None:
             raise AnalyticsTokenInvalid(curated.refusal)
@@ -835,8 +850,11 @@ class AnalyticsService:
     def _evidence(self, scope: AnalyticsScopeRef) -> Evidence:
         return self._scopes.of(scope)
 
-    def _vectors(self, project_id: UUID) -> _StoredVectors:
-        return _StoredVectors(self._workspace, self._embeddings, project_id)
+    def _vectors(self, evidence: Evidence) -> _StoredVectors:
+        everyone = evidence.members if evidence.everyone is None else evidence.everyone
+        return _StoredVectors(
+            self._workspace, self._embeddings, self._comparisons, evidence.project_id, everyone
+        )
 
     def _occurrences(self, project_id: UUID, chosen: set[UUID]) -> list[OccurrenceRef]:
         with self._workspace.unit_of_work() as uow:
@@ -846,16 +864,16 @@ class AnalyticsService:
 
 
 @dataclass(frozen=True)
-class _StoredVectors:
-    """The stored vectors of one project, read through the embedding store and service."""
+class _StoredVectors(HeldVectors):
+    """The stored vectors of one scope, and the comparison of them all when one is kept."""
 
-    workspace: WorkspaceService
     embeddings: EmbeddingService
+    comparisons: VectorComparisonService
     project_id: UUID
+    scope: Sequence[Member]
 
-    def held(self, asset_ids: Sequence[UUID]) -> dict[UUID, list[StoredEmbedding]]:
-        with self.workspace.unit_of_work() as uow:
-            return uow.embeddings.for_assets(asset_ids)
+    def kept(self, whole: Judged, model: EmbeddingModel) -> NearPairs | None:
+        return self.comparisons.kept(self.project_id, whole, model)
 
     def read(self, asset_id: UUID, key: str) -> EmbeddingVector:
         return self.embeddings.read(self.project_id, asset_id, key)
@@ -863,7 +881,9 @@ class _StoredVectors:
 
 def _narrow(evidence: Evidence, chosen: set[UUID]) -> Evidence:
     return replace(
-        evidence, members=tuple(one for one in evidence.members if one.asset_id in chosen)
+        evidence,
+        members=tuple(one for one in evidence.members if one.asset_id in chosen),
+        everyone=evidence.members if evidence.everyone is None else evidence.everyone,
     )
 
 
@@ -907,9 +927,11 @@ def _nesting(token: str, depth: int = 1) -> int:
 
 
 def _algorithms(token: str) -> tuple[str, ...] | None:
-    """What every token in ``token`` is judged by now, or ``None`` if resolving decodes images.
+    """What every token in ``token`` is judged by now, or ``None`` if a commit is not all that
+    can change what it resolves to.
 
-    An image's measurements come from its file, which can go missing without a commit.
+    An image's measurements come from its file, which can go missing. A leakage selection that
+    compared no vectors goes stale once their comparison is kept.
     """
     overlap = read_overlap(token)
     if overlap is not None:
@@ -918,6 +940,12 @@ def _algorithms(token: str) -> tuple[str, ...] | None:
     else:
         payload = read_selection(token)
         if payload is None or reads_pixels(payload.group_by, payload.bucket):
+            return None
+        if (
+            payload.embedding_model is not None
+            and payload.vectors is None
+            and reads_vectors(payload.group_by, payload.bucket)
+        ):
             return None
         digest = curation_digest(
             payload.group_by, payload.embedding_model, payload.geometry_thresholds
@@ -931,6 +959,13 @@ def _algorithms(token: str) -> tuple[str, ...] | None:
                 return None
             found += nested
     return found
+
+
+def _refuse_uncompared(payload: SelectionPayload, digest: str, reason: str | None) -> None:
+    """Refuse a selection of compared vectors that are no longer kept compared, or it would
+    resolve to the exact-hash groups alone. One of other vectors is stale instead."""
+    if payload.vectors == digest or (payload.vectors is None and payload.bucket is not None):
+        raise AnalyticsTokenInvalid(f"the selection needs compared vectors; {reason}")
 
 
 def _minted(token: str) -> str:

@@ -33,7 +33,9 @@ is your explicit step.
 
 `derived/results.sqlite` keeps answers only so they can be given sooner. It holds at most 512 MiB,
 drops the oldest answers to stay within that, and is safe to delete at any time. A
-[measurement pass](quality.md#keeping-measurements) fills it with image measurements. See
+[measurement pass](quality.md#keeping-measurements) fills it with image measurements, and
+[comparing a scope's vectors](analytics.md#comparing-a-large-scopes-vectors) keeps which pairs are
+near-duplicates there. See
 [a stored analytics answer is disposable](architecture/decisions/a-stored-analytics-answer-is-disposable.md).
 
 `uploads/` is where multipart uploads are staged, named by a digest of the part set, so that

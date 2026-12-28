@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "derivation": {
+    "timing_and_rss": "3 x baseline, rounded up to the next 10 (a timing under 10 ms: to the next 1)",
+    "cancellation": "never under 100 ms: waking the matrix product's threads can cost more than the few milliseconds a latency takes",
+    "bytes": "1.1 x baseline, rounded up to the next 100",
+    "counts": "exact: pairs are n * (n - 1) / 2 and every size is n vectors"
+  },
+  "reference": {
+    "cpu": "12th Gen Intel(R) Core(TM) i7-12700K",
+    "logical_cpus": 20,
+    "os": "Linux 7.0.0-56-generic",
+    "python": "3.13.12",
+    "numpy": "2.5.3"
+  },
+  "source": {
+    "commit": "992dcbfd",
+    "dirty": true,
+    "generated_at": "2026-12-28T00:49:42-08:00",
+    "command": "uv run python scripts/bench_vector_comparison.py --workdir workspace-data/bench-2064 --report workspace-data/bench-2064/baseline --write-budgets scripts/vector_comparison_budgets.json",
+    "measurement": {
+      "runs": 5,
+      "cancel_repetitions": 5,
+      "diversity_queries": 5,
+      "dimension": 768,
+      "seed": 2064
+    }
+  },
+  "tiers": {
+    "500": {
+      "baseline": {
+        "compare_ms": 115.828,
+        "diversity_ms": 24.863,
+        "cancel_reading_ms": 1.361,
+        "cancel_comparing_ms": 5.191,
+        "peak_rss_mb": 147.2,
+        "answer_bytes": 9581
+      },
+      "budget": {
+        "compare_ms": 350,
+        "diversity_ms": 80,
+        "cancel_reading_ms": 100,
+        "cancel_comparing_ms": 100,
+        "peak_rss_mb": 450,
+        "answer_bytes": 10600
+      }
+    },
+    "5000": {
+      "baseline": {
+        "compare_ms": 1155.889,
+        "diversity_ms": 299.78,
+        "cancel_reading_ms": 13.799,
+        "cancel_comparing_ms": 14.743,
+        "peak_rss_mb": 195.7,
+        "answer_bytes": 107936
+      },
+      "budget": {
+        "compare_ms": 3470,
+        "diversity_ms": 900,
+        "cancel_reading_ms": 100,
+        "cancel_comparing_ms": 100,
+        "peak_rss_mb": 590,
+        "answer_bytes": 118800
+      }
+    },
+    "10000": {
+      "baseline": {
+        "compare_ms": 2482.575,
+        "diversity_ms": 635.838,
+        "cancel_reading_ms": 15.659,
+        "cancel_comparing_ms": 22.753,
+        "peak_rss_mb": 248.6,
+        "answer_bytes": 242542
+      },
+      "budget": {
+        "compare_ms": 7450,
+        "diversity_ms": 1910,
+        "cancel_reading_ms": 100,
+        "cancel_comparing_ms": 100,
+        "peak_rss_mb": 750,
+        "answer_bytes": 266800
+      }
+    }
+  }
+}

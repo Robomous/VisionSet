@@ -2,7 +2,7 @@
 
 [`src/visionset/jobs/`](../../../../src/visionset/jobs/) holds the handlers for work
 such as ingest, export, weight download, integrity checks, pre-labeling,
-image measurement and thumbnail backfill. The REST API queues that work for a worker. Some CLI commands
+image measurement, vector comparison and thumbnail backfill. The REST API queues that work for a worker. Some CLI commands
 and MCP tools run the same work inline.
 
 ## Launch and poll

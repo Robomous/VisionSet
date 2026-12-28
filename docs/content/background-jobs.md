@@ -34,6 +34,7 @@ handling for one GIL.
 | `assets.backfill_thumbnails` | `visionset/jobs/thumbnails.py` | `POST /projects/{id}/thumbnail-backfill-jobs` |
 | `analytics.measure_images` | `visionset/jobs/image_measurement.py` | `POST /datasets/{id}/image-measurement-jobs`; the CLI and MCP measure inline without a row; a cancelled or killed run keeps [what it measured](quality.md#keeping-measurements) |
 | `annotation.pre_label` | `visionset/jobs/prelabel.py` | `POST /jobs/{id}/pre-label`, `POST /batches/{id}/pre-label`, `POST /projects/{id}/batches/pre-label` (one row per job) |
+| `analytics.compare_vectors` | `visionset/jobs/vector_comparison.py` | `POST /analytics/vector-comparison-jobs`; the CLI and MCP compare inline without a row; a cancelled or killed run keeps nothing, and running again gives [the same comparison](analytics.md#comparing-a-large-scopes-vectors) |
 | `annotation.track_proposal` | `visionset/jobs/track_proposal.py` | `POST /jobs/{id}/track-proposals`; MCP `propose_tracks` writes the same row inline |
 | `annotation.sequence_proposal` | `visionset/jobs/sequence_proposal.py` | `POST /jobs/{id}/sequence-proposals`; CLI `sequence propose` and MCP `propose_sequence` write the same row inline; a cancelled run keeps the answered frames' proposals |
 | `annotation.sequence_refresh` | `visionset/jobs/sequence_refresh.py` | `POST /jobs/{id}/sequence-proposals/refresh`; CLI `sequence refresh` and MCP `refresh_sequence_proposals` write the same row inline; it reruns only the frames a keyframe correction affects and writes nothing to the dataset |
@@ -122,6 +123,10 @@ dataset and set of images: its look and its insert share the workspace's write l
 to cancel is not joined. Every other launcher above queues a
 fresh job each time it is asked. `docs/content/inference.md` and `docs/content/batches.md` say
 what that buys and what it deliberately does not refuse.
+
+A vector comparison has one live run per scope, model and set of vectors. Its look and its insert
+share the workspace's write lock, so two launches cannot both insert; a run asked to cancel is not
+joined.
 
 Release verification, publication, and batch promotion complete within the request.
 

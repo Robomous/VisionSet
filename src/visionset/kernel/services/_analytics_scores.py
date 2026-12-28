@@ -189,10 +189,10 @@ def _embedding(
             asset_id=asset_id,
             annotation_id=None,
             occurrence_id=None,
-            key=key,
-            values=vectors.read(asset_id, key).values,
+            key=row.key,
+            values=vectors.read(asset_id, row.key).values,
         )
-        for asset_id, key in sorted(judged.current.items(), key=lambda pair: str(pair[0]))
+        for asset_id, row in sorted(judged.current.items(), key=lambda pair: str(pair[0]))
     ]
     comparable = sorted(usable(subjects), key=lambda one: one.name)
     values: dict[UUID, float] = {}

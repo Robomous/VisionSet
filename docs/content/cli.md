@@ -119,6 +119,8 @@ visionset dataset outliers --project P [--kind asset|region] [--method lof|knn] 
 visionset dataset representativeness --project P [--kind asset|region] [--group-by none|label_class] [--k N] [--clusters N] [--json]   # info only, always exit 0 when produced
 visionset dataset projection --project P [--kind asset|region] [--method pca] [--limit N] [--k N] [--seed N] [--min-per-class N] [--json]   # a read-only picture, always exit 0 when produced
 visionset dataset subset --project P --budget N [--kind asset|region] [--method kcenter|facility] [--seed N] [--min-per-class N] [--max-per-class N] [--json]   # a preview, always exit 0 when produced
+visionset dataset compare-vectors --project P [--release TAG] [--json]   # up to 10,000 vectors; Ctrl-C keeps nothing and exits 1
+visionset dataset vector-comparison --project P [--release TAG] [--json]   # read-only
 visionset dataset suspect-annotations --project P [--predictions FILE] [--json]   # suspicions only, always exit 0 when produced
 visionset dataset missing-annotations --project P [--predictions FILE] [--json]   # suggestions only, always exit 0 when produced
 visionset dataset review-queue --project P [--evidence FILE] [--size N] [--seed N] [--reopen KEY]... [--reopen-all] [--vectors] [--json]   # a ranking only, always exit 0 when produced
@@ -1050,6 +1052,14 @@ nothing is selected, moved, deleted or reassigned. Stale vectors are counted and
 more than 500 vectors are not read (see [quality.md](quality.md#embedding-subsets)). It runs no
 model. A constraint the vectors cannot satisfy, or a class constraint with `--kind asset`, exits 1
 with `INVALID_SUBSET_PARAMETERS`.
+`compare-vectors --project P [--release TAG]` → `VectorComparisonService.compare`: compares every two
+current whole-image vectors of the trunk, or of a release, and keeps which are near-duplicates, so
+`analytics query` answers `diversity` and `split_leakage` over more than 500 of them (see
+[analytics.md](analytics.md#comparing-a-large-scopes-vectors)). Progress is noted on stderr. Ctrl-C
+stops it, keeps nothing and exits 1; a second one interrupts at once. More than 10,000 vectors exits
+1 with `EMBEDDING_INVALID`. Vectors already compared are not compared again.
+`vector-comparison --project P [--release TAG]` → `VectorComparisonService.status`: how many vectors
+there are and whether they are compared, reads only.
 `suspect-annotations --project P [--predictions FILE] [--min-confidence X] [--match-iou X]
 [--geometry-iou X] [--duplicate-iou X]` → `QualityService.assess_suspect_annotations`: the trunk's
 reviewed labels ranked by evidence that they may be wrong, each a suspicion and never a confirmed
