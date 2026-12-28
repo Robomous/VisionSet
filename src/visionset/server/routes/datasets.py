@@ -40,16 +40,18 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.services import (
     DatasetService,
+    ImageMeasurementService,
     ProjectService,
     QualityService,
     ReleaseService,
 )
-from visionset.server.dependencies import WorkspaceDep, protected_router
+from visionset.server.dependencies import RunnerDep, WorkspaceDep, protected_router
 from visionset.server.errors import documented
 from visionset.server.models import (
     AnnotationOut,
     AnnotationPage,
     AssetSearchQuery,
+    BackgroundJobOut,
     DatasetAssetOut,
     DatasetAssetPage,
     DatasetChangeOut,
@@ -63,7 +65,11 @@ from visionset.server.models import (
     ReleaseFilterQuery,
 )
 from visionset.server.review_queue_models import ReviewQueueBody, ReviewQueueOut
-from visionset.server.signal_models import ImageSignalReportOut, SuspectAnnotationReportOut
+from visionset.server.signal_models import (
+    ImageMeasurementStatusOut,
+    ImageSignalReportOut,
+    SuspectAnnotationReportOut,
+)
 
 project_router = protected_router(prefix="/projects/{project_id}/dataset", tags=["datasets"])
 router = protected_router(prefix="/datasets", tags=["datasets"])
@@ -150,6 +156,40 @@ def dataset_image_signals(
     )
     report = QualityService(workspace).assess_image_signals(dataset_id, thresholds)
     return ImageSignalReportOut.of(report)
+
+
+@router.get("/{dataset_id}/image-measurements", responses=documented(404))
+def dataset_image_measurements(
+    workspace: WorkspaceDep, dataset_id: UUID
+) -> ImageMeasurementStatusOut:
+    """How many of the dataset's images have a kept measurement, and the latest background pass.
+
+    Read-only. Counts are of distinct image contents. `job` is the last pass asked for, live or
+    settled, or `null`; its `failures` name why images could not be measured, one line per reason.
+    """
+    return ImageMeasurementStatusOut.of(ImageMeasurementService(workspace).status(dataset_id))
+
+
+@router.post(
+    "/{dataset_id}/image-measurement-jobs",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=documented(404),
+)
+def launch_image_measurement(
+    workspace: WorkspaceDep, runner: RunnerDep, response: Response, dataset_id: UUID
+) -> BackgroundJobOut:
+    """Queue a pass that measures every image without a kept measurement, and answer at once.
+
+    The remedy for image signals over more images than an analytics query decodes. Poll the job
+    the `Location` header names; cancelling it, or a crash, keeps what was measured, and asking
+    again continues from there. A launch while a pass over the same images is live answers that
+    pass. One whose images change while it runs fails `IMAGE_MEASUREMENT_SUPERSEDED`.
+    `result` counts the images `reused`, `measured`, `unmeasured` by reason, and `remaining`.
+    """
+    job = ImageMeasurementService(workspace).launch(dataset_id)
+    runner.wake()
+    response.headers["Location"] = f"/background-jobs/{job.id}"
+    return BackgroundJobOut.of(job)
 
 
 @router.post("/{dataset_id}/suspect-annotations", responses=documented(404))

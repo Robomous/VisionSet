@@ -35,6 +35,7 @@ from visionset.kernel.domain.analytics import ANALYTICS_MAX_DECODED_IMAGES
 from visionset.kernel.services import (
     AnalyticsService,
     DatasetService,
+    ImageMeasurementService,
     ProjectService,
     QualityService,
     ReleaseService,
@@ -419,10 +420,10 @@ def test_a_duplicate_bucket_and_its_drill_down_decode_no_image(
     result = service.query(_ask(AnalyticsScopeKind.RELEASE, release.id, QUALITY, mode="compute"))
     (duplicate,) = [b for b in result.buckets if b.key == DUPLICATE]
 
-    def refuse(*_: object) -> object:
+    def refuse(*_: object, **__: object) -> object:
         raise AssertionError("the duplicate path decoded an image")
 
-    monkeypatch.setattr(QualityService, "measure_images", refuse)
+    monkeypatch.setattr(ImageMeasurementService, "decode", refuse)
     assert service.resolve_selection(duplicate.selection.token).total == 2
     with pytest.raises(AssertionError, match="decoded"):
         service.resolve_selection(
@@ -495,10 +496,10 @@ def _capped(monkeypatch: pytest.MonkeyPatch, cap: int) -> None:
 
 
 def _decodes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    def refuse(*_: object) -> object:
+    def refuse(*_: object, **__: object) -> object:
         raise AssertionError("an image was decoded")
 
-    monkeypatch.setattr(QualityService, "measure_images", refuse)
+    monkeypatch.setattr(ImageMeasurementService, "decode", refuse)
 
 
 def test_the_bound_is_a_thousand_images() -> None:
@@ -522,7 +523,7 @@ def test_a_scope_at_the_bound_is_measured_and_one_over_is_refused_undecoded(
     assert over.status is AnalyticsStatus.UNAVAILABLE
     assert over.reason == (
         "scope too large: 4 images exceed the 3 an analytics query decodes; "
-        "narrow it with class, geometry or split filters"
+        "narrow it with class, geometry or split filters, or measure the dataset's images first"
     )
     assert over.buckets == () and over.selection is None and over.denominator is None
 

@@ -119,7 +119,11 @@ from visionset.kernel.domain import (
     sample_plan,
 )
 from visionset.kernel.domain.embedding import EmbeddingModel
-from visionset.kernel.domain.image_signals import ImageSignalThresholds, assemble_signals
+from visionset.kernel.domain.image_signals import (
+    ImageSignalThresholds,
+    UnmeasuredCounts,
+    assemble_signals,
+)
 from visionset.kernel.domain.missing_annotations import (
     AssetReview,
     MissingKind,
@@ -848,7 +852,8 @@ QUALITY_REPORT = assemble(
 IMAGE_SIGNAL_REPORT = assemble_signals(
     subject_id="4a0e4f9e-8b9b-4a39-bb6f-4d54c7bb1d11",
     assets=4,
-    measured=3,
+    measured=2,
+    unmeasured=UnmeasuredCounts(undecodable=1),
     skipped=1,
     thresholds=ImageSignalThresholds(min_short_edge=100),
     findings=[

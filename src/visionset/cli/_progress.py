@@ -1,5 +1,5 @@
 # usage: from visionset.cli._progress import Progress
-"""One progress line for a long pre-label run, never one line per asset.
+"""One progress line for a long run over many images, never one line per asset.
 
 On a terminal the line is rewritten in place; anywhere else (a pipe, a file, CI)
 only milestones are written, so a log of ten thousand assets stays readable.
@@ -30,7 +30,11 @@ class Progress:
         *,
         clock: Callable[[], float] = time.monotonic,
         interactive: bool | None = None,
+        doing: str = "Pre-labeling",
+        unit: str = "asset(s)",
     ) -> None:
+        self._doing = doing
+        self._unit = unit
         self._stream = stream
         self._clock = clock
         self._interactive = interactive
@@ -69,7 +73,7 @@ class Progress:
             self._last_at = None
         prefix = f"{label!r}: " if label else ""
         percent = done * 100 // total if total else 100
-        text = f"Pre-labeling {prefix}{done}/{total} asset(s) ({percent}%)"
+        text = f"{self._doing} {prefix}{done}/{total} {self._unit} ({percent}%)"
         if self._is_interactive():
             self._out.write(f"{CLEAR_LINE}{text}")
             self._out.flush()

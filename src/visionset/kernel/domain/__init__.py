@@ -551,14 +551,19 @@ from visionset.kernel.domain.geometry import (
     optional_visibility_field,
 )
 from visionset.kernel.domain.image_signals import (
+    IMAGE_MEASUREMENT_JOB_TYPE,
     IMAGE_SIGNALS_VERSION,
     SIGNAL_EDGE,
     ImageMeasurement,
+    ImageMeasurementRun,
+    ImageMeasurementStatus,
     ImageSignal,
     ImageSignalCode,
     ImageSignalEvidence,
     ImageSignalReport,
     ImageSignalThresholds,
+    UnmeasuredCounts,
+    UnmeasuredReason,
 )
 from visionset.kernel.domain.importing import (
     ImportConsent,
@@ -2267,7 +2272,12 @@ __all__ = [
     "QualityReport",
     "IMAGE_SIGNALS_VERSION",
     "SIGNAL_EDGE",
+    "IMAGE_MEASUREMENT_JOB_TYPE",
     "ImageMeasurement",
+    "ImageMeasurementRun",
+    "ImageMeasurementStatus",
+    "UnmeasuredCounts",
+    "UnmeasuredReason",
     "ImageSignal",
     "ImageSignalCode",
     "ImageSignalEvidence",

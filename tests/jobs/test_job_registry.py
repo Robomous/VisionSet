@@ -24,6 +24,7 @@ SHIPPED = {
     "inference.check_integrity",
     "annotation.pre_label",
     "assets.backfill_thumbnails",
+    "analytics.measure_images",
     "video.ingest",
     "annotation.track_proposal",
     "annotation.sequence_proposal",

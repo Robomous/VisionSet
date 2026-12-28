@@ -144,6 +144,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.InvalidAnnotation: "INVALID_ANNOTATION",
     errors.InvalidAttributeValue: "INVALID_ATTRIBUTE_VALUE",
     errors.InvalidClassSelection: "INVALID_CLASS_SELECTION",
+    errors.ImageMeasurementSuperseded: "IMAGE_MEASUREMENT_SUPERSEDED",
     errors.InvalidImageSignalThresholds: "INVALID_IMAGE_SIGNAL_THRESHOLDS",
     errors.InvalidOutlierParameters: "INVALID_OUTLIER_PARAMETERS",
     errors.InvalidRepresentativenessParameters: "INVALID_REPRESENTATIVENESS_PARAMETERS",

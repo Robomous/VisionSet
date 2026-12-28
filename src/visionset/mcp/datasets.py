@@ -41,6 +41,7 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.services import (
     DatasetService,
+    ImageMeasurementService,
     ProjectService,
     QualityService,
 )
@@ -96,8 +97,8 @@ def get_image_signals(
     measured value and the threshold, capped by `limits.evidence_per_issue`; `count` is exact.
     Every signal is `info`: a measured fact, not a confirmed defect. Never reject, delete or
     relabel an image on a signal alone; show it to the person. It reads and changes nothing,
-    and decodes every image, so expect it to take a while. Images unlike the rest of the
-    dataset are `get_embedding_outliers`, over stored vectors.
+    and decodes every image `measure_images` has not kept, so it may take a while. Images
+    unlike the rest of the dataset are `get_embedding_outliers`, over stored vectors.
     """
     with opened_workspace() as workspace:
         thresholds = ImageSignalThresholds.overriding(
@@ -113,6 +114,37 @@ def get_image_signals(
         dataset = ProjectService(workspace).get_dataset(resolved.id)
         report = QualityService(workspace).assess_image_signals(dataset.id, thresholds)
     return wire.image_signal_report(report)
+
+
+def get_image_measurements(project: ProjectRef) -> shapes.ImageMeasurementStatus:
+    """How many images of a project's dataset have a kept quality measurement. Reads only.
+
+    `unmeasured` images are what `measure_images` would try; `missing_media` have no file left.
+    Counts are of distinct image contents. `job` is the latest background pass, or null.
+    """
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        dataset = ProjectService(workspace).get_dataset(resolved.id)
+        measured = ImageMeasurementService(workspace).status(dataset.id)
+    return wire.image_measurement_status(measured)
+
+
+def measure_images(
+    project: ProjectRef,
+    limit: Annotated[int, Field(ge=1, le=5000, description="Most images this call decodes.")] = 500,
+) -> shapes.ImageMeasurementRun:
+    """Measure and keep the quality of a dataset's images, up to `limit` of them.
+
+    `query_analytics` decodes at most 1,000 unmeasured images; past that, call this until
+    `remaining` is 0. Each call continues from what is kept, and changing thresholds never
+    measures again. `unmeasured` says why images could not be measured: `missing_media`,
+    `unsupported_bit_depth` or `undecodable`. No image or label is changed.
+    """
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        dataset = ProjectService(workspace).get_dataset(resolved.id)
+        outcome = ImageMeasurementService(workspace).measure(dataset.id, limit=limit)
+    return wire.image_measurement_run(outcome)
 
 
 def get_suspect_annotations(

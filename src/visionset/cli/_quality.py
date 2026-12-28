@@ -58,6 +58,8 @@ def print_image_signals(report: ImageSignalReport, *, json_out: bool) -> None:
         f"Image signals v{report.version}: {report.assets} asset(s), {report.measured} measured, "
         f"{report.skipped} skipped, {report.flagged} flagged. Signals, not confirmed defects."
     )
+    if report.unmeasured.total:
+        typer.echo(f"Not measured: {'; '.join(report.unmeasured.notes)}.")
     for one in report.signals:
         typer.echo(f"INFO     {one.code}: {one.message} ({one.count})")
         for row in one.evidence:

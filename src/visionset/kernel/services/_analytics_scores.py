@@ -7,7 +7,7 @@ uniqueness and representativeness are ``group_scores`` and its outlier score is
 whole-asset vectors ``judge`` calls current, as ``diversity`` reads them. Bins are
 ``histogram_edges`` over the values measured. Images are counted against
 ``ANALYTICS_MAX_DECODED_IMAGES`` and current vectors against ``ANALYTICS_MAX_COMPARED_VECTORS``
-before any blob is read.
+before any blob is read, once the images with a kept measurement are set aside.
 
 An embedding score is relative to the vectors it is scored among, and those are the vectors of
 the scope the query reads, after its filters: a release, a class, geometry or split filter, or a
@@ -30,11 +30,14 @@ from visionset.kernel.domain import (
     AnalyticsFilters,
     AnalyticsGroupBy,
     AnalyticsHistogram,
+    AnalyticsMode,
     EmbeddingModel,
     ImageMeasurement,
     ImageSignalThresholds,
     OutlierParameters,
     RepresentativenessParameters,
+    UnmeasuredCounts,
+    UnmeasuredReason,
 )
 from visionset.kernel.domain.embedding_outliers import (
     EMBEDDING_OUTLIERS_VERSION,
@@ -59,7 +62,7 @@ from visionset.kernel.services._analytics_curation import (
     measure_curation,
     refused_vectors,
     thresholds_of,
-    too_many_images,
+    undecodable_now,
 )
 from visionset.kernel.services._analytics_similarity import VectorSource, judge, too_many
 from visionset.kernel.services.quality_service import QualityService
@@ -83,17 +86,29 @@ def measure(
     model: EmbeddingModel | None = None,
     vectors: VectorSource | None = None,
     bins: int = ANALYTICS_DEFAULT_BINS,
+    project_id: UUID,
+    mode: AnalyticsMode,
 ) -> Curated | None:
     """A score grouping's histogram, else :func:`measure_curation`'s answer.
 
     Every bin is measured whatever ``only`` names: a bin's edges depend on every value.
     """
     if group_by not in SCORE_GROUPINGS:
-        return measure_curation(quality, members, filters, group_by, only, model, vectors)
+        return measure_curation(
+            quality,
+            members,
+            filters,
+            group_by,
+            only,
+            model,
+            vectors,
+            project_id=project_id,
+            mode=mode,
+        )
     scope = list(members)
     chosen = [one for one in scope if admitted(one, filters)]
     if group_by not in EMBEDDING_SCORES:
-        return _image(quality, scope, chosen, group_by, bins)
+        return _image(quality, scope, chosen, group_by, bins, project_id, mode)
     if model is None or vectors is None:
         return None
     return _embedding(scope, chosen, group_by, bins, model, vectors)
@@ -105,12 +120,15 @@ def _image(
     chosen: Sequence[CuratedMember],
     group_by: AnalyticsGroupBy,
     bins: int,
+    project_id: UUID,
+    mode: AnalyticsMode,
 ) -> Curated:
     thresholds = thresholds_of(ImageSignalThresholds())
     images = sorted(
         (str(one.asset_id), one.content_hash) for one in chosen if one.modality == "image"
     )
-    refusal = too_many_images(len(images))
+    kept = quality.kept_measurements(project_id, images)
+    refusal = undecodable_now(images, kept, mode)
     if refusal is not None:
         return Curated(
             counts={},
@@ -122,23 +140,23 @@ def _image(
             refusal=refusal,
         )
     value_of = _IMAGE_VALUES[group_by]
-    values = {
-        UUID(asset_id): round(value_of(found), 4)
-        for asset_id, found in quality.measurements(images)
-        if found is not None
-    }
-    unmeasured = len(images) - len(values)
+    values: dict[UUID, float] = {}
+    reasons: list[UnmeasuredReason] = []
+    for asset_id, found in quality.measurements(images, kept):
+        if isinstance(found, UnmeasuredReason):
+            reasons.append(found)
+        else:
+            values[UUID(asset_id)] = round(value_of(found), 4)
+    unmeasured = UnmeasuredCounts.of(reasons)
     skipped = len(chosen) - len(images)
-    notes = []
-    if unmeasured:
-        notes.append(f"{unmeasured} image(s) whose media is missing or does not decode")
+    notes = list(unmeasured.notes)
     if skipped:
         notes.append(f"{skipped} asset(s) that are not images")
     binned = _binned(
         values,
         bins,
         coverage=AnalyticsCoverage(
-            total=len(scope), measured=len(values), missing=unmeasured, stale=0
+            total=len(scope), measured=len(values), missing=unmeasured.total, stale=0
         ),
         thresholds=thresholds,
         version=IMAGE_SIGNALS_VERSION,

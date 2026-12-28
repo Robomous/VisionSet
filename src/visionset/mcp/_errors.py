@@ -63,6 +63,7 @@ from visionset.kernel import (
     DestructiveSchemaChange,
     EmptyRelease,
     ExportDestinationNotEmpty,
+    ImageMeasurementSuperseded,
     ImportNotConsented,
     InferenceDeviceUnavailable,
     InferenceSecurityRestricted,
@@ -229,6 +230,10 @@ _HINTS: Final[dict[type[BaseException], str]] = {
     PreLabelRunSuperseded: (
         "The run's row was settled while it ran, so it wrote nothing more; what it entered "
         "stays. Read `get_job` and tell the operator before starting a new run."
+    ),
+    ImageMeasurementSuperseded: (
+        "The dataset's images changed while they were measured. What was measured is kept; "
+        "call `measure_images` again to measure the rest."
     ),
     PreLabelRunStale: (
         "The run no longer matches what was read. Read `get_job` again and ask the operator; "

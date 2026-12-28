@@ -17,7 +17,7 @@ import logging
 import math
 import os
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import closing, suppress
 from pathlib import Path
 from typing import Final
@@ -44,6 +44,10 @@ _SLACK_PAGES: Final = 16
 #: What each overflow page, and each entry in SQLite's pointer map, costs.
 _PAGE_LINK: Final = 4
 _POINTERS_PER_PAGE: Final = 800
+#: Keys one read statement names, under SQLite's limit on bound values.
+_KEYS_PER_READ: Final = 500
+
+_Row = tuple[str, str, str, bytes]
 
 _SCHEMA: Final = """
 CREATE TABLE results (
@@ -92,51 +96,66 @@ class SqliteDerivedResultStore:
         self._max_entry_bytes = max_entry_bytes
 
     def get(self, key: DerivedResultKey) -> bytes | None:
-        document = key.canonical_json
+        return self.get_many((key,)).get(key)
+
+    def get_many(self, keys: Iterable[DerivedResultKey]) -> dict[DerivedResultKey, bytes]:
+        found: dict[DerivedResultKey, bytes] = {}
         try:
             if not os.path.isfile(self._path):
-                return None
+                return found
+            wanted = {key.digest: key for key in keys}
+            digests = list(wanted)
             with closing(self._reading()) as connection:
                 if _format_of(connection) != _FORMAT:
-                    return None
-                row = connection.execute(
-                    "SELECT key, checksum, payload FROM results WHERE digest = ?", (key.digest,)
-                ).fetchone()
+                    return found
+                for start in range(0, len(digests), _KEYS_PER_READ):
+                    block = digests[start : start + _KEYS_PER_READ]
+                    marks = ",".join("?" * len(block))
+                    for digest, *row in connection.execute(
+                        "SELECT digest, key, checksum, payload FROM results "
+                        f"WHERE digest IN ({marks})",
+                        block,
+                    ):
+                        payload = _verified(wanted[digest], *row)
+                        if payload is not None:
+                            found[wanted[digest]] = payload
         except _FAULTS as exc:
             _report("read", exc)
-            return None
-        if row is None:
-            return None
-        stored, checksum, payload = row
-        if (
-            stored != document
-            or not isinstance(payload, bytes)
-            or checksum != _checksum(document, payload)
-        ):
-            _logger.warning("a stored derived result does not match its key or checksum; ignored")
-            return None
-        return payload
+        return found
 
     def publish(
         self, key: DerivedResultKey, payload: bytes, *, still_current: Callable[[], bool]
     ) -> PublishOutcome:
-        document = key.canonical_json
-        needed = _pages_for(len(payload) + len(document.encode("utf-8")))
-        if len(payload) > self._max_entry_bytes or needed + _EMPTY_PAGES > self._max_pages:
+        return self.publish_many(((key, payload),), still_current=still_current)
+
+    def publish_many(
+        self,
+        entries: Sequence[tuple[DerivedResultKey, bytes]],
+        *,
+        still_current: Callable[[], bool],
+    ) -> PublishOutcome:
+        rows: list[_Row] = []
+        for key, payload in dict(entries).items():
+            document = key.canonical_json
+            if len(payload) > self._max_entry_bytes:
+                return PublishOutcome.TOO_LARGE
+            rows.append((key.digest, document, _checksum(document, payload), payload))
+        if sum(_pages_of(row) for row in rows) + _EMPTY_PAGES > self._max_pages:
             return PublishOutcome.TOO_LARGE
         if not still_current():
             return PublishOutcome.SUPERSEDED
-        row = (key.digest, document, _checksum(document, payload), payload)
+        if not rows:
+            return PublishOutcome.STORED
         try:
             self._directory.mkdir(exist_ok=True)
             try:
-                return self._store(row, needed)
+                return self._store(rows)
             except _FAULTS as exc:
                 if not self._is_damage(exc):
                     raise
                 _logger.warning("the derived results could not be used (%s); starting afresh", exc)
                 self._discard()
-                return self._store(row, needed)
+                return self._store(rows)
         except _FAULTS as exc:
             _report("written", exc)
             self._settle()
@@ -179,7 +198,7 @@ class SqliteDerivedResultStore:
         connection.execute("PRAGMA locking_mode = EXCLUSIVE")
         return connection
 
-    def _store(self, row: tuple[str, str, str, bytes], needed: int) -> PublishOutcome:
+    def _store(self, rows: Sequence[_Row]) -> PublishOutcome:
         # Closing without a commit rolls back, so a failure leaves what was there before.
         with closing(self._connect("rwc", _WRITE_TIMEOUT)) as connection:
             # A crash of this process cannot tear the file; a power loss can, and the checksums
@@ -195,7 +214,11 @@ class SqliteDerivedResultStore:
                 connection.execute(f"PRAGMA user_version = {_FORMAT}")
             else:
                 self._require_usable(connection)
-            connection.execute("DELETE FROM results WHERE digest = ?", (row[0],))
+            connection.executemany(
+                "DELETE FROM results WHERE digest = ?", [(row[0],) for row in rows]
+            )
+            # Room for all of them first, so making room never evicts one of them.
+            needed = sum(_pages_of(row) for row in rows)
             while _used_pages(connection) + needed > self._max_pages:
                 evicted = connection.execute(
                     "DELETE FROM results WHERE id = (SELECT min(id) FROM results)"
@@ -203,8 +226,8 @@ class SqliteDerivedResultStore:
                 if evicted.rowcount < 1:
                     # An empty file has the room, so these pages belong to no entry.
                     raise _Unusable("over the budget with no entry left to evict")
-            connection.execute(
-                "INSERT INTO results (digest, key, checksum, payload) VALUES (?, ?, ?, ?)", row
+            connection.executemany(
+                "INSERT INTO results (digest, key, checksum, payload) VALUES (?, ?, ?, ?)", rows
             )
             connection.execute("COMMIT")
         # A page limit would hold this too, but SQLite reports it as a full disk, which is not
@@ -260,6 +283,24 @@ def _checksum(document: str, payload: bytes) -> str:
     digest.update(b"\0")
     digest.update(payload)
     return digest.hexdigest()
+
+
+def _verified(
+    key: DerivedResultKey, stored: object, checksum: object, payload: object
+) -> bytes | None:
+    document = key.canonical_json
+    if (
+        stored != document
+        or not isinstance(payload, bytes)
+        or checksum != _checksum(document, payload)
+    ):
+        _logger.warning("a stored derived result does not match its key or checksum; ignored")
+        return None
+    return payload
+
+
+def _pages_of(row: _Row) -> int:
+    return _pages_for(len(row[3]) + len(row[1].encode("utf-8")))
 
 
 def _pages_for(size: int) -> int:

@@ -150,8 +150,8 @@ def test_read_mode_names_why_image_measurements_need_compute(trunk: Trunk, tmp_p
 
     assert result.status is AnalyticsStatus.UNAVAILABLE
     assert result.reason == (
-        "image_quality_distribution decodes every image to measure it, which is not stored "
-        "evidence; query with mode=compute"
+        "9 of 9 images have no kept measurement; measure the dataset's images, or query with "
+        "mode=compute to decode them now"
     )
 
 
@@ -167,9 +167,7 @@ def test_missing_media_and_other_modalities_are_counted_and_never_binned(
 
     assert result.coverage is not None
     assert (result.coverage.total, result.coverage.measured, result.coverage.missing) == (3, 1, 1)
-    assert result.reason == (
-        "1 image(s) whose media is missing or does not decode; 1 asset(s) that are not images"
-    )
+    assert result.reason == ("1 image(s) whose media is missing; 1 asset(s) that are not images")
     assert result.histogram is not None and result.histogram.edges == (192.0, 192.5, 193.0)
     assert _binned(service, result) == {kept: "0"}
 

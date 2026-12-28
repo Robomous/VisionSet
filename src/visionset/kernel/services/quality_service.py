@@ -87,6 +87,8 @@ from visionset.kernel.domain import (
     SuspectPrediction,
     SuspectPredictions,
     SuspicionThresholds,
+    UnmeasuredCounts,
+    UnmeasuredReason,
     UnreviewedBatch,
     annotation_revision,
     assess_embedding_evidence,
@@ -154,7 +156,6 @@ from visionset.kernel.errors import (
     EmbeddingInvalid,
     InvalidRepresentativenessParameters,
     LabelClassNotInSchema,
-    MediaError,
     NoSplitRecipe,
     ReleaseHasDeletedLabels,
     ReleaseHasUnreviewedWork,
@@ -186,6 +187,10 @@ from visionset.kernel.services.embedding_service import (
     _has_pixels,
     current_regions,
 )
+from visionset.kernel.services.image_measurement_service import (
+    ImageMeasurementService,
+    KeptMeasurements,
+)
 from visionset.kernel.services.project_service import ProjectService
 from visionset.kernel.services.release_service import (
     ReleaseService,
@@ -215,7 +220,7 @@ class QualityService:
         self, workspace: WorkspaceService, *, meter: ImageSignalMeter | None = None
     ) -> None:
         self._workspace = workspace
-        self._meter = meter or PillowImageSignalMeter()
+        self._images = ImageMeasurementService(workspace, meter=meter or PillowImageSignalMeter())
         self._datasets = DatasetService(workspace)
         self._releases = ReleaseService(workspace)
         self._schemas = SchemaService(workspace)
@@ -421,9 +426,10 @@ class QualityService:
     ) -> ImageSignalReport:
         """Measure every image in the dataset's trunk and list the ones past a threshold.
 
-        Read-only: it decodes each image blob and changes nothing. A signal is never a defect,
-        and nothing is rejected on one. Media that is missing or does not decode is reported
-        as ``IMAGE_UNMEASURABLE``; members that are not images are counted as ``skipped``.
+        Read-only: it reuses kept measurements (``ImageMeasurementService``), decodes every
+        other image and changes nothing. A signal is never a defect, and nothing is rejected on
+        one. An image that cannot be measured is reported as ``IMAGE_UNMEASURABLE`` and counted
+        by reason in ``unmeasured``; members that are not images are counted as ``skipped``.
 
         Raises:
             DatasetNotFound: no such dataset in this workspace.
@@ -436,47 +442,60 @@ class QualityService:
         images = sorted(
             (str(one.id), one.content_hash) for one in members if one.modality == "image"
         )
-        measured, findings = self.measure_images(images, limits)
+        kept = self.kept_measurements(dataset.project_id, images)
+        measured, unmeasured, findings = self.measure_images(images, limits, kept)
         return assemble_signals(
             subject_id=str(dataset.id),
             assets=len(members),
             measured=measured,
+            unmeasured=unmeasured,
             skipped=len(members) - len(images),
             thresholds=limits,
             findings=findings,
         )
 
-    def measure_images(
-        self, images: Iterable[tuple[str, str]], limits: ImageSignalThresholds
-    ) -> tuple[int, list[Finding]]:
-        """How many ``(asset id, content hash)`` images decoded, and every finding, uncapped.
+    def kept_measurements(
+        self, project_id: UUID, images: Iterable[tuple[str, str]]
+    ) -> KeptMeasurements:
+        """What is known of these ``(asset id, content hash)`` images without decoding any."""
+        return self._images.kept(project_id, {content for _, content in images})
 
-        Media that is missing or does not decode is an ``IMAGE_UNMEASURABLE`` finding.
+    def measure_images(
+        self,
+        images: Iterable[tuple[str, str]],
+        limits: ImageSignalThresholds,
+        kept: KeptMeasurements | None = None,
+    ) -> tuple[int, UnmeasuredCounts, list[Finding]]:
+        """How many ``(asset id, content hash)`` images have a measurement, how many have none
+        and why, and every finding, uncapped.
+
+        An image with no measurement is an ``IMAGE_UNMEASURABLE`` finding.
         """
         findings: list[Finding] = []
+        reasons: list[UnmeasuredReason] = []
         measured = 0
-        for asset_id, found in self.measurements(images):
-            if found is None:
+        for asset_id, found in self.measurements(images, kept):
+            if isinstance(found, UnmeasuredReason):
+                reasons.append(found)
                 findings.append(unmeasurable(asset_id))
                 continue
             measured += 1
             findings.extend(judge(asset_id, found, limits))
-        return measured, findings
+        return measured, UnmeasuredCounts.of(reasons), findings
 
     def measurements(
-        self, images: Iterable[tuple[str, str]]
-    ) -> Iterator[tuple[str, ImageMeasurement | None]]:
-        """Each ``(asset id, content hash)`` image's measurement, in order, decoded one at a time;
-        ``None`` for media that is missing or does not decode."""
-        blobs = self._workspace.blob_store
+        self, images: Iterable[tuple[str, str]], kept: KeptMeasurements | None = None
+    ) -> Iterator[tuple[str, ImageMeasurement | UnmeasuredReason]]:
+        """Each ``(asset id, content hash)`` image's measurement, in order, or why it has none.
+
+        What ``kept`` knows is used; every other image is decoded, one at a time.
+        """
         for asset_id, content_hash in images:
-            try:
-                with blobs.get(content_hash) as stream:
-                    found = self._meter.measure(stream, name=asset_id)
-            except (OSError, MediaError):
-                yield asset_id, None
+            if kept is not None and content_hash in kept.missing:
+                yield asset_id, UnmeasuredReason.MISSING_MEDIA
                 continue
-            yield asset_id, found
+            found = None if kept is None else kept.found.get(content_hash)
+            yield asset_id, found or self._images.decode(content_hash, name=asset_id)
 
     def assess_suspect_annotations(
         self,

@@ -618,7 +618,7 @@ class WorkspaceService:
 
         Disposable: nothing may depend on an entry being there, and no record points at one.
         Reading it writes nothing, and the directory appears with the first answer published.
-        Nothing in the kernel publishes to it yet.
+        ``ImageMeasurementService`` keeps image measurements in it.
         """
         return self._derived_results
 
