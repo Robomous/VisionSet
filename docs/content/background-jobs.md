@@ -32,6 +32,7 @@ handling for one GIL.
 | `inference.download_weights` | `visionset/jobs/weights.py` | `POST /inference/connections/{id}/download` |
 | `inference.check_integrity` | `visionset/jobs/integrity.py` | `POST /inference/connections/{id}/check-integrity` |
 | `assets.backfill_thumbnails` | `visionset/jobs/thumbnails.py` | `POST /projects/{id}/thumbnail-backfill-jobs` |
+| `analytics.measure_images` | `visionset/jobs/image_measurement.py` | `POST /datasets/{id}/image-measurement-jobs`; the CLI and MCP measure inline without a row; a cancelled or killed run keeps [what it measured](quality.md#keeping-measurements) |
 | `annotation.pre_label` | `visionset/jobs/prelabel.py` | `POST /jobs/{id}/pre-label`, `POST /batches/{id}/pre-label`, `POST /projects/{id}/batches/pre-label` (one row per job) |
 | `annotation.track_proposal` | `visionset/jobs/track_proposal.py` | `POST /jobs/{id}/track-proposals`; MCP `propose_tracks` writes the same row inline |
 | `annotation.sequence_proposal` | `visionset/jobs/sequence_proposal.py` | `POST /jobs/{id}/sequence-proposals`; CLI `sequence propose` and MCP `propose_sequence` write the same row inline; a cancelled run keeps the answered frames' proposals |
@@ -116,7 +117,9 @@ flowchart TD
 The weight download, the integrity check and the thumbnail backfill (one live pass per project)
 also **join a run instead of starting a second one**, but by the route's own read of the queue
 rather than by an index: nothing brackets the read and the enqueue, so these coalesce the
-ordinary repetition rather than guaranteeing uniqueness. Every other launcher above queues a
+ordinary repetition rather than guaranteeing uniqueness. An image measurement has one live run per
+dataset and set of images: its look and its insert share the workspace's write lock, and a run asked
+to cancel is not joined. Every other launcher above queues a
 fresh job each time it is asked. `docs/content/inference.md` and `docs/content/batches.md` say
 what that buys and what it deliberately does not refuse.
 

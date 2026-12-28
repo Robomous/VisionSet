@@ -283,12 +283,13 @@ class AnalyticsService:
         """Measure one metric over one scope. Never infers, never writes, whatever the mode.
 
         A metric this build does not compute, a split grouping or filter over a
-        scope without folds, image signals or measurements in ``read`` mode or over more
-        images than ``ANALYTICS_MAX_DECODED_IMAGES``, ``diversity`` or embedding scores without
-        an ``embedding_model``, or a vector comparison over more current vectors than
-        ``ANALYTICS_MAX_COMPARED_VECTORS``, is ``status=unavailable`` with a reason, not an
-        error. A cursor is checked whatever the answer. The model is ignored by a metric that
-        compares no vectors. A stored vector that cannot be compared counts as missing.
+        scope without folds, image signals or measurements over images with no kept measurement
+        in ``read`` mode, or over more of them than ``ANALYTICS_MAX_DECODED_IMAGES``,
+        ``diversity`` or embedding scores without an ``embedding_model``, or a vector comparison
+        over more current vectors than ``ANALYTICS_MAX_COMPARED_VECTORS``, is
+        ``status=unavailable`` with a reason, not an error. A cursor is checked
+        whatever the answer. The model is ignored by a metric that compares no vectors. A stored
+        vector that cannot be compared counts as missing.
 
         Raises:
             AnalyticsScopeUnsupported: the scope kind is ``view``.
@@ -355,7 +356,7 @@ class AnalyticsService:
             return unavailable(f"{query.metric} cannot be grouped by {query.group_by}")
         if needs_folds(group_by, query.filters) and not evidence.has_folds:
             return unavailable(NO_SPLITS)
-        if refusal := curation_refusal(group_by, query.mode, model):
+        if refusal := curation_refusal(group_by, model):
             return unavailable(refusal)
         if refusal := review.unanswerable(query.metric, scope.kind):
             return unavailable(refusal)
@@ -411,6 +412,8 @@ class AnalyticsService:
             model=model,
             vectors=self._vectors(evidence.project_id),
             bins=query.bins,
+            project_id=evidence.project_id,
+            mode=query.mode,
         )
         revision = evidence.revision
         if curated is not None and curated.vectors is not None:
@@ -488,8 +491,8 @@ class AnalyticsService:
             AnalyticsTokenInvalid: the token is malformed, too long, altered, nests more than
                 ``ANALYTICS_MAX_SELECTION_DEPTH`` tokens, or names a
                 metric, grouping or filter its scope cannot answer, such as a signal bucket
-                over more images than ``ANALYTICS_MAX_DECODED_IMAGES``, a vector bucket over
-                more current vectors than ``ANALYTICS_MAX_COMPARED_VECTORS``, or a
+                over more unmeasured images than ``ANALYTICS_MAX_DECODED_IMAGES``, a vector
+                bucket over more current vectors than ``ANALYTICS_MAX_COMPARED_VECTORS``, or a
                 ``diversity`` selection naming no model.
             AnalyticsScopeUnsupported: the token names a ``view`` scope, or is a preview's.
             AnalyticsSelectionStale: the scope's evidence revision, the metric's thresholds or
@@ -757,7 +760,7 @@ class AnalyticsService:
         evidence = self._read(scope, reads)
         if needs_folds(group_by, payload.filters) and not evidence.has_folds:
             raise AnalyticsTokenInvalid("the selection token names splits its scope does not have")
-        if curation_refusal(group_by, AnalyticsMode.COMPUTE, payload.embedding_model):
+        if curation_refusal(group_by, payload.embedding_model):
             raise AnalyticsTokenInvalid("the selection token names no embedding model to compare")
         if evidence.revision != payload.revision:
             raise AnalyticsSelectionStale(
@@ -780,6 +783,8 @@ class AnalyticsService:
             model=payload.embedding_model,
             vectors=self._vectors(evidence.project_id),
             bins=payload.bins or ANALYTICS_DEFAULT_BINS,
+            project_id=evidence.project_id,
+            mode=AnalyticsMode.COMPUTE,
         )
         if payload.vectors != (curated.vectors if curated else None):
             raise AnalyticsSelectionStale(

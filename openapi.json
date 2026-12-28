@@ -8561,6 +8561,67 @@
         "title": "ImageFormat",
         "type": "string"
       },
+      "ImageMeasurementStatusOut": {
+        "description": "How much of a dataset has kept image measurements now, and its latest background pass.",
+        "properties": {
+          "dataset_id": {
+            "format": "uuid",
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "images": {
+            "title": "Images",
+            "type": "integer"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackgroundJobOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "integer"
+          },
+          "missing_media": {
+            "title": "Missing Media",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "unmeasured": {
+            "title": "Unmeasured",
+            "type": "integer"
+          },
+          "unsupported_bit_depth": {
+            "title": "Unsupported Bit Depth",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dataset_id",
+          "revision",
+          "version",
+          "images",
+          "measured",
+          "missing_media",
+          "unsupported_bit_depth",
+          "unmeasured",
+          "job"
+        ],
+        "title": "ImageMeasurementStatusOut",
+        "type": "object"
+      },
       "ImageSignalEvidenceOut": {
         "description": "One flagged asset; `measured` and `threshold` are null when it could not be measured.",
         "properties": {
@@ -8685,6 +8746,9 @@
             "title": "Truncated",
             "type": "boolean"
           },
+          "unmeasured": {
+            "$ref": "#/components/schemas/UnmeasuredCountsOut"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -8695,6 +8759,7 @@
           "subject_id",
           "assets",
           "measured",
+          "unmeasured",
           "skipped",
           "flagged",
           "thresholds",
@@ -19273,6 +19338,30 @@
         "title": "UncertaintyMethod",
         "type": "string"
       },
+      "UnmeasuredCountsOut": {
+        "description": "How many images have no measurement, by reason.",
+        "properties": {
+          "missing_media": {
+            "title": "Missing Media",
+            "type": "integer"
+          },
+          "undecodable": {
+            "title": "Undecodable",
+            "type": "integer"
+          },
+          "unsupported_bit_depth": {
+            "title": "Unsupported Bit Depth",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "missing_media",
+          "unsupported_bit_depth",
+          "undecodable"
+        ],
+        "title": "UnmeasuredCountsOut",
+        "type": "object"
+      },
       "Verdict": {
         "description": "What one step does with one kind of label.",
         "enum": [
@@ -23337,6 +23426,184 @@
         "summary": "Dataset Embedding Evidence",
         "tags": [
           "embeddings"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/image-measurement-jobs": {
+      "post": {
+        "description": "Queue a pass that measures every image without a kept measurement, and answer at once.\n\nThe remedy for image signals over more images than an analytics query decodes. Poll the job\nthe `Location` header names; cancelling it, or a crash, keeps what was measured, and asking\nagain continues from there. A launch while a pass over the same images is live answers that\npass. One whose images change while it runs fails `IMAGE_MEASUREMENT_SUPERSEDED`.\n`result` counts the images `reused`, `measured`, `unmeasured` by reason, and `remaining`.",
+        "operationId": "launch_image_measurement",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackgroundJobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Launch Image Measurement",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/image-measurements": {
+      "get": {
+        "description": "How many of the dataset's images have a kept measurement, and the latest background pass.\n\nRead-only. Counts are of distinct image contents. `job` is the last pass asked for, live or\nsettled, or `null`; its `failures` name why images could not be measured, one line per reason.",
+        "operationId": "dataset_image_measurements",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageMeasurementStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Dataset Image Measurements",
+        "tags": [
+          "datasets"
         ]
       }
     },

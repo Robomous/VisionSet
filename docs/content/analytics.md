@@ -110,7 +110,8 @@ for `confidence_distribution`, and vectors for `diversity`, `embedding_score_dis
 
 `status` is `available`, `unavailable` or `stale`. A metric this build does not compute yet, a
 split grouping or filter over a scope without split folds, `quality_issue_counts` or
-`image_quality_distribution` in `read` mode or over more images than a query decodes, `diversity`
+`image_quality_distribution` over images nobody measured in `read` mode, or over more of them than a
+query decodes, `diversity`
 or `embedding_score_distribution` without an `embedding_model`, or a comparison of more vectors
 than a query compares answers `unavailable` with a `reason`. That is a normal result, not an error.
 
@@ -199,12 +200,15 @@ thresholds and without its evidence cap. `provenance.thresholds` lists the thres
 into every selection token, so a cursor minted under other thresholds or another version is
 `ANALYTICS_TOKEN_INVALID` and a token is `ANALYTICS_SELECTION_STALE`.
 
-It decodes images, so it needs `mode=compute`; `read` answers `unavailable`. A token minted by a
+It reads [kept measurements](quality.md#keeping-measurements) first. `read` answers when no image in
+scope is left to decode, and otherwise is `unavailable` and says how many are. One image that does
+not decode is enough for that, because it never gets a measurement; `compute` reports it. `compute` decodes the ones not kept. Both give the same numbers. A token minted by a
 `compute` query, or built by hand, resolves to exactly what a `compute` query would show.
 `coverage.total` is every asset in the scope, whatever the filters, as for `class_counts`.
-`coverage.measured` counts the images decoded among the assets the filters keep, and
-`coverage.missing` the images there whose media is missing or does not decode, which are also the
-`IMAGE_UNMEASURABLE` bucket. Assets that are not images are in neither. A token resolved after media
+`coverage.measured` counts the images measured among the assets the filters keep, and
+`coverage.missing` the images there that could not be measured, which are also the
+`IMAGE_UNMEASURABLE` bucket; `reason` counts them by missing media, unsupported bit depth and
+failed decode. Assets that are not images are in neither. A token resolved after media
 vanished returns the then-current `IMAGE_UNMEASURABLE` set. The denominator is the assets the
 filters keep: a class or geometry filter keeps the assets carrying a matching label, and a split
 filter the assets in those folds. A signal is never a defect, and nothing is removed.
@@ -214,11 +218,14 @@ project holds one asset per content hash. It fires only on a release whose manif
 or imported. A zero means none were found by hash, not that no two images look alike.
 
 **Cost.** Each query page and each drill-down page of a signal bucket decodes every image in scope
-again, one at a time, and nothing is cached. `limit` bounds the buckets returned, not the images
-decoded. What bounds the decoding is `ANALYTICS_MAX_DECODED_IMAGES`, 1,000 images, counted after
-the class, geometry and split filters and over image assets only. A query over more answers
+that has no kept measurement, one at a time, and keeps nothing itself. A [measurement
+pass](quality.md#keeping-measurements) over the dataset is what makes the next call quick, and what
+makes a larger scope answerable at all. A release uses the dataset's measurements, because they are kept
+by content; an image that left the dataset before it was measured has none, and is decoded. `limit` bounds the buckets returned, not the images decoded. What bounds
+the decoding is `ANALYTICS_MAX_DECODED_IMAGES`, 1,000 images, counted after the class, geometry and
+split filters and over images that would be decoded only. A query over more answers
 `unavailable` without decoding anything, with the reason `scope too large: N images exceed the 1000
-an analytics query decodes; narrow it with class, geometry or split filters`. A signal-bucket
+an analytics query decodes; narrow it with class, geometry or split filters, or measure the dataset's images first`. A signal-bucket
 drill-down over more is refused as 422 `ANALYTICS_TOKEN_INVALID` with the same sentence; a token
 minted before a dataset grew past the bound is refused as `ANALYTICS_SELECTION_STALE` first,
 because its evidence revision moved. The `DUPLICATE_CONTENT` value and its drill-down, and
@@ -380,11 +387,11 @@ does, rounded to 4 places as its evidence is: `sharpness` (variance of the Lapla
 `clipped_fraction` (share of pixels at 0-2 or 253-255) and `short_edge` (the shorter edge in pixels,
 resolution). `provenance.thresholds` carries the default signal thresholds, such as `min_sharpness`
 and `max_brightness`, so a chart can mark where a signal starts, and `provenance.version` the
-image-signal version; both are bound into `params_hash` and every token. It decodes images, so it
-needs `mode=compute`, and it is held to the same `ANALYTICS_MAX_DECODED_IMAGES` bound, checked
-before any image is decoded, as `quality_issue_counts`. `coverage` is as for `quality_issue_counts`;
-the images whose media is missing or does not decode, and the filtered assets that are not images,
-are never binned, and `reason` names how many of each.
+image-signal version; both are bound into `params_hash` and every token. It uses kept measurements,
+`read` and `compute`, and the `ANALYTICS_MAX_DECODED_IMAGES` bound exactly as
+`quality_issue_counts` does. `coverage` is as for `quality_issue_counts`;
+the images that could not be measured, and the filtered assets that are not images, are never
+binned, and `reason` names how many of each.
 
 `embedding_score_distribution` reads the same current whole-asset vectors of the named model as
 `diversity`, with the same `coverage.stale` and `coverage.missing` (an all-zero vector, or one of a

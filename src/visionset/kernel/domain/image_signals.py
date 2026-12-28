@@ -9,22 +9,33 @@ report over stored vectors: :mod:`visionset.kernel.domain.embedding_outliers`.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
+from enum import StrEnum
 from typing import Final, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from visionset.kernel.domain.job import BackgroundJob
 from visionset.kernel.domain.quality import EVIDENCE_CAP, QualityLimits, QualitySeverity
 from visionset.kernel.errors import InvalidImageSignalThresholds
 
-IMAGE_SIGNALS_VERSION: Final = 1
-"""Bumped when a code or a measurement is removed, renamed or changes meaning."""
+IMAGE_SIGNALS_VERSION: Final = 2
+"""Bumped when a code or a measurement is removed, renamed or changes meaning.
+
+Version 2 reports pixels deeper than 8 bits that Pillow cannot scale down, such as 16-bit
+greyscale, as unmeasured. Version 1 measured them as if every value above 255 were white.
+"""
+
+IMAGE_MEASUREMENT_JOB_TYPE: Final = "analytics.measure_images"
+"""The background job that keeps every image measurement of a dataset."""
 
 SIGNAL_EDGE: Final = 512
 """Pixel measurements use a grayscale copy no longer than this, so thresholds hold at any size."""
 
 
 class ImageSignalCode:
-    """Every signal code of version 1. The vocabulary is open to clients."""
+    """Every signal code. The vocabulary is open to clients."""
 
     IMAGE_TOO_SMALL: Final = "IMAGE_TOO_SMALL"
     IMAGE_ASPECT_EXTREME: Final = "IMAGE_ASPECT_EXTREME"
@@ -102,6 +113,88 @@ class ImageMeasurement(BaseModel):
     clipped_fraction: float = Field(ge=0, le=1)
 
 
+class UnmeasuredReason(StrEnum):
+    """Why an image has no measurement. The three have different remedies."""
+
+    #: No file in the workspace has this content.
+    MISSING_MEDIA = "missing_media"
+    #: The file decodes to pixels that are not 8 bits a channel, which no threshold is set for.
+    UNSUPPORTED_BIT_DEPTH = "unsupported_bit_depth"
+    #: The file does not decode, or its bytes are not the content it is stored as.
+    UNDECODABLE = "undecodable"
+
+
+class UnmeasuredCounts(BaseModel):
+    """How many images have no measurement, by reason."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    missing_media: int = Field(default=0, ge=0)
+    unsupported_bit_depth: int = Field(default=0, ge=0)
+    undecodable: int = Field(default=0, ge=0)
+
+    @classmethod
+    def of(cls, reasons: Iterable[UnmeasuredReason]) -> UnmeasuredCounts:
+        counted = dict.fromkeys(UnmeasuredReason, 0)
+        for reason in reasons:
+            counted[reason] += 1
+        return cls(**{str(reason): count for reason, count in counted.items()})
+
+    @property
+    def total(self) -> int:
+        return self.missing_media + self.unsupported_bit_depth + self.undecodable
+
+    @property
+    def notes(self) -> tuple[str, ...]:
+        """One phrase per reason that occurred."""
+        phrases = (
+            (self.missing_media, "image(s) whose media is missing"),
+            (self.unsupported_bit_depth, "image(s) with an unsupported bit depth"),
+            (self.undecodable, "image(s) that do not decode"),
+        )
+        return tuple(f"{count} {phrase}" for count, phrase in phrases if count)
+
+
+class ImageMeasurementRun(BaseModel):
+    """What one pass over a dataset's images came to. Every count is of distinct contents.
+
+    ``reused`` were measured before this pass and ``measured`` by it. ``remaining`` were not
+    reached, because the pass was stopped or limited.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    dataset_id: UUID
+    revision: str
+    images: int = Field(ge=0)
+    reused: int = Field(ge=0)
+    measured: int = Field(ge=0)
+    unmeasured: UnmeasuredCounts = UnmeasuredCounts()
+    remaining: int = Field(ge=0)
+    stopped_early: bool = False
+
+
+class ImageMeasurementStatus(BaseModel):
+    """How much of a dataset has kept measurements now, and its latest background pass.
+
+    Counts are of distinct contents, and ``images`` is the sum of the other four.
+    ``unmeasured`` is what a pass would try: images none has reached, and images that did not
+    decode.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    dataset_id: UUID
+    revision: str
+    version: int = IMAGE_SIGNALS_VERSION
+    images: int = Field(ge=0)
+    measured: int = Field(ge=0)
+    missing_media: int = Field(ge=0)
+    unsupported_bit_depth: int = Field(ge=0)
+    unmeasured: int = Field(ge=0)
+    job: BackgroundJob | None = None
+
+
 class ImageSignalEvidence(BaseModel):
     """One flagged asset: what it measured and the threshold it crossed; null if unmeasured."""
 
@@ -133,8 +226,9 @@ class ImageSignal(BaseModel):
 class ImageSignalReport(BaseModel):
     """The image signals of a dataset's trunk, read-only and without time.
 
-    ``assets`` counts the members, ``measured`` the images decoded, ``skipped`` the members
-    that are not images. ``flagged`` counts distinct assets with at least one signal.
+    ``assets`` counts the members, ``measured`` the images measured, ``unmeasured`` the images
+    that could not be, by reason, and ``skipped`` the members that are not images.
+    ``flagged`` counts distinct assets with at least one signal.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -143,6 +237,7 @@ class ImageSignalReport(BaseModel):
     subject_id: str
     assets: int = Field(ge=0)
     measured: int = Field(ge=0)
+    unmeasured: UnmeasuredCounts = UnmeasuredCounts()
     skipped: int = Field(ge=0)
     flagged: int = Field(ge=0)
     thresholds: ImageSignalThresholds
@@ -182,8 +277,9 @@ _WORDING: Final[dict[str, tuple[str, str]]] = {
         "Look at them; fog, glare or a flat scene may hide edges.",
     ),
     ImageSignalCode.IMAGE_UNMEASURABLE: (
-        "Images whose media is missing or does not decode, so nothing was measured.",
-        "Run the quality report; it names missing and corrupt media.",
+        "Images whose media is missing, does not decode or has an unsupported bit depth, so "
+        "nothing was measured.",
+        "See unmeasured for how many of each; the quality report names missing and corrupt media.",
     ),
 }
 
@@ -224,6 +320,7 @@ def assemble_signals(
     skipped: int,
     thresholds: ImageSignalThresholds,
     findings: list[Finding],
+    unmeasured: UnmeasuredCounts | None = None,
 ) -> ImageSignalReport:
     """Group findings by code, sort and cap the evidence: the one place a report is built."""
     by_code: dict[str, list[ImageSignalEvidence]] = {}
@@ -245,6 +342,7 @@ def assemble_signals(
         subject_id=subject_id,
         assets=assets,
         measured=measured,
+        unmeasured=unmeasured or UnmeasuredCounts(),
         skipped=skipped,
         flagged=len({one[0] for one in findings}),
         thresholds=thresholds,

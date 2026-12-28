@@ -1038,6 +1038,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{dataset_id}/image-measurement-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Launch Image Measurement
+         * @description Queue a pass that measures every image without a kept measurement, and answer at once.
+         *
+         *     The remedy for image signals over more images than an analytics query decodes. Poll the job
+         *     the `Location` header names; cancelling it, or a crash, keeps what was measured, and asking
+         *     again continues from there. A launch while a pass over the same images is live answers that
+         *     pass. One whose images change while it runs fails `IMAGE_MEASUREMENT_SUPERSEDED`.
+         *     `result` counts the images `reused`, `measured`, `unmeasured` by reason, and `remaining`.
+         */
+        post: operations["launch_image_measurement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{dataset_id}/image-measurements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dataset Image Measurements
+         * @description How many of the dataset's images have a kept measurement, and the latest background pass.
+         *
+         *     Read-only. Counts are of distinct image contents. `job` is the last pass asked for, live or
+         *     settled, or `null`; its `failures` name why images could not be measured, one line per reason.
+         */
+        get: operations["dataset_image_measurements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/{dataset_id}/image-signals": {
         parameters: {
             query?: never;
@@ -9156,6 +9205,32 @@ export interface components {
          */
         ImageFormat: "jpeg" | "png";
         /**
+         * ImageMeasurementStatusOut
+         * @description How much of a dataset has kept image measurements now, and its latest background pass.
+         */
+        ImageMeasurementStatusOut: {
+            /**
+             * Dataset Id
+             * Format: uuid
+             */
+            dataset_id: string;
+            /** Images */
+            images: number;
+            job: components["schemas"]["BackgroundJobOut"] | null;
+            /** Measured */
+            measured: number;
+            /** Missing Media */
+            missing_media: number;
+            /** Revision */
+            revision: string;
+            /** Unmeasured */
+            unmeasured: number;
+            /** Unsupported Bit Depth */
+            unsupported_bit_depth: number;
+            /** Version */
+            version: number;
+        };
+        /**
          * ImageSignalEvidenceOut
          * @description One flagged asset; `measured` and `threshold` are null when it could not be measured.
          */
@@ -9207,6 +9282,7 @@ export interface components {
             thresholds: components["schemas"]["ImageSignalThresholdsOut"];
             /** Truncated */
             truncated: boolean;
+            unmeasured: components["schemas"]["UnmeasuredCountsOut"];
             /** Version */
             version: number;
         };
@@ -13963,6 +14039,18 @@ export interface components {
          */
         UncertaintyMethod: "entropy" | "margin";
         /**
+         * UnmeasuredCountsOut
+         * @description How many images have no measurement, by reason.
+         */
+        UnmeasuredCountsOut: {
+            /** Missing Media */
+            missing_media: number;
+            /** Undecodable */
+            undecodable: number;
+            /** Unsupported Bit Depth */
+            unsupported_bit_depth: number;
+        };
+        /**
          * Verdict
          * @description What one step does with one kind of label.
          * @enum {string}
@@ -16640,6 +16728,140 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmbeddingEvidenceOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    launch_image_measurement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackgroundJobOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dataset_image_measurements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageMeasurementStatusOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

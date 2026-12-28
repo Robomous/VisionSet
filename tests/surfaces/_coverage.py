@@ -587,6 +587,14 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "dataset_image_signals": Operation(
         _o("dataset image-signals"), _o("get_image_signals"), _v("image_signals")
     ),
+    "dataset_image_measurements": Operation(
+        _o("dataset image-measurements"),
+        _o("get_image_measurements"),
+        _v("image_measurements_read"),
+    ),
+    "launch_image_measurement": Operation(
+        _o("dataset measure-images"), _o("measure_images"), _v("image_measurement_run")
+    ),
     "dataset_missing_annotations": Operation(
         _o("dataset missing-annotations"),
         _o("get_missing_annotations"),

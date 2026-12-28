@@ -1,11 +1,11 @@
 """The curation metrics: image-signal and duplicate counts, and cross-split content leakage.
 
 Nothing here scores anything. Image signals are ``QualityService.measure_images`` under the
-default thresholds, and a duplicate group is ``content_groups``, the grouping the release
-quality report names ``DUPLICATE_CONTENT`` by. A leaking group is one of those groups whose
-assets sit in more than one fold of the release's own assignment; with an embedding model,
-a near-duplicate group of their stored vectors whose assets do too. Diversity counts those
-near-duplicate groups and the assets in none. Reads only, decodes pixels only for the
+default thresholds, kept measurements first, and a duplicate group is ``content_groups``, the
+grouping the release quality report names ``DUPLICATE_CONTENT`` by. A leaking group is one of
+those groups whose assets sit in more than one fold of the release's own assignment; with an
+embedding model, a near-duplicate group of their stored vectors whose assets do too. Diversity
+counts those near-duplicate groups and the assets in none. Reads only, decodes pixels only for the
 buckets that are image signals, and reads vectors only for the buckets that compare them.
 The score distributions (``_analytics_scores``) share the groupings' rules held here.
 """
@@ -51,6 +51,7 @@ from visionset.kernel.services._analytics_similarity import (
     judge,
     too_many,
 )
+from visionset.kernel.services.image_measurement_service import KeptMeasurements
 from visionset.kernel.services.quality_service import QualityService, content_groups
 
 CURATION_GROUPINGS: Final = frozenset(
@@ -82,12 +83,12 @@ _NEEDS_MODEL: Final = (
     "{metric} compares stored embedding vectors; name the embedding model whose vectors to compare"
 )
 _FOLD_ORDER: Final = ("train", "val", "test")
-_IMAGE_METRIC: Final = "image_quality_distribution"
 _EMBEDDING_METRIC: Final = "embedding_score_distribution"
 _LEAKAGE_VERSION: Final = 1
-_MEASURES_PIXELS: Final = (
-    "{metric} decodes every image to measure it, which is not stored evidence; "
-    "query with mode=compute"
+_NOT_MEASURED: Final = (
+    "{pending} of {images} images have no kept measurement; query with mode=compute to decode "
+    "them now, or measure the dataset's images first. An image that does not decode, or has left "
+    "the dataset, never gets one"
 )
 
 
@@ -134,12 +135,9 @@ class Curated:
 
 
 def curation_refusal(
-    group_by: AnalyticsGroupBy | None, mode: AnalyticsMode, model: EmbeddingModel | None = None
+    group_by: AnalyticsGroupBy | None, model: EmbeddingModel | None = None
 ) -> str | None:
-    """Why this grouping cannot be answered in this mode or without a model, or ``None``."""
-    if group_by in _DECODES and mode is AnalyticsMode.READ:
-        metric = "quality_issue_counts" if group_by is AnalyticsGroupBy.ISSUE else _IMAGE_METRIC
-        return _MEASURES_PIXELS.format(metric=metric)
+    """Why this grouping cannot be answered without a model, or ``None``."""
     if group_by is AnalyticsGroupBy.SIMILARITY and model is None:
         return _NEEDS_MODEL.format(metric="diversity")
     if group_by in EMBEDDING_SCORES and model is None:
@@ -206,6 +204,9 @@ def measure_curation(
     only: str | None = None,
     model: EmbeddingModel | None = None,
     vectors: VectorSource | None = None,
+    *,
+    project_id: UUID,
+    mode: AnalyticsMode,
 ) -> Curated | None:
     """The buckets of a curation grouping, or ``None`` for any other grouping.
 
@@ -218,7 +219,8 @@ def measure_curation(
     scope = list(members)
     chosen = [one for one in scope if admitted(one, filters)]
     if group_by is AnalyticsGroupBy.ISSUE:
-        return _issues(quality, scope, chosen, pixels=only != QualityCode.DUPLICATE_CONTENT)
+        pixels = only != QualityCode.DUPLICATE_CONTENT
+        return _issues(quality, scope, chosen, project_id, mode, pixels=pixels)
     if model is None or vectors is None:
         return None if group_by is AnalyticsGroupBy.SIMILARITY else _leakage(scope, chosen)
     if group_by is AnalyticsGroupBy.SIMILARITY:
@@ -268,13 +270,19 @@ def thresholds_of(limits: ImageSignalThresholds) -> dict[str, float]:
     return {name: float(value) for name, value in limits.model_dump().items()}
 
 
-def too_many_images(images: int) -> str | None:
-    """Why ``images`` are too many for one query to decode, or ``None``."""
-    if images <= ANALYTICS_MAX_DECODED_IMAGES:
+def undecodable_now(
+    images: Sequence[tuple[str, str]], kept: KeptMeasurements, mode: AnalyticsMode
+) -> str | None:
+    """Why one query may not decode the images without a kept measurement, or ``None``."""
+    pending = len(kept.pending(content for _, content in images))
+    if pending and mode is AnalyticsMode.READ:
+        return _NOT_MEASURED.format(pending=pending, images=len(images))
+    if pending <= ANALYTICS_MAX_DECODED_IMAGES:
         return None
     return (
-        f"scope too large: {images} images exceed the {ANALYTICS_MAX_DECODED_IMAGES} an "
-        "analytics query decodes; narrow it with class, geometry or split filters"
+        f"scope too large: {pending} images exceed the {ANALYTICS_MAX_DECODED_IMAGES} an "
+        "analytics query decodes; narrow it with class, geometry or split filters, or measure "
+        "the dataset's images first"
     )
 
 
@@ -282,6 +290,8 @@ def _issues(
     quality: QualityService,
     scope: Sequence[CuratedMember],
     members: Sequence[CuratedMember],
+    project_id: UUID,
+    mode: AnalyticsMode,
     *,
     pixels: bool,
 ) -> Curated:
@@ -289,7 +299,8 @@ def _issues(
     images = sorted(
         (str(one.asset_id), one.content_hash) for one in members if one.modality == "image"
     )
-    refusal = too_many_images(len(images)) if pixels else None
+    kept = quality.kept_measurements(project_id, images if pixels else ())
+    refusal = undecodable_now(images, kept, mode) if pixels else None
     if refusal is not None:
         return Curated(
             counts={},
@@ -300,7 +311,7 @@ def _issues(
             version=IMAGE_SIGNALS_VERSION,
             refusal=refusal,
         )
-    measured, findings = quality.measure_images(images, limits) if pixels else (0, [])
+    measured, unmeasured, findings = quality.measure_images(images if pixels else (), limits, kept)
     assets: dict[str, set[UUID]] = {}
     counts: dict[str, int] = {}
     for asset_id, code, _, _ in findings:
@@ -317,11 +328,12 @@ def _issues(
         coverage=AnalyticsCoverage(
             total=len(scope),
             measured=measured,
-            missing=len(images) - measured if pixels else 0,
+            missing=unmeasured.total,
             stale=0,
         ),
         thresholds=thresholds_of(limits),
         version=IMAGE_SIGNALS_VERSION,
+        reason="; ".join(unmeasured.notes) or None,
     )
 
 

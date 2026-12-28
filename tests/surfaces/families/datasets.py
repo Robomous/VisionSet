@@ -21,6 +21,7 @@ from tests.surfaces.families._read import (
 from visionset import wire
 from visionset.kernel.services import (
     DatasetService,
+    ImageMeasurementService,
     ProjectService,
     ReleaseService,
     WorkspaceService,
@@ -281,6 +282,34 @@ SCENARIOS: tuple[Scenario, ...] = (
         ("cli",),
         refusal="PROJECT_NOT_FOUND",
     ),
+    Scenario("image-measurements-before-a-pass", "promoted", "image_measurements_read", {}, ALL),
+    Scenario(
+        "image-measurements-unknown-dataset",
+        "project",
+        "image_measurements_read",
+        {"missing": "dataset"},
+        KERNEL_AND_HTTP,
+        refusal="DATASET_NOT_FOUND",
+    ),
+    Scenario(
+        "image-measurement-measures-then-reuses", "promoted", "image_measurement_run", {}, ALL
+    ),
+    Scenario(
+        "image-measurement-unknown-dataset",
+        "project",
+        "image_measurement_run",
+        {"missing": "dataset"},
+        KERNEL_AND_HTTP,
+        refusal="DATASET_NOT_FOUND",
+    ),
+    Scenario(
+        "image-measurement-unknown-project",
+        "project",
+        "image_measurement_run",
+        {"missing": "project"},
+        CLI_AND_MCP,
+        refusal="PROJECT_NOT_FOUND",
+    ),
 )
 
 
@@ -296,7 +325,28 @@ def _unknown_dataset(world: World, missing: str | None) -> Any:
     return uuid4() if missing == "dataset" else world.dataset_id
 
 
+def _status(surface: Any, body: Any) -> Any:
+    """A status without its job: only REST queues one, the other surfaces measure inline."""
+    return shape({k: v for k, v in body.items() if k != "job"}, surface.names)
+
+
 class SdkVerbs:
+    def image_measurements_read(self, *, missing: str | None = None) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            found = ImageMeasurementService(ws).status(_unknown_dataset(self.world, missing))
+            return ok(status=_status(self, wire.image_measurement_status(found)))
+
+        return self._try(act)
+
+    def image_measurement_run(self, *, missing: str | None = None) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            service = ImageMeasurementService(ws)
+            dataset = _unknown_dataset(self.world, missing)
+            runs = [wire.image_measurement_run(service.measure(dataset)) for _ in range(2)]
+            return ok(runs=shape(runs, self.names))
+
+        return self._try(act)
+
     def project_dataset_read(self, *, missing: bool) -> Outcome:
         def act(ws: WorkspaceService) -> Outcome:
             project = uuid4() if missing else self.world.project_id
@@ -384,6 +434,23 @@ class SdkVerbs:
 
 
 class RestVerbs:
+    def image_measurements_read(self, *, missing: str | None = None) -> Outcome:
+        dataset = _unknown_dataset(self.world, missing)
+        response = self.client.get(f"/datasets/{dataset}/image-measurements")
+        return self._fold(self._answer(response, 200), lambda body: ok(status=_status(self, body)))
+
+    def image_measurement_run(self, *, missing: str | None = None) -> Outcome:
+        runs = []
+        for _ in range(2):
+            url = f"/datasets/{_unknown_dataset(self.world, missing)}/image-measurement-jobs"
+            launched = self._answer(self.client.post(url), 202)
+            if "refused" in launched:
+                return launched
+            job = self.client.get(f"/background-jobs/{launched['id']}").json()
+            assert job["state"] == "succeeded", job
+            runs.append(job["result"])
+        return ok(runs=shape(runs, self.names))
+
     def _dsread(self, path: str, key: str, **params: Any) -> Outcome:
         response = self.client.get(path, params=params)
         return self._fold(
@@ -427,6 +494,19 @@ class RestVerbs:
 
 
 class CliVerbs:
+    def image_measurements_read(self, *, missing: str | None = None) -> Outcome:
+        code, body = self._run(
+            "dataset", "image-measurements", "--project", self._dsproject(missing)
+        )
+        return self._fold(code, body, lambda document: ok(status=_status(self, document)))
+
+    def image_measurement_run(self, *, missing: str | None = None) -> Outcome:
+        argv = ("dataset", "measure-images", "--project", self._dsproject(missing))
+        code, first = self._run(*argv)
+        return self._fold(
+            code, first, lambda run: ok(runs=shape([run, self._run(*argv)[1]], self.names))
+        )
+
     def _dsread(self, key: str, *argv: str) -> Outcome:
         code, body = self._run(*argv)
         return self._fold(code, body, lambda document: ok(**{key: shape(document, self.names)}))
@@ -482,6 +562,24 @@ class CliVerbs:
 
 
 class McpVerbs:
+    def image_measurements_read(self, *, missing: str | None = None) -> Outcome:
+        return self._fold(
+            "get_image_measurements",
+            lambda body: ok(status=_status(self, body)),
+            project=GHOST if missing == "project" else PROJECT,
+        )
+
+    def image_measurement_run(self, *, missing: str | None = None) -> Outcome:
+        project = GHOST if missing == "project" else PROJECT
+        runs: list[Any] = []
+        outcome = self._fold(
+            "measure_images", lambda body: ok(run=runs.append(body)), project=project
+        )
+        if "refused" in outcome:
+            return outcome
+        self._fold("measure_images", lambda body: ok(run=runs.append(body)), project=project)
+        return ok(runs=shape(runs, self.names))
+
     def dataset_stats_read(self, *, missing: str | None) -> Outcome:
         assert missing != "dataset", "MCP addresses the dataset through its project"
         return self._fold(

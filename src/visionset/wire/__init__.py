@@ -134,6 +134,8 @@ from visionset.kernel.domain import (
     ExportTarget,
     FrameOccurrence,
     Geometry,
+    ImageMeasurementRun,
+    ImageMeasurementStatus,
     ImageSignal,
     ImageSignalReport,
     ImportedClass,
@@ -221,6 +223,7 @@ from visionset.kernel.domain import (
     TrackProposalSet,
     TrackStatus,
     TransformedAnnotation,
+    UnmeasuredCounts,
     VertexVisibility,
     VideoIngestResult,
     VideoProvenance,
@@ -1622,6 +1625,43 @@ def quality_report(value: QualityReport) -> shapes.QualityReport:
     }
 
 
+def _unmeasured(value: UnmeasuredCounts) -> shapes.UnmeasuredCounts:
+    return {
+        "missing_media": value.missing_media,
+        "unsupported_bit_depth": value.unsupported_bit_depth,
+        "undecodable": value.undecodable,
+    }
+
+
+def image_measurement_run(value: ImageMeasurementRun) -> shapes.ImageMeasurementRun:
+    """One measuring pass: the background job's result, and what the CLI and MCP print."""
+    return {
+        "dataset_id": str(value.dataset_id),
+        "revision": value.revision,
+        "images": value.images,
+        "reused": value.reused,
+        "measured": value.measured,
+        "unmeasured": _unmeasured(value.unmeasured),
+        "remaining": value.remaining,
+        "stopped_early": value.stopped_early,
+    }
+
+
+def image_measurement_status(value: ImageMeasurementStatus) -> shapes.ImageMeasurementStatus:
+    """How much of a dataset has kept measurements, and its latest background pass."""
+    return {
+        "dataset_id": str(value.dataset_id),
+        "revision": value.revision,
+        "version": value.version,
+        "images": value.images,
+        "measured": value.measured,
+        "missing_media": value.missing_media,
+        "unsupported_bit_depth": value.unsupported_bit_depth,
+        "unmeasured": value.unmeasured,
+        "job": None if value.job is None else background_job(value.job),
+    }
+
+
 def image_signal_report(value: ImageSignalReport) -> shapes.ImageSignalReport:
     """The image signals of a dataset's trunk: measured facts, never defects."""
 
@@ -1645,6 +1685,7 @@ def image_signal_report(value: ImageSignalReport) -> shapes.ImageSignalReport:
         "subject_id": value.subject_id,
         "assets": value.assets,
         "measured": value.measured,
+        "unmeasured": _unmeasured(value.unmeasured),
         "skipped": value.skipped,
         "flagged": value.flagged,
         "thresholds": {

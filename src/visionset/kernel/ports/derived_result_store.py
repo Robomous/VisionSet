@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from typing import Protocol, runtime_checkable
 
 from visionset.kernel.domain import DerivedResultKey, DerivedResultUsage, PublishOutcome
@@ -21,6 +21,10 @@ class DerivedResultStore(Protocol):
         """
         ...
 
+    def get_many(self, keys: Iterable[DerivedResultKey]) -> dict[DerivedResultKey, bytes]:
+        """:meth:`get` for each key, in one pass. A key with nothing published is left out."""
+        ...
+
     def publish(
         self, key: DerivedResultKey, payload: bytes, *, still_current: Callable[[], bool]
     ) -> PublishOutcome:
@@ -31,6 +35,18 @@ class DerivedResultStore(Protocol):
         revisions in ``key``; it runs before any lock is taken, because it may read a whole
         scope. When it says no, nothing is stored. When it raises, as a cancelled job does,
         the exception propagates and nothing is stored.
+        """
+        ...
+
+    def publish_many(
+        self,
+        entries: Sequence[tuple[DerivedResultKey, bytes]],
+        *,
+        still_current: Callable[[], bool],
+    ) -> PublishOutcome:
+        """:meth:`publish` for several answers at once: all of them are kept, or none.
+
+        ``still_current`` runs once and answers for every key.
         """
         ...
 

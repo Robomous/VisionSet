@@ -150,8 +150,9 @@ def analytics_query(
         AnalyticsMode,
         typer.Option(
             "--mode",
-            help="read uses stored evidence; compute may derive from it, and decodes every "
-            "image for quality_issue_counts and image_quality_distribution.",
+            help="read uses stored evidence; compute may derive from it, and decodes the "
+            "images with no kept measurement for quality_issue_counts and "
+            "image_quality_distribution.",
         ),
     ] = AnalyticsMode.READ,
     embedding_model: Annotated[

@@ -35,6 +35,7 @@ from visionset.kernel.domain import (
     PointCloudFormat,
     PointCloudMetadata,
     QualitySeverity,
+    UnmeasuredReason,
 )
 from visionset.kernel.error_codes import ERROR_CODES
 from visionset.kernel.ports import ImageSignalMeter
@@ -251,6 +252,8 @@ def test_the_meter_applies_exif_orientation_as_probe_does(tmp_path: Path) -> Non
 
 def test_the_service_takes_any_meter_through_the_port(trunk: Trunk, tmp_path: Path) -> None:
     class Fixed:
+        settings = {"meter": "fixed"}
+
         def measure(self, content: io.BufferedIOBase, *, name: str | None = None):  # type: ignore[no-untyped-def]
             return ImageMeasurement(
                 width=10, height=10, sharpness=0, brightness=0, contrast=0, clipped_fraction=0
@@ -296,7 +299,7 @@ def _png(width: int, height: int, colour_type: int, depth: int, rows: list[bytes
 RAMP = (256, 192)
 
 
-def _measure(data: bytes) -> ImageMeasurement:
+def _measure(data: bytes) -> ImageMeasurement | UnmeasuredReason:
     return PillowImageSignalMeter().measure(io.BytesIO(data), name="ramp.png")
 
 
@@ -345,14 +348,10 @@ def test_alpha_is_ignored_so_the_colour_under_a_transparent_pixel_counts() -> No
             assert _measure(_saved(seen)) == expected, mode
 
 
-def test_a_16_bit_greyscale_png_is_clamped_to_8_bits_not_scaled() -> None:
-    """A stated limit: every sample above 255 reads as white, so the image reads as clipped."""
+def test_a_16_bit_greyscale_png_is_an_unsupported_bit_depth_not_a_white_image() -> None:
     width, height = RAMP
     deep_grey = _png(
         width, height, 0, 16, [b"".join(struct.pack(">H", x * 257) for x in range(width))] * height
     )
 
-    found = _measure(deep_grey)
-
-    assert found.clipped_fraction == 1.0
-    assert found.brightness > 250
+    assert _measure(deep_grey) is UnmeasuredReason.UNSUPPORTED_BIT_DEPTH

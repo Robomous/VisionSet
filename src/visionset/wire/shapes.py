@@ -1176,11 +1176,44 @@ class ImageSignalThresholds(TypedDict):
 
 
 @closed
+class UnmeasuredCounts(TypedDict):
+    missing_media: int
+    unsupported_bit_depth: int
+    undecodable: int
+
+
+@closed
+class ImageMeasurementRun(TypedDict):
+    dataset_id: str
+    revision: str
+    images: int
+    reused: int
+    measured: int
+    unmeasured: UnmeasuredCounts
+    remaining: int
+    stopped_early: bool
+
+
+@closed
+class ImageMeasurementStatus(TypedDict):
+    dataset_id: str
+    revision: str
+    version: int
+    images: int
+    measured: int
+    missing_media: int
+    unsupported_bit_depth: int
+    unmeasured: int
+    job: BackgroundJob | None
+
+
+@closed
 class ImageSignalReport(TypedDict):
     version: int
     subject_id: str
     assets: int
     measured: int
+    unmeasured: UnmeasuredCounts
     skipped: int
     flagged: int
     thresholds: ImageSignalThresholds

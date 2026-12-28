@@ -588,6 +588,22 @@ The earlier `gallery` samples walked five pages, first and later alike, so one f
 Peak RSS is within 5 MiB of the earlier run. `compared_vectors` at 500 images did not gain: it still
 reads each vector on its own. Nor did `decoded_images` there, where decoding is nearly all the time.
 
+### Image measurements, kept and not
+
+A [measurement pass](quality.md#keeping-measurements) decodes each image once, and what reads the
+measurements afterwards decodes nothing. Measured on 2026-12-27 on the same machine, over 1,000
+generated JPEGs of 1280 x 720 in a workspace on disk. The machine was running other work, so read
+these as an order of magnitude. Two runs, in seconds:
+
+| Operation | Nothing kept | Everything kept |
+| --- | ---: | ---: |
+| Measurement pass | 4.6 to 8.4 | 0.04 to 0.10 |
+| Image-signal report | 5.2 to 8.4 | 0.05 to 0.11 |
+| `quality_issue_counts` query, `compute` | 4.6 to 8.6 | 0.05 to 0.12 |
+
+A pass over 10,000 images of 48 x 40, where decoding costs almost nothing, took 8.7 s once. That is
+about the overhead of finding, checking and saving 10,000 measurements. No budget covers these.
+
 ### Analytics beside a running job
 
 No analytics query runs as a background job today, so two existing jobs stand in for one. Both go

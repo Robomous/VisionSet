@@ -249,6 +249,14 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
         lookup="connection_jobs get_by_name live_job resolve",
         orchestration="record_endpoint_answer record_weights_missing record_weights_ready",
     ),
+    "ImageMeasurementService": _service(
+        {
+            "status": "dataset_image_measurements",
+            "launch": "launch_image_measurement",
+            "measure": "launch_image_measurement",
+        },
+        lookup="kept decode",
+    ),
     "IngestService": _service(
         {
             "asset": "get_asset",
@@ -335,7 +343,7 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "rank_review_queue": "dataset_review_queue",
         },
         only={"assess_scoped_missing_annotations": _SCOPED_DISCOVERY_NO_ADAPTER_YET},
-        lookup="measure_images measurements",
+        lookup="kept_measurements measure_images measurements",
     ),
     "ReleaseService": _service(
         {

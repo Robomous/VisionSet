@@ -23,7 +23,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from visionset import wire
 from visionset.cli._errors import validation_summary
+from visionset.cli._interrupt import interrupt_cancels
 from visionset.cli._output import JsonOption, document, moment, note, table
+from visionset.cli._progress import Progress
 from visionset.cli._quality import (
     print_image_signals,
     print_missing,
@@ -72,6 +74,7 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.services import (
     DatasetService,
+    ImageMeasurementService,
     ProjectService,
     QualityService,
     ReleaseService,
@@ -307,8 +310,8 @@ def dataset_image_signals(
     """Report blur, exposure and resolution signals for the images in this dataset.
 
     Every signal is info: a measured fact, not a confirmed defect. Nothing is
-    rejected or changed. It decodes every image, so it takes a while on a large
-    dataset. Exits 0 whenever the report was produced.
+    rejected or changed. It decodes every image `measure-images` has not kept, so it
+    can take a while on a large dataset. Exits 0 whenever the report was produced.
     """
     with opened_workspace(workspace) as service:
         thresholds = ImageSignalThresholds.overriding(
@@ -324,6 +327,70 @@ def dataset_image_signals(
         dataset = ProjectService(service).get_dataset(resolved.id)
         report = QualityService(service).assess_image_signals(dataset.id, thresholds)
     print_image_signals(report, json_out=json_out)
+
+
+@dataset_app.command("measure-images")
+def dataset_measure_images(
+    project: ProjectOption,
+    limit: Annotated[
+        int | None, typer.Option(min=1, help="Measure at most this many images. Omit for all.")
+    ] = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Measure the images of this dataset that have no kept measurement, and keep them.
+
+    Image signals and image-quality analytics then answer without decoding, at any
+    threshold. Only new or changed images are measured. Ctrl-C stops after the image
+    being decoded and keeps what was measured; run it again to continue.
+    """
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        dataset = ProjectService(service).get_dataset(resolved.id)
+        with (
+            interrupt_cancels("Stopping after this image; what was measured is kept.") as stop,
+            Progress(doing="Measuring", unit="image(s)") as progress,
+        ):
+            outcome = ImageMeasurementService(service).measure(
+                dataset.id,
+                limit=limit,
+                on_progress=lambda done, total, _: progress.update(None, done, total),
+                should_stop=stop,
+            )
+    if json_out:
+        document(wire.image_measurement_run(outcome))
+        return
+    without = "; ".join(outcome.unmeasured.notes)
+    typer.echo(
+        f"{outcome.images} distinct image(s): {outcome.measured} measured now, "
+        f"{outcome.reused} already measured, {outcome.remaining} remaining."
+    )
+    if without:
+        typer.echo(f"Not measured: {without}.")
+
+
+@dataset_app.command("image-measurements")
+def dataset_image_measurements(
+    project: ProjectOption, json_out: JsonOption = False, workspace: WorkspaceOption = None
+) -> None:
+    """Show how many images of this dataset have a kept measurement. Measures nothing."""
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        dataset = ProjectService(service).get_dataset(resolved.id)
+        found = ImageMeasurementService(service).status(dataset.id)
+    if json_out:
+        document(wire.image_measurement_status(found))
+        return
+    typer.echo(
+        f"{found.images} distinct image(s): {found.measured} measured, {found.unmeasured} "
+        f"not measured yet, {found.missing_media} whose media is missing, "
+        f"{found.unsupported_bit_depth} with an unsupported bit depth."
+    )
+    if found.job is not None:
+        typer.echo(
+            f"Latest background pass {found.job.id}: {found.job.state.value}, "
+            f"{found.job.processed} of {found.job.total or found.images}."
+        )
 
 
 @dataset_app.command("outliers")

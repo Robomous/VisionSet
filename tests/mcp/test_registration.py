@@ -122,6 +122,8 @@ SHIPPED = {
     "dataset_stats",
     "list_dataset_changes",
     "get_image_signals",
+    "get_image_measurements",
+    "measure_images",
     "get_suspect_annotations",
     "get_missing_annotations",
     "get_review_queue",

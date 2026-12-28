@@ -290,6 +290,8 @@ DELETE /datasets/{id}/assets/{asset_id}              → 204
 GET    /datasets/{id}/changes                        → 200 DatasetChangePage
 GET    /datasets/{id}/quality                        → 200 QualityReportOut
 GET    /datasets/{id}/image-signals                  → 200 ImageSignalReportOut
+GET    /datasets/{id}/image-measurements             → 200 ImageMeasurementStatusOut
+POST   /datasets/{id}/image-measurement-jobs         → 202 BackgroundJobOut
 GET    /datasets/{id}/outliers                       → 200 EmbeddingOutlierReportOut
 GET    /datasets/{id}/representativeness             → 200 EmbeddingRepresentativenessReportOut
 GET    /datasets/{id}/subset                         → 200 EmbeddingSubsetReportOut

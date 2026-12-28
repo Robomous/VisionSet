@@ -1425,6 +1425,15 @@ class InvalidImageSignalThresholds(VisionSetError):
     """
 
 
+class ImageMeasurementSuperseded(VisionSetError):
+    """The images this measuring run was started for are no longer the ones to measure.
+
+    The dataset's images or the decoder changed since it was asked for, or its background job
+    was settled under it. What it kept before stays and is reused. The remedy is to start
+    the measurement again, which measures only what has no measurement yet.
+    """
+
+
 class InvalidOutlierParameters(VisionSetError):
     """An embedding-outlier parameter is out of range or not finite.
 

@@ -238,6 +238,9 @@
     "GeometryNotProduced": [
       "VisionSetError"
     ],
+    "ImageMeasurementSuperseded": [
+      "VisionSetError"
+    ],
     "ImportFormatNotFound": [
       "VisionSetError"
     ],
@@ -782,6 +785,7 @@
     "FrameOrdinalOutOfRange": "FRAME_ORDINAL_OUT_OF_RANGE",
     "FrameTimestampOffGrid": "FRAME_TIMESTAMP_OFF_GRID",
     "GeometryNotProduced": "GEOMETRY_NOT_PRODUCED",
+    "ImageMeasurementSuperseded": "IMAGE_MEASUREMENT_SUPERSEDED",
     "ImportFormatNotFound": "IMPORT_FORMAT_NOT_FOUND",
     "ImportNotConsented": "IMPORT_NOT_CONSENTED",
     "ImportSourceUnreadable": "IMPORT_SOURCE_UNREADABLE",
@@ -1226,6 +1230,22 @@
         "validate": {"kind": "method", "parameters": [{"annotation": "Any", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "value"}], "returns": "Self"}
       }
     },
+    "ImageMeasurementService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}, {"annotation": "ImageSignalMeter | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "meter"}],
+        "returns": "None"
+      },
+      "members": {
+        "decode": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "content"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "name"}], "returns": "ImageMeasurement | UnmeasuredReason"},
+        "kept": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "Collection[str]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "contents"}], "returns": "KeptMeasurements"},
+        "launch": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}], "returns": "BackgroundJob"},
+        "measure": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "revision"}, {"annotation": "int | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "limit"}, {"annotation": "Callable[[int, int, UnmeasuredCounts], None] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "on_progress"}, {"annotation": "Callable[[], bool]", "default": "<function>", "kind": "KEYWORD_ONLY", "name": "should_stop"}, {"annotation": "Callable[[], bool]", "default": "<function>", "kind": "KEYWORD_ONLY", "name": "still_held"}], "returns": "ImageMeasurementRun"},
+        "status": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}], "returns": "ImageMeasurementStatus"}
+      }
+    },
     "ImportService": {
       "bases": [
         "object"
@@ -1426,8 +1446,9 @@
         "assess_scoped_missing_annotations": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "DiscoveryScope", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "scope"}, {"annotation": "MissingEvidence | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "evidence"}, {"annotation": "MissingThresholds | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "thresholds"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "expected_revision"}, {"annotation": "int | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "expected_schema_version"}], "returns": "ScopedMissingReport"},
         "assess_split_leakage": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "SplitLeakageQuery", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "query"}, {"annotation": "EmbeddingModel | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "model"}], "returns": "SplitLeakageReport"},
         "assess_suspect_annotations": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "SuspectPredictions | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "predictions"}, {"annotation": "SuspicionThresholds | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "thresholds"}], "returns": "SuspectAnnotationReport"},
-        "measure_images": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Iterable[tuple[str, str]]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "images"}, {"annotation": "ImageSignalThresholds", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "limits"}], "returns": "tuple[int, list[Finding]]"},
-        "measurements": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Iterable[tuple[str, str]]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "images"}], "returns": "Iterator[tuple[str, ImageMeasurement | None]]"},
+        "kept_measurements": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "Iterable[tuple[str, str]]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "images"}], "returns": "KeptMeasurements"},
+        "measure_images": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Iterable[tuple[str, str]]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "images"}, {"annotation": "ImageSignalThresholds", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "limits"}, {"annotation": "KeptMeasurements | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "kept"}], "returns": "tuple[int, UnmeasuredCounts, list[Finding]]"},
+        "measurements": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "Iterable[tuple[str, str]]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "images"}, {"annotation": "KeptMeasurements | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "kept"}], "returns": "Iterator[tuple[str, ImageMeasurement | UnmeasuredReason]]"},
         "preview_embedding_subset": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "EmbeddingModel", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "model"}, {"annotation": "SubsetParameters", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "parameters"}, {"annotation": "EmbeddingSubjectKind", "default": "<EmbeddingSubjectKind.ASSET: 'asset'>", "kind": "KEYWORD_ONLY", "name": "kind"}, {"annotation": "RegionExtraction", "default": "RegionExtraction(context_margin=0.1, min_side=32, square=True, mask_outside=False)", "kind": "KEYWORD_ONLY", "name": "extraction"}], "returns": "EmbeddingSubsetReport"},
         "project_embeddings": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "EmbeddingModel", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "model"}, {"annotation": "ProjectionParameters | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "parameters"}, {"annotation": "EmbeddingSubjectKind", "default": "<EmbeddingSubjectKind.ASSET: 'asset'>", "kind": "KEYWORD_ONLY", "name": "kind"}, {"annotation": "RegionExtraction", "default": "RegionExtraction(context_margin=0.1, min_side=32, square=True, mask_outside=False)", "kind": "KEYWORD_ONLY", "name": "extraction"}], "returns": "EmbeddingProjectionReport"},
         "rank_review_queue": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "ReviewEvidence | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "evidence"}, {"annotation": "ReviewQueueParameters | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "parameters"}, {"annotation": "EmbeddingModel | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "embedding_model"}], "returns": "ReviewQueue"}

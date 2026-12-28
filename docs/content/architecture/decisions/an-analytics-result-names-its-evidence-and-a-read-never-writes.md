@@ -35,8 +35,8 @@ what it was computed from, and nothing about asking for it changes that populati
   that is neither, such as an ingest, a proposed split or an export, is never reported under
   either's name or revision. Those have [scope kinds of their own](../backend/analytics.md#preview-scopes).
 - **Records and evidence are never evicted.** Release manifests and saved view revisions are
-  records, and stored vectors are evidence that only a model run can produce again. No analytics
-  answer is stored today. One kept only to answer sooner is neither: it can be deleted at any time,
+  records, and stored vectors are evidence that only a model run can produce again. No metric's
+  answer is stored today, only the image measurements some are computed from. One kept only to answer sooner is neither: it can be deleted at any time,
   it rebuilds to the same answer, and no record depends on it. Where one would be kept is
   [decided separately](a-stored-analytics-answer-is-disposable.md).
 - **The kernel owns the contract.** The models in `visionset.kernel.domain` define a result.

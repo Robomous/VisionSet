@@ -29,8 +29,10 @@ the CLI has no point-click suggestion or class detection. The list, with the rea
 [surfaces](surfaces.md#intended-limits). The browser's quality report lists findings but no
 evidence ids and no `target` report.
 Image-quality signals (blur, exposure, resolution) are reported per image on every surface but the
-browser, whose Analytics view shows them, like the embedding scores below, only as histograms. A 16-bit greyscale PNG is clamped to 8 bits rather than scaled, so its exposure and
-clipping signals say nothing about it; see [image signals](quality.md#image-signals).
+browser, whose Analytics view shows them, like the embedding scores below, only as histograms. A 16-bit greyscale PNG is
+not measured and is counted as an unsupported bit depth; see
+[image signals](quality.md#bit-depth-and-colour). Measuring images once and keeping the result is
+not in the browser either.
 Embedding outliers are scored on every surface but the browser, over at most 500 stored vectors
 per call, by brute force; above that nothing is judged, and every flag is a signal, never a
 defect. They were evaluated on synthetic data only; see
@@ -68,8 +70,9 @@ stored vectors; see [similarity search](quality.md#similarity-search),
 [near-duplicate limits](quality.md#near-duplicate-limits) and [curation views](curation.md).
 Which sequence and curation capabilities each surface carries, and which are experimental or
 unavailable, is the [support tiers](surfaces.md#support-tiers) table.
-Dataset analytics read the whole dataset or release on every call, decode at most 1,000 images and
-compare at most 500 embedding vectors per query. Points selected on the embedding map of the
+Dataset analytics read the whole dataset or release on every call, decode at most 1,000 images that
+have no [kept measurement](quality.md#keeping-measurements), and compare at most 500 embedding
+vectors per query. Points selected on the embedding map of the
 browser's Analytics view cannot be sent to
 [correction](batches.md#correcting-an-analytics-selection); see the
 [analytics bounds](surfaces.md#analytics-bounds).

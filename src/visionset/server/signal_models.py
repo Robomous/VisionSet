@@ -8,18 +8,21 @@ module is at its size ceiling. A class docstring ships verbatim in ``openapi.jso
 from __future__ import annotations
 
 from typing import Self
+from uuid import UUID
 
 from pydantic import BaseModel
 
 from visionset.kernel.domain import (
+    ImageMeasurementStatus,
     ImageSignal,
     ImageSignalReport,
     ImageSignalThresholds,
     QualitySeverity,
     SuspectAnnotationReport,
     SuspectFinding,
+    UnmeasuredCounts,
 )
-from visionset.server.models import QualityLimitsOut
+from visionset.server.models import BackgroundJobOut, QualityLimitsOut
 
 
 class ImageSignalEvidenceOut(BaseModel):
@@ -75,6 +78,46 @@ class ImageSignalThresholdsOut(BaseModel):
         return cls(**thresholds.model_dump())
 
 
+class UnmeasuredCountsOut(BaseModel):
+    """How many images have no measurement, by reason."""
+
+    missing_media: int
+    unsupported_bit_depth: int
+    undecodable: int
+
+    @classmethod
+    def of(cls, counts: UnmeasuredCounts) -> Self:
+        return cls(**counts.model_dump())
+
+
+class ImageMeasurementStatusOut(BaseModel):
+    """How much of a dataset has kept image measurements now, and its latest background pass."""
+
+    dataset_id: UUID
+    revision: str
+    version: int
+    images: int
+    measured: int
+    missing_media: int
+    unsupported_bit_depth: int
+    unmeasured: int
+    job: BackgroundJobOut | None
+
+    @classmethod
+    def of(cls, status: ImageMeasurementStatus) -> Self:
+        return cls(
+            dataset_id=status.dataset_id,
+            revision=status.revision,
+            version=status.version,
+            images=status.images,
+            measured=status.measured,
+            missing_media=status.missing_media,
+            unsupported_bit_depth=status.unsupported_bit_depth,
+            unmeasured=status.unmeasured,
+            job=None if status.job is None else BackgroundJobOut.of(status.job),
+        )
+
+
 class ImageSignalReportOut(BaseModel):
     """Image signals of a dataset's trunk. Read-only, deterministic, and without time."""
 
@@ -82,6 +125,7 @@ class ImageSignalReportOut(BaseModel):
     subject_id: str
     assets: int
     measured: int
+    unmeasured: UnmeasuredCountsOut
     skipped: int
     flagged: int
     thresholds: ImageSignalThresholdsOut
@@ -96,6 +140,7 @@ class ImageSignalReportOut(BaseModel):
             subject_id=report.subject_id,
             assets=report.assets,
             measured=report.measured,
+            unmeasured=UnmeasuredCountsOut.of(report.unmeasured),
             skipped=report.skipped,
             flagged=report.flagged,
             thresholds=ImageSignalThresholdsOut.of(report.thresholds),
