@@ -105,6 +105,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/analytics/vector-comparison": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vector Comparison
+         * @description How many current vectors a scope holds, and whether their comparison is kept. Read-only.
+         *
+         *     With `compared` true, `diversity` and `split_leakage` answer over any number of the scope's
+         *     vectors. `job` is the latest background comparison of this scope and model, live or settled,
+         *     whatever vectors it was for, or `null`. A `view` scope is 422 `ANALYTICS_SCOPE_UNSUPPORTED`.
+         */
+        get: operations["get_vector_comparison"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/analytics/vector-comparison-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Launch Vector Comparison
+         * @description Queue a comparison of every two current vectors of a scope, and answer at once.
+         *
+         *     The remedy for `diversity` and `split_leakage` over more vectors than a query compares. Poll
+         *     the job the `Location` header names; `processed` and `total` count pairs. A launch while a
+         *     comparison of the same vectors is live answers that one. Cancelling, or a crash, keeps
+         *     nothing, and one whose vectors change while it runs fails `VECTOR_COMPARISON_SUPERSEDED`.
+         *     More than 10,000 current vectors are 422 `EMBEDDING_INVALID`, and a `view` scope is 422
+         *     `ANALYTICS_SCOPE_UNSUPPORTED`; neither queues anything.
+         */
+        post: operations["launch_vector_comparison"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/augmentation-operations": {
         parameters: {
             query?: never;
@@ -882,8 +933,11 @@ export interface paths {
          * Query Dataset Analytics
          * @description Measure one metric over the dataset's trunk as it stands. Read-only: nothing is written.
          *
-         *     An unserved metric is `status=unavailable` with a reason, never an error. Limits and
-         *     refusals: `docs/content/analytics.md`.
+         *     An unserved metric is `status=unavailable` with a reason, never an error. Over more
+         *     vectors than a query compares, with no kept comparison, `split_leakage` with an
+         *     `embedding_model` is available but counts identical content only, with `coverage.measured`
+         *     0 and a `reason`: never read that as no near-duplicate leakage. Limits and refusals:
+         *     `docs/content/analytics.md`.
          */
         post: operations["query_dataset_analytics"];
         delete?: never;
@@ -4976,8 +5030,11 @@ export interface paths {
          * Query Release Analytics
          * @description Measure one metric over a release's frozen contents. Read-only: nothing is written.
          *
-         *     An unserved metric is `status=unavailable` with a reason, never an error. Limits and
-         *     refusals: `docs/content/analytics.md`.
+         *     An unserved metric is `status=unavailable` with a reason, never an error. Over more
+         *     vectors than a query compares, with no kept comparison, `split_leakage` with an
+         *     `embedding_model` is available but counts identical content only, with `coverage.measured`
+         *     0 and a `reason`: never read that as no near-duplicate leakage. Limits and refusals:
+         *     `docs/content/analytics.md`.
          */
         post: operations["query_release_analytics"];
         delete?: never;
@@ -7367,6 +7424,15 @@ export interface components {
             end_seconds: number;
             /** Start Seconds */
             start_seconds: number;
+        };
+        /** ComparedScopeOut */
+        ComparedScopeOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["AnalyticsScopeKind"];
         };
         /**
          * ComponentRole
@@ -14068,6 +14134,36 @@ export interface components {
             unsupported_bit_depth: number;
         };
         /**
+         * VectorComparisonBody
+         * @description The dataset's trunk or release whose stored vectors to compare, and the model of them.
+         */
+        VectorComparisonBody: {
+            /** @default curated */
+            embedding_model: components["schemas"]["AnalyticsEmbeddingModel"];
+            scope: components["schemas"]["AnalyticsScopeBody"];
+        };
+        /**
+         * VectorComparisonStatusOut
+         * @description The vectors a scope holds now, whether they are compared, and the latest background run.
+         */
+        VectorComparisonStatusOut: {
+            /** Compared */
+            compared: boolean;
+            job: components["schemas"]["BackgroundJobOut"] | null;
+            /** Max Vectors */
+            max_vectors: number;
+            /** Missing */
+            missing: number;
+            model: components["schemas"]["EmbeddingModelOut"];
+            /** Revision */
+            revision: string;
+            scope: components["schemas"]["ComparedScopeOut"];
+            /** Stale */
+            stale: number;
+            /** Vectors */
+            vectors: number;
+        };
+        /**
          * Verdict
          * @description What one step does with one kind of label.
          * @enum {string}
@@ -14639,6 +14735,147 @@ export interface operations {
             };
             /** @description The resource's state refuses this request */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_vector_comparison: {
+        parameters: {
+            query: {
+                /** @description `dataset` or `release`; `view` is refused. */
+                scope_kind: components["schemas"]["AnalyticsScopeKind"];
+                /** @description The dataset's or the release's id. */
+                scope_id: string;
+                /** @description Whose stored vectors: `curated`. */
+                embedding_model?: components["schemas"]["AnalyticsEmbeddingModel"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VectorComparisonStatusOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    launch_vector_comparison: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VectorComparisonBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackgroundJobOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

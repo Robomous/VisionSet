@@ -4217,6 +4217,24 @@
         "title": "ClipRange",
         "type": "object"
       },
+      "ComparedScopeOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AnalyticsScopeKind"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "ComparedScopeOut",
+        "type": "object"
+      },
       "ComponentRole": {
         "description": "What one model of a composite pipeline contributed to a label.",
         "enum": [
@@ -19378,6 +19396,82 @@
         "title": "UnmeasuredCountsOut",
         "type": "object"
       },
+      "VectorComparisonBody": {
+        "additionalProperties": false,
+        "description": "The dataset's trunk or release whose stored vectors to compare, and the model of them.",
+        "properties": {
+          "embedding_model": {
+            "$ref": "#/components/schemas/AnalyticsEmbeddingModel",
+            "default": "curated"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/AnalyticsScopeBody"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "VectorComparisonBody",
+        "type": "object"
+      },
+      "VectorComparisonStatusOut": {
+        "description": "The vectors a scope holds now, whether they are compared, and the latest background run.",
+        "properties": {
+          "compared": {
+            "title": "Compared",
+            "type": "boolean"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackgroundJobOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "max_vectors": {
+            "title": "Max Vectors",
+            "type": "integer"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EmbeddingModelOut"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ComparedScopeOut"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "integer"
+          },
+          "vectors": {
+            "title": "Vectors",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scope",
+          "model",
+          "revision",
+          "vectors",
+          "stale",
+          "missing",
+          "max_vectors",
+          "compared",
+          "job"
+        ],
+        "title": "VectorComparisonStatusOut",
+        "type": "object"
+      },
       "Verdict": {
         "description": "What one step does with one kind of label.",
         "enum": [
@@ -20355,6 +20449,205 @@
           }
         ],
         "summary": "List Selection Occurrences",
+        "tags": [
+          "analytics"
+        ]
+      }
+    },
+    "/analytics/vector-comparison": {
+      "get": {
+        "description": "How many current vectors a scope holds, and whether their comparison is kept. Read-only.\n\nWith `compared` true, `diversity` and `split_leakage` answer over any number of the scope's\nvectors. `job` is the latest background comparison of this scope and model, live or settled,\nwhatever vectors it was for, or `null`. A `view` scope is 422 `ANALYTICS_SCOPE_UNSUPPORTED`.",
+        "operationId": "get_vector_comparison",
+        "parameters": [
+          {
+            "description": "`dataset` or `release`; `view` is refused.",
+            "in": "query",
+            "name": "scope_kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AnalyticsScopeKind",
+              "description": "`dataset` or `release`; `view` is refused."
+            }
+          },
+          {
+            "description": "The dataset's or the release's id.",
+            "in": "query",
+            "name": "scope_id",
+            "required": true,
+            "schema": {
+              "description": "The dataset's or the release's id.",
+              "format": "uuid",
+              "title": "Scope Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Whose stored vectors: `curated`.",
+            "in": "query",
+            "name": "embedding_model",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AnalyticsEmbeddingModel",
+              "default": "curated",
+              "description": "Whose stored vectors: `curated`."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VectorComparisonStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Vector Comparison",
+        "tags": [
+          "analytics"
+        ]
+      }
+    },
+    "/analytics/vector-comparison-jobs": {
+      "post": {
+        "description": "Queue a comparison of every two current vectors of a scope, and answer at once.\n\nThe remedy for `diversity` and `split_leakage` over more vectors than a query compares. Poll\nthe job the `Location` header names; `processed` and `total` count pairs. A launch while a\ncomparison of the same vectors is live answers that one. Cancelling, or a crash, keeps\nnothing, and one whose vectors change while it runs fails `VECTOR_COMPARISON_SUPERSEDED`.\nMore than 10,000 current vectors are 422 `EMBEDDING_INVALID`, and a `view` scope is 422\n`ANALYTICS_SCOPE_UNSUPPORTED`; neither queues anything.",
+        "operationId": "launch_vector_comparison",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VectorComparisonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackgroundJobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Launch Vector Comparison",
         "tags": [
           "analytics"
         ]
@@ -22842,7 +23135,7 @@
     },
     "/datasets/{dataset_id}/analytics/query": {
       "post": {
-        "description": "Measure one metric over the dataset's trunk as it stands. Read-only: nothing is written.\n\nAn unserved metric is `status=unavailable` with a reason, never an error. Limits and\nrefusals: `docs/content/analytics.md`.",
+        "description": "Measure one metric over the dataset's trunk as it stands. Read-only: nothing is written.\n\nAn unserved metric is `status=unavailable` with a reason, never an error. Over more\nvectors than a query compares, with no kept comparison, `split_leakage` with an\n`embedding_model` is available but counts identical content only, with `coverage.measured`\n0 and a `reason`: never read that as no near-duplicate leakage. Limits and refusals:\n`docs/content/analytics.md`.",
         "operationId": "query_dataset_analytics",
         "parameters": [
           {
@@ -37506,7 +37799,7 @@
     },
     "/releases/{release_id}/analytics/query": {
       "post": {
-        "description": "Measure one metric over a release's frozen contents. Read-only: nothing is written.\n\nAn unserved metric is `status=unavailable` with a reason, never an error. Limits and\nrefusals: `docs/content/analytics.md`.",
+        "description": "Measure one metric over a release's frozen contents. Read-only: nothing is written.\n\nAn unserved metric is `status=unavailable` with a reason, never an error. Over more\nvectors than a query compares, with no kept comparison, `split_leakage` with an\n`embedding_model` is available but counts identical content only, with `coverage.measured`\n0 and a `reason`: never read that as no near-duplicate leakage. Limits and refusals:\n`docs/content/analytics.md`.",
         "operationId": "query_release_analytics",
         "parameters": [
           {
