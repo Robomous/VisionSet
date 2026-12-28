@@ -3,7 +3,16 @@
  * can be read and tested without rendering anything.
  */
 
-import type { FinishBatchResult } from "./queries";
+import { BATCH_ACTION, declares, withheldBecause } from "../data/capabilities";
+import type { Batch, FinishBatchResult } from "./queries";
+
+/** Why the batch cannot be deleted, or `null` when it can. */
+export function deleteWithheldReason(batch: Batch): string | null {
+  // The declaration decides, never the state word; the state only picks the sentence.
+  if (declares(batch, BATCH_ACTION.delete)) return null;
+  if (batch.state === "completed") return "Completed batches are kept as the record of finished work.";
+  return withheldBecause(batch.state) ?? "This batch can’t be deleted right now.";
+}
 
 /**
  * What a press promoted, said in one sentence — in the UI's words, "added to

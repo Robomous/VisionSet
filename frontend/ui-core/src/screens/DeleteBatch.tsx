@@ -1,14 +1,14 @@
 /**
- * Deleting a batch: one icon button and one dialog.
+ * Deleting a batch: one dialog, and the panel's icon button that opens it.
  *
- * ## Why it is a component and not two
+ * ## Why it is one module
  *
- * The batch panel's top bar offers this (it once had a second mount, on the
- * Batches row), and a second spelling of "which states may be deleted", of the
- * blast radius, or of the confirmation would be the hand-mirror one layer up from the one `capabilities.ts` exists to
- * remove. The annotator's reassignment picker has the same shape: the
- * shared piece holds everything the control *decides*, and each mount supplies
- * only its anchor and what to do afterwards.
+ * The batch panel's top bar and the batch row's menu both offer this, and a
+ * second spelling of "which states may be deleted", of the blast radius, or of
+ * the confirmation would be the hand-mirror one layer up from the one
+ * `capabilities.ts` exists to remove. The shared pieces hold everything the
+ * control *decides*, and each mount supplies only its anchor and what to do
+ * afterwards.
  *
  * ## An icon button first among the batch's actions
  *
@@ -24,8 +24,8 @@
  * **The verified blast radius, and no number it cannot source.** Both numbers
  * come off `BatchOut`, which is already loaded at both mounts: `asset_count` and
  * `progress`. The count of *jobs* is deliberately absent — it lives on
- * `/batches/{id}/jobs`, which the Batches row never fetches, and a dialog that
- * said "3 jobs" on one screen and nothing on the other would be two dialogs.
+ * `/batches/{id}/jobs`, which a row cannot count on having read, and a dialog that
+ * said "3 jobs" from one anchor and nothing from the other would be two dialogs.
  *
  * The archived design for this control listed "annotations not yet promoted"
  * among what dies. **That is not what happens**, and the sentence here says the
@@ -38,12 +38,12 @@
 import { Trash2 } from "lucide-react";
 import { useRef, useState, type JSX } from "react";
 
-import { BATCH_ACTION, declares, withheldBecause } from "../data/capabilities";
 import { refusalProse } from "../data/refusals";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, FieldError } from "@robomous/ui-core";
 import { IconAction } from "../patterns/IconAction";
 import { focusQuietly } from "../patterns/iconFocus";
 import { batchNoun } from "../lib/assetNoun";
+import { deleteWithheldReason } from "./batchWords";
 import { useDeleteBatch, type Batch } from "./queries";
 
 export interface DeleteBatchButtonProps {
@@ -65,9 +65,7 @@ export interface DeleteBatchButtonProps {
  */
 export function DeleteBatchButton({ batch, projectId, onDeleted }: DeleteBatchButtonProps): JSX.Element {
   const [confirming, setConfirming] = useState(false);
-  const deletable = declares(batch, BATCH_ACTION.delete);
-  // The declaration decides, never the state word; the state only picks the sentence.
-  const reason = deletable ? null : (withheldBecause(batch.state) ?? "This batch can’t be deleted right now.");
+  const reason = deleteWithheldReason(batch);
 
   return (
     <>
@@ -99,16 +97,19 @@ export function DeleteBatchButton({ batch, projectId, onDeleted }: DeleteBatchBu
  * A draft reports `total: 0` — it has no jobs — so the clause disappears rather
  * than reading "0 frames", which is a sentence about nothing.
  */
-function DeleteBatchDialog({
+export function DeleteBatchDialog({
   batch,
   projectId,
   onClose,
   onDeleted,
+  returnFocus,
 }: {
   readonly batch: Batch | null;
   readonly projectId: string;
   readonly onClose: () => void;
   readonly onDeleted?: () => void;
+  /** For an opener that does not outlive the press, such as a menu item. */
+  readonly returnFocus?: () => HTMLElement | null;
 }): JSX.Element {
   const remove = useDeleteBatch(projectId);
   const moved = batch === null ? 0 : batch.progress.total - batch.progress.unannotated;
@@ -123,7 +124,7 @@ function DeleteBatchDialog({
       <DialogContent
         data-testid="delete-batch-dialog"
         onOpenAutoFocus={() => {
-          opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          opener.current = returnFocus?.() ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
         }}
         // Back where it was opened from, without opening that button's tooltip.
         onCloseAutoFocus={(event) => {
@@ -146,7 +147,7 @@ function DeleteBatchDialog({
             : ""}
           .
         </DialogDescription>
-        {remove.isError && (
+        {remove.isError && remove.variables === batch?.id && (
           <FieldError data-testid="delete-batch-error">{refusalProse(remove.error)}</FieldError>
         )}
         <DialogFooter>

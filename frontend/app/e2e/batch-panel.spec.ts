@@ -593,3 +593,28 @@ test("a batch is deleted from its panel's top bar, and the panel closes with it"
   await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/overview$`));
   await expect(page.getByTestId(`overview-batch-${NAME}`)).toHaveCount(0);
 });
+
+test("a batch is deleted from its row's menu, and dismissing hands the focus to the row's ⋯", async ({ page }) => {
+  const sent: Request[] = [];
+  await openAt(page, sent, `/projects/${PROJECT}/overview`, { state: "draft" });
+  const row = page.getByTestId(`overview-batch-${NAME}`);
+  const trigger = page.getByTestId(`batch-menu-${NAME}`);
+  const dialog = page.getByTestId("delete-batch-dialog");
+
+  for (const open of [() => row.click({ button: "right" }), () => trigger.click()]) {
+    await open();
+    await page.getByTestId("menu-delete").click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  }
+  expect(writes(sent)).toEqual([]);
+
+  await trigger.click();
+  await page.getByTestId("menu-delete").click();
+  await dialog.getByTestId("delete-batch-submit").click();
+  await expect.poll(() => writes(sent)).toEqual([`DELETE /batches/${BATCH}`]);
+  await expect(dialog).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+});

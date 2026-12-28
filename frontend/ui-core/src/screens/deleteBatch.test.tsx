@@ -127,7 +127,7 @@ describe("what the delete button offers", () => {
     expect(deleteButton().getAttribute("aria-disabled")).toBe("true");
     // The reason is the tooltip's, reached by keyboard: the withheld button stays focusable.
     await userEvent.tab();
-    expect((await screen.findAllByText(/correction batch/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/kept as the record of finished work/)).length).toBeGreaterThan(0);
   });
 
   it("still offers it on a completed batch that declares it — the declaration decides", () => {

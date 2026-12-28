@@ -1744,28 +1744,22 @@ that read says nothing about the project, and the card offers what it always did
 
 #### Deleting a batch
 
-The one control in the panel's top bar that ends a batch rather than moving it
-along, and the only irreversible one - so it sits first among the batch's actions, parted by a
-hairline from the forward step at their end, quiet until pointed at or focused, when it takes the
-destructive colour, and asks before it acts. It is
-a single component (`screens/DeleteBatch.tsx`) so that there is one spelling of which
-states may be deleted, of the blast radius, and of the confirmation, rather than a
-hand-mirror of the rule one layer up from the one `capabilities.ts` removes.
+The one action that ends a batch rather than moving it along, and the only irreversible one:
+first among the panel's actions, quiet until pointed at or focused, and last in the row's menu.
+Both ask before acting, through one module (`screens/DeleteBatch.tsx`), so that which batches may
+be deleted, the blast radius and the confirmation are each spelled once.
 
-Availability is `delete` in the batch's own `allowed_actions`. Where it is not declared, the
-button is **disabled with the reason** in its tooltip (the sentence
-is `withheldBecause`'s, shared with every other withheld control on these screens). That includes
-a `completed` batch: the button stays, disabled, and its tooltip points at a correction batch -
-the onward route, *Correct*, beside it. The declaration decides, never the state word: a completed
-batch whose declaration does include `delete` (a newer server) gets a live button.
+Availability is `delete` in the batch's own `allowed_actions`. Where it is not declared, button
+and entry are **disabled with the reason**. A `completed` batch's says it is kept as the record
+of finished work. The declaration decides, never the state word: a completed
+batch that does declare `delete` (a newer server) gets them live.
 
 What the dialog says is the **verified** blast radius. The batch, its jobs and the
 per-frame progress go; the frames and their annotations stay, because
 `annotation.asset_id` is a label's only parent and a batch's cascade cannot reach
-one. Both numbers it quotes come off `BatchOut`, which the panel has already loaded - a count
-of *jobs* would need a second request. After the deletion the panel closes, dropping `?batch=`
-from the address: its whole subject has stopped existing, and the table beside it is still
-the Overview.
+one. Both numbers it quotes come off `BatchOut`, already loaded - a count
+of *jobs* would need a second request. A panel showing the deleted batch closes, dropping
+`?batch=` from the address. Dismissed, the dialog returns the focus to its button or the row's `⋯`.
 
 #### Pre-labeling: the surface `text_detect` was declared for
 

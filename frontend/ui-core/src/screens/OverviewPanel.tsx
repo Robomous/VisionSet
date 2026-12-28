@@ -53,7 +53,7 @@
  * so nothing moves when the numbers arrive.
  */
 
-import { ArrowUpRight, Check, CircleCheckBig, ImageIcon, Images, PackageCheck, PanelRight, Pencil, Play, Tag, Tags, Upload, WandSparkles, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Check, CircleCheckBig, ImageIcon, Images, PackageCheck, PanelRight, Pencil, Play, Tag, Tags, Trash2, Upload, WandSparkles, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 
 import { BATCH_ACTION, declares } from "../data/capabilities";
@@ -88,6 +88,8 @@ import type { MenuGroups } from "../patterns/itemMenuModel";
 import { AssetThumbnail } from "./AssetThumbnail";
 import { BatchActions, type BatchActionsProps } from "./BatchActions";
 import { ApproveDialog } from "./BatchLifecycle";
+import { DeleteBatchDialog } from "./DeleteBatch";
+import { deleteWithheldReason } from "./batchWords";
 import { annotatedShare, hasJobs } from "./batchState";
 import { AutoLabelDialog, AutoLabelLine, AutoLabelTool } from "./AutoLabel";
 import { ProjectPreLabelDialog } from "./ProjectPreLabelDialog";
@@ -563,6 +565,7 @@ function useBatchesModel(projectId: string, heldId: string | null | undefined, o
   const view = useBatchTableView(rows, openId);
   const shown = useMemo(() => view.shown.map((row) => row.id), [view.shown]);
   const [prelabelFor, setPrelabelFor] = useState<string | null>(null);
+  const [deleteFor, setDeleteFor] = useState<string | null>(null);
 
   const order = shown.includes(openId ?? "") ? shown : rows.map((row) => row.id);
   const at = order.indexOf(openId ?? "");
@@ -574,7 +577,7 @@ function useBatchesModel(projectId: string, heldId: string | null | undefined, o
     [order, at, setOpenId],
   );
 
-  return { batches, items, jobsOf, jobsFor, rows, openId, setOpenId, view, prelabelFor, setPrelabelFor, watchRuns, order, at, step };
+  return { batches, items, jobsOf, jobsFor, rows, openId, setOpenId, view, prelabelFor, setPrelabelFor, deleteFor, setDeleteFor, watchRuns, order, at, step };
 }
 
 type BatchesModel = ReturnType<typeof useBatchesModel>;
@@ -592,7 +595,7 @@ function Batches({
   readonly onOpenSchema: (() => void) | undefined;
   readonly onIngest: (() => void) | undefined;
 }): JSX.Element {
-  const { batches, jobsFor, rows, openId, setOpenId, view, prelabelFor, setPrelabelFor, watchRuns } = model;
+  const { batches, jobsFor, rows, openId, setOpenId, view, prelabelFor, setPrelabelFor, deleteFor, setDeleteFor, watchRuns } = model;
   // Above the early returns: the offer remembers what it last said across a refetch.
   const autoLabel = useAutoLabel(projectId, batches.data?.items);
   // Annotate's destinations, for the band: read with the batches, so it never arrives after them.
@@ -617,6 +620,7 @@ function Batches({
   const byId = new Map(batches.data.items.map((batch) => [batch.id, batch]));
   const preLabeling = prelabelFor === null ? undefined : byId.get(prelabelFor);
   const approving = approvingId === null ? null : (byId.get(approvingId) ?? null);
+  const deleting = deleteFor === null ? null : (byId.get(deleteFor) ?? null);
   const openRow = (batchId: string): void => {
     const batch = byId.get(batchId);
     if (batch !== undefined && declares(batch, BATCH_ACTION.approve)) setApprovingId(batchId);
@@ -646,12 +650,13 @@ function Batches({
           const groups = rowMenu(batch, pointerFor(batch, row.phase, jobsFor(row.id), openRow, onOpenJob), {
             onDetails: () => setOpenId(row.id),
             onPrelabel: () => setPrelabelFor(row.id),
+            onDelete: () => setDeleteFor(row.id),
           });
           // One list behind two anchors: a right-click on the row, and its ⋯.
           return {
             groups,
             menuTestId: `batch-row-menu-${row.name}`,
-            menu: <ItemMenuButton groups={groups} label={`Actions for ${row.name}`} data-testid={`batch-menu-${row.name}`} />,
+            menu: <ItemMenuButton groups={groups} label={`Actions for ${row.name}`} data-testid={`batch-menu-${row.name}`} data-batch-menu={row.id} />,
           };
         }}
       />
@@ -667,19 +672,30 @@ function Batches({
       {preLabeling !== undefined && (
         <ProjectPreLabelDialog projectId={projectId} batches={[preLabeling]} onLaunched={watchRuns} onClose={() => setPrelabelFor(null)} onOpenBatch={setOpenId} />
       )}
+      <DeleteBatchDialog
+        batch={deleting}
+        projectId={projectId}
+        onClose={() => setDeleteFor(null)}
+        onDeleted={() => {
+          if (deleteFor === openId) setOpenId(null);
+        }}
+        // The menu item that opened it is gone by now; the row's ⋯ is not.
+        returnFocus={() => document.querySelector<HTMLElement>(`[data-batch-menu="${deleteFor}"]`)}
+      />
     </>
   );
 }
 
 /**
- * Everything a batch offers from here, in one menu — pointers into its panel or
- * its job, never the action itself, which lives in the panel's bar with its
- * gating and refusals (`navigation.md`). Auto-label only where it is declared.
+ * Everything a batch offers from here, in one menu — pointers into its panel,
+ * its job or a dialog; a step of the workflow is taken in the panel's bar, with
+ * its gating and refusals (`navigation.md`). Auto-label only where it is
+ * declared; Delete always, withheld with its reason where it is not.
  */
 function rowMenu(
   batch: Batch,
   forward: Pointer | null,
-  { onDetails, onPrelabel }: { readonly onDetails: () => void; readonly onPrelabel: () => void },
+  { onDetails, onPrelabel, onDelete }: { readonly onDetails: () => void; readonly onPrelabel: () => void; readonly onDelete: () => void },
 ): MenuGroups {
   return [
     [
@@ -687,6 +703,7 @@ function rowMenu(
       forward !== null && { kind: "action", id: forward.key, label: forward.label, icon: forward.Icon, testId: `menu-${forward.key}`, onSelect: forward.onGo },
       declares(batch, BATCH_ACTION.preLabel) && { kind: "action", id: "prelabel", label: "Auto-label", icon: WandSparkles, testId: "menu-prelabel", onSelect: onPrelabel },
     ],
+    [{ kind: "action", id: "delete", label: "Delete batch…", icon: Trash2, destructive: true, reason: deleteWithheldReason(batch), testId: "menu-delete", onSelect: onDelete }],
   ];
 }
 
