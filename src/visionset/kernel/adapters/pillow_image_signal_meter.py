@@ -9,14 +9,12 @@ from typing import BinaryIO, Final
 from PIL import Image, ImageFilter, features
 from PIL import __version__ as pillow_version
 
-from visionset.kernel.adapters.pillow_image_processor import PillowImageProcessor
+from visionset.kernel.adapters.pillow_image_processor import DEEP_MODES, PillowImageProcessor
 from visionset.kernel.domain import SIGNAL_EDGE, ImageMeasurement, UnmeasuredReason
 
 _LAPLACIAN: Final = ImageFilter.Kernel((3, 3), (0, 1, 0, 1, -4, 1, 0, 1, 0), scale=1, offset=128)
 _CLIP_LOW: Final = 3
 _CLIP_HIGH: Final = 253
-#: Pillow clips these to 8 bits instead of scaling them, so nearly every pixel turns white.
-_DEEP_MODES: Final = ("I", "F")
 
 
 class PillowImageSignalMeter:
@@ -38,7 +36,7 @@ class PillowImageSignalMeter:
         self, content: BinaryIO, *, name: str | None = None
     ) -> ImageMeasurement | UnmeasuredReason:
         with self._decoder.oriented(content, name=name) as image:
-            if image.mode.startswith(_DEEP_MODES):
+            if image.mode.startswith(DEEP_MODES):
                 return UnmeasuredReason.UNSUPPORTED_BIT_DEPTH
             width, height = image.size
             gray = image.convert("L")

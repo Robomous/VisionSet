@@ -79,8 +79,9 @@ class ImageProcessor(Protocol):
     Raises:
         UnsupportedMedia: there are no bytes at all, the bytes are not an image
             the decoder reads (for ``probe``, not one of the formats in
-            ``ImageFormat``), or they declare more pixels than the decoder will
-            take.
+            ``ImageFormat``), they declare more pixels than the decoder will take,
+            or (for ``stills``) they would be converted and hold one channel of
+            more than 8 bits, which has no defined 8-bit form.
         CorruptMedia: the bytes are an image we read, and they will not decode.
     """
 

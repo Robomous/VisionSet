@@ -39,7 +39,7 @@ into them at ingest, so a dataset consumer never needs a third decoder.
 | You give VisionSet | The dataset holds |
 | --- | --- |
 | JPG / JPEG, PNG | your exact bytes, untouched |
-| WebP, HEIC / HEIF, BMP, TIFF, anything else Pillow decodes | a JPEG, re-encoded at ingest |
+| WebP, HEIC / HEIF, BMP, TIFF, anything else Pillow decodes | a JPEG, re-encoded at ingest; [greyscale deeper than 8 bits](#greyscale-deeper-than-8-bits) is refused |
 | animated GIF, animated WebP | one PNG per frame, `anim.gif#frame=3` |
 | MP4, MOV, AVI, WebM, MKV, or anything a browser can demux | one JPEG per extracted frame, cut in the browser or by the system FFmpeg on the server |
 
@@ -64,6 +64,21 @@ unsupported.
 
 **The bytes decide the format, not the filename.** A `.png` holding JPEG bytes reports `jpeg`.
 A suffix is a hint for choosing which files to look at; what a file *is* comes from decoding it.
+
+### Greyscale deeper than 8 bits
+
+A converted image is stored at 8 bits per channel. **A file with one channel of more than 8 bits
+(16-bit, 32-bit integer or floating-point greyscale, in TIFF, PGM, JPEG 2000 or any other
+converted format) is refused** as `UnsupportedMedia`, naming what it holds. How such samples map
+to 8 bits depends on the sensor: a 12-bit capture in a 16-bit file would come out almost black,
+and a float has no defined white. Convert the file to 8 bits with the range you want, then ingest
+it. One such page refuses the whole of a multi-page file.
+
+A 16-bit greyscale **PNG** is accepted, because its bytes are stored untouched. Its preview is
+scaled over the full range, 65535 as white, without stretching the contrast, so a dark image has
+a dark preview. [Image signals](quality.md#bit-depth-and-colour) do not measure it. A PNG or TIFF
+with 16 bits per *colour* channel is reduced to 8 bits per channel when it is decoded, and is not
+affected.
 
 ### There is no `VideoFormat`, on purpose
 
@@ -158,7 +173,7 @@ failure against the item it was reading, and carry on with the next file.
 
 | Error | Means | Remedy |
 | --- | --- | --- |
-| `UnsupportedMedia` | an empty (0-byte) file, not an image at all, an image in a format outside `ImageFormat`, one declaring more pixels than the decoder will take, or - for a staged video frame - a declared width/height that disagrees with what the bytes decode to | filter the input, convert the file, or ask for the format to be accepted |
+| `UnsupportedMedia` | an empty (0-byte) file, not an image at all, an image in a format outside `ImageFormat`, a converted image with [greyscale deeper than 8 bits](#greyscale-deeper-than-8-bits), one declaring more pixels than the decoder will take, or - for a staged video frame - a declared width/height that disagrees with what the bytes decode to | filter the input, convert the file, or ask for the format to be accepted |
 | `CorruptMedia` | an accepted format whose bytes will not decode | re-fetch, re-export, or re-materialize the frame |
 
 An **empty file** is refused with the reason `the file is empty (0 bytes)` rather than as an

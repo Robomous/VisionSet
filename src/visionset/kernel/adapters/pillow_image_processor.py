@@ -79,6 +79,10 @@ _BACKGROUND: Final = (255, 255, 255)
 #: actually declares a transparent index, which lives in ``image.info``.
 _ALPHA_MODES: Final = frozenset({"RGBA", "LA", "PA"})
 
+#: How the name of every single-channel mode deeper than 8 bits starts. Pillow's own
+#: conversion clips these at 255 instead of scaling them, so a picture turns white.
+DEEP_MODES: Final = ("I", "F")
+
 
 def _stream_name(content: BinaryIO, name: str | None) -> str | None:
     """What to call this stream in an error: the caller's word, then the file's own.
@@ -125,6 +129,42 @@ def _has_alpha(image: Image.Image) -> bool:
     return image.mode in _ALPHA_MODES or "transparency" in image.info
 
 
+def _eight_bit(image: Image.Image) -> Image.Image:
+    """A 16-bit greyscale PNG at 8 bits, 65535 as white; any other image as it is.
+
+    The full range, never the image's own: a stretch would make two different
+    pictures look alike. PNG is the only accepted format that decodes this deep.
+    """
+    if not image.mode.startswith("I"):
+        return image
+    scaled = image.convert("I").point(lambda value: value * (1 / 257) + 0.5).convert("L")
+    transparent = image.info.get("transparency")
+    if isinstance(transparent, int):
+        scaled.info["transparency"] = (transparent + 128) // 257
+    return scaled
+
+
+def _refuse_deep(image: Image.Image, source: str | None) -> None:
+    """Refuse a still whose 8-bit form nothing in the file defines.
+
+    Raises:
+        UnsupportedMedia: the image is one channel of more than 8 bits.
+    """
+    if not image.mode.startswith(DEEP_MODES):
+        return
+    if image.mode == "F":
+        found = "floating-point"
+    elif image.mode == "I":
+        found = "integer"
+    else:
+        found = "16-bit"
+    raise UnsupportedMedia(
+        f"it is {found} greyscale deeper than 8 bits, and nothing in the file says which "
+        "values are black and white; convert it to 8 bits first",
+        name=source,
+    )
+
+
 def _fit(image: Image.Image, max_edge: int) -> Image.Image:
     """RGB pixels on a fresh opaque canvas, at most ``max_edge`` on the longest side.
 
@@ -148,6 +188,7 @@ def _fit(image: Image.Image, max_edge: int) -> Image.Image:
     set of output bytes for one picture. ``thumbnail`` never enlarges, so an
     image already inside the box comes back untouched.
     """
+    image = _eight_bit(image)
     working = image.convert("RGBA") if _has_alpha(image) else image.convert("RGB")
     working.thumbnail((max_edge, max_edge), _RESAMPLING, reducing_gap=None)
     return _opaque_rgb(working)
@@ -270,6 +311,7 @@ class PillowImageProcessor:
 
         self._load(image, source)
         with image:
+            _refuse_deep(image, source)
             flat = _opaque_rgb(image)
         buffer = io.BytesIO()
         flat.save(buffer, format="JPEG", **_STILL_ENCODER)
@@ -297,6 +339,7 @@ class PillowImageProcessor:
         for index in range(int(getattr(image, "n_frames", 1))):
             try:
                 image.seek(index)
+                _refuse_deep(image, source)
                 frame = _opaque_rgb(image)
             except Image.DecompressionBombError as exc:
                 raise UnsupportedMedia(str(exc), name=source) from exc
