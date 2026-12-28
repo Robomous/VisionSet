@@ -593,8 +593,9 @@ job, reports `stopped_early: true` on the item it stopped, and its run reads `ca
 another surface started the same way ([batches.md](batches.md#pre-labeling)).
 
 **`compare_vectors` is synchronous too.** It sends no progress and does not stop when the call is
-cancelled, and it keeps its comparison only at the end. 10,000 vectors take well under a minute with
-numpy, and can take 20 minutes or more without it. To poll or cancel a run, start it over REST
+cancelled, and it keeps its comparison only at the end. 10,000 vectors took
+about 2.5 seconds with numpy [on one machine](performance.md#vector-comparison), and are estimated,
+not measured, at 16 minutes without it. To poll or cancel a run, start it over REST
 (`POST /analytics/vector-comparison-jobs`).
 
 **Pre-labeling is one live run per job, and the fan-outs return a report.** The whole selection is

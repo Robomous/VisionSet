@@ -35,7 +35,7 @@ def test_a_person_reads_what_was_compared_and_progress_stays_off_stdout(root: Pa
     first = run(root, *COMPARE)
     assert first.exit_code == 0, first.output
     assert "3 vector(s), 3 pair(s): compared and kept." in first.stdout
-    assert "Compared 3 of 3 pair(s) (100%)." in first.stderr
+    assert "Comparing 3/3 pair(s) (100%)" in first.stderr
 
     assert "already compared, nothing to do" in ok(root, *COMPARE)
     assert "3 current vector(s), compared" in ok(root, *STATUS, "--release", _world.TAG)

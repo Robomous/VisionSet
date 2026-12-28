@@ -76,8 +76,11 @@ def query_dataset_analytics(
 ) -> AnalyticsResultOut:
     """Measure one metric over the dataset's trunk as it stands. Read-only: nothing is written.
 
-    An unserved metric is `status=unavailable` with a reason, never an error. Limits and
-    refusals: `docs/content/analytics.md`.
+    An unserved metric is `status=unavailable` with a reason, never an error. Over more
+    vectors than a query compares, with no kept comparison, `split_leakage` with an
+    `embedding_model` is available but counts identical content only, with `coverage.measured`
+    0 and a `reason`: never read that as no near-duplicate leakage. Limits and refusals:
+    `docs/content/analytics.md`.
     """
     query = body.to_query(AnalyticsScopeKind.DATASET, dataset_id, _model(workspace, body))
     return AnalyticsResultOut.of(AnalyticsService(workspace).query(query))
@@ -89,8 +92,11 @@ def query_release_analytics(
 ) -> AnalyticsResultOut:
     """Measure one metric over a release's frozen contents. Read-only: nothing is written.
 
-    An unserved metric is `status=unavailable` with a reason, never an error. Limits and
-    refusals: `docs/content/analytics.md`.
+    An unserved metric is `status=unavailable` with a reason, never an error. Over more
+    vectors than a query compares, with no kept comparison, `split_leakage` with an
+    `embedding_model` is available but counts identical content only, with `coverage.measured`
+    0 and a `reason`: never read that as no near-duplicate leakage. Limits and refusals:
+    `docs/content/analytics.md`.
     """
     query = body.to_query(AnalyticsScopeKind.RELEASE, release_id, _model(workspace, body))
     return AnalyticsResultOut.of(AnalyticsService(workspace).query(query))

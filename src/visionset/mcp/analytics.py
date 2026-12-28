@@ -149,7 +149,9 @@ def query_analytics(
             description="The stored vectors `diversity`, `embedding_score_distribution` and "
             "`split_leakage` compare: `curated`, "
             "the model `get_embedding_evidence` judges. Omitted, no vector is read. Over 500 "
-            "vectors, `diversity` and `split_leakage` need `compare_vectors` first."
+            "vectors with no kept comparison, `diversity` is unavailable, and `split_leakage` is "
+            "available but counts identical content only, with `coverage.measured` 0 and a "
+            "`reason`: never read that as no near-duplicate leakage. Run `compare_vectors` first."
         ),
     ] = None,
     min_relative_area: MinRelativeArea = _FLAGS.min_relative_area,
@@ -236,7 +238,10 @@ def compare_analytics(
     ] = AnalyticsMode.READ,
     embedding_model: Annotated[
         AnalyticsEmbeddingModel | None,
-        Field(description="`curated`: the stored vectors each side compares."),
+        Field(
+            description="`curated`: the stored vectors each side compares, within the limits of "
+            "`query_analytics`. A side whose `coverage.measured` is 0 compared none."
+        ),
     ] = None,
     min_relative_area: MinRelativeArea = _FLAGS.min_relative_area,
     max_aspect_ratio: MaxAspectRatio = _FLAGS.max_aspect_ratio,
@@ -316,8 +321,9 @@ def compare_vectors(project: ProjectRef, tag: ScopeTag = None) -> VectorComparis
     Do this when `diversity` or `split_leakage` says the scope is too large: afterwards both
     answer over all of its vectors, until one is added, removed or replaced. At most 10,000
     vectors; more are `EMBEDDING_INVALID`. The call returns when it is done and cannot be
-    cancelled: 10,000 vectors take about 15 seconds, and 20 minutes or more where numpy is not
-    installed. A comparison already kept is `reused`. No image, label or vector is changed.
+    cancelled: 10,000 vectors take about 2.5 seconds on the benchmark machine, and an
+    estimated 16 minutes where numpy is not installed. A comparison already kept is `reused`.
+    No image, label or vector is changed.
     """
     with opened_workspace() as workspace:
         scope = _scope(workspace, project, tag)

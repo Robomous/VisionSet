@@ -14,7 +14,6 @@ the log it appends to.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Final
 from uuid import UUID
@@ -693,11 +692,17 @@ def dataset_compare_vectors(
     with opened_workspace(workspace) as service:
         scope = _scope(service, project, release)
         model = workspace_embedder(service).model
-        with interrupt_cancels(
-            "Cancelling; no comparison will be kept. Press Ctrl-C again to interrupt now."
-        ) as should_stop:
+        with (
+            interrupt_cancels(
+                "Cancelling; no comparison will be kept. Press Ctrl-C again to interrupt now."
+            ) as stop,
+            Progress(doing="Comparing", unit="pair(s)") as progress,
+        ):
             outcome = VectorComparisonService(service, comparer=vector_block_comparer()).compare(
-                scope, model, on_progress=_pairs_noted(), should_stop=should_stop
+                scope,
+                model,
+                on_progress=lambda done, total: progress.update(None, done, total),
+                should_stop=stop,
             )
     if json_out:
         document(wire.vector_comparison_run(outcome))
@@ -738,20 +743,6 @@ def dataset_vector_comparison(
             f"Latest background comparison {found.job.id}: {found.job.state.value}, "
             f"{found.job.processed} of {found.job.total or 0} pair(s)."
         )
-
-
-def _pairs_noted() -> Callable[[int, int], None]:
-    """A progress callback that notes each tenth of the pairs once."""
-    noted = -1
-
-    def on_progress(done: int, total: int) -> None:
-        nonlocal noted
-        tenth = done * 10 // total if total else 10
-        if tenth > noted:
-            noted = tenth
-            note(f"Compared {done} of {total} pair(s) ({tenth * 10}%).")
-
-    return on_progress
 
 
 @dataset_app.command("suspect-annotations")

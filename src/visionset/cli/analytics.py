@@ -161,7 +161,10 @@ def analytics_query(
             "--model",
             help="The stored vectors diversity, embedding_score_distribution and split_leakage "
             "compare: curated, the model "
-            "`dataset embeddings` judges. Omitted, no vector is read.",
+            "`dataset embeddings` judges. Omitted, no vector is read. Over 500 vectors with no "
+            "kept comparison, split_leakage counts identical content only and says so (coverage "
+            "measured 0, and a reason): never read that as no near-duplicate leakage. Run "
+            "`dataset compare-vectors` first.",
         ),
     ] = None,
     min_relative_area: MinRelativeAreaOption = _FLAGS.min_relative_area,
@@ -359,7 +362,11 @@ def analytics_compare(
     ] = AnalyticsMode.READ,
     embedding_model: Annotated[
         AnalyticsEmbeddingModel | None,
-        typer.Option("--model", help="curated: the stored vectors each side compares."),
+        typer.Option(
+            "--model",
+            help="curated: the stored vectors each side compares, within the limits of "
+            "`analytics query --model`.",
+        ),
     ] = None,
     min_relative_area: MinRelativeAreaOption = _FLAGS.min_relative_area,
     max_aspect_ratio: MaxAspectRatioOption = _FLAGS.max_aspect_ratio,
