@@ -732,7 +732,9 @@ now, and a terminal session's frames are rows nothing will read again.
 `abort` throws a session away: its frame rows go with it, its blobs do not (content-addressed, and
 an orphan one is unreachable rather than wrong, the same policy an ingest that refuses a file after
 storing part of it already lives with), and the `VIDEO` source it declared stays for the moment,
-because aborting does not un-declare that somebody offered this clip.
+because aborting does not un-declare that somebody offered this clip. An `abort` that arrives while
+a `commit` is running has one winner: if the commit finishes first, the abort is refused with
+`VIDEO_IMPORT_NOT_OPEN` and the batch stands.
 
 **A session is a row somebody can ask for, so two bounds sit on `start`.** A project may hold only
 so many sessions `open` at once - `TOO_MANY_OPEN_VIDEO_IMPORTS` past that, resolved by committing

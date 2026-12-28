@@ -60,6 +60,7 @@ from visionset.kernel.domain import (
 from visionset.kernel.errors import (
     BatchNotFound,
     ConstraintViolated,
+    EntityNotFound,
     FrameContentConflict,
     FrameOrdinalOutOfRange,
     FrameTimestampOffGrid,
@@ -819,11 +820,36 @@ class VideoImportService:
             VideoImportNotFound: no such session in this workspace.
             VideoImportNotOpen: the session already committed.
         """
+        try:
+            return self._abort_once(import_id)
+        except (ConstraintViolated, EntityNotFound):
+            # Another call settled or swept the session after this one read it as
+            # open. The re-run answers from the stored row; both endings are final,
+            # so one retry is enough.
+            return self._abort_once(import_id)
+
+    def _abort_once(self, import_id: UUID) -> VideoImport:
+        """One pass of :meth:`abort`, in one transaction.
+
+        Raises:
+            ConstraintViolated: another call settled the session between this
+                one's read of it and its write.
+            EntityNotFound: the session was swept in that same window.
+        """
         with self._workspace.unit_of_work() as uow:
             session = self.require_import(uow, import_id)
             if session.state is VideoImportState.ABORTED:
                 return session
             self._require_open(session)
+            # First, because the read above holds no lock: until this guarded write
+            # lands, a commit can still turn the session into a batch.
+            moved = uow.set_video_import_state(
+                import_id, expected=VideoImportState.OPEN, state=VideoImportState.ABORTED
+            )
+            if moved is not None:
+                raise ConstraintViolated(
+                    f"video import {import_id} was {moved.value} by another call"
+                )
             for frame in uow.video_import_frames.list(import_id):
                 uow.video_import_frames.delete(frame.id)
             session.state = VideoImportState.ABORTED
@@ -881,7 +907,8 @@ class VideoImportService:
             if session.state is VideoImportState.COMMITTED:
                 continue
             if session.updated_at <= cutoff:
-                uow.sources.delete(session.source_id)
+                if self._claim_abandoned(uow, session):
+                    uow.sources.delete(session.source_id)
             elif session.state is VideoImportState.OPEN:
                 still_open += 1
         if still_open >= MAX_OPEN_IMPORTS:
@@ -889,6 +916,20 @@ class VideoImportService:
                 f"project {project_id} already holds {still_open} open video imports;"
                 " finish or abort one before starting another"
             )
+
+    def _claim_abandoned(self, uow: UnitOfWork, session: VideoImport) -> bool:
+        """Whether ``session`` is still in the state the sweep read, now under the lock.
+
+        The sweep's listing holds no lock, so a commit can land after it. Deleting
+        the source on that reading would take a committed import's provenance.
+        """
+        try:
+            moved = uow.set_video_import_state(
+                session.id, expected=session.state, state=VideoImportState.ABORTED
+            )
+        except EntityNotFound:
+            return False
+        return moved is None
 
     def _stage(
         self, session: VideoImport, selection: VideoProvenance, frame: IncomingFrame
