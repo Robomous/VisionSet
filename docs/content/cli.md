@@ -823,8 +823,9 @@ progress counts and jobs (`--json` is the batch document plus `jobs`, as MCP's `
 `repin` moves an open batch's pin onto the active schema version: a narrowing version is refused
 as `DESTRUCTIVE_SCHEMA_CHANGE` until `--allow-destructive`, and one that would orphan this batch's
 annotations is `SCHEMA_CHANGE_WOULD_ORPHAN`, which no flag lifts.
-`delete` removes the batch, its jobs and their progress, and nothing else: assets, annotations
-and other batches stay. It asks first; `--yes` skips the question for scripts, and with no terminal
+`delete` removes the batch, its jobs and their progress, and permanently deletes its assets with
+their annotations; an asset another batch or the dataset holds, or a release names, is kept
+([the rule](batches.md#deleting-a-batch)). It states the numbers and asks first; `--yes` skips the question for scripts, and with no terminal
 to ask on it deletes nothing. A `completed` batch is `BATCH_IMMUTABLE` with or without `--yes`.
 `--json` of `delete` is `{"deleted": <the batch as it was>}`. `assets --sort`, `--limit` and
 `--offset` are `GET /batches/{id}/assets`'s: stored order by default, `confidence` lowest model

@@ -362,6 +362,7 @@ class JobService:
         if count <= 0:
             raise ValueError(f"count must be positive; got {count}")
         with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
             job = self.require_job(uow, job_id)
             waiting = [
                 asset_id

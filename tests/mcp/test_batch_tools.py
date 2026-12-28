@@ -279,7 +279,9 @@ def test_deleting_is_refused_unlisted_unconfirmed_or_with_a_word_for_consent(
     _, batch_id = ingested(monkeypatch, tmp_path, count=1)
 
     assert call("delete_batch", batch_id=batch_id, confirm=True).is_error
-    assert error(call_destructive("delete_batch", batch_id=batch_id))["retry_with"] == "confirm"
+    refused = error(call_destructive("delete_batch", batch_id=batch_id))
+    assert refused["retry_with"] == "confirm"
+    assert "permanently deletes 1 asset and 0 annotations" in refused["message"]
     assert call_destructive("delete_batch", batch_id=batch_id, confirm="yes").is_error
 
     assert payload(call("get_batch", batch_id=batch_id))["state"] == "draft"

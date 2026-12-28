@@ -123,7 +123,8 @@ are addressed by content, and no label already on its asset; when nothing is new
 batch at all, and no source or track. A re-run that does write lands every sequence it touches as a
 new source, whose tracks observe only the labels that run wrote. Once a reviewer has changed an
 imported label, the source's version is new again and lands on an asset a batch holds, so the
-re-run is refused.
+re-run is refused. Deleting the import's batch deletes its assets too, unless they are used
+elsewhere ([the rule](batches.md#deleting-a-batch)), so the source can then be imported afresh.
 
 ## At a terminal and from an agent
 

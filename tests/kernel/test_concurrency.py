@@ -24,6 +24,7 @@ import pytest
 from sqlalchemy import text
 
 from visionset.kernel import (
+    AssetNotFound,
     BatchImmutable,
     BatchNotComplete,
     BatchNotEditable,
@@ -61,6 +62,7 @@ from visionset.kernel.ports import UNINITIALIZED, UnitOfWork
 from visionset.kernel.services import (
     AnnotationService,
     BatchService,
+    DatasetService,
     JobService,
     ProjectService,
     SchemaService,
@@ -1118,6 +1120,69 @@ def test_a_mark_decided_before_its_batch_was_deleted_reports_the_job_missing(
         )
         with pytest.raises(JobNotFound):
             service.mark(job_id, assets[0], AssetProgress.SKIPPED)
+    finally:
+        workspace.close()
+
+
+@pytest.mark.parametrize("operation", ["add", "create", "promote"])
+def test_an_asset_put_to_use_while_its_batch_was_being_deleted_is_kept(
+    tmp_path: Path, operation: str
+) -> None:
+    """What goes is decided under the write lock, not from the first read."""
+    root = tmp_path / "ws"
+    batch_id, held, _ = _draft(root)
+
+    def use(workspace: WorkspaceService) -> None:
+        batches = BatchService(workspace)
+        project_id = batches.get(batch_id).project_id
+        if operation == "add":
+            batches.add_assets(batches.create(project_id, "other").id, [held])
+            return
+        other = batches.create(project_id, "other", [held])
+        if operation == "promote":
+            batches.approve(other.id)
+            batches.start(other.id)
+            (job,) = batches.jobs(other.id)
+            jobs = JobService(workspace)
+            jobs.start(job.id)
+            jobs.mark(job.id, held, AssetProgress.ANNOTATED)
+            jobs.complete(job.id)
+            batches.complete(other.id)
+            DatasetService(workspace).promote(other.id)
+
+    workspace = WorkspaceService.open(root)
+    try:
+        service = _AfterFirstReadBatchService(workspace, _elsewhere(root, use))
+        deletion = service.delete(batch_id, confirm=True)
+        assert (deletion.assets_deleted, deletion.assets_kept) == (0, 1)
+        with workspace.unit_of_work() as uow:
+            assert uow.assets.get(held) is not None
+            (project,) = uow.projects.list(workspace.workspace.id)
+        (other,) = BatchService(workspace).list(project.id)
+        assert other.asset_ids == [held]
+    finally:
+        workspace.close()
+
+
+@pytest.mark.parametrize("operation", ["add", "create"])
+def test_an_asset_deleted_with_its_batch_cannot_be_put_in_another(
+    tmp_path: Path, operation: str
+) -> None:
+    root = tmp_path / "ws"
+    batch_id, held, _ = _draft(root)
+    workspace = WorkspaceService.open(root)
+    try:
+        batches = BatchService(workspace)
+        project_id = batches.get(batch_id).project_id
+        other = batches.create(project_id, "other")
+        delete = _elsewhere(root, lambda ws: BatchService(ws).delete(batch_id, confirm=True))
+        with pytest.raises(AssetNotFound):
+            if operation == "add":
+                _AfterFirstReadBatchService(workspace, delete).add_assets(other.id, [held])
+            else:
+                delete()
+                batches.create(project_id, "third", [held])
+        assert batches.get(other.id).asset_ids == []
     finally:
         workspace.close()
 

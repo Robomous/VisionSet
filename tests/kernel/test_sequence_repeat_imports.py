@@ -332,7 +332,9 @@ def test_a_partly_present_asset_takes_only_the_occurrences_it_lacks_and_then_not
 ) -> None:
     first = world.run(world.dataset(loose=[("a.png", 1, [_car()])]))
     assert first.batch_id is not None
-    world.batches.delete(first.batch_id, confirm=True)
+    # An older build's batch deletion left the assets and their labels in no batch.
+    with world.workspace.unit_of_work() as uow:
+        uow.batches.delete(first.batch_id)
     dataset = world.dataset(("clip", _static(_car(track="1"))))
 
     plan = world.inspect(dataset)
@@ -385,3 +387,19 @@ def test_a_track_id_on_another_geometry_is_kept_untracked_but_a_turned_box_is_no
     assert [position for position, _, _ in world.observed(source_id)["1"]] == [0, 1]
     (lost,) = [loss for loss in run.losses if "geometry type" in loss.reason]
     assert (lost.kind, lost.subject, lost.count) == (ImportLossKind.ATTRIBUTE, "car", 1)
+
+
+def test_a_sequence_imported_again_after_its_batch_was_deleted_gets_its_tracks_back(
+    world: World,
+) -> None:
+    dataset = world.dataset(("clip", _static(_car(track="1"))))
+    first = world.run(dataset)
+    assert first.batch_id is not None
+    world.batches.delete(first.batch_id, confirm=True)
+    (source_id,) = first.source_ids
+    assert world.observed(source_id) == {}
+
+    second = world.run(dataset)
+
+    (again,) = second.source_ids
+    assert [p for p, _, _ in world.observed(again)["1"]] == [0, 1, 2]

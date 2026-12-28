@@ -285,7 +285,9 @@ routes; see the known limits below.
 ## Destructive operations
 
 - Deleting a project or a batch needs `confirm=true`; without it the API answers
-  `409 CONFIRMATION_REQUIRED` and changes nothing. A `completed` batch cannot be deleted.
+  `409 CONFIRMATION_REQUIRED` and changes nothing. Deleting a batch also deletes its images and
+  their annotations, except images used by another batch, the dataset or a release. A `completed`
+  batch cannot be deleted.
 - The MCP surface hides every destructive tool unless started with the flag above.
 - Other deletes (a connection, a recipe) are gated by authentication and by the batch-state rules
   by design. They destroy configuration, not labels or media.

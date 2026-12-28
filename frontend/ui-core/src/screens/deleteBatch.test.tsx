@@ -9,10 +9,8 @@
  *    does. `completed` renders the button disabled *with the reason* (its tooltip), which is the
  *    `ui-capabilities` requirement that a meaningful-but-unavailable action
  *    explains itself.
- * 2. **The dialog's blast radius is sourced, not written.** Its numbers come off
- *    the batch it was handed, and the sentence about annotations is the one the
- *    schema supports: labels hang off assets, so deleting a batch cannot reach
- *    one.
+ * 2. **The dialog's numbers are the server's.** They come from the deletion read,
+ *    and Delete waits for them.
  * 3. **Every mount is the same component.** The last case is what turns a fork
  *    into a failure rather than a duplication.
  *
@@ -26,7 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DeleteBatchButton } from "./DeleteBatch";
 import type { Batch } from "./queries";
-import { renderWithData } from "../testing/dataHarness";
+import { harnessQueryClient, renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { batchActions } from "../testing/wire.fixtures.js";
 
@@ -96,6 +94,22 @@ function batch(state: Batch["state"], overrides: Partial<Batch> = {}): Batch {
     },
     ...overrides,
   };
+}
+
+function counted({ going, kept, labels }: { going: number; kept: number; labels: number }): void {
+  on("GET", /\/batches\/[^/]+\/deletion$/, {
+    status: 200,
+    body: { assets_deleted: going, assets_kept: kept, annotations_deleted: labels },
+  });
+}
+
+function submit(): HTMLButtonElement {
+  return screen.getByTestId("delete-batch-submit") as HTMLButtonElement;
+}
+
+async function pressDelete(): Promise<void> {
+  await waitFor(() => expect(submit().disabled).toBe(false));
+  await userEvent.click(submit());
 }
 
 /** Press the delete button, and hand it back. */
@@ -183,101 +197,89 @@ describe("what the delete button offers", () => {
 });
 
 describe("what the dialog says", () => {
-  it("names the frames that survive and the progress that does not", async () => {
-    renderWithData(
-      <DeleteBatchButton
-        batch={batch("in_annotation", {
-          progress: {
-            unannotated: 20,
-            pre_labeled: 0,
-            annotated: 25,
-            skipped: 3,
-            review_pending: 0,
-            accepted: 0,
-            total: 48,
-          },
-        })}
-        projectId={PROJECT}
-      />,
-    );
-
+  async function said(over: Partial<Batch>, counts: Parameters<typeof counted>[0]): Promise<string> {
+    counted(counts);
+    renderWithData(<DeleteBatchButton batch={batch("draft", over)} projectId={PROJECT} />);
     await openMenu();
+    await waitFor(() => expect(submit().disabled).toBe(false));
+    return screen.getByTestId("delete-batch-dialog").textContent ?? "";
+  }
 
-    const said = (await screen.findByTestId("delete-batch-dialog")).textContent ?? "";
-    // 48 frames minus the 20 still sitting where the cut left them.
-    expect(said).toContain("progress on 28 of them");
-    expect(said).toContain("48 frames remain in the project");
-    // The claim the archived design had backwards, and the schema settles it.
-    expect(said).toContain("The annotations stay.");
+  it("says the images and their annotations are deleted permanently, and how many stay", async () => {
+    const text = await said({}, { going: 46, kept: 2, labels: 120 });
+
+    expect(text).toContain("permanently deletes 46 images and their 120 annotations.");
+    expect(text).toContain("2 images stay, with their annotations, because another batch, the dataset or a release uses them.");
+    expect(text).not.toContain("The annotations stay.");
   });
 
-  it("says nothing about progress for a draft, which has none to lose", async () => {
+  it.each([
+    [{ modalities: ["point_cloud"] }, { going: 1, kept: 1, labels: 1 }, "deletes 1 scan and its 1 annotation.", "1 scan stays, with its annotations, because another batch, the dataset or a release uses it."],
+    [{ modalities: ["image"] }, { going: 3, kept: 0, labels: 0 }, "deletes 3 images, which have no annotations.", "This can’t be undone."],
+    [{ modalities: ["image", "point_cloud"] }, { going: 5, kept: 4, labels: 2 }, "deletes 5 assets and their 2 annotations.", "4 assets stay"],
+  ] satisfies [Partial<Batch>, Parameters<typeof counted>[0], string, string][])(
+    "words %o holding %o",
+    async (over, counts, going, rest) => {
+      const text = await said(over, counts);
+
+      expect(text).toContain(going);
+      expect(text).toContain(rest);
+    },
+  );
+
+  it("leaves out what is zero", async () => {
+    const kept = await said({}, { going: 0, kept: 3, labels: 0 });
+
+    expect(kept).not.toContain("permanently deletes");
+    expect(kept).toContain("3 images stay");
+  });
+
+  it("keeps Delete disabled while the numbers load, and when they cannot be read, until a retry", async () => {
+    let answer: Answer | undefined;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const answering = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      await held;
+      return answering(input, init);
+    });
+    handlers.push((request) => (request.url.endsWith("/deletion") ? answer : undefined));
+    answer = { status: 409, body: { code: "WORKSPACE_BUSY", message: "busy" } };
     renderWithData(<DeleteBatchButton batch={batch("draft")} projectId={PROJECT} />);
 
     await openMenu();
+    expect(screen.getByTestId("delete-batch-dialog").textContent).toContain("Counting what this deletes");
+    expect(submit().disabled).toBe(true);
 
-    const said = (await screen.findByTestId("delete-batch-dialog")).textContent ?? "";
-    expect(said).not.toContain("progress on");
-    expect(said).toContain("48 frames remain in the project");
+    release();
+    expect((await screen.findByTestId("delete-batch-count-error")).textContent).toContain("Couldn’t count");
+    expect(submit().disabled).toBe(true);
+
+    answer = { status: 200, body: { assets_deleted: 7, assets_kept: 0, annotations_deleted: 0 } };
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(submit().disabled).toBe(false));
+    expect(screen.queryByTestId("delete-batch-count-error")).toBeNull();
+    expect(screen.getByTestId("delete-batch-dialog").textContent).toContain("deletes 7 images");
   });
 
-  it("mentions the trunk only when something of this batch is already in it", async () => {
-    renderWithData(
-      <DeleteBatchButton
-        batch={batch("in_annotation", { promoted_asset_count: 12 })}
-        projectId={PROJECT}
-      />,
-    );
+  it("counts again each time it opens", async () => {
+    const text = await said({}, { going: 1, kept: 0, labels: 0 });
+    expect(text).toContain("deletes 1 image,");
+    await userEvent.click(screen.getByText("Cancel"));
+    await waitFor(() => expect(screen.queryByTestId("delete-batch-dialog")).toBeNull());
 
+    handlers = [];
+    counted({ going: 9, kept: 0, labels: 0 });
     await openMenu();
 
-    expect((await screen.findByTestId("delete-batch-dialog")).textContent).toContain(
-      "the 12 already promoted stay in the dataset",
-    );
-  });
-});
-
-describe("what the dialog calls a batch's assets", () => {
-  async function dialogFor(over: Partial<Batch>): Promise<HTMLElement> {
-    renderWithData(<DeleteBatchButton batch={batch("draft", over)} projectId={PROJECT} />);
-    await openMenu();
-    return screen.findByTestId("delete-batch-dialog");
-  }
-
-  it("says scans for a batch of scans, off the batch itself", async () => {
-    const dialog = await dialogFor({ modalities: ["point_cloud"] });
-
-    expect(dialog.textContent).toContain("48 scans remain in the project");
-    expect(dialog.textContent).toContain("how far each scan had got");
-    expect(dialog.textContent).not.toMatch(/frame/);
-    expect(sent.some((one) => /\/(assets|sources)$/.test(new URL(one.url).pathname))).toBe(false);
-  });
-
-  it("says one scan in the singular", async () => {
-    const dialog = await dialogFor({ modalities: ["point_cloud"], asset_count: 1, promoted_asset_count: 1 });
-
-    expect(dialog.textContent).toContain("1 scan remains in the project with its work on it");
-    expect(dialog.textContent).toContain("the 1 already promoted stays in the dataset");
-  });
-
-  it("keeps frames for a batch of images", async () => {
-    const dialog = await dialogFor({ modalities: ["image"] });
-
-    expect(dialog.textContent).toContain("48 frames remain in the project");
-    expect(dialog.textContent).toContain("how far each frame had got");
-  });
-
-  it("says assets for a batch holding images and scans", async () => {
-    const dialog = await dialogFor({ modalities: ["image", "point_cloud"] });
-
-    expect(dialog.textContent).toContain("48 assets remain in the project");
-    expect(dialog.textContent).toContain("how far each asset had got");
-    expect(dialog.textContent).not.toMatch(/frame|scan/);
+    expect(screen.getByTestId("delete-batch-dialog").textContent).not.toContain("1 image");
+    await waitFor(() => expect(screen.getByTestId("delete-batch-dialog").textContent).toContain("deletes 9 images"));
   });
 });
 
 describe("what pressing Delete does", () => {
   it("sends the delete with the confirmation the dialog already took", async () => {
+    counted({ going: 48, kept: 0, labels: 0 });
     on("DELETE", /\/batches\/[^/]+$/, { status: 204 });
     const gone = vi.fn();
     renderWithData(
@@ -285,7 +287,7 @@ describe("what pressing Delete does", () => {
     );
 
     await openMenu();
-    await userEvent.click(screen.getByTestId("delete-batch-submit"));
+    await pressDelete();
 
     await waitFor(() => expect(gone).toHaveBeenCalledTimes(1));
     const request = sent.find((one) => one.method === "DELETE");
@@ -297,7 +299,38 @@ describe("what pressing Delete does", () => {
     expect(url.searchParams.get("confirm")).toBe("true");
   });
 
+  it("reads again everything the deleted images were counted in, and never the deleted batch", async () => {
+    counted({ going: 48, kept: 0, labels: 0 });
+    on("DELETE", /\/batches\/[^/]+$/, { status: 204 });
+    const gone = vi.fn();
+    const client = harnessQueryClient();
+    renderWithData(<DeleteBatchButton batch={batch("draft")} projectId={PROJECT} onDeleted={gone} />, {
+      queryClient: client,
+    });
+    const stale = [
+      ["home"],
+      ["projects", PROJECT, "stats"],
+      ["projects", PROJECT, "assets", "all", 0, "any"],
+      ["projects", PROJECT, "sources"],
+      ["projects", PROJECT, "batches"],
+      ["projects", PROJECT, "curation-views"],
+      ["sources", "s"],
+      ["tracks", "source", "s"],
+    ];
+    for (const key of stale) client.setQueryData(key, {});
+    client.setQueryData(["batches", BATCH, "assets"], {});
+
+    await openMenu();
+    await pressDelete();
+
+    await waitFor(() => expect(gone).toHaveBeenCalledTimes(1));
+    for (const key of stale) expect(client.getQueryState(key)?.isInvalidated, key.join("/")).toBe(true);
+    expect(client.getQueryState(["batches", BATCH, "assets"])).toBeUndefined();
+    expect(sent.filter((one) => one.url.endsWith("/deletion"))).toHaveLength(1);
+  });
+
   it("renders a refusal as prose and leaves the dialog open", async () => {
+    counted({ going: 48, kept: 0, labels: 0 });
     on("DELETE", /\/batches\/[^/]+$/, {
       status: 409,
       body: {
@@ -311,7 +344,7 @@ describe("what pressing Delete does", () => {
     );
 
     await openMenu();
-    await userEvent.click(screen.getByTestId("delete-batch-submit"));
+    await pressDelete();
 
     const said = (await screen.findByTestId("delete-batch-error")).textContent ?? "";
     // Prose, never the raw code — `refusalProse` owns the vocabulary, product-wide.
@@ -328,7 +361,6 @@ describe("what pressing Delete does", () => {
     await userEvent.click(screen.getByText("Cancel"));
 
     await waitFor(() => expect(screen.queryByTestId("delete-batch-dialog")).toBeNull());
-    // The open dialog reads the project's sources for its wording; nothing else goes out.
     expect(sent.filter((one) => one.method !== "GET")).toEqual([]);
     // No `DialogTrigger` to return to, so the dialog has to say where focus goes back.
     await waitFor(() => expect(document.activeElement).toBe(button));
@@ -340,6 +372,7 @@ describe("the one component, wherever a host mounts it", () => {
     // The mount points differ only in their `onDeleted`; a fork that let one of
     // them diverge — a different gate, a different sentence, a different apply —
     // turns this and the cases above red at the anchor that drifted.
+    counted({ going: 48, kept: 0, labels: 0 });
     for (const onDeleted of [undefined, vi.fn()]) {
       const { unmount } = renderWithData(
         <DeleteBatchButton batch={batch("approved")} projectId={PROJECT} {...(onDeleted === undefined ? {} : { onDeleted })} />,
@@ -347,9 +380,9 @@ describe("the one component, wherever a host mounts it", () => {
 
       await openMenu();
 
-      const said = (await screen.findByTestId("delete-batch-dialog")).textContent ?? "";
-      expect(said).toContain("The annotations stay.");
-      expect(said).toContain("48 frames remain in the project");
+      await waitFor(() =>
+        expect(screen.getByTestId("delete-batch-dialog").textContent).toContain("permanently deletes 48 images"),
+      );
       unmount();
     }
   });

@@ -21,18 +21,11 @@
  *
  * ## What the dialog is allowed to say
  *
- * **The verified blast radius, and no number it cannot source.** Both numbers
- * come off `BatchOut`, which is already loaded at both mounts: `asset_count` and
- * `progress`. The count of *jobs* is deliberately absent — it lives on
- * `/batches/{id}/jobs`, which a row cannot count on having read, and a dialog that
- * said "3 jobs" from one anchor and nothing from the other would be two dialogs.
- *
- * The archived design for this control listed "annotations not yet promoted"
- * among what dies. **That is not what happens**, and the sentence here says the
- * opposite because the schema does: `annotation.asset_id` is the row's only
- * parent (`_tables.py`), so a batch's cascade cannot reach a label. Deleting the
- * unit of work never deletes the work — `BatchService.delete`'s own docstring
- * says so, and `test_batch_service.py` holds it.
+ * **Only what the server counted.** An image goes with its batch, and its
+ * annotations with it, unless another batch, the dataset or a release uses it.
+ * Which ones that spares is the kernel's rule, so the numbers come from
+ * `GET /batches/{id}/deletion`, read each time the dialog opens, and Delete waits
+ * for them. The count of *jobs* is absent: the batch does not carry it.
  */
 
 import { Trash2 } from "lucide-react";
@@ -44,7 +37,7 @@ import { IconAction } from "../patterns/IconAction";
 import { focusQuietly } from "../patterns/iconFocus";
 import { batchNoun } from "../lib/assetNoun";
 import { deleteWithheldReason } from "./batchWords";
-import { useDeleteBatch, type Batch } from "./queries";
+import { useBatchDeletion, useDeleteBatch, type Batch, type BatchDeletion } from "./queries";
 
 export interface DeleteBatchButtonProps {
   readonly batch: Batch;
@@ -88,15 +81,7 @@ export function DeleteBatchButton({ batch, projectId, onDeleted }: DeleteBatchBu
   );
 }
 
-/**
- * The confirmation, and the sentence that makes it answerable.
- *
- * `progress.total - progress.unannotated` is the one derived number, and it is
- * derived rather than fetched: it is how many frames have moved off the state
- * they were cut in, which is exactly the per-frame progress the delete destroys.
- * A draft reports `total: 0` — it has no jobs — so the clause disappears rather
- * than reading "0 frames", which is a sentence about nothing.
- */
+/** The confirmation, stating what the deletion takes and what it leaves. */
 export function DeleteBatchDialog({
   batch,
   projectId,
@@ -112,9 +97,10 @@ export function DeleteBatchDialog({
   readonly returnFocus?: () => HTMLElement | null;
 }): JSX.Element {
   const remove = useDeleteBatch(projectId);
-  const moved = batch === null ? 0 : batch.progress.total - batch.progress.unannotated;
   const modalities = batch?.modalities ?? [];
-  const remaining = batch?.asset_count ?? 0;
+  // Once this batch is deleted there is nothing left to count, and asking would answer 404.
+  const deleted = remove.isSuccess && remove.variables === batch?.id;
+  const deletion = useBatchDeletion(batch === null || deleted ? null : batch.id);
   // Opened from a plain button rather than a `DialogTrigger`, so Radix has no
   // trigger to return to, and the focus would fall to the page on closing.
   const opener = useRef<HTMLElement | null>(null);
@@ -137,16 +123,25 @@ export function DeleteBatchDialog({
       >
         <DialogTitle>Delete {batch?.name}?</DialogTitle>
         <DialogDescription>
-          This removes the batch, its jobs, and how far each {batchNoun(modalities, 1)} had got
-          {moved > 0 ? ` — progress on ${moved} of them` : ""}.{" "}
-          <strong>The annotations stay.</strong> Labels belong to assets, not to batches, so the{" "}
-          {remaining} {batchNoun(modalities, remaining)}{" "}
-          {remaining === 1 ? "remains in the project with its work on it" : "remain in the project with their work on them"}
-          {batch !== null && batch.promoted_asset_count > 0
-            ? `, and the ${batch.promoted_asset_count} already promoted ${batch.promoted_asset_count === 1 ? "stays" : "stay"} in the dataset`
-            : ""}
-          .
+          {deletion.isError
+            ? `This permanently deletes the batch, its jobs, and any ${batchNoun(modalities, 2, "image")} nothing else uses, with their annotations.`
+            : deletion.data === undefined
+              ? "Counting what this deletes…"
+              : deletionProse(deletion.data, modalities)}
         </DialogDescription>
+        {deletion.isError && (
+          <div className="flex items-center gap-2" data-testid="delete-batch-count-error">
+            <FieldError>Couldn’t count what this deletes. {refusalProse(deletion.error)}</FieldError>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={deletion.isFetching}
+              onClick={() => void deletion.refetch()}
+            >
+              Try again
+            </Button>
+          </div>
+        )}
         {remove.isError && remove.variables === batch?.id && (
           <FieldError data-testid="delete-batch-error">{refusalProse(remove.error)}</FieldError>
         )}
@@ -157,7 +152,7 @@ export function DeleteBatchDialog({
           <Button
             variant="destructive"
             data-testid="delete-batch-submit"
-            disabled={remove.isPending}
+            disabled={remove.isPending || deletion.isError || deletion.data === undefined}
             onClick={() =>
               batch !== null &&
               remove.mutate(batch.id, {
@@ -173,5 +168,36 @@ export function DeleteBatchDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function deletionProse(
+  { assets_deleted: going, assets_kept: kept, annotations_deleted: labels }: BatchDeletion,
+  modalities: Batch["modalities"],
+): JSX.Element {
+  const images = (count: number): string => `${count} ${batchNoun(modalities, count, "image")}`;
+  const one = going === 1;
+  return (
+    <>
+      {going > 0 && (
+        <>
+          This permanently deletes{" "}
+          <strong>
+            {images(going)}
+            {labels > 0
+              ? ` and ${one ? "its" : "their"} ${labels} ${labels === 1 ? "annotation" : "annotations"}`
+              : `, which ${one ? "has" : "have"} no annotations`}
+          </strong>
+          .{" "}
+        </>
+      )}
+      {kept > 0 && (
+        <>
+          {images(kept)} {kept === 1 ? "stays" : "stay"}, with {kept === 1 ? "its" : "their"} annotations,
+          because another batch, the dataset or a release uses {kept === 1 ? "it" : "them"}.{" "}
+        </>
+      )}
+      The batch, its jobs and their progress are removed. This can’t be undone.
+    </>
   );
 }

@@ -56,7 +56,6 @@ from typing import BinaryIO, Final, NamedTuple, cast
 from uuid import UUID
 
 from PIL import __version__ as PILLOW_VERSION
-from pydantic import ValidationError
 
 from visionset import __version__
 from visionset.kernel.adapters.directory_reservation import (
@@ -218,6 +217,12 @@ from visionset.kernel.ports import (
     driver_name,
     driver_version,
     supported_modalities_of,
+)
+from visionset.kernel.services._release_manifest import (
+    manifest_subject,
+    parse_manifest,
+    read_blob,
+    read_manifest,
 )
 from visionset.kernel.services._sequences import clip_frames_of, manifest_sources_of
 from visionset.kernel.services.assessment_cache import AssessmentCache, DryRun
@@ -529,7 +534,7 @@ class ReleaseService:
         """
         release = self.get(release_id)
         blobs = self._workspace.blob_store
-        stored = _read_blob(blobs, release.manifest_hash, _manifest_subject(release))
+        stored = read_blob(blobs, release.manifest_hash, manifest_subject(release))
         if sha256_hex(stored) != release.manifest_hash:
             return ReleaseVerification(
                 release_id=release.id,
@@ -537,7 +542,7 @@ class ReleaseService:
                 manifest_intact=False,
             )
 
-        manifest = _parse_manifest(stored, _manifest_subject(release))
+        manifest = parse_manifest(stored, manifest_subject(release))
         named = [(asset.content_hash, _asset_subject(asset)) for asset in manifest.assets]
         named += [
             (asset.depth.content_hash, f"the depth map of {_asset_subject(asset)}")
@@ -550,7 +555,7 @@ class ReleaseService:
             if not blobs.exists(content_hash):
                 missing.append(content_hash)
                 continue
-            if sha256_hex(_read_blob(blobs, content_hash, subject)) != content_hash:
+            if sha256_hex(read_blob(blobs, content_hash, subject)) != content_hash:
                 corrupt.append(content_hash)
         return ReleaseVerification(
             release_id=release.id,
@@ -1211,9 +1216,7 @@ class ReleaseService:
         try:
             return self._workspace.blob_store.get(release.manifest_hash)
         except FileNotFoundError as exc:
-            raise WorkspaceCorrupt(
-                f"{_manifest_subject(release)} is not in the blob store"
-            ) from exc
+            raise WorkspaceCorrupt(f"{manifest_subject(release)} is not in the blob store") from exc
 
     def member_asset_ids(self, dataset_id: UUID, release_id: UUID) -> frozenset[UUID]:
         """The asset ids a release of that dataset names.
@@ -1252,9 +1255,7 @@ class ReleaseService:
 
     def _read_manifest(self, release: Release) -> Manifest:
         """The document this release names, parsed."""
-        subject = _manifest_subject(release)
-        raw = _read_blob(self._workspace.blob_store, release.manifest_hash, subject)
-        return _parse_manifest(raw, subject)
+        return read_manifest(self._workspace.blob_store, release)
 
     # --- lookups and refusals shared by the operations above ---------------
 
@@ -3357,43 +3358,6 @@ def _annotation_counts(handed: Manifest, view: TransformedView | None) -> tuple[
         return handed.annotation_count, 0
     source = sum(len(file.annotations) for file in view.files if file.variant == 0)
     return source, sum(len(file.annotations) for file in view.files if file.variant > 0)
-
-
-def _read_blob(blobs: BlobStore, content_hash: str, subject: str) -> bytes:
-    """The bytes under that hash, or say what is missing in domain words.
-
-    ``BlobStore.get`` raises the stdlib ``FileNotFoundError``, which must not
-    reach a caller of the kernel. The handle is closed here rather than by the
-    caller: a release of ten thousand assets would be ten thousand open files
-    otherwise.
-    """
-    try:
-        with blobs.get(content_hash) as stream:
-            return stream.read()
-    except FileNotFoundError as exc:
-        raise WorkspaceCorrupt(f"{subject} is not in the blob store") from exc
-
-
-def _parse_manifest(raw: bytes, subject: str) -> Manifest:
-    """Read a manifest out of its own bytes, or report the workspace broken.
-
-    Both failures are the same fault wearing different coats: the blob is not
-    JSON, or it is JSON that is not a manifest — including a manifest written in
-    a format this build does not read, which ``extra='forbid'`` refuses on
-    purpose. Either way a release names something the workspace was supposed to
-    keep intact and did not, which is corruption rather than a missing entity —
-    the reading a broken parent link gets. Letting a
-    ``JSONDecodeError`` or a pydantic ``ValidationError`` out would also break
-    the rule that no exception from outside the kernel's vocabulary escapes it.
-    """
-    try:
-        return Manifest.model_validate(json.loads(raw))
-    except (ValidationError, ValueError) as exc:
-        raise WorkspaceCorrupt(f"{subject} is not a readable manifest: {exc}") from exc
-
-
-def _manifest_subject(release: Release) -> str:
-    return f"the manifest of release {release.tag!r} ({release.manifest_hash})"
 
 
 def _asset_subject(asset: ManifestAsset) -> str:

@@ -424,6 +424,7 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "list_batches": Operation(_o("batch list"), _o("list_batches"), _v("batch_list")),
     "get_batch": Operation(_o("batch show"), _o("get_batch"), _v("batch_show")),
     "delete_batch": Operation(_o("batch delete"), _o("delete_batch"), _v("batch_delete")),
+    "get_batch_deletion": Operation(_o("batch delete"), _o("delete_batch"), _v("batch_deletion")),
     "approve_batch": Operation(
         _o("batch approve"), _o("approve_batch"), _v("batch_approve", "batch_approval_start")
     ),

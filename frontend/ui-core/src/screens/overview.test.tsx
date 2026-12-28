@@ -1799,6 +1799,10 @@ describe("the batches panel", () => {
 
     it("closes the panel when its batch is deleted", async () => {
       trio();
+      on("GET", /\/batches\/b-suburbs\/deletion$/, {
+        status: 200,
+        body: { assets_deleted: 1, assets_kept: 0, annotations_deleted: 0 },
+      });
       on("DELETE", /\/batches\/b-suburbs$/, { status: 204 });
       const change = vi.fn();
       renderWithData(<Held onChange={change} />);
@@ -1807,7 +1811,9 @@ describe("the batches panel", () => {
       expect(change).toHaveBeenLastCalledWith(SUBURBS);
 
       await userEvent.click(within(screen.getByTestId("batch-sheet-actions")).getByTestId("delete-batch-Suburbs"));
-      await userEvent.click(await screen.findByTestId("delete-batch-submit"));
+      const submit = (await screen.findByTestId("delete-batch-submit")) as HTMLButtonElement;
+      await waitFor(() => expect(submit.disabled).toBe(false));
+      await userEvent.click(submit);
 
       await waitFor(() => expect(screen.queryByTestId("batch-sheet")).toBeNull());
       expect(change).toHaveBeenLastCalledWith(null);

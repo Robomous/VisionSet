@@ -19,11 +19,20 @@ from visionset.kernel.adapters.migrations import run_legacy_steps
 #: older file by rewriting a fresh one's stamp drops them too, or the bridge finds them extra.
 POST_BASELINE_TABLES = ("curation_view_item", "curation_view_revision", "curation_view")
 
+#: The indexes they add to tables a legacy file already has.
+POST_BASELINE_INDEXES = (
+    "ix_batch_asset_asset_id",
+    "ix_annotation_job_asset_asset_id",
+    "ix_dataset_member_asset_id",
+)
+
 
 def drop_post_baseline_tables(execute: Callable[[str], object]) -> None:
-    """Remove from a fresh file what no build before the base revision wrote: tables and columns."""
+    """Remove from a fresh file what no build before the base revision wrote."""
     for table in POST_BASELINE_TABLES:
         execute(f"DROP TABLE {table}")
+    for index in POST_BASELINE_INDEXES:
+        execute(f"DROP INDEX {index}")
     execute("ALTER TABLE inference_provenance DROP COLUMN minimum_confidence")
     execute("ALTER TABLE annotation_job_asset DROP COLUMN pre_labeled_revision")
 

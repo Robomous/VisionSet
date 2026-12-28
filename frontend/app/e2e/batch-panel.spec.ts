@@ -298,6 +298,9 @@ async function serveApi(page: Page, sent: Request[], options: Options = {}): Pro
       };
       return route.fulfill({ json: correction });
     }
+    if (method === "GET" && path === `/batches/${BATCH}/deletion`) {
+      return route.fulfill({ json: { assets_deleted: 3, assets_kept: 1, annotations_deleted: 4 } });
+    }
     if (method === "DELETE" && path === `/batches/${BATCH}`) {
       // `completed` is the one state with no delete, and the kernel says so
       // before the menu would have to.
@@ -583,7 +586,8 @@ test("a batch is deleted from its panel's top bar, and the panel closes with it"
 
   // The gate is a gate: nothing is sent until the question is answered, and the
   // question states the consequence rather than asking for a nod.
-  await expect(dialog).toContainText("The annotations stay.");
+  await expect(dialog).toContainText("permanently deletes 3 images and their 4 annotations");
+  await expect(dialog).toContainText("1 image stays");
   expect(writes(sent)).toEqual([]);
   await dialog.getByTestId("delete-batch-submit").click();
 

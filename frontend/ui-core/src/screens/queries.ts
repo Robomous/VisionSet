@@ -54,6 +54,7 @@ import {
   checkGetBackgroundJobArtifact,
   checkGetActiveSchema,
   checkGetBatch,
+  checkGetBatchDeletion,
   checkGetIngestJob,
   checkGetJobProgress,
   checkGetProject,
@@ -1203,6 +1204,7 @@ export const batchKeys = {
   assetsView: (batchId: string, view: AssetView) =>
     ["batches", batchId, "assets", view.job ?? "any", view.progress ?? "all", view.sort] as const,
   jobs: (batchId: string) => ["batches", batchId, "jobs"] as const,
+  deletion: (batchId: string) => ["batches", batchId, "deletion"] as const,
   // The pinned version, the model and the shape selection are all part of the
   // key because the plan is a function of all three: a re-pin must not leave a
   // dialog naming the classes of a schema this batch no longer carries, a change
@@ -2028,8 +2030,26 @@ export function useRemoveBatchAssets(batchId: string) {
   });
 }
 
+export type BatchDeletion = components["schemas"]["BatchDeletionOut"];
+
+/** What deleting a batch would delete and keep. Never served from the cache: it is about to be acted on. */
+export function useBatchDeletion(batchId: string | null): UseQueryResult<BatchDeletion, Error> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: batchKeys.deletion(batchId ?? ""),
+    enabled: batchId !== null,
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: async () =>
+      unwrap(
+        await client.GET("/batches/{batch_id}/deletion", { params: { path: { batch_id: batchId ?? "" } } }),
+        checkGetBatchDeletion,
+      ),
+  });
+}
+
 /**
- * Delete a batch: the unit of work, not the work.
+ * Delete a batch, and the images nothing else uses.
  *
  * `confirm: true` is sent unconditionally, exactly as `useDeleteProject` does,
  * because the dialog in front of this hook **is** the confirmation. The kernel's
@@ -2067,6 +2087,10 @@ export function useDeleteBatch(projectId: string) {
       void queries.invalidateQueries({ queryKey: ingestKeys.batches(projectId) });
       void queries.invalidateQueries({ queryKey: queryKeys.projectStats(projectId) });
       void queries.invalidateQueries({ queryKey: ["projects"] });
+      // Its images went too, and with them their frames and track observations.
+      void queries.invalidateQueries({ queryKey: queryKeys.home() });
+      void queries.invalidateQueries({ queryKey: ["sources"] });
+      void queries.invalidateQueries({ queryKey: ["tracks"] });
     },
   });
 }

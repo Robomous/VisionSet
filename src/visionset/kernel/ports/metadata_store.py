@@ -28,6 +28,7 @@ from visionset.kernel.domain import (
     BackgroundJob,
     BackgroundJobOutcome,
     Batch,
+    BatchDeletion,
     BatchState,
     CurationItem,
     CurationItemStatus,
@@ -836,6 +837,36 @@ class UnitOfWork(Protocol):
         see.
 
         Raises ``EntityNotFound`` if there is no such batch.
+        """
+        ...
+
+    def batch_assets_once_in_dataset(self, batch_id: UUID) -> list[UUID]:
+        """Assets only this batch holds that the project's dataset log names.
+
+        The assets deleting the batch would take that a release may still name: a
+        release names what was in the dataset, and every asset that entered it is in
+        its log. The caller settles which by reading the manifests, which are blobs.
+        """
+        ...
+
+    def batch_deletion(self, batch_id: UUID, *, released: Collection[UUID]) -> BatchDeletion:
+        """What :meth:`delete_batch` would delete and keep, by the same predicate.
+
+        An unknown batch answers zeros.
+        """
+        ...
+
+    def delete_batch(self, batch_id: UUID, *, released: Collection[UUID]) -> BatchDeletion:
+        """Delete the batch and every asset it holds that nothing else uses.
+
+        An asset is kept when another batch or a dataset holds it, or when
+        ``released`` names it. A deleted asset takes its annotations, depth,
+        embeddings, occurrences and observations with it, and a track left with no
+        observation by that goes too. Blobs are not touched.
+
+        Decided inside the statements, so the caller must already hold the write
+        lock: the answer to ``released`` is only as current as the lock it was read
+        under.
         """
         ...
 

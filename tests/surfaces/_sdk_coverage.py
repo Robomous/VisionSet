@@ -163,6 +163,7 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "create": "create_batch",
             "create_correction": "create_correction_batch",
             "delete": "delete_batch",
+            "deletion": "get_batch_deletion",
             "finish": "finish_batch",
             "get": "get_batch",
             "jobs": "list_batch_jobs",

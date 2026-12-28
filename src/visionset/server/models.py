@@ -95,6 +95,7 @@ from visionset.kernel.domain import (
     BalancePolicy,
     Batch,
     BatchAction,
+    BatchDeletion,
     BatchState,
     BboxGeometry,
     BlockingAsset,
@@ -2177,6 +2178,26 @@ class BatchMembershipOut(BaseModel):
                 modalities=modalities,
             ),
             changed=list(change.changed),
+        )
+
+
+class BatchDeletionOut(BaseModel):
+    """What deleting a batch would delete and keep.
+
+    An asset is kept, with its annotations, when another batch holds it in any
+    state, the dataset holds it, or a published release names it.
+    """
+
+    assets_deleted: int
+    assets_kept: int
+    annotations_deleted: int
+
+    @classmethod
+    def of(cls, deletion: BatchDeletion) -> Self:
+        return cls(
+            assets_deleted=deletion.assets_deleted,
+            assets_kept=deletion.assets_kept,
+            annotations_deleted=deletion.annotations_deleted,
         )
 
 

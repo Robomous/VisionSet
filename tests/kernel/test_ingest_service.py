@@ -521,6 +521,49 @@ def test_re_ingesting_one_source_creates_nothing(tmp_path: Path) -> None:
     fixture.close()
 
 
+def test_a_directory_ingested_again_after_its_batch_was_deleted_starts_over(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    write_images(fixture.stills, count=3)
+    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
+    first = fixture.ingest.ingest(source.id)
+    fixture.batches.delete(first.batch_id, confirm=True)
+    assert fixture.assets() == []
+
+    again = fixture.ingest.ingest(
+        fixture.sources.register_images(fixture.project.id, fixture.stills).id
+    )
+
+    assert (again.created, again.deduplicated) == (3, 0)
+    assert not set(again.asset_ids) & set(first.asset_ids)
+    assert fixture.batches.get(again.batch_id).asset_ids == list(again.asset_ids)
+    assert fixture.content_blob_count() == 3
+    assert fixture.ingest.get(first.job_id).batch_id is None
+    fixture.close()
+
+
+def test_an_ingest_whose_matched_assets_are_deleted_before_it_batches_them_stores_them_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = Fixture(tmp_path)
+    write_images(fixture.stills, count=2)
+    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
+    first = fixture.ingest.ingest(source.id)
+    materialize = IngestService._materialize
+
+    def deleted_meanwhile(self: IngestService, *args: object) -> object:
+        monkeypatch.setattr(IngestService, "_materialize", materialize)
+        fixture.batches.delete(first.batch_id, confirm=True)
+        return materialize(self, *args)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(IngestService, "_materialize", deleted_meanwhile)
+    again = fixture.ingest.ingest(source.id, batch_name="again")
+
+    assert again.created == 2
+    assert not set(again.asset_ids) & set(first.asset_ids)
+    assert fixture.batches.get(again.batch_id).asset_ids == list(again.asset_ids)
+    fixture.close()
+
+
 def _interrupted_before_batching(fixture: Fixture, monkeypatch: pytest.MonkeyPatch) -> UUID:
     """Store the assets, then die before they reach a batch. Returns the source id."""
     write_images(fixture.stills, count=2)

@@ -117,7 +117,9 @@ a third:
 
 The store enables `PRAGMA foreign_keys = ON` on every connection. Most foreign keys cascade
 on deletion. Ingest jobs and video import sessions use `ON DELETE SET NULL` for their batch
-reference so that the record survives batch deletion.
+reference so that the record survives batch deletion. Deleting a batch also deletes the assets
+nothing else uses, by a statement of its own rather than a cascade: see
+[Deleting a batch](batches.md#deleting-a-batch).
 
 ## Connection posture
 
@@ -198,6 +200,9 @@ carry Alembic read. Opening a workspace upgrades it forward, in place, after a v
   `b7d20c4e81fa` (format 45) adds the nullable `pre_labeled_revision` column to
   `annotation_job_asset`, the digest an
   [undone acceptance](annotations.md#undoing-an-acceptance-returns-the-frame-to-review) is read against.
+  `d41f6a0b93c7` (format 46) indexes `asset_id` on `batch_asset`, `annotation_job_asset` and
+  `dataset_member`: deleting an asset looks for its rows in each, and without an index every deleted
+  asset would scan all three.
 
 Alembic is a library inside the persistence adapter. There is no `alembic.ini` and no `env.py`,
 and no VisionSet surface exposes or documents an Alembic command. SQLite is the only supported

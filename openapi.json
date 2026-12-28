@@ -2976,6 +2976,30 @@
         "title": "BatchCreate",
         "type": "object"
       },
+      "BatchDeletionOut": {
+        "description": "What deleting a batch would delete and keep.\n\nAn asset is kept, with its annotations, when another batch holds it in any\nstate, the dataset holds it, or a published release names it.",
+        "properties": {
+          "annotations_deleted": {
+            "title": "Annotations Deleted",
+            "type": "integer"
+          },
+          "assets_deleted": {
+            "title": "Assets Deleted",
+            "type": "integer"
+          },
+          "assets_kept": {
+            "title": "Assets Kept",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assets_deleted",
+          "assets_kept",
+          "annotations_deleted"
+        ],
+        "title": "BatchDeletionOut",
+        "type": "object"
+      },
       "BatchFinishedOut": {
         "description": "A batch closed together with its jobs, and how many jobs that closed.",
         "properties": {
@@ -20503,7 +20527,7 @@
     },
     "/batches/{batch_id}": {
       "delete": {
-        "description": "Remove a batch, its task groups, its jobs and their progress.\n\n**The work survives.** Annotations hang off assets rather than off batches,\nso deleting the unit of work never deletes the labels; the assets stay in\ntheir project and in every other batch that carries them, and no blob is\ntouched. What goes is the batch's own record of *organisation* \u2014 how the work\nwas cut into jobs, and how far each asset had got.\n\nA `completed` batch cannot be deleted at all and answers 409\n`BATCH_IMMUTABLE`: it is the record of what was labeled, against which pinned\nschema version, and what was deliberately skipped, which is what promotion\nand every later correction are read against. **No flag lifts that**, which is\nalso why it is checked before `confirm` \u2014 a refusal naming a remedy that does\nnot work is worse than a blunt one.\n\nWithout `confirm=true` this answers 409 `CONFIRMATION_REQUIRED` and destroys\nnothing.",
+        "description": "Remove a batch, its jobs, and the assets nothing else uses.\n\n**An asset goes with its batch, permanently, and its annotations go with it**,\nunless another batch holds it in any state, the dataset holds it, or a\npublished release names it. `GET /batches/{batch_id}/deletion` says beforehand\nhow many. Stored files are not deleted.\n\nA `completed` batch cannot be deleted at all and answers 409\n`BATCH_IMMUTABLE`: it is the record of what was labeled, against which pinned\nschema version, and what was deliberately skipped, which is what promotion\nand every later correction are read against. **No flag lifts that**, which is\nalso why it is checked before `confirm` \u2014 a refusal naming a remedy that does\nnot work is worse than a blunt one.\n\nWithout `confirm=true` this answers 409 `CONFIRMATION_REQUIRED`, whose message\nstates the same numbers, and destroys nothing.",
         "operationId": "delete_batch",
         "parameters": [
           {
@@ -21403,6 +21427,105 @@
           }
         ],
         "summary": "Create Correction Batch",
+        "tags": [
+          "batches"
+        ]
+      }
+    },
+    "/batches/{batch_id}/deletion": {
+      "get": {
+        "description": "What deleting this batch would delete and keep, if it ran now.\n\n`DELETE /batches/{batch_id}` decides again when it runs, by the same rule, so\nthe numbers move if the batch, the dataset or another batch changes in between.\nA `completed` batch cannot be deleted and answers 409 `BATCH_IMMUTABLE`.",
+        "operationId": "get_batch_deletion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchDeletionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Batch Deletion",
         "tags": [
           "batches"
         ]

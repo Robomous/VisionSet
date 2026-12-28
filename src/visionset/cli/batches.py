@@ -584,10 +584,11 @@ def batch_delete(
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
-    """Delete a batch, its jobs and their progress.
+    """Delete a batch, its jobs, and the assets nothing else uses.
 
-    The assets, their annotations and every other batch are untouched. A completed
-    batch cannot be deleted, with or without `--yes`. Without `--yes` this asks
+    An asset is deleted permanently, with its annotations, unless another batch or
+    the dataset holds it or a published release names it. A completed batch cannot be
+    deleted, with or without `--yes`. Without `--yes` this states the numbers and asks
     first, and a non-interactive caller that cannot ask deletes nothing.
     """
     with opened_workspace(workspace) as service:
@@ -604,15 +605,15 @@ def batch_delete(
                 if json_out:
                     raise
                 typer.confirm(
-                    f"Delete batch {found.name!r}? Its jobs and their progress are destroyed; "
-                    "assets and annotations stay.",
+                    f"Delete batch {found.name!r}? This destroys its jobs and their progress, "
+                    f"and {batches.deletion(batch).describe()}.",
                     abort=True,
                 )
-        batches.delete(batch, confirm=True)
+        deletion = batches.delete(batch, confirm=True)
     if json_out:
         document({"deleted": receipt})
         return
-    note(f"Deleted batch {found.name!r}; its assets and annotations remain.")
+    note(f"Deleted batch {found.name!r}: {deletion.report()}.")
     typer.echo(str(found.id))
 
 

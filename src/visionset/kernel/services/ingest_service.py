@@ -674,12 +674,16 @@ class IngestService:
         self._begin(job_id)
         try:
             candidates, failures = self._read(source, job_id, group_label)
-            assets, created = self._store(source.project_id, candidates)
-            batch = (
-                self._materialize(source.project_id, name, batch_id, assets)
-                if batch_id is not None or (assets and (named or self._unbatched(assets)))
-                else None
-            )
+            try:
+                assets, created, batch = self._land(
+                    source.project_id, candidates, name, batch_id, named=named
+                )
+            except AssetNotFound:
+                # A batch deletion took a reused asset after it was matched and before
+                # it was batched. The bytes are stored, so matching again re-creates it.
+                assets, created, batch = self._land(
+                    source.project_id, candidates, name, batch_id, named=named
+                )
             with self._workspace.unit_of_work() as uow:
                 job = self.require_job(uow, job_id)
                 require_move(INGEST_TRANSITIONS, job.state, IngestState.COMPLETED, _subject(job_id))
@@ -936,6 +940,21 @@ class IngestService:
         """
         with self._workspace.unit_of_work() as uow:
             return store_assets(uow, project_id, candidates, stamped_at=datetime.now(UTC))
+
+    def _land(
+        self,
+        project_id: UUID,
+        candidates: list[Asset],
+        name: str,
+        batch_id: UUID | None,
+        *,
+        named: bool,
+    ) -> tuple[list[Asset], list[UUID], Batch | None]:
+        """Store the run's assets and put them in their batch, when they need one."""
+        assets, created = self._store(project_id, candidates)
+        if batch_id is not None or (assets and (named or self._unbatched(assets))):
+            return assets, created, self._materialize(project_id, name, batch_id, assets)
+        return assets, created, None
 
     def _materialize(
         self, project_id: UUID, name: str, batch_id: UUID | None, assets: list[Asset]
@@ -1196,6 +1215,8 @@ def store_each(
     """
     each: list[Asset] = []
     created: list[UUID] = []
+    # A batch deletion must not take an asset between this read and the caller's use of it.
+    uow.hold_writes()
     known = {asset.content_hash: asset for asset in uow.assets.list(project_id)}
     for candidate in candidates:
         stored = known.get(candidate.content_hash)
@@ -1215,7 +1236,7 @@ def store_each(
 def _open_blob(blobs: BlobStore, content_hash: str, subject: str) -> BinaryIO:
     """A readable handle on one blob, or say the workspace is damaged.
 
-    The streaming sibling of ``ReleaseService._read_blob``, which loads a
+    The streaming sibling of ``_release_manifest.read_blob``, which loads a
     manifest whole because it is about to parse it. Nothing here reads a byte:
     a caller that wanted the content in memory would still have to ask for it,
     and one serving a download must not be made to.

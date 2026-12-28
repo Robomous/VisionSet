@@ -121,6 +121,22 @@ _CORE: Final = (
         refusal="INVALID_NAME",
     ),
     Scenario(
+        "batch-deletion-numbers",
+        "open",
+        "batch_deletion",
+        {"target": "open"},
+        ALL,
+        expected={"assets_deleted": 3, "assets_kept": 0, "annotations_deleted": 0},
+    ),
+    Scenario(
+        "batch-deletion-refused-once-completed",
+        "promoted",
+        "batch_deletion",
+        {"target": "open"},
+        ALL,
+        refusal="BATCH_IMMUTABLE",
+    ),
+    Scenario(
         "batch-delete-needs-confirmation",
         "open",
         "batch_delete",

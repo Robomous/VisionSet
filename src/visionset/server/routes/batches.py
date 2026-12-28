@@ -59,6 +59,7 @@ from visionset.server.models import (
     BatchAssetPage,
     BatchCorrection,
     BatchCreate,
+    BatchDeletionOut,
     BatchFinishedOut,
     BatchMembership,
     BatchMembershipOut,
@@ -804,6 +805,17 @@ def promote_batch(workspace: WorkspaceDep, batch_id: UUID) -> AssetPage:
     return AssetPage(items=[AssetOut.of(asset) for asset in promoted], total=len(promoted))
 
 
+@router.get("/{batch_id}/deletion", responses=documented(404, 409))
+def get_batch_deletion(workspace: WorkspaceDep, batch_id: UUID) -> BatchDeletionOut:
+    """What deleting this batch would delete and keep, if it ran now.
+
+    `DELETE /batches/{batch_id}` decides again when it runs, by the same rule, so
+    the numbers move if the batch, the dataset or another batch changes in between.
+    A `completed` batch cannot be deleted and answers 409 `BATCH_IMMUTABLE`.
+    """
+    return BatchDeletionOut.of(BatchService(workspace).deletion(batch_id))
+
+
 # Last in the module for the reason ``BatchAction.DELETE`` is last in the enum:
 # every other route here moves a batch further along, and this one ends it.
 @router.delete(
@@ -812,13 +824,12 @@ def promote_batch(workspace: WorkspaceDep, batch_id: UUID) -> AssetPage:
     responses=documented(404, 409),
 )
 def delete_batch(workspace: WorkspaceDep, batch_id: UUID, confirm: ConfirmQuery = False) -> None:
-    """Remove a batch, its task groups, its jobs and their progress.
+    """Remove a batch, its jobs, and the assets nothing else uses.
 
-    **The work survives.** Annotations hang off assets rather than off batches,
-    so deleting the unit of work never deletes the labels; the assets stay in
-    their project and in every other batch that carries them, and no blob is
-    touched. What goes is the batch's own record of *organisation* — how the work
-    was cut into jobs, and how far each asset had got.
+    **An asset goes with its batch, permanently, and its annotations go with it**,
+    unless another batch holds it in any state, the dataset holds it, or a
+    published release names it. `GET /batches/{batch_id}/deletion` says beforehand
+    how many. Stored files are not deleted.
 
     A `completed` batch cannot be deleted at all and answers 409
     `BATCH_IMMUTABLE`: it is the record of what was labeled, against which pinned
@@ -827,8 +838,8 @@ def delete_batch(workspace: WorkspaceDep, batch_id: UUID, confirm: ConfirmQuery 
     also why it is checked before `confirm` — a refusal naming a remedy that does
     not work is worse than a blunt one.
 
-    Without `confirm=true` this answers 409 `CONFIRMATION_REQUIRED` and destroys
-    nothing.
+    Without `confirm=true` this answers 409 `CONFIRMATION_REQUIRED`, whose message
+    states the same numbers, and destroys nothing.
     """
     # Both gates go straight to the service. Pre-checking either here would be a
     # second copy of a rule the kernel owns, and the kernel's refusal is what
