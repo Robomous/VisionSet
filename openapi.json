@@ -8599,6 +8599,10 @@
             "title": "Unmeasured",
             "type": "integer"
           },
+          "unsupported_bit_depth": {
+            "title": "Unsupported Bit Depth",
+            "type": "integer"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -8611,6 +8615,7 @@
           "images",
           "measured",
           "missing_media",
+          "unsupported_bit_depth",
           "unmeasured",
           "job"
         ],

@@ -625,7 +625,7 @@ export const checkHomeOut: Check<Schemas["HomeOut"]> =
   /*#__PURE__*/ object({ "activity": [true, arrayOf(checkActivityEntryOut)], "attention": [true, arrayOf(checkAttentionItemOut)], "projects": [true, arrayOf(checkProjectSummaryOut)], "resume": [true, either([checkResumeTargetOut, isNull] as const)], "totals": [true, checkWorkspaceTotalsOut] } as const);
 
 export const checkImageMeasurementStatusOut: Check<Schemas["ImageMeasurementStatusOut"]> =
-  /*#__PURE__*/ object({ "dataset_id": [true, isString], "images": [true, isInteger], "job": [true, either([checkBackgroundJobOut, isNull] as const)], "measured": [true, isInteger], "missing_media": [true, isInteger], "revision": [true, isString], "unmeasured": [true, isInteger], "version": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "dataset_id": [true, isString], "images": [true, isInteger], "job": [true, either([checkBackgroundJobOut, isNull] as const)], "measured": [true, isInteger], "missing_media": [true, isInteger], "revision": [true, isString], "unmeasured": [true, isInteger], "unsupported_bit_depth": [true, isInteger], "version": [true, isInteger] } as const);
 
 export const checkImageSignalEvidenceOut: Check<Schemas["ImageSignalEvidenceOut"]> =
   /*#__PURE__*/ object({ "asset_id": [true, isString], "measured": [true, either([isNumber, isNull] as const)], "threshold": [true, either([isNumber, isNull] as const)] } as const);

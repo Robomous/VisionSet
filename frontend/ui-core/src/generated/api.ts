@@ -9225,6 +9225,8 @@ export interface components {
             revision: string;
             /** Unmeasured */
             unmeasured: number;
+            /** Unsupported Bit Depth */
+            unsupported_bit_depth: number;
             /** Version */
             version: number;
         };
