@@ -341,7 +341,7 @@ def measure(
         for phase in ("reading", "comparing") if cancels else ():
             latencies: list[float] = []
             window = 0.7 * min(phases[phase])
-            for _ in range(cancels * CANCEL_ATTEMPTS):
+            for _ in range(max(20, cancels * CANCEL_ATTEMPTS)):
                 if len(latencies) == cancels:
                     break
                 opened.derived_results.clear()
@@ -355,12 +355,15 @@ def measure(
                     window /= 2
                     continue
                 if not run.stopped_early:
-                    if phase == "comparing" and marks.compared and due > marks.compared:
+                    if marks.compared is not None and due > marks.compared:
                         window /= 2
                         continue
                     raise SystemExit(f"a run asked to stop while {phase} did not stop: {run}")
                 if phase == "reading" and marks.comparing is not None:
-                    raise SystemExit("a run cancelled while reading went on to compare")
+                    if due <= marks.comparing and run.pairs:
+                        raise SystemExit("a run cancelled while reading went on to compare")
+                    window /= 2
+                    continue
                 if service.kept(UUID(named["project_id"]), judged, model) is not None:
                     raise SystemExit("a cancelled run kept an answer")
                 latencies.append((ended - due) * 1000)
