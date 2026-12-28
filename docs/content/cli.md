@@ -827,7 +827,8 @@ annotations is `SCHEMA_CHANGE_WOULD_ORPHAN`, which no flag lifts.
 their annotations; an asset another batch or the dataset holds, or a release names, is kept
 ([the rule](batches.md#deleting-a-batch)). It states the numbers and asks first; `--yes` skips the question for scripts, and with no terminal
 to ask on it deletes nothing. A `completed` batch is `BATCH_IMMUTABLE` with or without `--yes`.
-`--json` of `delete` is `{"deleted": <the batch as it was>}`. `assets --sort`, `--limit` and
+`--json` of `delete` is `{"deleted": <the batch as it was>, "assets_deleted": N, "assets_kept": N,
+"annotations_deleted": N}`, the numbers being what was actually deleted and kept. `assets --sort`, `--limit` and
 `--offset` are `GET /batches/{id}/assets`'s: stored order by default, `confidence` lowest model
 score first, and an offset past the end is an empty page with the full `total`.
 

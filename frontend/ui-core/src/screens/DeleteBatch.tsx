@@ -123,11 +123,14 @@ export function DeleteBatchDialog({
       >
         <DialogTitle>Delete {batch?.name}?</DialogTitle>
         <DialogDescription>
-          {deletion.isError
-            ? `This permanently deletes the batch, its jobs, and any ${batchNoun(modalities, 2, "image")} nothing else uses, with their annotations.`
-            : deletion.data === undefined
-              ? "Counting what this deletes…"
-              : deletionProse(deletion.data, modalities)}
+          {/* Mounted before the count arrives, so the change is what gets announced. */}
+          <span role="status">
+            {deletion.isError
+              ? `This permanently deletes the batch, its jobs, and any ${batchNoun(modalities, 2, "image")} nothing else uses, with their annotations.`
+              : deletion.data === undefined
+                ? "Counting what this deletes…"
+                : deletionProse(deletion.data, modalities)}
+          </span>
         </DialogDescription>
         {deletion.isError && (
           <div className="flex items-center gap-2" data-testid="delete-batch-count-error">

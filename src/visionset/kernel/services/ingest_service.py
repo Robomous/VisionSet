@@ -674,16 +674,18 @@ class IngestService:
         self._begin(job_id)
         try:
             candidates, failures = self._read(source, job_id, group_label)
+            written: set[UUID] = set()
             try:
-                assets, created, batch = self._land(
-                    source.project_id, candidates, name, batch_id, named=named
+                assets, batch = self._land(
+                    source.project_id, candidates, name, batch_id, written, named=named
                 )
             except AssetNotFound:
                 # A batch deletion took a reused asset after it was matched and before
                 # it was batched. The bytes are stored, so matching again re-creates it.
-                assets, created, batch = self._land(
-                    source.project_id, candidates, name, batch_id, named=named
+                assets, batch = self._land(
+                    source.project_id, candidates, name, batch_id, written, named=named
                 )
+            created = [asset.id for asset in assets if asset.id in written]
             with self._workspace.unit_of_work() as uow:
                 job = self.require_job(uow, job_id)
                 require_move(INGEST_TRANSITIONS, job.state, IngestState.COMPLETED, _subject(job_id))
@@ -947,14 +949,20 @@ class IngestService:
         candidates: list[Asset],
         name: str,
         batch_id: UUID | None,
+        written: set[UUID],
         *,
         named: bool,
-    ) -> tuple[list[Asset], list[UUID], Batch | None]:
-        """Store the run's assets and put them in their batch, when they need one."""
+    ) -> tuple[list[Asset], Batch | None]:
+        """Store the run's assets and put them in their batch, when they need one.
+
+        ``written`` gains the ids this pass created before anything can fail, because
+        a pass refused at its batch leaves them stored and the next one reuses them.
+        """
         assets, created = self._store(project_id, candidates)
+        written.update(created)
         if batch_id is not None or (assets and (named or self._unbatched(assets))):
-            return assets, created, self._materialize(project_id, name, batch_id, assets)
-        return assets, created, None
+            return assets, self._materialize(project_id, name, batch_id, assets)
+        return assets, None
 
     def _materialize(
         self, project_id: UUID, name: str, batch_id: UUID | None, assets: list[Asset]

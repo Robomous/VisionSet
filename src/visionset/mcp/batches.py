@@ -117,6 +117,9 @@ class BatchFinished(BatchCompleted):
 @closed
 class BatchDeleted(TypedDict):
     deleted: BatchWithJobs
+    assets_deleted: int
+    assets_kept: int
+    annotations_deleted: int
 
 
 @closed
@@ -1042,7 +1045,8 @@ def delete_batch(
 
     Called without `confirm=true` it changes nothing, and the refusal says how many
     assets and annotations would be deleted and how many assets kept. Show a person
-    those numbers before calling again.
+    those numbers before calling again. The answer is the batch as it was, with what
+    was actually deleted and kept.
     """
     # The receipt is read **before** the delete, and it is the ordinary batch
     # payload rather than a fourth hand-written spelling of one: the jobs it
@@ -1053,5 +1057,10 @@ def delete_batch(
     with opened_workspace() as workspace:
         resolved = identifier(batch_id, what="batch_id")
         doomed = _batch_payload(workspace, resolved)
-        BatchService(workspace).delete(resolved, confirm=confirm)
-    return {"deleted": doomed}
+        deletion = BatchService(workspace).delete(resolved, confirm=confirm)
+    return {
+        "deleted": doomed,
+        "assets_deleted": deletion.assets_deleted,
+        "assets_kept": deletion.assets_kept,
+        "annotations_deleted": deletion.annotations_deleted,
+    }

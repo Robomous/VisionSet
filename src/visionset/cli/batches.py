@@ -611,7 +611,7 @@ def batch_delete(
                 )
         deletion = batches.delete(batch, confirm=True)
     if json_out:
-        document({"deleted": receipt})
+        document({"deleted": receipt, **deletion.model_dump()})
         return
     note(f"Deleted batch {found.name!r}: {deletion.report()}.")
     typer.echo(str(found.id))

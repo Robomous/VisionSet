@@ -18,7 +18,7 @@
  * that reaches it, and the refusal comes back from the stub.
  */
 
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -250,6 +250,10 @@ describe("what the dialog says", () => {
     await openMenu();
     expect(screen.getByTestId("delete-batch-dialog").textContent).toContain("Counting what this deletes");
     expect(submit().disabled).toBe(true);
+    // One live region throughout, so each change of its text is announced.
+    const dialog = screen.getByTestId("delete-batch-dialog");
+    const live = within(dialog).getByRole("status");
+    expect(document.getElementById(dialog.getAttribute("aria-describedby") ?? "")?.contains(live)).toBe(true);
 
     release();
     expect((await screen.findByTestId("delete-batch-count-error")).textContent).toContain("Couldn’t count");
@@ -259,7 +263,8 @@ describe("what the dialog says", () => {
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(submit().disabled).toBe(false));
     expect(screen.queryByTestId("delete-batch-count-error")).toBeNull();
-    expect(screen.getByTestId("delete-batch-dialog").textContent).toContain("deletes 7 images");
+    expect(within(dialog).getByRole("status")).toBe(live);
+    expect(live.textContent).toContain("deletes 7 images");
   });
 
   it("counts again each time it opens", async () => {
@@ -316,6 +321,7 @@ describe("what pressing Delete does", () => {
       ["projects", PROJECT, "curation-views"],
       ["sources", "s"],
       ["tracks", "source", "s"],
+      ["occurrences", "source", "s"],
     ];
     for (const key of stale) client.setQueryData(key, {});
     client.setQueryData(["batches", BATCH, "assets"], {});

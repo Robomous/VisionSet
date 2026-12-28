@@ -923,6 +923,9 @@ blob SQL cannot read, so the manifests are read only when the dataset's change l
 that nothing else holds. That takes a batch deleted by a build that still allowed deleting
 completed ones. A manifest that cannot be read refuses the deletion.
 
+A deletion holds the workspace's write lock while it runs, so a very large one (about 50,000 images
+took 5 s when measured) can make other writers wait or be refused as busy.
+
 **A `completed` batch cannot be deleted, and no flag lifts it.**
 
 ```python

@@ -2091,6 +2091,7 @@ export function useDeleteBatch(projectId: string) {
       void queries.invalidateQueries({ queryKey: queryKeys.home() });
       void queries.invalidateQueries({ queryKey: ["sources"] });
       void queries.invalidateQueries({ queryKey: ["tracks"] });
+      void queries.invalidateQueries({ queryKey: ["occurrences"] });
     },
   });
 }

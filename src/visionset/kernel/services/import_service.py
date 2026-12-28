@@ -104,6 +104,7 @@ from visionset.kernel.domain.geometry import geometry_intersects_asset
 from visionset.kernel.domain.names import derived_name
 from visionset.kernel.domain.schema_validation import validate_schema_annotation
 from visionset.kernel.errors import (
+    AssetNotFound,
     AssetNotWritable,
     CalibrationInUse,
     CalibrationMissing,
@@ -280,6 +281,8 @@ class ImportService:
                 than the dataset's, because the scan is already an asset of a
                 source declaring another one, or the point-cloud source already
                 registered at the import root declares another one.
+            AssetNotFound: an image already stored, to which only a depth map
+                was to be added, was deleted while this ran; nothing was written.
             ConstraintViolated: a concurrent writer stored the same content or
                 schema version first; nothing of this run was kept.
         """
@@ -300,8 +303,15 @@ class ImportService:
             attached = self._staged_depths(planned)
             if attached:
                 with self._workspace.unit_of_work() as uow:
+                    uow.hold_writes()
                     self._require_project(uow, project_id)
                     known = {asset.content_hash: asset for asset in uow.assets.list(project_id)}
+                    gone = sum(one.image_hash not in known for one in attached)
+                    if gone:
+                        raise AssetNotFound(
+                            f"{gone} of the images this import adds depth to were deleted while "
+                            f"it ran; nothing was written, so run it again to import them afresh"
+                        )
                     _attach_depths(uow, known, attached)
             return ImportRun(
                 project_id=project_id,

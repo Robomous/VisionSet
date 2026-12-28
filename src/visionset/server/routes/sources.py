@@ -150,7 +150,8 @@ def register_point_cloud_source(
 
     A missing `frame`, or one that is not `lidar_flu`, `camera_rdf` or
     `lidar_rfu`, is 422 `VALIDATION_ERROR`, as is a `name` longer than 255 characters; a blank
-    `name` is 422 `INVALID_NAME`. An unknown project is 404 `PROJECT_NOT_FOUND`. An
+    `name` is 422 `INVALID_NAME`. An unknown project is 404 `PROJECT_NOT_FOUND`, and
+    a source deleted while its `frame` was being replaced is 404 `SOURCE_NOT_FOUND`. An
     upload over the size caps is 413 `UPLOAD_TOO_LARGE`, as it is for images.
     """
     staged = stage(workspace.root, files)

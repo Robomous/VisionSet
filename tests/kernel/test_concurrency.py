@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -35,6 +36,7 @@ from visionset.kernel import (
     JobNotComplete,
     JobNotFound,
     SchemaChangeWouldOrphan,
+    SourceNotFound,
     StaleWrite,
     WorkspaceBusy,
     WorkspaceCorrupt,
@@ -52,22 +54,30 @@ from visionset.kernel.domain import (
     BatchState,
     BboxGeometry,
     BySize,
+    Calibration,
+    CameraIntrinsics,
     GeometryType,
     LabelClass,
     Project,
+    ScanFrame,
     SchemaDiff,
+    SensorExtrinsics,
     Workspace,
 )
 from visionset.kernel.ports import UNINITIALIZED, UnitOfWork
 from visionset.kernel.services import (
     AnnotationService,
     BatchService,
+    CalibrationService,
     DatasetService,
     JobService,
     ProjectService,
     SchemaService,
+    SourceService,
     WorkspaceService,
     batch_service,
+    calibration_service,
+    source_service,
 )
 
 #: Every wait in this file. Long enough that a loaded CI runner does not trip it,
@@ -1183,6 +1193,80 @@ def test_an_asset_deleted_with_its_batch_cannot_be_put_in_another(
                 delete()
                 batches.create(project_id, "third", [held])
         assert batches.get(other.id).asset_ids == []
+    finally:
+        workspace.close()
+
+
+CALIBRATION = Calibration(
+    intrinsics=CameraIntrinsics(fx=5, fy=5, cx=5, cy=5, width=10, height=10),
+    extrinsics=SensorExtrinsics(rotation=((1, 0, 0), (0, 1, 0), (0, 0, 1)), translation=(0, 0, 0)),
+)
+
+
+@pytest.mark.parametrize("operation", ["set", "clear"])
+def test_a_calibration_change_decided_before_its_asset_was_deleted_reports_it_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    root = tmp_path / "ws"
+    batch_id, held, _ = _draft(root)
+    workspace = WorkspaceService.open(root)
+    try:
+        with workspace.unit_of_work() as uow:
+            asset = uow.assets.get(held)
+            assert asset is not None
+            uow.assets.update(asset.model_copy(update={"width": 10, "height": 10}))
+        service = CalibrationService(workspace)
+        if operation == "clear":
+            service.set_asset_calibration(asset.project_id, held, CALIBRATION)
+        require_asset = CalibrationService._require_asset
+        delete = _elsewhere(root, lambda ws: BatchService(ws).delete(batch_id, confirm=True))
+
+        def deleted_after(self: CalibrationService, *args: Any) -> Asset:
+            found = require_asset(self, *args)
+            delete()
+            return found
+
+        monkeypatch.setattr(CalibrationService, "_require_asset", deleted_after)
+        with pytest.raises(AssetNotFound):
+            if operation == "set":
+                service.set_asset_calibration(asset.project_id, held, CALIBRATION)
+            else:
+                service.clear_asset_calibration(asset.project_id, held)
+    finally:
+        workspace.close()
+
+
+@pytest.mark.parametrize("operation", ["set", "clear", "frame"])
+def test_a_source_change_decided_before_its_project_was_deleted_reports_it_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    root = tmp_path / "ws"
+    workspace = WorkspaceService.init(root)
+    try:
+        project = ProjectService(workspace).create("p")
+        sources = SourceService(workspace)
+        if operation == "frame":
+            sources.register_point_clouds(project.id, tmp_path, frame=ScanFrame.LIDAR_FLU)
+        else:
+            source = sources.register_images(project.id, tmp_path)
+            if operation == "clear":
+                CalibrationService(workspace).set_source_calibration(source.id, CALIBRATION)
+        module = source_service if operation == "frame" else calibration_service
+        held = module._held
+        delete = _elsewhere(root, lambda ws: ProjectService(ws).delete(project.id, confirm=True))
+
+        def deleted_before(uow: UnitOfWork, row: Any) -> Any:
+            delete()
+            return held(uow, row)
+
+        monkeypatch.setattr(module, "_held", deleted_before)
+        with pytest.raises(SourceNotFound):
+            if operation == "set":
+                CalibrationService(workspace).set_source_calibration(source.id, CALIBRATION)
+            elif operation == "clear":
+                CalibrationService(workspace).clear_source_calibration(source.id)
+            else:
+                sources.register_point_clouds(project.id, tmp_path, frame=ScanFrame.CAMERA_RDF)
     finally:
         workspace.close()
 

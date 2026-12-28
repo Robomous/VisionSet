@@ -67,7 +67,8 @@ class CalibrationService:
         """Store the source's calibration. Storing the one already there is a no-op.
 
         Raises:
-            SourceNotFound: no such source in this workspace, or in ``project_id``.
+            SourceNotFound: no such source in this workspace, or in ``project_id``,
+                including one deleted while this waited to write.
             CalibrationResolutionMismatch: a clip's stored frame size, or an asset
                 that would inherit it, is not the size it was measured at.
             CalibrationNotApplicable: the source is a point-cloud directory or sequence.
@@ -117,7 +118,8 @@ class CalibrationService:
         """Remove the source's calibration. Clearing none is not an error.
 
         Raises:
-            SourceNotFound: no such source in this workspace, or in ``project_id``.
+            SourceNotFound: no such source in this workspace, or in ``project_id``,
+                including one deleted while this waited to write.
             CalibrationInUse: an asset inheriting it holds a label that needs one.
         """
         with self._workspace.unit_of_work() as uow:
@@ -153,7 +155,8 @@ class CalibrationService:
 
         Raises:
             ProjectNotFound: no such project in this workspace.
-            AssetNotFound: no such asset in that project.
+            AssetNotFound: no such asset in that project, including one deleted
+                with its batch while this waited to write.
             CalibrationResolutionMismatch: the asset is not the size it was measured at.
             CalibrationNotApplicable: the asset is a point cloud.
             CalibrationInUse: the asset holds 3D labels and the calibration in
@@ -182,7 +185,8 @@ class CalibrationService:
 
         Raises:
             ProjectNotFound: no such project in this workspace.
-            AssetNotFound: no such asset in that project.
+            AssetNotFound: no such asset in that project, including one deleted
+                with its batch while this waited to write.
             CalibrationResolutionMismatch: the source's calibration it would fall
                 back to was measured at a size other than the asset's.
             CalibrationInUse: the asset holds 3D labels, and its source has no
@@ -242,11 +246,21 @@ def _held(uow: UnitOfWork, row: Source | Asset) -> Source | Asset:
     its calibration check (``hold_open_job``, ``hold_draft``); taking it here
     before the dependency check serializes the two, so the second one sees the
     first one's commit.
+
+    Raises:
+        SourceNotFound: the source was deleted since it was read.
+        AssetNotFound: the asset was deleted since it was read.
     """
     uow.hold_writes()
-    fresh = uow.sources.get(row.id) if isinstance(row, Source) else uow.assets.get(row.id)
-    assert fresh is not None
-    return fresh
+    if isinstance(row, Source):
+        source = uow.sources.get(row.id)
+        if source is None:
+            raise SourceNotFound(f"no source {row.id} in project {row.project_id}")
+        return source
+    asset = uow.assets.get(row.id)
+    if asset is None:
+        raise AssetNotFound(f"no asset {row.id} in project {row.project_id}")
+    return asset
 
 
 def _measured(calibration: Calibration) -> str:

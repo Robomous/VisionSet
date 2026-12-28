@@ -81,7 +81,12 @@ def test_delete_yes_reports_a_receipt_and_keeps_a_shared_asset(root: Path, tmp_p
 
     receipt = payload(root, "batch", "delete", source, "--yes")
 
-    assert receipt["deleted"]["id"] == source
+    assert receipt.pop("deleted")["id"] == source
+    assert receipt == {
+        "assets_deleted": len(ids) - 1,
+        "assets_kept": 1,
+        "annotations_deleted": 0,
+    }
     assert _asset_ids(root, other) == [ids[0]]
     assert _refusal(root, "batch", "show", source)["code"] == "BATCH_NOT_FOUND"
 

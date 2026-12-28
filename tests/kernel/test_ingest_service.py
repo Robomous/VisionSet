@@ -548,6 +548,7 @@ def test_an_ingest_whose_matched_assets_are_deleted_before_it_batches_them_store
     write_images(fixture.stills, count=2)
     source = fixture.sources.register_images(fixture.project.id, fixture.stills)
     first = fixture.ingest.ingest(source.id)
+    write_images(fixture.stills, count=5)
     materialize = IngestService._materialize
 
     def deleted_meanwhile(self: IngestService, *args: object) -> object:
@@ -558,7 +559,8 @@ def test_an_ingest_whose_matched_assets_are_deleted_before_it_batches_them_store
     monkeypatch.setattr(IngestService, "_materialize", deleted_meanwhile)
     again = fixture.ingest.ingest(source.id, batch_name="again")
 
-    assert again.created == 2
+    assert (again.created, again.deduplicated) == (5, 0)
+    assert again.created_asset_ids == again.asset_ids
     assert not set(again.asset_ids) & set(first.asset_ids)
     assert fixture.batches.get(again.batch_id).asset_ids == list(again.asset_ids)
     fixture.close()

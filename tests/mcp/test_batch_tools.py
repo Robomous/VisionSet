@@ -264,7 +264,9 @@ def test_deleting_a_batch_reports_what_went_and_then_it_is_gone(
     """The receipt is the batch as it was, read before the delete, jobs and all."""
     _, batch_id, job_id = open_batch(monkeypatch, tmp_path, count=2)
 
-    gone = payload(call_destructive("delete_batch", batch_id=batch_id, confirm=True))["deleted"]
+    receipt = payload(call_destructive("delete_batch", batch_id=batch_id, confirm=True))
+    gone = receipt.pop("deleted")
+    assert receipt == {"assets_deleted": 2, "assets_kept": 0, "annotations_deleted": 0}
     assert gone["id"] == batch_id
     assert gone["state"] == "in_annotation"
     assert [job["id"] for job in gone["jobs"]] == [job_id]

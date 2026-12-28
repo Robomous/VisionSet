@@ -17,6 +17,7 @@ import zlib
 from array import array
 from math import isfinite, isnan, nan
 from pathlib import Path
+from typing import Any
 
 import pytest
 from PIL import Image
@@ -57,6 +58,7 @@ from visionset.kernel.domain import (
     Task,
 )
 from visionset.kernel.errors import (
+    AssetNotFound,
     DepthMapInvalid,
     DepthNotFound,
     DepthResolutionMismatch,
@@ -67,6 +69,7 @@ from visionset.kernel.errors import (
 )
 from visionset.kernel.ports import validate_targets
 from visionset.kernel.services import (
+    BatchService,
     DepthService,
     ImportService,
     ProjectService,
@@ -709,6 +712,32 @@ def test_a_map_whose_descriptor_states_no_origin_is_imported(tmp_path: Path) -> 
     (asset,) = target.assets().values()
     stored = target.depth_or_none(asset)
     assert stored is not None and stored.origin is DepthOrigin.IMPORTED
+    target.close()
+
+
+def test_depth_for_an_image_deleted_while_the_import_ran_is_refused_and_a_rerun_imports_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = _depth_source(tmp_path, {"unit": "m", "axis": "z", "encoding": "float32"}, _ones())
+    target = _target_project(tmp_path)
+    first = target.imports.commit(target.project.id, DepthTiffImporter(), src)
+    (asset,) = target.assets().values()
+    target.depth.remove(target.project.id, asset.id)
+    staged = ImportService._staged_depths
+
+    def deleted_after(self: ImportService, planned: Any) -> Any:
+        found = staged(self, planned)
+        monkeypatch.setattr(ImportService, "_staged_depths", staged)
+        BatchService(target.workspace).delete(first.batch_id, confirm=True)
+        return found
+
+    monkeypatch.setattr(ImportService, "_staged_depths", deleted_after)
+    with pytest.raises(AssetNotFound, match="run it again"):
+        target.imports.commit(target.project.id, DepthTiffImporter(), src)
+    assert target.assets() == {}
+
+    again = target.imports.commit(target.project.id, DepthTiffImporter(), src)
+    assert again.batch_id is not None and again.depth_maps_attached == 1
     target.close()
 
 
