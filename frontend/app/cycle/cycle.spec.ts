@@ -1352,7 +1352,7 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     await expect(withheld).toBeVisible();
     await expect(withheld).toBeDisabled();
     await withheld.focus();
-    await expect(page.getByRole("tooltip").filter({ hasText: "correction batch" }).first()).toBeVisible();
+    await expect(page.getByRole("tooltip").filter({ hasText: "kept as the record of finished work" }).first()).toBeVisible();
 
     await page.getByTestId("correct-cycle-batch").click();
     await page.getByTestId("correction-name").fill("doomed");
