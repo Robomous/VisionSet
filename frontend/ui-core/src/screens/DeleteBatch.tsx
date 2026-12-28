@@ -38,21 +38,13 @@
 import { Trash2 } from "lucide-react";
 import { useRef, useState, type JSX } from "react";
 
-import { BATCH_ACTION, declares, withheldBecause } from "../data/capabilities";
 import { refusalProse } from "../data/refusals";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, FieldError } from "@robomous/ui-core";
 import { IconAction } from "../patterns/IconAction";
 import { focusQuietly } from "../patterns/iconFocus";
 import { batchNoun } from "../lib/assetNoun";
+import { deleteWithheldReason } from "./batchWords";
 import { useDeleteBatch, type Batch } from "./queries";
-
-/** Why the batch cannot be deleted, or `null` when it can. */
-export function deleteWithheldReason(batch: Batch): string | null {
-  // The declaration decides, never the state word; the state only picks the sentence.
-  if (declares(batch, BATCH_ACTION.delete)) return null;
-  if (batch.state === "completed") return "Completed batches are kept as the record of finished work.";
-  return withheldBecause(batch.state) ?? "This batch can’t be deleted right now.";
-}
 
 export interface DeleteBatchButtonProps {
   readonly batch: Batch;
