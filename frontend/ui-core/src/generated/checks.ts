@@ -96,6 +96,21 @@ export const checkAnalyticsMetricInfoOut: Check<Schemas["AnalyticsMetricInfoOut"
 export const checkAnalyticsMetricPage: Check<Schemas["AnalyticsMetricPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkAnalyticsMetricInfoOut)], "total": [true, isInteger] } as const);
 
+export const checkBackgroundJobState: Check<Schemas["BackgroundJobState"]> =
+  /*#__PURE__*/ oneOf(["queued", "running", "succeeded", "failed", "cancelled"] as const);
+
+export const checkItemFailureOut: Check<Schemas["ItemFailureOut"]> =
+  /*#__PURE__*/ object({ "name": [true, isString], "reason": [true, isString] } as const);
+
+export const checkJsonValue: Check<Schemas["JsonValue"]> =
+  /*#__PURE__*/ isJsonValue;
+
+export const checkBackgroundJobOut: Check<Schemas["BackgroundJobOut"]> =
+  /*#__PURE__*/ object({ "attempt": [true, isInteger], "cancel_requested": [true, isBoolean], "created_at": [true, isString], "error": [true, either([isString, isNull] as const)], "error_code": [true, either([isString, isNull] as const)], "failures": [true, arrayOf(checkItemFailureOut)], "finished_at": [true, either([isString, isNull] as const)], "id": [true, isString], "processed": [true, isInteger], "result": [true, mapOf(checkJsonValue)], "started_at": [true, either([isString, isNull] as const)], "state": [true, checkBackgroundJobState], "total": [true, either([isInteger, isNull] as const)], "type": [true, isString] } as const);
+
+export const checkAnalyticsRefreshStatusOut: Check<Schemas["AnalyticsRefreshStatusOut"]> =
+  /*#__PURE__*/ object({ "answers": [true, isInteger], "computed_at": [true, either([isString, isNull] as const)], "current": [true, isBoolean], "dataset_id": [true, isString], "job": [true, either([checkBackgroundJobOut, isNull] as const)], "kept": [true, isInteger] } as const);
+
 export const checkBboxBody: Check<Schemas["BboxBody"]> =
   /*#__PURE__*/ object({ "height": [true, isNumber], "type": [true, lit("bbox")], "width": [true, isNumber], "x": [true, isNumber], "y": [true, isNumber] } as const);
 
@@ -215,18 +230,6 @@ export const checkAugmentOperationOut: Check<Schemas["AugmentOperationOut"]> =
 
 export const checkAugmentOperationPage: Check<Schemas["AugmentOperationPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkAugmentOperationOut)], "total": [true, isInteger] } as const);
-
-export const checkBackgroundJobState: Check<Schemas["BackgroundJobState"]> =
-  /*#__PURE__*/ oneOf(["queued", "running", "succeeded", "failed", "cancelled"] as const);
-
-export const checkItemFailureOut: Check<Schemas["ItemFailureOut"]> =
-  /*#__PURE__*/ object({ "name": [true, isString], "reason": [true, isString] } as const);
-
-export const checkJsonValue: Check<Schemas["JsonValue"]> =
-  /*#__PURE__*/ isJsonValue;
-
-export const checkBackgroundJobOut: Check<Schemas["BackgroundJobOut"]> =
-  /*#__PURE__*/ object({ "attempt": [true, isInteger], "cancel_requested": [true, isBoolean], "created_at": [true, isString], "error": [true, either([isString, isNull] as const)], "error_code": [true, either([isString, isNull] as const)], "failures": [true, arrayOf(checkItemFailureOut)], "finished_at": [true, either([isString, isNull] as const)], "id": [true, isString], "processed": [true, isInteger], "result": [true, mapOf(checkJsonValue)], "started_at": [true, either([isString, isNull] as const)], "state": [true, checkBackgroundJobState], "total": [true, either([isInteger, isNull] as const)], "type": [true, isString] } as const);
 
 export const checkBackgroundJobPage: Check<Schemas["BackgroundJobPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkBackgroundJobOut)], "total": [true, isInteger] } as const);
@@ -1160,6 +1163,7 @@ export const checkCreateProject = checkProjectOut;
 export const checkCreateSchemaVersion = checkSchemaPublicationOut;
 export const checkCreateSelectionCorrections = checkCreatedCorrectionsOut;
 export const checkCreateTrack = checkTrackOut;
+export const checkDatasetAnalyticsRefresh = checkAnalyticsRefreshStatusOut;
 export const checkDatasetEmbeddingEvidence = checkEmbeddingEvidenceOut;
 export const checkDatasetImageMeasurements = checkImageMeasurementStatusOut;
 export const checkDatasetImageSignals = checkImageSignalReportOut;
@@ -1233,6 +1237,7 @@ export const checkGetWorkspaceSettings = checkWorkspaceSettingsOut;
 export const checkHealth: Check<operations["health"]["responses"][200]["content"]["application/json"]> =
   /*#__PURE__*/ mapOf(isString);
 export const checkInferenceDownloadSize = checkDownloadSizeOut;
+export const checkLaunchAnalyticsRefresh = checkBackgroundJobOut;
 export const checkLaunchImageMeasurement = checkBackgroundJobOut;
 export const checkLaunchThumbnailBackfill = checkBackgroundJobOut;
 export const checkLaunchVectorComparison = checkBackgroundJobOut;

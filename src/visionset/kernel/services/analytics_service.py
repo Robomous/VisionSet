@@ -14,6 +14,9 @@ A selection token re-derives its occurrences rather than naming stored rows, and
 is refused when the scope's evidence revision has moved since it was minted. Pages of
 one selection share the members the first page derived while nothing is committed to
 the workspace in between.
+
+A dataset's default answers are read from where ``AnalyticsRefreshService`` keeps them, when they
+are there for the dataset as it is now, and are otherwise measured. Nothing here keeps one.
 """
 
 from __future__ import annotations
@@ -35,9 +38,6 @@ from visionset.kernel.domain import (
     AnalyticsComparison,
     AnalyticsComparisonQuery,
     AnalyticsComparisonSide,
-    AnalyticsCoverage,
-    AnalyticsDenominator,
-    AnalyticsFilters,
     AnalyticsGroupBy,
     AnalyticsMetric,
     AnalyticsMetricInfo,
@@ -75,19 +75,26 @@ from visionset.kernel.errors import (
     AnalyticsTokenInvalid,
 )
 from visionset.kernel.services import _analytics_review as review
+from visionset.kernel.services._analytics_answers import (
+    KEPT_QUERIES,
+    KeptAnswers,
+    flags_of,
+    kept_params,
+    measure_of,
+    params_of,
+    version_of,
+)
 from visionset.kernel.services._analytics_comparison import (
     SideFacts,
     deltas,
     incompatibilities,
 )
-from visionset.kernel.services._analytics_composition import MEASURES as COMPOSITION
-from visionset.kernel.services._analytics_composition import Measure, answer, page_after
+from visionset.kernel.services._analytics_composition import AnswerTable, answer, page_after
 from visionset.kernel.services._analytics_curation import (
     EMBEDDING_SCORES,
     IMAGE_SCORES,
     SCORE_GROUPINGS,
     compares_vectors,
-    curation_algorithm,
     curation_digest,
     curation_refusal,
     reads_pixels,
@@ -95,9 +102,7 @@ from visionset.kernel.services._analytics_curation import (
 )
 from visionset.kernel.services._analytics_geometry import (
     GEOMETRY_GROUPINGS,
-    GEOMETRY_VERSION,
     anomaly_thresholds,
-    geometry_distribution,
 )
 from visionset.kernel.services._analytics_scores import measure as measure_curation
 from visionset.kernel.services._analytics_similarity import Judged
@@ -224,7 +229,6 @@ CATALOGUE: Final[tuple[AnalyticsMetricInfo, ...]] = (
 _INFO: Final[Mapping[AnalyticsMetric, AnalyticsMetricInfo]] = {
     info.name: info for info in CATALOGUE
 }
-_ALGORITHM_VERSION: Final = 1
 _TOO_LONG = (
     "the comparison's tokens nest each side's selection token and would exceed "
     f"{ANALYTICS_MAX_TOKEN_LENGTH} characters"
@@ -238,17 +242,7 @@ _SIDE_TOO_DEEP = (
 _REVISION_LENGTH: Final = {AnalyticsScopeKind.RELEASE: 36, AnalyticsScopeKind.DATASET: 64}
 
 
-MEASURES: Final[Mapping[AnalyticsMetric, Measure]] = {**COMPOSITION, **review.MEASURES}
-
-
 _ANOMALY: Final = AnalyticsGroupBy.GEOMETRY_ANOMALY
-
-
-def _measure(metric: AnalyticsMetric, flags: GeometryThresholds | None) -> Measure | None:
-    if metric is AnalyticsMetric.GEOMETRY_DISTRIBUTION:
-        return partial(geometry_distribution, thresholds=flags or GeometryThresholds())
-    return MEASURES.get(metric)
-
 
 _PREVIEWED: Final[Mapping[PreviewScopeKind, str]] = {
     PreviewScopeKind.INGEST: "an ingest attempt",
@@ -270,6 +264,7 @@ class AnalyticsService:
         self._comparisons = VectorComparisonService(workspace)
         self._schemas = SchemaService(workspace)
         self._scopes = ScopeEvidence(workspace)
+        self._kept = KeptAnswers(workspace)
 
     def list_metrics(self, scope: AnalyticsScopeRef) -> tuple[AnalyticsMetricInfo, ...]:
         """Every metric in the catalogue, served or not, for a scope that exists.
@@ -301,6 +296,9 @@ class AnalyticsService:
         cursor is checked whatever the answer. The model is ignored by a metric that compares no
         vectors. A stored vector that cannot be compared counts as missing.
 
+        An answer ``AnalyticsRefreshService`` keeps for the dataset as it is now is the one
+        measuring would give, and its ``computed_at`` is when it was computed.
+
         Raises:
             AnalyticsScopeUnsupported: the scope kind is ``view``.
             AnalyticsTokenInvalid: the cursor is malformed, too long, or for other parameters.
@@ -312,7 +310,8 @@ class AnalyticsService:
                 stored vector's blob is gone or does not match its descriptor.
         """
         refuse_reserved(query.scope.kind)
-        return self._answer(query, self._evidence(query.scope))
+        found = self._stored(query, query.limit)
+        return found or self._answer(query, self._evidence(query.scope))
 
     def query_unpaged(self, query: AnalyticsQuery) -> AnalyticsResult:
         """:meth:`query` with every bucket on one page: ``limit`` and ``cursor`` are ignored.
@@ -322,7 +321,39 @@ class AnalyticsService:
         """
         refuse_reserved(query.scope.kind)
         unpaged = query.model_copy(update={"cursor": None})
-        return self._answer(unpaged, self._evidence(query.scope), paged=False)
+        found = self._stored(unpaged, sys.maxsize)
+        return found or self._answer(unpaged, self._evidence(query.scope), paged=False)
+
+    def _stored(self, query: AnalyticsQuery, limit: int) -> AnalyticsResult | None:
+        """The kept answer of the dataset as it is now. Reads no member and no label."""
+        asked = _asked(query)
+        kept = (query.metric, asked.group_by)
+        if (
+            query.scope.kind is not AnalyticsScopeKind.DATASET
+            or kept not in KEPT_QUERIES
+            or query.group_by not in (None, asked.group_by)
+            or asked.params != kept_params(kept)
+        ):
+            return None
+        with self._workspace.unit_of_work() as uow:
+            dataset = self._datasets.require_dataset(uow, query.scope.id)
+            mark = uow.evidence_mark(dataset.id)
+        revision = self._kept.revision(dataset, mark)
+        if revision is None:
+            return None
+        found = self._kept.answers(dataset, revision, (kept,)).get(kept)
+        if found is None:
+            return None
+        cursor = read_cursor(query.cursor, asked.bound)
+        check_cursor(cursor, revision)
+        return _paged(
+            asked,
+            found.table,
+            revision=revision,
+            computed_at=found.computed_at,
+            after=None if cursor is None else cursor[0],
+            limit=limit,
+        )
 
     def _answer(
         self,
@@ -333,19 +364,11 @@ class AnalyticsService:
         paged: bool = True,
     ) -> AnalyticsResult:
         limit = query.limit if paged else sys.maxsize
-        scope = AnalyticsScope(
-            kind=query.scope.kind,
-            id=query.scope.id,
-            evidence_revision=evidence.revision,
-            computed_at=datetime.now(UTC),
-        )
-        info = _INFO[query.metric]
-        group_by = (query.group_by or info.group_by[0]) if info.group_by else None
-        model = query.embedding_model if compares_vectors(group_by) else None
-        flags = query.geometry_thresholds if group_by is _ANOMALY else None
-        params = query.params_hash(group_by, curation_algorithm(group_by, model, flags))
-        bound = _bound(query, params)
-        cursor = read_cursor(query.cursor, bound)
+        asked = _asked(query)
+        info, group_by, model, flags = asked.info, asked.group_by, asked.model, asked.flags
+        computed_at = datetime.now(UTC)
+        scope = _scope(query, evidence.revision, computed_at)
+        cursor = read_cursor(query.cursor, asked.bound)
         after = None if cursor is None else cursor[0]
         if model is None:
             check_cursor(cursor, evidence.revision)
@@ -371,48 +394,17 @@ class AnalyticsService:
         if refusal := review.unanswerable(query.metric, scope.kind):
             return unavailable(refusal)
 
-        measure = _measure(query.metric, flags)
-        compared: str | None = None
-        measured: str | None = None
-
-        def selection(bucket: str | None, asset_count: int) -> SelectionRef:
-            payload = SelectionPayload(
-                kind=scope.kind,
-                id=scope.id,
-                revision=evidence.revision,
-                metric=query.metric,
-                group_by=group_by,
-                bucket=bucket,
-                filters=query.filters,
-                bins=query.bins if measure is not None or group_by in SCORE_GROUPINGS else None,
-                algorithm=curation_digest(group_by, model, flags),
-                embedding_model=model,
-                vectors=compared if reads_vectors(group_by, bucket) else None,
-                measured=measured,
-                geometry_thresholds=flags,
-                within=within,
-            )
-            return SelectionRef(token=_minted(selection_token(payload)), assets=asset_count)
-
+        measure = measure_of(query.metric, flags)
         if measure is not None:
-            return answer(
-                measure(evidence.members, query.filters, group_by, query.bins),
-                scope=scope,
-                metric=query.metric,
-                unit=info.unit,
-                group_by=group_by,
-                provenance=AnalyticsProvenance(
-                    algorithm=str(query.metric),
-                    version=GEOMETRY_VERSION
-                    if query.metric is AnalyticsMetric.GEOMETRY_DISTRIBUTION
-                    else _ALGORITHM_VERSION,
-                    params_hash=params,
-                    thresholds=None if flags is None else anomaly_thresholds(flags),
-                ),
+            found = measure(evidence.members, query.filters, group_by, query.bins)
+            return _paged(
+                asked,
+                AnswerTable.of(found),
+                revision=evidence.revision,
+                computed_at=computed_at,
                 after=after,
                 limit=limit,
-                selection=selection,
-                cursor=lambda last: cursor_of(last, bound, evidence.revision),
+                within=within,
             )
         curated = measure_curation(
             self._quality,
@@ -425,53 +417,47 @@ class AnalyticsService:
             project_id=evidence.project_id,
             mode=query.mode,
         )
+        assert curated is not None
         revision = evidence.revision
-        if curated is not None and curated.vectors is not None:
-            compared = curated.vectors
+        if curated.vectors is not None:
             revision = f"{evidence.revision}+{curated.vectors}"
             scope = scope.model_copy(update={"evidence_revision": revision})
-        if curated is not None and curated.refusal is not None:
+        if curated.refusal is not None:
             return unavailable(curated.refusal, revision)
-        if curated is not None:
-            measured = curated.measured
-        if curated is None:
-            counts, assets = _tally(evidence.members, query.filters, group_by)
-        else:
-            counts, assets = curated.counts, curated.assets
         if model is not None:
             check_cursor(cursor, revision)
-        if curated is not None and curated.order is not None:
-            page, more = page_after(curated.order, after, limit)
-        else:
-            remaining = [key for key in sorted(counts) if after is None or key > after]
-            page = remaining[:limit]
-            more = len(remaining) > len(page)
+        counts, assets = curated.counts, curated.assets
+        keys = tuple(sorted(counts)) if curated.order is None else curated.order
+        rows, more = page_after(keys, after, limit, by_key=curated.order is None)
+        page = [keys[row] for row in rows]
+
+        def selection(bucket: str | None, asset_count: int) -> SelectionRef:
+            return _selection(
+                asked,
+                evidence.revision,
+                bucket,
+                asset_count,
+                within=within,
+                vectors=curated.vectors if reads_vectors(group_by, bucket) else None,
+                measured=curated.measured,
+            )
 
         everything = set[UUID]().union(*assets.values())
         return AnalyticsResult(
             scope=scope,
             metric=query.metric,
             status=AnalyticsStatus.AVAILABLE,
-            reason=curated.reason if curated else None,
+            reason=curated.reason,
             unit=info.unit,
             group_by=group_by,
-            denominator=curated.denominator
-            if curated
-            else AnalyticsDenominator(name=info.unit, value=sum(counts.values())),
-            coverage=curated.coverage
-            if curated
-            else AnalyticsCoverage(
-                total=len(evidence.members),
-                measured=len(evidence.members),
-                missing=0,
-                stale=0,
-            ),
+            denominator=curated.denominator,
+            coverage=curated.coverage,
             provenance=AnalyticsProvenance(
                 algorithm=str(query.metric),
-                version=curated.version if curated else _ALGORITHM_VERSION,
-                params_hash=params,
-                thresholds=curated.thresholds if curated else None,
-                embedding_model=curated.embedding_model if curated else None,
+                version=curated.version,
+                params_hash=asked.params,
+                thresholds=curated.thresholds,
+                embedding_model=curated.embedding_model,
             ),
             buckets=tuple(
                 AnalyticsBucket(
@@ -482,8 +468,8 @@ class AnalyticsService:
                 )
                 for key in page
             ),
-            histogram=curated.histogram if curated else None,
-            next_cursor=cursor_of(page[-1], bound, revision) if more else None,
+            histogram=curated.histogram,
+            next_cursor=cursor_of(page[-1], asked.bound, revision) if more else None,
             selection=selection(None, len(everything)),
         )
 
@@ -785,7 +771,7 @@ class AnalyticsService:
             )
         if payload.within is not None:
             evidence = self._within(scope, evidence, payload.within, reads)
-        measure = _measure(payload.metric, flags)
+        measure = measure_of(payload.metric, flags)
         curated = measure_curation(
             self._quality,
             evidence.members,
@@ -816,10 +802,9 @@ class AnalyticsService:
         if measure is not None:
             bins = payload.bins or ANALYTICS_DEFAULT_BINS
             assets = measure(evidence.members, payload.filters, group_by, bins).assets
-        elif curated is not None:
-            assets = curated.assets
         else:
-            _, assets = _tally(evidence.members, payload.filters, group_by)
+            assert curated is not None
+            assets = curated.assets
         if payload.bucket is None:
             return scope, set[UUID]().union(*assets.values())
         return scope, set(assets.get(payload.bucket, ()))
@@ -974,39 +959,110 @@ def _minted(token: str) -> str:
     return token
 
 
-def _tally(
-    members: Iterable[Member], filters: AnalyticsFilters, group_by: AnalyticsGroupBy | None
-) -> tuple[dict[str, int], dict[str, set[UUID]]]:
-    classes = set(filters.classes)
-    kinds = {str(kind) for kind in filters.geometry_kinds}
-    splits = set(filters.splits)
-    counts: dict[str, int] = {}
-    assets: dict[str, set[UUID]] = {}
-    for member in members:
-        if splits and member.fold not in splits:
-            continue
-        for label in member.labels:
-            if classes and label.label_class not in classes:
-                continue
-            if kinds and label.geometry_kind not in kinds:
-                continue
-            if group_by is AnalyticsGroupBy.CLASS:
-                key = label.label_class
-            elif group_by is AnalyticsGroupBy.GEOMETRY_KIND:
-                key = label.geometry_kind
-            else:
-                key = member.fold or ""
-            counts[key] = counts.get(key, 0) + 1
-            assets.setdefault(key, set()).add(member.asset_id)
-    return counts, assets
+@dataclass(frozen=True)
+class _Asked:
+    """A query with its grouping, and what that grouping reads or judges by, resolved."""
+
+    query: AnalyticsQuery
+    info: AnalyticsMetricInfo
+    group_by: AnalyticsGroupBy | None
+    model: EmbeddingModel | None
+    flags: GeometryThresholds | None
+    params: str
+
+    @property
+    def bound(self) -> str:
+        """What a cursor of this query is bound to."""
+        return bound_of(
+            {
+                "kind": str(self.query.scope.kind),
+                "id": str(self.query.scope.id),
+                "metric": str(self.query.metric),
+                "p": self.params,
+            }
+        )
 
 
-def _bound(query: AnalyticsQuery, params: str) -> str:
-    return bound_of(
-        {
-            "kind": str(query.scope.kind),
-            "id": str(query.scope.id),
-            "metric": str(query.metric),
-            "p": params,
-        }
+def _asked(query: AnalyticsQuery) -> _Asked:
+    info = _INFO[query.metric]
+    group_by = (query.group_by or info.group_by[0]) if info.group_by else None
+    model = query.embedding_model if compares_vectors(group_by) else None
+    flags = flags_of(group_by, query.geometry_thresholds)
+    return _Asked(query, info, group_by, model, flags, params_of(query, group_by, model, flags))
+
+
+def _scope(query: AnalyticsQuery, revision: str, computed_at: datetime) -> AnalyticsScope:
+    return AnalyticsScope(
+        kind=query.scope.kind,
+        id=query.scope.id,
+        evidence_revision=revision,
+        computed_at=computed_at,
     )
+
+
+def _paged(
+    asked: _Asked,
+    table: AnswerTable,
+    *,
+    revision: str,
+    computed_at: datetime,
+    after: str | None,
+    limit: int,
+    within: str | None = None,
+) -> AnalyticsResult:
+    """One page of a measured or a stored table, its tokens and cursor minted here."""
+    query, flags = asked.query, asked.flags
+    return answer(
+        table,
+        scope=_scope(query, revision, computed_at),
+        metric=query.metric,
+        unit=asked.info.unit,
+        group_by=asked.group_by,
+        provenance=AnalyticsProvenance(
+            algorithm=str(query.metric),
+            version=version_of(query.metric),
+            params_hash=asked.params,
+            thresholds=None if flags is None else anomaly_thresholds(flags),
+        ),
+        after=after,
+        limit=limit,
+        selection=partial(_selection, asked, revision, within=within),
+        cursor=lambda last: cursor_of(last, asked.bound, revision),
+    )
+
+
+def _selection(
+    asked: _Asked,
+    revision: str,
+    bucket: str | None,
+    asset_count: int,
+    *,
+    within: str | None,
+    vectors: str | None = None,
+    measured: str | None = None,
+) -> SelectionRef:
+    query, group_by = asked.query, asked.group_by
+    payload = SelectionPayload(
+        kind=query.scope.kind,
+        id=query.scope.id,
+        revision=revision,
+        metric=query.metric,
+        group_by=group_by,
+        bucket=bucket,
+        filters=query.filters,
+        bins=query.bins if _binned(query.metric, group_by) else None,
+        algorithm=curation_digest(group_by, asked.model, asked.flags),
+        embedding_model=asked.model,
+        vectors=vectors,
+        measured=measured,
+        geometry_thresholds=asked.flags,
+        within=within,
+    )
+    return SelectionRef(token=_minted(selection_token(payload)), assets=asset_count)
+
+
+def _binned(metric: AnalyticsMetric, group_by: AnalyticsGroupBy | None) -> bool:
+    """Whether a selection token carries the bins. One of ``class_counts`` never did."""
+    if metric is AnalyticsMetric.CLASS_COUNTS:
+        return False
+    return measure_of(metric, None) is not None or group_by in SCORE_GROUPINGS

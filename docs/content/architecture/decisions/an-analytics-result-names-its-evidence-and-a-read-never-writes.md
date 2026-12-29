@@ -13,7 +13,9 @@ what it was computed from, and nothing about asking for it changes that populati
 
 - **A read never writes.** A query, a drill-down, a comparison and a preview store nothing durable:
   no row, no blob, no file, no job. `mode=compute` permits an expensive read; it does not permit a
-  write. Work whose result is kept starts from an operation a person asked for by name. A bounded
+  write. Work whose result is kept starts from an operation a person asked for by name, or from one
+  [that operation is documented to start](a-stored-analytics-answer-is-disposable.md#what-counts-as-asking).
+  A bounded
   memo in the process's memory, keyed by the full identity of the evidence, is allowed: it ends
   with the process and changes no answer.
 - **Evidence is identified by content, never by a counter or a clock.** A dataset's evidence
@@ -35,10 +37,9 @@ what it was computed from, and nothing about asking for it changes that populati
   that is neither, such as an ingest, a proposed split or an export, is never reported under
   either's name or revision. Those have [scope kinds of their own](../backend/analytics.md#preview-scopes).
 - **Records and evidence are never evicted.** Release manifests and saved view revisions are
-  records, and stored vectors are evidence that only a model run can produce again. No metric's
-  answer is stored today, only the image measurements and
-  near-duplicate pairs some are computed from. One kept only to answer sooner is neither: it can be deleted at any time,
-  it rebuilds to the same answer, and no record depends on it. Where one would be kept is
+  records, and stored vectors are evidence that only a model run can produce again. A metric's
+  answer kept only to answer sooner is neither: it can be deleted at any time,
+  it rebuilds to the same answer, and no record depends on it. Where one is kept is
   [decided separately](a-stored-analytics-answer-is-disposable.md).
 - **The kernel owns the contract.** The models in `visionset.kernel.domain` define a result.
   `visionset.server` and `visionset.wire` spell the same keys, and `openapi.json` is generated.
@@ -68,6 +69,38 @@ the members the first page resolved ([#2062](https://github.com/Robomous/VisionS
   never goes into a revision, a token, a cursor, a stored answer or a response.
 - It covers the database only. A result that depends on something outside it, such as the pixels of
   an image file, is not reused this way.
+
+### Finding a digest already computed
+
+`data_version` ends with the process, so a command or a restarted server learns nothing from it.
+Each dataset therefore also has a durable **mark** in `visionset.db`
+([#2327](https://github.com/Robomous/VisionSet/issues/2327)): a number and a random value that
+change together. It is used for one thing, to find a digest that was already computed for the
+dataset as it is now. The digest stays the identity: the mark never appears in a result, a token, a
+cursor or the key of an answer.
+
+This is not the revision counter rejected above, for three reasons:
+
+- **No writer has to remember it.** SQLite triggers change it in the same transaction as the write,
+  whichever part of VisionSet made the write. Cascades and bulk writes are covered in the same way,
+  and a write that is rolled back takes its change back with it.
+- **A forgotten table fails a test.** The test asks SQLite which tables an evidence read touches and
+  changes every column of each one. If the digest moves and the mark does not, it fails.
+- **A mark is never used twice.** A plain number would return to an earlier value when a backup is
+  restored and written to again, and would then find the digest of other data in a `derived/` folder
+  that was left there. The random value prevents that.
+
+The mark can move when the digest does not, for example when a label is changed and changed back.
+That costs one read of the evidence and is never wrong. Work on images that are not in the dataset
+does not move it.
+
+It has one limit. A person who edits `visionset.db` with another tool can change the evidence without
+moving the mark: `REPLACE` removes a row without running its delete trigger, and with foreign keys
+off a delete does not cascade. Such an edit is not supported. After one, delete the `derived/`
+folder, which is always safe. VisionSet keeps foreign keys on and never uses `REPLACE`.
+
+What it adds to a write is in
+[Performance](../../performance.md#what-the-mark-adds-to-a-write).
 
 ## Why not store an answer on read
 

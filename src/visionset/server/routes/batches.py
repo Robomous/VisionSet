@@ -29,7 +29,8 @@ Handlers are ``def``, not ``async def``, for the reason ``projects.py`` gives.
 
 from __future__ import annotations
 
-from typing import Annotated
+import logging
+from typing import Annotated, Final
 from uuid import UUID
 
 from fastapi import Query, status
@@ -44,11 +45,19 @@ from visionset.inference import (
 )
 from visionset.kernel.domain import AssetSort, DatasetActor, MembershipChange
 from visionset.kernel.services import (
+    AnalyticsRefreshService,
     BatchService,
     DatasetService,
     JobService,
+    ProjectService,
+    WorkspaceService,
 )
-from visionset.server.dependencies import RunnerDep, WorkspaceDep, protected_router
+from visionset.server.dependencies import (
+    DispatcherHandle,
+    RunnerDep,
+    WorkspaceDep,
+    protected_router,
+)
 from visionset.server.errors import documented
 from visionset.server.models import (
     AssetOut,
@@ -82,6 +91,8 @@ from visionset.server.models import (
     SortQuery,
 )
 from visionset.server.routes._prelabel import pre_label_parameters
+
+_logger: Final = logging.getLogger(__name__)
 
 project_router = protected_router(prefix="/projects/{project_id}/batches", tags=["batches"])
 router = protected_router(prefix="/batches", tags=["batches"])
@@ -800,6 +811,18 @@ def remove_batch_assets(
     return _membership(workspace, BatchService(workspace).remove_assets(batch_id, asset_ids))
 
 
+def _queue_analytics_refresh(
+    workspace: WorkspaceService, runner: DispatcherHandle, project_id: UUID
+) -> None:
+    try:
+        dataset = ProjectService(workspace).get_dataset(project_id)
+        AnalyticsRefreshService(workspace).launch(dataset.id)
+        runner.wake()
+    # Broad on purpose: the promotion is committed, so nothing here may fail its response.
+    except Exception:
+        _logger.exception("could not queue an analytics refresh for project %s", project_id)
+
+
 # The one dataset operation that lives here rather than in ``datasets.py``, and
 # the path is the argument: ``DatasetService.promote`` takes a *batch* id and
 # derives everything else from it, so a ``dataset_id`` in front would be a segment
@@ -807,7 +830,7 @@ def remove_batch_assets(
 # will eventually rely on. The batch is also where the refusal lives, which is the
 # other half of it: promoting is what a completed batch is *for*.
 @router.post("/{batch_id}/promote", responses=documented(404, 409))
-def promote_batch(workspace: WorkspaceDep, batch_id: UUID) -> AssetPage:
+def promote_batch(workspace: WorkspaceDep, runner: RunnerDep, batch_id: UUID) -> AssetPage:
     """Move the batch's labeled assets into its project's dataset.
 
     The one gate into the trunk. Which assets go in is derived, not chosen: those
@@ -820,9 +843,13 @@ def promote_batch(workspace: WorkspaceDep, batch_id: UUID) -> AssetPage:
     because nothing happened — and re-promoting after a curator removed an asset
     puts it back, since the trunk keeps no memory of removals.
 
+    When assets entered, it queues an analytics refresh, which never fails this request.
+
     A batch that has not reached `completed` is 409 `BATCH_NOT_COMPLETE`.
     """
     promoted = DatasetService(workspace).promote(batch_id, actor=DatasetActor.REST)
+    if promoted:
+        _queue_analytics_refresh(workspace, runner, promoted[0].project_id)
     return AssetPage(items=[AssetOut.of(asset) for asset in promoted], total=len(promoted))
 
 

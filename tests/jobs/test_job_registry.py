@@ -26,6 +26,7 @@ SHIPPED = {
     "assets.backfill_thumbnails",
     "analytics.measure_images",
     "analytics.compare_vectors",
+    "analytics.refresh_answers",
     "video.ingest",
     "annotation.track_proposal",
     "annotation.sequence_proposal",

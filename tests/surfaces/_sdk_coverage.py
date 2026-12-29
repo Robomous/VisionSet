@@ -110,6 +110,13 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
         },
         lookup="occurrences query_unpaged selected_assets",
     ),
+    "AnalyticsRefreshService": _service(
+        {
+            "status": "dataset_analytics_refresh",
+            "launch": "launch_analytics_refresh",
+            "refresh": "launch_analytics_refresh",
+        }
+    ),
     "CorrectionService": _service(
         {
             "plan": "get_selection_correction_plan",

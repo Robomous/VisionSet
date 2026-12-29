@@ -384,6 +384,10 @@ Still open, deliberately: an asset sitting in several *ordinary* batches has one
 job and nothing reconciles them (F14). This policy governs what promotion writes, not how two
 batches coordinate.
 
+A promotion on the server that added assets also queues an
+[analytics refresh](analytics.md#stored-answers) of the dataset. It does not wait for it, and it
+succeeds whatever happens to it. Promoting with the CLI or MCP queues nothing.
+
 ## What a batch says it allows
 
 Every `BatchOut` carries `allowed_actions`, derived in `kernel/domain/capabilities.py` from the
@@ -1040,7 +1044,8 @@ POST /batches/{id}/pre-label { "connection_id": …, "minimum_confidence": …,
                                                      → 202 PreLabelFanOutOut, one row per open
                                                         job; `POST /jobs/{id}/pre-label` is the
                                                         same launch over a single job
-POST /batches/{id}/promote                           → 200 AssetPage, the assets that entered
+POST /batches/{id}/promote                           → 200 AssetPage, the assets that entered;
+                                                        queues an analytics refresh if any did
 GET  /batches/{id}/jobs                              → 200 JobPage
 GET  /batches/{id}/assets?limit=&offset=&progress=&sort=   → 200 BatchAssetPage
 

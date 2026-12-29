@@ -46,6 +46,7 @@ from starlette.responses import JSONResponse, Response
 
 from visionset.kernel import (
     AnalyticsComparisonRefused,
+    AnalyticsRefreshSuperseded,
     AnalyticsScopeUnsupported,
     AnalyticsSelectionStale,
     AnalyticsTokenInvalid,
@@ -480,6 +481,7 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     PreLabelRunSuperseded: _Http(409),
     ImageMeasurementSuperseded: _Http(409),
     VectorComparisonSuperseded: _Http(409),
+    AnalyticsRefreshSuperseded: _Http(409),
     BatchNotComplete: _Http(409),
     JobNotComplete: _Http(409),
     EmptyBatch: _Http(409),

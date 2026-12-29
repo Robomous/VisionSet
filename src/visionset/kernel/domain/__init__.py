@@ -91,6 +91,11 @@ from visionset.kernel.domain.analytics_comparison import (
     overlap_token,
     read_overlap,
 )
+from visionset.kernel.domain.analytics_refresh import (
+    ANALYTICS_REFRESH_JOB_TYPE,
+    AnalyticsRefreshRun,
+    AnalyticsRefreshStatus,
+)
 from visionset.kernel.domain.annotation import (
     BROWSER_RUNTIME,
     Annotation,
@@ -1535,6 +1540,9 @@ __all__ = [
     "AnalyticsProvenance",
     "AnalyticsQuantiles",
     "AnalyticsQuery",
+    "ANALYTICS_REFRESH_JOB_TYPE",
+    "AnalyticsRefreshRun",
+    "AnalyticsRefreshStatus",
     "AnalyticsResult",
     "AnalyticsScope",
     "AnalyticsScopeKind",

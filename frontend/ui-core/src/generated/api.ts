@@ -812,6 +812,8 @@ export interface paths {
          *     because nothing happened — and re-promoting after a curator removed an asset
          *     puts it back, since the trunk keeps no memory of removals.
          *
+         *     When assets entered, it queues an analytics refresh, which never fails this request.
+         *
          *     A batch that has not reached `completed` is 409 `BATCH_NOT_COMPLETE`.
          */
         post: operations["promote_batch"];
@@ -894,6 +896,51 @@ export interface paths {
         get: operations["get_dataset"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{dataset_id}/analytics-refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dataset Analytics Refresh
+         * @description Kept analytics answers and the latest refresh job. Read-only.
+         *
+         *     `current`: refreshed since the dataset changed. `computed_at`: the oldest kept answer.
+         */
+        get: operations["dataset_analytics_refresh"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{dataset_id}/analytics-refresh-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Launch Analytics Refresh
+         * @description Queue a job that computes and keeps default analytics answers.
+         *
+         *     Joins a queued refresh, or a running one over the unchanged dataset. A cancelled job keeps
+         *     nothing; a dataset changed meanwhile fails it `ANALYTICS_REFRESH_SUPERSEDED`.
+         */
+        post: operations["launch_analytics_refresh"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6129,6 +6176,26 @@ export interface components {
             metric: components["schemas"]["AnalyticsMetric"];
             /** @default read */
             mode: components["schemas"]["AnalyticsMode"];
+        };
+        /**
+         * AnalyticsRefreshStatusOut
+         * @description A dataset's kept analytics answers and its latest refresh.
+         */
+        AnalyticsRefreshStatusOut: {
+            /** Answers */
+            answers: number;
+            /** Computed At */
+            computed_at: string | null;
+            /** Current */
+            current: boolean;
+            /**
+             * Dataset Id
+             * Format: uuid
+             */
+            dataset_id: string;
+            job: components["schemas"]["BackgroundJobOut"] | null;
+            /** Kept */
+            kept: number;
         };
         /**
          * AnalyticsResultOut
@@ -16555,6 +16622,140 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DatasetOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dataset_analytics_refresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsRefreshStatusOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    launch_analytics_refresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackgroundJobOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

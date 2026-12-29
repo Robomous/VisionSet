@@ -15,6 +15,8 @@ flowchart LR
         Publish["ReleaseService.publish"]
         Save["CurationViewService\nrun · freeze"]
         Export["ReleaseService.export"]
+        Promote["DatasetService.promote"]
+        Refresh["AnalyticsRefreshService\ncommand, tool or job"]
     end
 
     subgraph Stored["Workspace"]
@@ -23,11 +25,13 @@ flowchart LR
         Manifests[("release manifests")]
         Views[("saved view revisions")]
         Pixels[("image files")]
+        Answers[("derived/results.sqlite\nanswers, disposable")]
     end
 
     subgraph Read["Reads - nothing is stored"]
         Evidence["ScopeEvidence\nmembers + revision"]
         Service["AnalyticsService"]
+        Mark["dataset mark\nfinds a known digest"]
         Kept["SelectionCache\nmembers of recent selections\nin memory"]
         Signals["QualityService\nimage signals"]
     end
@@ -38,11 +42,18 @@ flowchart LR
     Embed --> Vectors
     Publish --> Manifests
     Save --> Views
+    Promote --> Trunk
+    Promote -.->|"server: queues a job"| Refresh
+    Trunk --> Refresh
+    Refresh --> Answers
     Trunk --> Publish
     Manifests --> Export
     Export --> Report
 
-    Trunk --> Evidence
+    Trunk --> Mark
+    Mark --> Answers
+    Answers -->|"kept"| Service
+    Trunk -->|"not kept"| Evidence
     Manifests --> Evidence
     Evidence --> Service
     Vectors --> Service
@@ -53,11 +64,11 @@ flowchart LR
     Service --> Save
 ```
 
-Reads and writes meet only in the workspace. No metric runs as a
-[background job](jobs.md), and nothing a query computes is kept for the next one. Only the pages of
-one selection [share what the first one resolved](#paging-a-selection). A
+Reads and writes meet only in the workspace. Nothing a query computes is kept for the next one,
+except that the pages of one selection [share what the first one resolved](#paging-a-selection). A
 [store for answers](#keeping-an-answer) holds what an explicit operation published:
-[image measurements](#image-measurements) and [vector comparisons](#vector-comparisons).
+[the answers of some metrics](#stored-answers), [image measurements](#image-measurements) and
+[vector comparisons](#vector-comparisons).
 
 The services reach the workspace through ports, so the same calculation runs over any adapter:
 
@@ -66,7 +77,7 @@ The services reach the workspace through ports, so the same calculation runs ove
 | `MetadataStore` | `SqliteMetadataStore` | members, labels, review state, occurrences, vector descriptors |
 | `BlobStore` | `FilesystemBlobStore` | release manifests, stored vectors, image files |
 | `ImageSignalMeter` | `PillowImageSignalMeter` | sharpness, brightness, contrast and clipping of one image |
-| `DerivedResultStore` | `SqliteDerivedResultStore` | the kept measurements of an image, and which pairs of a scope's vectors are near-duplicates, once somebody compared them |
+| `DerivedResultStore` | `SqliteDerivedResultStore` | the kept answers of a dataset, the kept measurements of an image, and which pairs of a scope's vectors are near-duplicates, once somebody compared them |
 | `VectorBlockComparer` | `NumpyBlockComparer`, or `ExactBlockComparer` without numpy | nothing in a query; it judges two blocks of vectors during a comparison |
 
 Nothing announces that an answer went out of date. The revision is worked out again on the next
@@ -93,7 +104,9 @@ sequenceDiagram
 | Evidence or result | Computed by | Kept in | What makes it out of date | Read by |
 | --- | --- | --- | --- | --- |
 | Members and labels of a scope, with their revision | `ScopeEvidence`, on every call but a later page of a selection | nowhere | any change to what it digests | analytics, saved views |
-| Metric answer | `AnalyticsService`, on every call | nowhere | its tokens and cursors are refused once the scope, vectors or parameters they bind move | every surface |
+| Dataset mark | triggers, in the transaction of each write | a row in `visionset.db` | never: it moves with the write | `AnalyticsService`, to find a digest already computed |
+| Stored metric answer | `AnalyticsRefreshService.refresh`, when asked or after a promotion on the server | `derived/results.sqlite`, disposable | never: moved evidence gives another key. It is evicted when the budget is full | analytics |
+| Any other metric answer | `AnalyticsService`, on every call | nowhere | its tokens and cursors are refused once the scope, vectors or parameters they bind move | every surface |
 | Members of a selection | `AnalyticsService.resolve_selection` | `SelectionCache`, in the memory of one open workspace | any commit to the workspace, whoever makes it | later pages of the same token |
 | Image measurement | `ImageMeasurementService.measure`, when asked | `derived/results.sqlite`, disposable | never: another content, decoder or rule gives another key. It is evicted when the budget is full | analytics, quality |
 | Image signals | `QualityService`, on every call, from kept measurements and a decode of the rest | nowhere | the images measured, or their values, change | analytics, quality |
@@ -172,7 +185,8 @@ sequenceDiagram
 
 Anyone reusing an answer, or adding a metric, has to account for these:
 
-- **A dataset's revision does not cover the project's class list.** It digests the labels that
+- **A dataset's revision does not cover the project's class list.** No [stored answer](#stored-answers)
+  reads it today. It digests the labels that
   exist, so adding a class nobody has used leaves it unchanged. A metric that reports absent classes
   has to add the schema version it read.
 - **Some metrics do not bind their algorithm version or thresholds.** That is `class_counts`, the
@@ -211,6 +225,72 @@ Whoever publishes a metric's answer must:
 - **Publish from an operation somebody asked for**, never from a query, and read the evidence again
   in `still_current`.
 - **Treat a miss as normal.** Compute the answer, whatever was published before.
+
+### Stored answers
+
+A query over a dataset first asks whether its answer is already known:
+
+```mermaid
+sequenceDiagram
+    participant C as caller
+    participant A as AnalyticsService
+    participant D as visionset.db
+    participant R as derived/results.sqlite
+    C->>A: query, default filters and bins
+    A->>D: the dataset and its mark
+    A->>R: digest computed at this mark?
+    alt digest and answer kept
+        R-->>A: digest, then the answer
+        A-->>C: answer, no member or label read
+    else anything missing
+        A->>D: read members and labels in blocks
+        A-->>C: the same answer, nothing kept
+    end
+```
+
+- **Two kinds of entry.** One finds the evidence digest by
+  [the dataset's mark](../decisions/an-analytics-result-names-its-evidence-and-a-read-never-writes.md#finding-a-digest-already-computed).
+  The other finds an answer by that digest, the parameters, the metric and its version. The mark is
+  in the first key only.
+- **Both keys name the VisionSet version**, so an upgrade starts with nothing kept.
+- **An entry holds the measured table, not the response.** Pages, selection tokens and cursors are
+  made when somebody asks, by the code that makes them for a fresh answer, so the two cannot
+  differ. Only `computed_at` does: it says when the stored answer was computed.
+
+| Metric over a dataset | Kept | Why |
+| --- | --- | --- |
+| `class_counts` by class or geometry, `class_distribution`, `geometry_distribution`, `image_dimensions`, `object_count_histogram`, `spatial_distribution`, `review_status_breakdown`, `reviewed_negatives`, `label_verification`, `confidence_distribution`, each in every grouping a dataset answers | yes, with default filters, bins and thresholds | They read members and labels only, and an answer is short |
+| `review_queue` | no | Its answer has a row for each label to look at, so it grows with the dataset |
+| `quality_issue_counts`, `image_quality_distribution` | no | They also depend on image files and kept measurements, which change without the database |
+| `diversity`, `split_leakage`, `embedding_score_distribution` | no | They need a model, and [their pairs](#vector-comparisons) are what costs |
+| Anything filtered or with other bins or thresholds, comparisons, selections, releases | no | There is no end to the combinations, and a release's evidence is read another way |
+
+`AnalyticsRefreshService` computes them:
+
+```mermaid
+flowchart LR
+    Promote["promotion on the server<br/>that added images"] --> Launch
+    Person["POST refresh"] --> Launch["launch: one queued job per dataset"]
+    Launch --> Run["refresh"]
+    CLI["CLI, MCP or SDK"] --> Run
+    Run --> Read["read the evidence once,<br/>with its mark"]
+    Read --> Compute["compute what is not kept;<br/>progress and cancel between answers"]
+    Compute --> Same{"same mark,<br/>run still held?"}
+    Same -->|"yes"| Keep["publish all, or none"]
+    Same -->|"no"| Superseded["ANALYTICS_REFRESH_SUPERSEDED"]
+    Compute -->|"cancelled"| Nothing["nothing kept"]
+```
+
+- **Requests merge.** A job that has not started reads the evidence when it does, so another request
+  for the same dataset answers with that job. A running job is answered only while the mark is the
+  one it was queued at; otherwise a second one is queued behind it. A crash can leave two in the
+  queue, and the second then finds everything kept.
+- **A promotion never waits for it**, and never fails because of it.
+- **The CLI and MCP do not queue one**, and promoting there refreshes nothing. They have an explicit
+  command and tool. [The decision](../decisions/a-stored-analytics-answer-is-disposable.md#what-counts-as-asking)
+  says why.
+- **Correcting labels does not request one.** The old answers stop matching with the first saved
+  label, and queries compute until the next refresh.
 
 ### Image measurements
 

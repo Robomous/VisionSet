@@ -95,6 +95,7 @@ OVERVIEW_REQUESTS = (
 )
 ANALYTICS_OPERATIONS = (
     "query",
+    "query_kept",
     "drill_down",
     "compare",
     "gallery",
@@ -915,12 +916,19 @@ class AnalyticsSession:
         self._opened: Any = None
 
     def prepare(self, operation: str) -> None:
-        """Put the workspace's selection cache where ``operation`` starts from. Never timed.
+        """Put what the workspace keeps where ``operation`` starts from. Never timed.
 
-        ``gallery_next`` starts with the first page read; every other operation starts with no
-        selection kept, so a repeated call pays for its own evidence read.
+        ``gallery_next`` starts with the first page read and ``query_kept`` with the dataset's
+        answers kept; every other operation starts with no selection and no answer kept, so a
+        repeated call pays for its own evidence read.
         """
+        from visionset.kernel.services import AnalyticsRefreshService
+
         self.workspace.selections.clear()
+        if operation == "query_kept":
+            AnalyticsRefreshService(self.workspace).refresh(self.dataset_id)
+            return
+        _check(self.workspace.derived_results.clear(), "the kept answers could not be cleared")
         if operation == "gallery_next":
             self.gallery()
 
@@ -943,6 +951,9 @@ class AnalyticsSession:
 
     def query(self) -> list[tuple[str, Any]]:
         return self._query("class_counts")
+
+    def query_kept(self) -> list[tuple[str, Any]]:
+        return self.query()
 
     def drill_down(self) -> list[tuple[str, Any]]:
         return self._page(self.token, ANALYTICS_PAGE)

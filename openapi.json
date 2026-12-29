@@ -933,6 +933,60 @@
         "title": "AnalyticsQueryBody",
         "type": "object"
       },
+      "AnalyticsRefreshStatusOut": {
+        "description": "A dataset's kept analytics answers and its latest refresh.",
+        "properties": {
+          "answers": {
+            "title": "Answers",
+            "type": "integer"
+          },
+          "computed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computed At"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "dataset_id": {
+            "format": "uuid",
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackgroundJobOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kept": {
+            "title": "Kept",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dataset_id",
+          "answers",
+          "kept",
+          "current",
+          "computed_at",
+          "job"
+        ],
+        "title": "AnalyticsRefreshStatusOut",
+        "type": "object"
+      },
       "AnalyticsResultOut": {
         "description": "What a query measured, over what, by which algorithm, and how completely.",
         "properties": {
@@ -22650,7 +22704,7 @@
     },
     "/batches/{batch_id}/promote": {
       "post": {
-        "description": "Move the batch's labeled assets into its project's dataset.\n\nThe one gate into the trunk. Which assets go in is derived, not chosen: those\nan annotator left `annotated` or a reviewer left `accepted`. A `skipped`\nasset stays out by design, and the decision stays on the record rather than\nbeing erased from the batch.\n\nIdempotent, and a union rather than a replacement. Promoting the same batch\ntwice returns an empty list the second time and writes no change-log entry,\nbecause nothing happened \u2014 and re-promoting after a curator removed an asset\nputs it back, since the trunk keeps no memory of removals.\n\nA batch that has not reached `completed` is 409 `BATCH_NOT_COMPLETE`.",
+        "description": "Move the batch's labeled assets into its project's dataset.\n\nThe one gate into the trunk. Which assets go in is derived, not chosen: those\nan annotator left `annotated` or a reviewer left `accepted`. A `skipped`\nasset stays out by design, and the decision stays on the record rather than\nbeing erased from the batch.\n\nIdempotent, and a union rather than a replacement. Promoting the same batch\ntwice returns an empty list the second time and writes no change-log entry,\nbecause nothing happened \u2014 and re-promoting after a curator removed an asset\nputs it back, since the trunk keeps no memory of removals.\n\nWhen assets entered, it queues an analytics refresh, which never fails this request.\n\nA batch that has not reached `completed` is 409 `BATCH_NOT_COMPLETE`.",
         "operationId": "promote_batch",
         "parameters": [
           {
@@ -23039,6 +23093,184 @@
           }
         ],
         "summary": "Get Dataset",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/analytics-refresh": {
+      "get": {
+        "description": "Kept analytics answers and the latest refresh job. Read-only.\n\n`current`: refreshed since the dataset changed. `computed_at`: the oldest kept answer.",
+        "operationId": "dataset_analytics_refresh",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsRefreshStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Dataset Analytics Refresh",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/analytics-refresh-jobs": {
+      "post": {
+        "description": "Queue a job that computes and keeps default analytics answers.\n\nJoins a queued refresh, or a running one over the unchanged dataset. A cancelled job keeps\nnothing; a dataset changed meanwhile fails it `ANALYTICS_REFRESH_SUPERSEDED`.",
+        "operationId": "launch_analytics_refresh",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackgroundJobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Launch Analytics Refresh",
         "tags": [
           "datasets"
         ]

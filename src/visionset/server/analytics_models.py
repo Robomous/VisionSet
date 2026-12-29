@@ -30,6 +30,7 @@ from visionset.kernel.domain import (
     AnalyticsMetricInfo,
     AnalyticsMode,
     AnalyticsQuery,
+    AnalyticsRefreshStatus,
     AnalyticsResult,
     AnalyticsScopeKind,
     AnalyticsScopeRef,
@@ -433,5 +434,27 @@ class VectorComparisonStatusOut(BaseModel):
             missing=status.missing,
             max_vectors=status.max_vectors,
             compared=status.compared,
+            job=None if status.job is None else BackgroundJobOut.of(status.job),
+        )
+
+
+class AnalyticsRefreshStatusOut(BaseModel):
+    """A dataset's kept analytics answers and its latest refresh."""
+
+    dataset_id: UUID
+    answers: int
+    kept: int
+    current: bool
+    computed_at: datetime | None
+    job: BackgroundJobOut | None
+
+    @classmethod
+    def of(cls, status: AnalyticsRefreshStatus) -> Self:
+        return cls(
+            dataset_id=status.dataset_id,
+            answers=status.answers,
+            kept=status.kept,
+            current=status.current,
+            computed_at=status.computed_at,
             job=None if status.job is None else BackgroundJobOut.of(status.job),
         )

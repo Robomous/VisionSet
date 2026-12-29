@@ -3,6 +3,9 @@
     "AnalyticsComparisonRefused": [
       "VisionSetError"
     ],
+    "AnalyticsRefreshSuperseded": [
+      "VisionSetError"
+    ],
     "AnalyticsScopeUnsupported": [
       "VisionSetError"
     ],
@@ -710,6 +713,7 @@
   },
   "error_codes": {
     "AnalyticsComparisonRefused": "ANALYTICS_COMPARISON_REFUSED",
+    "AnalyticsRefreshSuperseded": "ANALYTICS_REFRESH_SUPERSEDED",
     "AnalyticsScopeUnsupported": "ANALYTICS_SCOPE_UNSUPPORTED",
     "AnalyticsSelectionStale": "ANALYTICS_SELECTION_STALE",
     "AnalyticsTokenInvalid": "ANALYTICS_TOKEN_INVALID",
@@ -963,6 +967,20 @@
     }
   },
   "services": {
+    "AnalyticsRefreshService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "launch": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}], "returns": "BackgroundJob"},
+        "refresh": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "Callable[[int, int], None] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "on_progress"}, {"annotation": "Callable[[], bool]", "default": "<function>", "kind": "KEYWORD_ONLY", "name": "should_stop"}, {"annotation": "Callable[[], bool]", "default": "<function>", "kind": "KEYWORD_ONLY", "name": "still_held"}], "returns": "AnalyticsRefreshRun"},
+        "status": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}], "returns": "AnalyticsRefreshStatus"}
+      }
+    },
     "AnalyticsService": {
       "bases": [
         "object"

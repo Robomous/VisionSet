@@ -1443,6 +1443,14 @@ class VectorComparisonSuperseded(VisionSetError):
     """
 
 
+class AnalyticsRefreshSuperseded(VisionSetError):
+    """The dataset changed while its analytics answers were being computed.
+
+    Or the background job computing them was settled under it. Nothing was kept, and queries
+    measure as before. The remedy is to start the refresh again.
+    """
+
+
 class InvalidOutlierParameters(VisionSetError):
     """An embedding-outlier parameter is out of range or not finite.
 

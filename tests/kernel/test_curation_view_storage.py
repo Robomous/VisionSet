@@ -29,14 +29,14 @@ def _upgraded(path: Path, chain: RevisionChain) -> None:
         engine.dispose()
 
 
-def _before(root: Path) -> RevisionChain:
-    """The packaged chain up to the revision before this one."""
-    ids = [revision for revision, _ in FORMATS]
-    kept = dict(FORMATS[: ids.index(_REVISION)])
+def _before(root: Path, revision: str = _REVISION) -> RevisionChain:
+    """The packaged chain up to the one before ``revision``."""
+    ids = [one for one, _ in FORMATS]
+    kept = dict(FORMATS[: ids.index(revision)])
     directory = root / "before"
     directory.mkdir()
-    for revision in kept:
-        (source,) = Path(str(packaged_chain().directory)).glob(f"{revision}_*.py")
+    for one in kept:
+        (source,) = Path(str(packaged_chain().directory)).glob(f"{one}_*.py")
         shutil.copy(source, directory / source.name)
     return RevisionChain(directory, kept)
 

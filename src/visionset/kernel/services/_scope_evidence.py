@@ -51,6 +51,10 @@ from visionset.kernel.services.workspace_service import WorkspaceService
 
 NO_SPLITS: Final = "the scope has no split folds; query a release published with a split recipe"
 
+#: What the dataset's digest is composed of. Raise it whenever the same rows would digest to
+#: another revision, so that nothing found through a mark names the older one.
+EVIDENCE_VERSION: Final = 1
+
 _NO_BATCH: Final = UUID(int=0)
 _CHUNK: Final = 500
 
@@ -94,6 +98,8 @@ class Evidence:
     classes: tuple[str, ...] = ()
     #: Every member of the scope, once ``members`` holds only some of them.
     everyone: tuple[Member, ...] | None = None
+    #: ``UnitOfWork.evidence_mark`` as of this read; ``None`` for a release, which never changes.
+    mark: str | None = None
 
 
 class Window(BaseModel):
@@ -142,6 +148,7 @@ class ScopeEvidence:
         with self._workspace.unit_of_work() as uow:
             uow.read_snapshot()
             dataset = self._datasets.require_dataset(uow, dataset_id)
+            mark = uow.evidence_mark(dataset.id)
             assets = assets_of(uow, dataset)
             asset_ids = [asset.id for asset in assets]
             occurrences = occurrences_by_asset(uow, asset_ids)
@@ -201,6 +208,7 @@ class ScopeEvidence:
             members=tuple(members),
             has_folds=False,
             project_id=dataset.project_id,
+            mark=mark,
         )
 
     def _release(self, release_id: UUID) -> Evidence:

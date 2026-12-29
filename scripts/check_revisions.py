@@ -61,6 +61,7 @@ REFLECTION_GAPS: dict[str, str] = {
     "partial index predicate": "the WHERE clause is not compared; the stored CREATE INDEX text is",
     "CHECK constraint": "autogenerate never compares CHECK; the stored CREATE TABLE text is",
     "unnamed constraint": "no name to match on; the stored CREATE TABLE text is",
+    "trigger": "reflection never reads one; the stored CREATE TRIGGER text is",
     "type spelling": "VARCHAR(30) against VARCHAR compares equal; the stored CREATE TABLE text is",
 }
 

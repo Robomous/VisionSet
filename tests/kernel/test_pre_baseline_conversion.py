@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from sqlalchemy import Connection, text
-from tests.fixtures.legacy_workspace import POST_BASELINE_INDEXES
+from tests.fixtures.legacy_workspace import POST_BASELINE_INDEXES, POST_BASELINE_TRIGGERS
 from tests.fixtures.released_workspaces import ReleasedWorkspace, released_workspaces
 from tests.kernel.test_migrations import _at_generation_one
 
@@ -282,6 +282,7 @@ def test_this_chains_twelve_without_its_newest_column_is_not_blamed_on_the_betas
     _execute(
         db,
         "DROP TABLE alembic_version",
+        *(f"DROP TRIGGER {trigger}" for trigger in POST_BASELINE_TRIGGERS),
         "ALTER TABLE asset DROP COLUMN ingested_at",
         "ALTER TABLE annotation_job_asset DROP COLUMN pre_labeled_revision",
         *(f"DROP INDEX {index}" for index in POST_BASELINE_INDEXES),

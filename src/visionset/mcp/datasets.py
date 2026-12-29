@@ -40,6 +40,7 @@ from visionset.kernel.domain import (
     review_evidence,
 )
 from visionset.kernel.services import (
+    AnalyticsRefreshService,
     DatasetService,
     ImageMeasurementService,
     ProjectService,
@@ -146,6 +147,33 @@ def measure_images(
         dataset = ProjectService(workspace).get_dataset(resolved.id)
         outcome = ImageMeasurementService(workspace).measure(dataset.id, limit=limit)
     return wire.image_measurement_run(outcome)
+
+
+def get_analytics_refresh(project: ProjectRef) -> shapes.AnalyticsRefreshStatus:
+    """How many default analytics answers of a project's dataset are kept. Reads only.
+
+    `current` says a refresh ran since the dataset last changed. `computed_at` is when the oldest
+    kept answer was computed, or null. `job` is the latest background refresh, or null.
+    """
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        dataset = ProjectService(workspace).get_dataset(resolved.id)
+        found = AnalyticsRefreshService(workspace).status(dataset.id)
+    return wire.analytics_refresh_status(found)
+
+
+def refresh_analytics(project: ProjectRef) -> shapes.AnalyticsRefreshRun:
+    """Compute and keep the default analytics answers of a project's dataset.
+
+    Default `query_analytics` calls then answer without reading the labels, until the dataset
+    changes. Promoting a batch here refreshes nothing; call this afterwards. Returns when it is
+    done. No image or label is changed.
+    """
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        dataset = ProjectService(workspace).get_dataset(resolved.id)
+        outcome = AnalyticsRefreshService(workspace).refresh(dataset.id)
+    return wire.analytics_refresh_run(outcome)
 
 
 def get_suspect_annotations(

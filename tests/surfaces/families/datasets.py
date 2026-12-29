@@ -20,6 +20,7 @@ from tests.surfaces.families._read import (
 
 from visionset import wire
 from visionset.kernel.services import (
+    AnalyticsRefreshService,
     DatasetService,
     ImageMeasurementService,
     ProjectService,
@@ -282,6 +283,52 @@ SCENARIOS: tuple[Scenario, ...] = (
         ("cli",),
         refusal="PROJECT_NOT_FOUND",
     ),
+    Scenario(
+        "analytics-refresh-before-a-run",
+        "promoted",
+        "analytics_refresh_read",
+        {},
+        ALL,
+        expected={"status": {"dataset_id": "<dataset>", "kept": 0, "current": False}},
+    ),
+    Scenario(
+        "analytics-refresh-unknown-dataset",
+        "project",
+        "analytics_refresh_read",
+        {"missing": "dataset"},
+        KERNEL_AND_HTTP,
+        refusal="DATASET_NOT_FOUND",
+    ),
+    Scenario(
+        "analytics-refresh-computes-then-reuses-and-answers-alike",
+        "promoted",
+        "analytics_refresh_run",
+        {},
+        ALL,
+        expected={
+            "after.current": True,
+            "all_kept": True,
+            "runs.0.reused": 0,
+            "runs.1.computed": 0,
+            "rows": [["sign", 3, 3]],
+        },
+    ),
+    Scenario(
+        "analytics-refresh-run-unknown-dataset",
+        "project",
+        "analytics_refresh_run",
+        {"missing": "dataset"},
+        KERNEL_AND_HTTP,
+        refusal="DATASET_NOT_FOUND",
+    ),
+    Scenario(
+        "analytics-refresh-run-unknown-project",
+        "project",
+        "analytics_refresh_run",
+        {"missing": "project"},
+        CLI_AND_MCP,
+        refusal="PROJECT_NOT_FOUND",
+    ),
     Scenario("image-measurements-before-a-pass", "promoted", "image_measurements_read", {}, ALL),
     Scenario(
         "image-measurements-unknown-dataset",
@@ -330,7 +377,39 @@ def _status(surface: Any, body: Any) -> Any:
     return shape({k: v for k, v in body.items() if k != "job"}, surface.names)
 
 
+def _refresh_status(surface: Any, body: Any) -> Any:
+    """A status without its job, which only REST has, or its clock."""
+    kept = {k: v for k, v in body.items() if k not in ("job", "computed_at", "answers")}
+    return shape(kept, surface.names)
+
+
+def _refreshed(surface: Any, runs: list[Any], after: Any) -> Outcome:
+    answered = surface.analytics_query(metric="class_counts")
+    return ok(
+        runs=shape([{**run, "revision": "<revision>"} for run in runs], surface.names),
+        after=_refresh_status(surface, after),
+        all_kept=after["kept"] == after["answers"],
+        rows=answered["ok"]["rows"],
+    )
+
+
 class SdkVerbs:
+    def analytics_refresh_read(self, *, missing: str | None = None) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            found = AnalyticsRefreshService(ws).status(_unknown_dataset(self.world, missing))
+            return ok(status=_refresh_status(self, wire.analytics_refresh_status(found)))
+
+        return self._try(act)
+
+    def analytics_refresh_run(self, *, missing: str | None = None) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            service = AnalyticsRefreshService(ws)
+            dataset = _unknown_dataset(self.world, missing)
+            runs = [wire.analytics_refresh_run(service.refresh(dataset)) for _ in range(2)]
+            return _refreshed(self, runs, wire.analytics_refresh_status(service.status(dataset)))
+
+        return self._try(act)
+
     def image_measurements_read(self, *, missing: str | None = None) -> Outcome:
         def act(ws: WorkspaceService) -> Outcome:
             found = ImageMeasurementService(ws).status(_unknown_dataset(self.world, missing))
@@ -434,6 +513,25 @@ class SdkVerbs:
 
 
 class RestVerbs:
+    def analytics_refresh_read(self, *, missing: str | None = None) -> Outcome:
+        dataset = _unknown_dataset(self.world, missing)
+        response = self.client.get(f"/datasets/{dataset}/analytics-refresh")
+        return self._fold(
+            self._answer(response, 200), lambda body: ok(status=_refresh_status(self, body))
+        )
+
+    def analytics_refresh_run(self, *, missing: str | None = None) -> Outcome:
+        url = f"/datasets/{_unknown_dataset(self.world, missing)}"
+        runs = []
+        for _ in range(2):
+            launched = self._answer(self.client.post(f"{url}/analytics-refresh-jobs"), 202)
+            if "refused" in launched:
+                return launched
+            job = self.client.get(f"/background-jobs/{launched['id']}").json()
+            assert job["state"] == "succeeded", job
+            runs.append(job["result"])
+        return _refreshed(self, runs, self.client.get(f"{url}/analytics-refresh").json())
+
     def image_measurements_read(self, *, missing: str | None = None) -> Outcome:
         dataset = _unknown_dataset(self.world, missing)
         response = self.client.get(f"/datasets/{dataset}/image-measurements")
@@ -494,6 +592,25 @@ class RestVerbs:
 
 
 class CliVerbs:
+    def analytics_refresh_read(self, *, missing: str | None = None) -> Outcome:
+        code, body = self._run(
+            "dataset", "analytics-refresh", "--project", self._dsproject(missing)
+        )
+        return self._fold(code, body, lambda document: ok(status=_refresh_status(self, document)))
+
+    def analytics_refresh_run(self, *, missing: str | None = None) -> Outcome:
+        project = self._dsproject(missing)
+        argv = ("dataset", "refresh-analytics", "--project", project)
+        code, first = self._run(*argv)
+
+        def rest(run: Any) -> Outcome:
+            runs = [run, self._run(*argv)[1]]
+            return _refreshed(
+                self, runs, self._run("dataset", "analytics-refresh", "--project", project)[1]
+            )
+
+        return self._fold(code, first, rest)
+
     def image_measurements_read(self, *, missing: str | None = None) -> Outcome:
         code, body = self._run(
             "dataset", "image-measurements", "--project", self._dsproject(missing)
@@ -562,6 +679,26 @@ class CliVerbs:
 
 
 class McpVerbs:
+    def analytics_refresh_read(self, *, missing: str | None = None) -> Outcome:
+        return self._fold(
+            "get_analytics_refresh",
+            lambda body: ok(status=_refresh_status(self, body)),
+            project=GHOST if missing == "project" else PROJECT,
+        )
+
+    def analytics_refresh_run(self, *, missing: str | None = None) -> Outcome:
+        project = GHOST if missing == "project" else PROJECT
+        runs: list[Any] = []
+        outcome = self._fold(
+            "refresh_analytics", lambda body: ok(run=runs.append(body)), project=project
+        )
+        if "refused" in outcome:
+            return outcome
+        self._fold("refresh_analytics", lambda body: ok(run=runs.append(body)), project=project)
+        after: list[Any] = []
+        self._fold("get_analytics_refresh", lambda body: ok(a=after.append(body)), project=project)
+        return _refreshed(self, runs, after[0])
+
     def image_measurements_read(self, *, missing: str | None = None) -> Outcome:
         return self._fold(
             "get_image_measurements",

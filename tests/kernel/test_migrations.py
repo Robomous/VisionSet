@@ -25,7 +25,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import Connection, inspect, text
 from sqlalchemy.exc import IntegrityError
-from tests.fixtures.legacy_workspace import POST_BASELINE_INDEXES
+from tests.fixtures.legacy_workspace import POST_BASELINE_INDEXES, POST_BASELINE_TRIGGERS
 
 from visionset.kernel.adapters import SqliteMetadataStore, migrations
 from visionset.kernel.adapters._legacy_tables import LEGACY
@@ -107,9 +107,11 @@ def _schema(store: SqliteMetadataStore) -> set[str]:
 
 
 def _unmanage(connection: Connection) -> None:
-    """Make a head file legacy again: drop Alembic's marker and every table, column and index
-    a revision after the baseline added, which no legacy generation holds."""
+    """Make a head file legacy again: drop Alembic's marker and every table, column, index
+    and trigger a revision after the baseline added, which no legacy generation holds."""
     connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
+    for trigger in POST_BASELINE_TRIGGERS:
+        connection.execute(text(f"DROP TRIGGER IF EXISTS {trigger}"))
     for table in reversed(Base.metadata.sorted_tables):
         if table.name not in LEGACY.tables:
             connection.execute(text(f"DROP TABLE IF EXISTS {table.name}"))

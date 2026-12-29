@@ -511,6 +511,8 @@ def test_a_released_workspace_upgrades_with_content_blobs_constraints_and_marker
     assert state.rows(root, before["columns"]) == before["rows"], (
         "the upgrade altered a row it was not meant to touch"
     )
+    owned = state.rows(root, {"dataset": ["id"], "dataset_evidence_mark": ["dataset_id"]})
+    assert owned["dataset_evidence_mark"] == owned["dataset"] != []
 
 
 @pytest.mark.parametrize("fixture", CUTOVER)

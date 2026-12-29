@@ -39,12 +39,14 @@ from visionset.kernel.domain import (
     UncertaintyMethod,
 )
 from visionset.kernel.services import (
+    AnalyticsRefreshService,
     DatasetService,
     ImageMeasurementService,
     ProjectService,
     QualityService,
     ReleaseService,
 )
+from visionset.server.analytics_models import AnalyticsRefreshStatusOut
 from visionset.server.dependencies import RunnerDep, WorkspaceDep, protected_router
 from visionset.server.errors import documented
 from visionset.server.models import (
@@ -187,6 +189,36 @@ def launch_image_measurement(
     `result` counts the images `reused`, `measured`, `unmeasured` by reason, and `remaining`.
     """
     job = ImageMeasurementService(workspace).launch(dataset_id)
+    runner.wake()
+    response.headers["Location"] = f"/background-jobs/{job.id}"
+    return BackgroundJobOut.of(job)
+
+
+@router.get("/{dataset_id}/analytics-refresh", responses=documented(404))
+def dataset_analytics_refresh(
+    workspace: WorkspaceDep, dataset_id: UUID
+) -> AnalyticsRefreshStatusOut:
+    """Kept analytics answers and the latest refresh job. Read-only.
+
+    `current`: refreshed since the dataset changed. `computed_at`: the oldest kept answer.
+    """
+    return AnalyticsRefreshStatusOut.of(AnalyticsRefreshService(workspace).status(dataset_id))
+
+
+@router.post(
+    "/{dataset_id}/analytics-refresh-jobs",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=documented(404),
+)
+def launch_analytics_refresh(
+    workspace: WorkspaceDep, runner: RunnerDep, response: Response, dataset_id: UUID
+) -> BackgroundJobOut:
+    """Queue a job that computes and keeps default analytics answers.
+
+    Joins a queued refresh, or a running one over the unchanged dataset. A cancelled job keeps
+    nothing; a dataset changed meanwhile fails it `ANALYTICS_REFRESH_SUPERSEDED`.
+    """
+    job = AnalyticsRefreshService(workspace).launch(dataset_id)
     runner.wake()
     response.headers["Location"] = f"/background-jobs/{job.id}"
     return BackgroundJobOut.of(job)

@@ -35,6 +35,7 @@ handling for one GIL.
 | `analytics.measure_images` | `visionset/jobs/image_measurement.py` | `POST /datasets/{id}/image-measurement-jobs`; the CLI and MCP measure inline without a row; a cancelled or killed run keeps [what it measured](quality.md#keeping-measurements) |
 | `annotation.pre_label` | `visionset/jobs/prelabel.py` | `POST /jobs/{id}/pre-label`, `POST /batches/{id}/pre-label`, `POST /projects/{id}/batches/pre-label` (one row per job) |
 | `analytics.compare_vectors` | `visionset/jobs/vector_comparison.py` | `POST /analytics/vector-comparison-jobs`; the CLI and MCP compare inline without a row; a cancelled or killed run keeps nothing, and running again gives [the same comparison](analytics.md#comparing-a-large-scopes-vectors) |
+| `analytics.refresh_answers` | `visionset/jobs/analytics_refresh.py` | `POST /datasets/{id}/analytics-refresh-jobs`, and `POST /batches/{id}/promote` queues one when it added assets; the CLI and MCP refresh inline without a row, and promoting there queues nothing; a queued one answers for later requests about the same dataset; a cancelled or killed run keeps nothing, and queries go on giving [the same answers](architecture/backend/analytics.md#stored-answers) |
 | `annotation.track_proposal` | `visionset/jobs/track_proposal.py` | `POST /jobs/{id}/track-proposals`; MCP `propose_tracks` writes the same row inline |
 | `annotation.sequence_proposal` | `visionset/jobs/sequence_proposal.py` | `POST /jobs/{id}/sequence-proposals`; CLI `sequence propose` and MCP `propose_sequence` write the same row inline; a cancelled run keeps the answered frames' proposals |
 | `annotation.sequence_refresh` | `visionset/jobs/sequence_refresh.py` | `POST /jobs/{id}/sequence-proposals/refresh`; CLI `sequence refresh` and MCP `refresh_sequence_proposals` write the same row inline; it reruns only the frames a keyframe correction affects and writes nothing to the dataset |
@@ -128,7 +129,9 @@ A vector comparison has one live run per scope, model and set of vectors. Its lo
 share the workspace's write lock, so two launches cannot both insert; a run asked to cancel is not
 joined.
 
-Release verification, publication, and batch promotion complete within the request.
+Release verification, publication, and batch promotion complete within the request. A promotion
+that added assets also queues an [analytics refresh](analytics.md#stored-answers), and does not wait
+for it: whatever happens to that job, the promotion has succeeded.
 
 ## The decisions, and why
 

@@ -604,6 +604,14 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "launch_image_measurement": Operation(
         _o("dataset measure-images"), _o("measure_images"), _v("image_measurement_run")
     ),
+    "dataset_analytics_refresh": Operation(
+        _o("dataset analytics-refresh"),
+        _o("get_analytics_refresh"),
+        _v("analytics_refresh_read"),
+    ),
+    "launch_analytics_refresh": Operation(
+        _o("dataset refresh-analytics"), _o("refresh_analytics"), _v("analytics_refresh_run")
+    ),
     "dataset_missing_annotations": Operation(
         _o("dataset missing-annotations"),
         _o("get_missing_annotations"),
