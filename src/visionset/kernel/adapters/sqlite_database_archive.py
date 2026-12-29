@@ -65,6 +65,13 @@ def _inspecting(db_path: Path) -> sqlite3.Connection:
     return sqlite3.connect(_uri(db_path, "mode=ro" if live else "mode=ro&immutable=1"), uri=True)
 
 
+def _naming(db_path: Path) -> sqlite3.Connection:
+    """:func:`_inspecting`, where one name that is not UTF-8 does not hide the others."""
+    connection = _inspecting(db_path)
+    connection.text_factory = lambda raw: raw.decode("utf-8", "replace")
+    return connection
+
+
 def _snapshotting(db_path: Path) -> sqlite3.Connection:
     """A connection that takes SQLite's locks, so a writer starting mid-copy cannot tear it.
 
@@ -329,7 +336,7 @@ class SqliteDatabaseArchive:
     def referenced_blobs(self, db_path: Path) -> frozenset[str]:
         """Empty when the database cannot be read; :meth:`integrity` reports why."""
         try:
-            connection = _inspecting(db_path)
+            connection = _naming(db_path)
         except sqlite3.Error:
             return frozenset()
         try:
@@ -342,7 +349,7 @@ class SqliteDatabaseArchive:
     def preview_blobs(self, db_path: Path) -> frozenset[str]:
         """Empty when the database cannot be read, so nothing is taken for a preview."""
         try:
-            connection = _inspecting(db_path)
+            connection = _naming(db_path)
         except sqlite3.Error:
             return frozenset()
         try:

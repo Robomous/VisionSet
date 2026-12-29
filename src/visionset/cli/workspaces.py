@@ -48,7 +48,7 @@ def _note_missing(missing: tuple[str, ...], previews: tuple[str, ...]) -> None:
     if previews:
         note(
             f"{len(previews)} preview(s) are missing. `visionset backfill-thumbnails` "
-            f"renders them again."
+            f"renders them again from the images that are still there."
         )
 
 

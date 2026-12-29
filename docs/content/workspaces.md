@@ -602,11 +602,12 @@ not one (`BACKUP_VERIFICATION_FAILED`).
 
 **Restore.** The backup is verified first, and any finding but a missing preview refuses the restore
 with `BACKUP_VERIFICATION_FAILED` before anything is written. A preview can be rendered again with
-`visionset backfill-thumbnails`, so a missing one is left out and listed under `missing_previews`.
+`visionset backfill-thumbnails` while its image is there, so a missing one is left out and listed under `missing_previews`.
 `--partial` (`partial` over MCP and in the SDK) also goes without any other missing blob or export,
 whether the workspace had lost it before the backup or the backup lost it since, and lists it under
-`missing`. The restored workspace lacks those files too, and `verify` on it says so. A changed file, a
-file the manifest does not list, and a missing or damaged database refuse a partial restore as well.
+`missing`. Keep that list: the restored workspace lacks those files too, and `verify` on it finds the
+missing blobs but does not check exports. A changed file, a file the manifest does not list, a
+directory that cannot be read, and a missing or damaged database refuse a partial restore as well.
 A backup taken by a later VisionSet is
 `WORKSPACE_FORMAT_TOO_NEW`. The destination must not exist or must be empty
 (`RESTORE_DESTINATION_REFUSED`): a restore never overwrites a workspace, including the one the

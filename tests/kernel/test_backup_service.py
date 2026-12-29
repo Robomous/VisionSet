@@ -679,6 +679,36 @@ def test_a_partial_restore_goes_without_files_the_backup_lost_after_it_was_taken
     assert restored.files == held - 3 == len(_tree(tmp_path / "restored"))
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any directory")
+@pytest.mark.parametrize("part", ["image", "preview", "exports"])
+def test_a_directory_that_cannot_be_read_does_not_pass_for_missing_files(
+    backup: Path, tmp_path: Path, part: str
+) -> None:
+    image, preview = _asset_blobs(backup)
+    shut = {"image": image.parent, "preview": preview.parent, "exports": Path(EXPORTS_DIRNAME)}
+    (backup / shut[part]).chmod(0)
+    try:
+        with pytest.raises(BackupVerificationFailed, match="cannot be read"):
+            WorkspaceService.backups().restore(backup, tmp_path / "restored", partial=True)
+    finally:
+        (backup / shut[part]).chmod(0o755)
+    assert not (tmp_path / "restored").exists()
+
+
+def test_a_row_that_names_no_readable_blob_does_not_hide_a_missing_image(
+    workspace_copy: Path, tmp_path: Path
+) -> None:
+    image, preview = _asset_blobs(workspace_copy)
+    (workspace_copy / image).unlink()
+    with sqlite3.connect(workspace_copy / "visionset.db") as connection:
+        connection.execute(
+            "UPDATE asset SET thumbnail_hash = CAST(x'ff' AS TEXT) WHERE thumbnail_hash = ?",
+            (preview.name,),
+        )
+    summary = WorkspaceService.backups().backup(workspace_copy, tmp_path / "backup")
+    assert summary.missing == (image.as_posix(),)
+
+
 @pytest.mark.parametrize("damage", ["changed", "unlisted", "no database"])
 def test_a_partial_restore_still_refuses_what_is_not_missing(
     backup: Path, tmp_path: Path, damage: str

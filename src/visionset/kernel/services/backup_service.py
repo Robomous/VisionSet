@@ -168,6 +168,11 @@ def _may_hold_blobs(relative: str) -> bool:
     return relative == "." or _SHARD.match(relative) is not None
 
 
+def _may_hold_backed_up_files(relative: str) -> bool:
+    top, _, rest = relative.partition("/")
+    return top in (".", EXPORTS_DIRNAME) or (top == BLOBS_DIRNAME and _may_hold_blobs(rest or "."))
+
+
 def _list(base: Path, *, required: Callable[[str], bool] = _nothing) -> _Listing:
     """Every file under ``base``, by POSIX path relative to it, without following links.
 
@@ -498,8 +503,8 @@ class BackupService:
 
         A missing preview never refuses it, because it can be rendered again.
         ``partial`` also goes without any other missing blob or export. The summary
-        lists both. A changed file, one the manifest does not list, and a missing or
-        damaged database refuse it either way.
+        lists both. A changed file, one the manifest does not list, a directory that
+        cannot be read, and a missing or damaged database refuse it either way.
 
         Raises:
             RestoreDestinationRefused: ``destination`` holds something, is a file,
@@ -526,6 +531,11 @@ class BackupService:
                 f"newer than this VisionSet understands (max {latest}); restore it with "
                 f"the VisionSet that took it, or a later one"
             )
+        try:
+            _list(source, required=_may_hold_backed_up_files)
+        except WorkspaceCorrupt as exc:
+            # Otherwise what is there but unreadable would pass for missing.
+            raise BackupVerificationFailed(f"{exc}. Nothing was restored") from exc
         report = self._verify_backup(source, manifest)
         lost, previews = self._sorted_missing(source / DB_FILENAME, report.missing)
         blocking = report.model_copy(update={"missing": () if partial else lost})
