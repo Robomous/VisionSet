@@ -262,6 +262,7 @@ dev = [
     "mypy>=1.10",
     "import-linter>=2.0",
     "pytest-xdist>=3.8.0",
+    "pytest-cov>=7.1.0",
 ]
 
 # The tool the YOLO exporter exists to feed, used by one smoke test (#62) and
@@ -378,6 +379,22 @@ addopts = "-q --showlocals"
 # The alternative — `tests/__init__.py` — would change how every existing test module is
 # named, for no gain.
 pythonpath = ["."]
+
+# --- Coverage: opt in with `pytest --cov`; CI combines one data file per pytest shard ---
+[tool.coverage.run]
+branch = true
+source_pkgs = ["visionset"]
+relative_files = true
+# The job runner, the CLI and the MCP server run as child processes in many tests.
+patch = ["subprocess"]
+
+# A child process started outside the checkout records absolute paths.
+[tool.coverage.paths]
+source = ["src/visionset", "*/src/visionset"]
+
+# A test runs a child beside a stand-in package that is also called `visionset`.
+[tool.coverage.report]
+include = ["src/visionset/*"]
 
 # --- Import Linter: the kernel boundary is machine-enforced ---
 [tool.importlinter]
