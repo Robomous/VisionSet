@@ -140,6 +140,7 @@ from visionset.kernel.domain import (
     ImageMeasurementStatus,
     ImageSignal,
     ImageSignalReport,
+    ImageSignalThresholds,
     ImportedClass,
     ImportLoss,
     ImportPlan,
@@ -1666,24 +1667,36 @@ def image_measurement_status(value: ImageMeasurementStatus) -> shapes.ImageMeasu
     }
 
 
+def image_signal(one: ImageSignal) -> shapes.ImageSignal:
+    return {
+        "code": one.code,
+        "severity": one.severity.value,
+        "message": one.message,
+        "remedy": one.remedy,
+        "count": one.count,
+        "evidence": [
+            {"asset_id": row.asset_id, "measured": row.measured, "threshold": row.threshold}
+            for row in one.evidence
+        ],
+        "truncated": one.truncated,
+    }
+
+
+def image_signal_thresholds(value: ImageSignalThresholds) -> shapes.ImageSignalThresholds:
+    return {
+        "min_short_edge": value.min_short_edge,
+        "max_aspect_ratio": value.max_aspect_ratio,
+        "min_sharpness": value.min_sharpness,
+        "min_brightness": value.min_brightness,
+        "max_brightness": value.max_brightness,
+        "max_clipped_fraction": value.max_clipped_fraction,
+        "min_contrast": value.min_contrast,
+    }
+
+
 def image_signal_report(value: ImageSignalReport) -> shapes.ImageSignalReport:
     """The image signals of a dataset's trunk: measured facts, never defects."""
 
-    def signal(one: ImageSignal) -> shapes.ImageSignal:
-        return {
-            "code": one.code,
-            "severity": one.severity.value,
-            "message": one.message,
-            "remedy": one.remedy,
-            "count": one.count,
-            "evidence": [
-                {"asset_id": row.asset_id, "measured": row.measured, "threshold": row.threshold}
-                for row in one.evidence
-            ],
-            "truncated": one.truncated,
-        }
-
-    limits = value.thresholds
     return {
         "version": value.version,
         "subject_id": value.subject_id,
@@ -1692,16 +1705,8 @@ def image_signal_report(value: ImageSignalReport) -> shapes.ImageSignalReport:
         "unmeasured": _unmeasured(value.unmeasured),
         "skipped": value.skipped,
         "flagged": value.flagged,
-        "thresholds": {
-            "min_short_edge": limits.min_short_edge,
-            "max_aspect_ratio": limits.max_aspect_ratio,
-            "min_sharpness": limits.min_sharpness,
-            "min_brightness": limits.min_brightness,
-            "max_brightness": limits.max_brightness,
-            "max_clipped_fraction": limits.max_clipped_fraction,
-            "min_contrast": limits.min_contrast,
-        },
-        "signals": [signal(one) for one in value.signals],
+        "thresholds": image_signal_thresholds(value.thresholds),
+        "signals": [image_signal(one) for one in value.signals],
         "truncated": value.truncated,
         "limits": {"evidence_per_issue": value.limits.evidence_per_issue},
     }
