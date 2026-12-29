@@ -331,7 +331,7 @@ def _ingest_clip(
 
 AttemptRef = Annotated[
     str,
-    Field(description="`ingest_job_id` or `video_import_id` of an attempt, as `ingest` answers."),
+    Field(description="`ingest_job_id` or a video's `import_id`, as `ingest` answers."),
 ]
 
 
