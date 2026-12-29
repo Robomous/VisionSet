@@ -607,8 +607,8 @@ listed under `missing_previews`. `--partial` (`partial` over MCP and in the SDK)
 other missing or damaged blob or export, whether that happened before the backup or since, and lists
 it under `missing` or `mismatched`. A damaged file stays in the backup. Keep those lists: the
 restored workspace lacks the files, and `verify` on it finds the missing blobs but does not check
-exports. A file the manifest does not list, one that cannot be read, and a missing or damaged
-database refuse a partial restore as well. A backup taken by a later VisionSet is
+exports. A file the manifest does not list, one that cannot be read or is a symbolic link, and a
+missing or damaged database refuse a partial restore as well. A backup taken by a later VisionSet is
 `WORKSPACE_FORMAT_TOO_NEW`. The destination must not exist or must be empty
 (`RESTORE_DESTINATION_REFUSED`): a restore never overwrites a workspace, including the one the
 backup came from - restore beside it, then swap the directories yourself. Each file is re-hashed as

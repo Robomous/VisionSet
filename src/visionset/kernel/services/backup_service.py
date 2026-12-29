@@ -541,11 +541,12 @@ class BackupService:
         except WorkspaceCorrupt as exc:
             # Otherwise what is there but unreadable would pass for missing.
             raise BackupVerificationFailed(f"{exc}. Nothing was restored") from exc
-        report = self._verify_backup(source, manifest)
+        report = self._verify_backup(source, manifest, readable=True)
         for path in report.mismatched:
-            if (source / path).is_file() and not os.access(source / path, os.R_OK):
+            if (source / path).is_symlink():
                 raise BackupVerificationFailed(
-                    f"{source / path} cannot be read. Make it readable, then try again. "
+                    f"{source / path} is a symbolic link, which a restore does not follow. "
+                    f"Replace it with the file it points at, then try again. "
                     f"Nothing was restored"
                 )
         db = source / DB_FILENAME
@@ -901,8 +902,9 @@ class BackupService:
         return entries
 
     def _verify_backup(
-        self, backup: Path, manifest: BackupManifest | None = None
+        self, backup: Path, manifest: BackupManifest | None = None, *, readable: bool = False
     ) -> WorkspaceVerification:
+        """``readable`` raises for a file that cannot be read, rather than calling it changed."""
         manifest = manifest or _read_manifest(backup)
         listing = _list(backup)
         on_disk = dict(listing.files)
@@ -919,7 +921,16 @@ class BackupService:
         for path, entry in listed.items():
             if path not in on_disk:
                 continue
-            found = self._digest_of(on_disk[path])
+            try:
+                found = _hash(on_disk[path])
+            except OSError as exc:
+                if readable:
+                    raise BackupVerificationFailed(
+                        f"{on_disk[path]} cannot be read ({exc.strerror}). Make it readable, "
+                        f"then try again. Nothing was restored"
+                    ) from exc
+                mismatched.append(path)
+                continue
             named = (
                 blob_digest_at(path.removeprefix(f"{BLOBS_DIRNAME}/"))
                 if path.startswith(f"{BLOBS_DIRNAME}/")

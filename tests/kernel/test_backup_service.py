@@ -727,13 +727,30 @@ def test_a_directory_that_cannot_be_read_does_not_pass_for_missing_files(
     assert not (tmp_path / "restored").exists()
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
-def test_a_file_that_cannot_be_read_does_not_pass_for_a_damaged_one(
-    backup: Path, tmp_path: Path
+@pytest.mark.parametrize("which", ["image", "preview"])
+def test_a_disk_error_does_not_pass_for_a_damaged_file(
+    backup: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, which: str
 ) -> None:
-    image, _ = _asset_blobs(backup)
-    (backup / image).chmod(0)
+    image, preview = _asset_blobs(backup)
+    failing = backup / (image if which == "image" else preview)
+    original = backup_module._hash
+
+    def reading(path: Path) -> tuple[int, str]:
+        if path == failing:
+            raise OSError(errno.EIO, os.strerror(errno.EIO), str(path))
+        return original(path)
+
+    monkeypatch.setattr(backup_module, "_hash", reading)
     with pytest.raises(BackupVerificationFailed, match="cannot be read"):
+        WorkspaceService.backups().restore(backup, tmp_path / "restored", partial=True)
+    assert not (tmp_path / "restored").exists()
+
+
+def test_a_linked_file_does_not_pass_for_a_damaged_one(backup: Path, tmp_path: Path) -> None:
+    image, _ = _asset_blobs(backup)
+    (backup / image).rename(tmp_path / "elsewhere")
+    (backup / image).symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(BackupVerificationFailed, match="symbolic link"):
         WorkspaceService.backups().restore(backup, tmp_path / "restored", partial=True)
     assert not (tmp_path / "restored").exists()
 
