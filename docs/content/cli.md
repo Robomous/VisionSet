@@ -61,6 +61,7 @@ visionset embed near-duplicates --project P [--regions] [--release TAG] [--thres
 visionset batch list --project P
 visionset batch create --project P --name NAME [--asset ASSET_ID]...
 visionset batch show BATCH_ID
+visionset batch profile BATCH_ID [--max-samples N] [--model curated] [--json]   # read-only
 visionset batch assets BATCH_ID [--job JOB_ID] [--progress STATE]... [--sort membership|confidence] [--limit N] [--offset N]
 visionset batch rename BATCH_ID --name NAME
 visionset batch add-assets|remove-assets BATCH_ID --asset ASSET_ID...
@@ -711,6 +712,11 @@ is `SOURCE_NOT_FOUND` or `ASSET_NOT_FOUND`, never an empty answer. A source's `k
 modality. `asset list` takes `--source ID`, `--limit` and `--offset`, in the REST order (newest
 ingest first, stable inside a run); `--json` is the page or document the REST routes return, and
 `asset batches` and `asset releases` answer an empty page for an asset in no batch or release.
+
+`source ingest-profile ATTEMPT` and `source ingest-inputs ATTEMPT [--outcome O] [--limit N]
+[--offset N]` read one ingest job or video import by its id, with `--json` on both. See
+[profiling an attempt](ingest.md#profiling-an-attempt), and `batch profile` in
+[profiling a batch](batches.md#profiling-a-batch).
 
 `asset content`, `asset thumbnail` and `asset points` write bytes and **require `--output PATH`**.
 They stream the stored bytes in chunks, replace the file atomically, and never change a

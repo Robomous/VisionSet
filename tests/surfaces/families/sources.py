@@ -19,18 +19,23 @@ from tests.surfaces._world import World
 from tests.surfaces.families import _ingest_runs as runs
 
 from visionset import wire
+from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
+    AnalyticsEmbeddingModel,
     Annotation,
     Calibration,
+    IngestEntryOutcome,
     Polyline3DGeometry,
     ScanFrame,
 )
 from visionset.kernel.services import (
     CalibrationService,
+    IngestProfileService,
     IngestService,
     SourceService,
     WorkspaceService,
 )
+from visionset.wire import ingest_profile as wire_profile
 
 Prepare = Callable[[World], None]
 
@@ -445,6 +450,94 @@ SCENARIOS += (
 SCENARIOS += runs.SCENARIOS
 
 
+def name_attempt(world: World) -> None:
+    _name_source(world)
+    with WorkspaceService.open(world.root) as workspace:
+        (job,) = IngestService(workspace).list(world.named["source"])
+    world.named["attempt"] = job.id
+
+
+SCENARIOS += (
+    Scenario(
+        "ingest-profile",
+        "open",
+        "ingest_profile",
+        {},
+        ALL,
+        expected={"items.recorded": True, "items.new": 3, "kind": "ingest_job"},
+        prepare=name_attempt,
+    ),
+    Scenario(
+        "ingest-profile-of-no-attempt",
+        "open",
+        "ingest_profile",
+        {"attempt": "unknown"},
+        ALL,
+        refusal="INGEST_JOB_NOT_FOUND",
+    ),
+    Scenario(
+        "ingest-inputs-page",
+        "open",
+        "ingest_inputs",
+        {"outcome": "new", "limit": 2, "offset": 1},
+        ALL,
+        expected={"total": 3, "recorded": True},
+        prepare=name_attempt,
+    ),
+    Scenario(
+        "ingest-inputs-of-no-attempt",
+        "open",
+        "ingest_inputs",
+        {"attempt": "unknown"},
+        ALL,
+        refusal="INGEST_JOB_NOT_FOUND",
+    ),
+    Scenario(
+        "batch-profile",
+        "open",
+        "batch_profile",
+        {},
+        ALL,
+        expected={"batch.assets": 3, "labels.unreviewed": 3, "diversity": None},
+        prepare=name_attempt,
+    ),
+    Scenario(
+        "batch-profile-with-vectors-asked",
+        "open",
+        "batch_profile",
+        {"model": "curated", "max_samples": 1},
+        ALL,
+        expected={"diversity.status": "missing", "diversity.missing": 3},
+        prepare=name_attempt,
+    ),
+    Scenario(
+        "batch-profile-of-no-batch",
+        "open",
+        "batch_profile",
+        {"batch": "unknown"},
+        ALL,
+        refusal="BATCH_NOT_FOUND",
+    ),
+)
+
+
+def _batch_ref(world: World, batch: str) -> UUID:
+    if batch == "unknown":
+        return uuid4()
+    assert world.batch_id is not None
+    return world.batch_id
+
+
+def _profiled(surface: Any, document: dict[str, Any]) -> Outcome:
+    """Without the revisions, digests over ids each workspace draws afresh."""
+    if "revision" in document:
+        document = {k: v for k, v in document.items() if k != "revision"}
+        for part in ("pixels", "diversity"):
+            if document[part] is not None:
+                document[part] = {k: v for k, v in document[part].items() if k != "revision"}
+    return ok(**surface._scrub(document))
+
+
 class SdkVerbs(_Calibration, runs.SdkRuns):
     def _calibration_call(
         self: Any, op: str, target: str, one: UUID, stated: dict[str, Any] | None
@@ -491,6 +584,40 @@ class SdkVerbs(_Calibration, runs.SdkRuns):
                 for one in registrations
             ]
             return _registered(self, answers)
+
+        return self._try(act)
+
+    def ingest_profile(self, attempt: str = "attempt") -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            found = IngestProfileService(ws).attempt(ref(self.world, attempt))
+            return _profiled(self, plain(wire_profile.attempt_profile(found)))
+
+        return self._try(act)
+
+    def ingest_inputs(
+        self, attempt: str = "attempt", outcome: str | None = None, limit: int = 50, offset: int = 0
+    ) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            found = IngestProfileService(ws).inputs(
+                ref(self.world, attempt),
+                outcome=None if outcome is None else IngestEntryOutcome(outcome),
+                limit=limit,
+                offset=offset,
+            )
+            return _profiled(self, plain(wire_profile.input_page(found)))
+
+        return self._try(act)
+
+    def batch_profile(
+        self, batch: str = "batch", model: str | None = None, max_samples: int = 5
+    ) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            found = IngestProfileService(ws).batch(
+                _batch_ref(self.world, batch),
+                model=None if model is None else workspace_embedder(ws).model,
+                max_samples=max_samples,
+            )
+            return _profiled(self, plain(wire_profile.batch_profile(found)))
 
         return self._try(act)
 
@@ -547,6 +674,31 @@ class RestVerbs(_Calibration, runs.RestRuns):
             answers.append(answer)
         return _registered(self, answers)
 
+    def ingest_profile(self, attempt: str = "attempt") -> Outcome:
+        url = f"/ingest-attempts/{ref(self.world, attempt)}/profile"
+        answer = self._answer(self.client.get(url), 200)
+        return self._fold(answer, lambda one: _profiled(self, one))
+
+    def ingest_inputs(
+        self, attempt: str = "attempt", outcome: str | None = None, limit: int = 50, offset: int = 0
+    ) -> Outcome:
+        params: dict[str, Any] = {"limit": limit, "offset": offset}
+        if outcome is not None:
+            params["outcome"] = outcome
+        url = f"/ingest-attempts/{ref(self.world, attempt)}/inputs"
+        answer = self._answer(self.client.get(url, params=params), 200)
+        return self._fold(answer, lambda one: _profiled(self, one))
+
+    def batch_profile(
+        self, batch: str = "batch", model: str | None = None, max_samples: int = 5
+    ) -> Outcome:
+        params: dict[str, Any] = {"max_samples": max_samples}
+        if model is not None:
+            params["embedding_model"] = AnalyticsEmbeddingModel(model).value
+        url = f"/batches/{_batch_ref(self.world, batch)}/profile"
+        answer = self._answer(self.client.get(url, params=params), 200)
+        return self._fold(answer, lambda one: _profiled(self, one))
+
     def source_list(self, *, project: str | None = None) -> Outcome:
         answer = self._answer(
             self.client.get(f"/projects/{project_ref(self.world, project)}/sources"), 200
@@ -593,6 +745,30 @@ class CliVerbs(_Calibration):
             answers.append(answer)
         return _registered(self, answers)
 
+    def ingest_profile(self, attempt: str = "attempt") -> Outcome:
+        code, body = self._run("source", "ingest-profile", str(ref(self.world, attempt)))
+        return self._fold(code, body, lambda one: _profiled(self, one))
+
+    def ingest_inputs(
+        self, attempt: str = "attempt", outcome: str | None = None, limit: int = 50, offset: int = 0
+    ) -> Outcome:
+        argv = ["source", "ingest-inputs", str(ref(self.world, attempt))]
+        argv += ["--limit", str(limit), "--offset", str(offset)]
+        if outcome is not None:
+            argv += ["--outcome", outcome]
+        code, body = self._run(*argv)
+        return self._fold(code, body, lambda one: _profiled(self, one))
+
+    def batch_profile(
+        self, batch: str = "batch", model: str | None = None, max_samples: int = 5
+    ) -> Outcome:
+        argv = ["batch", "profile", str(_batch_ref(self.world, batch))]
+        argv += ["--max-samples", str(max_samples)]
+        if model is not None:
+            argv += ["--model", model]
+        code, body = self._run(*argv)
+        return self._fold(code, body, lambda one: _profiled(self, one))
+
     def source_list(self, *, project: str | None = None) -> Outcome:
         code, body = self._run(
             "source", "list", str(project_ref(self.world, project)) if project else PROJECT
@@ -636,6 +812,36 @@ class McpVerbs(_Calibration):
                 return answer
             answers.append(answer)
         return _registered(self, answers)
+
+    def ingest_profile(self, attempt: str = "attempt") -> Outcome:
+        return self._fold(
+            "get_ingest_profile",
+            lambda one: _profiled(self, one),
+            attempt_id=str(ref(self.world, attempt)),
+        )
+
+    def ingest_inputs(
+        self, attempt: str = "attempt", outcome: str | None = None, limit: int = 50, offset: int = 0
+    ) -> Outcome:
+        return self._fold(
+            "list_ingest_inputs",
+            lambda one: _profiled(self, one),
+            attempt_id=str(ref(self.world, attempt)),
+            outcome=outcome,
+            limit=limit,
+            offset=offset,
+        )
+
+    def batch_profile(
+        self, batch: str = "batch", model: str | None = None, max_samples: int = 5
+    ) -> Outcome:
+        return self._fold(
+            "get_batch_profile",
+            lambda one: _profiled(self, one),
+            batch_id=str(_batch_ref(self.world, batch)),
+            embedding_model=model,
+            max_samples=max_samples,
+        )
 
     def source_list(self, *, project: str | None = None) -> Outcome:
         return self._fold(

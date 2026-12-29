@@ -760,7 +760,9 @@ page = previews.members(project.id, scope.token, PreviewUnit.ANNOTATION, limit=5
 
 - Each unit (file entries, assets, occurrences, annotations, derived samples) has a count, or is
   unavailable with a reason. Unavailable never means zero.
-- An ingest names only the entries it could not read, not the assets it created or reused.
+- An ingest preview names only the entries it could not read, not the assets it created or reused.
+  The [attempt profile](ingest.md#profiling-an-attempt) lists those, and the
+  [batch profile](batches.md#profiling-a-batch) tells what is known of a batch before promotion.
 - To preview an export, pass the installed exporters and drivers to the constructor. A recipe whose
   driver is not passed is refused, as the export would be. A note says when the export needs consent
   to a loss.

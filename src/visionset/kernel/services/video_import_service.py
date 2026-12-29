@@ -54,7 +54,9 @@ from visionset.kernel.domain import (
     canonical_ranges,
     counted_selection,
     derived_name,
+    displayable,
     normalize_name,
+    recorded_inputs,
     require_one_batch_target,
 )
 from visionset.kernel.errors import (
@@ -773,7 +775,7 @@ class VideoImportService:
                 for frame in frames
             ]
             now = datetime.now(UTC)
-            each, _ = store_each(uow, session.project_id, candidates, stamped_at=now)
+            each, created = store_each(uow, session.project_id, candidates, stamped_at=now)
             asset_ids = list(dict.fromkeys(stored.id for stored in each))
             batch = self._destination(uow, session, source, asset_ids)
             uow.frame_occurrences.add_many(
@@ -786,6 +788,17 @@ class VideoImportService:
                     )
                     for frame, stored in zip(frames, each, strict=True)
                 ]
+            )
+            uow.ingest_inputs.record(
+                import_id,
+                recorded_inputs(
+                    (
+                        (frame.ordinal, displayable(f"{source.name}#frame={frame.ordinal}"), one.id)
+                        for frame, one in zip(frames, each, strict=True)
+                    ),
+                    created,
+                    video_import_id=import_id,
+                ),
             )
             for frame in frames:
                 uow.video_import_frames.delete(frame.id)

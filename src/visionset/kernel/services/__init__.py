@@ -31,6 +31,7 @@ from visionset.kernel.services.example_suggestion_service import ExampleSuggesti
 from visionset.kernel.services.image_measurement_service import ImageMeasurementService
 from visionset.kernel.services.import_service import ImportService
 from visionset.kernel.services.inference_connection_service import InferenceConnectionService
+from visionset.kernel.services.ingest_profile_service import IngestProfileService
 from visionset.kernel.services.ingest_service import IngestService
 from visionset.kernel.services.job_service import JobService
 from visionset.kernel.services.preprocessing_recipe_service import PreprocessingRecipeService
@@ -89,6 +90,7 @@ __all__ = [
     "SuggestionRefinementService",
     "ImportService",
     "InferenceConnectionService",
+    "IngestProfileService",
     "IngestService",
     "JobService",
     "JobStart",

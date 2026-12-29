@@ -28,8 +28,10 @@ from visionset.kernel.domain import (
     BackgroundJob,
     BackgroundJobOutcome,
     Batch,
+    BatchAttemptRecord,
     BatchDeletion,
     BatchState,
+    BatchSurroundings,
     CurationItem,
     CurationItemStatus,
     CurationView,
@@ -41,6 +43,9 @@ from visionset.kernel.domain import (
     ExamplePolarity,
     FrameOccurrence,
     InferenceConnection,
+    IngestInput,
+    IngestInputOutcome,
+    IngestInputTally,
     IngestJob,
     ItemFailure,
     Modality,
@@ -275,6 +280,40 @@ class AssetDepthRepository(Protocol):
         ...
 
 
+class IngestInputRepository(Protocol):
+    """What each ingest attempt read, addressed by the attempt: an ingest job or a video import.
+
+    Not a ``Repository``: an input has one of two parents, and a caller holding an attempt's id
+    need not know which. Rows are written when the attempt completes, and go with it.
+    """
+
+    def record(self, attempt_id: UUID, inputs: Sequence[IngestInput]) -> None:
+        """Store what the attempt read, in bulk, in place of anything recorded for it before.
+
+        An asset deleted since the caller resolved it is stored as ``None`` rather than refused,
+        so call it with the write lock held.
+        """
+        ...
+
+    def tally(self, attempt_id: UUID) -> IngestInputTally | None:
+        """The attempt's inputs, counted by outcome, or ``None`` when it has no row."""
+        ...
+
+    def page(
+        self, attempt_id: UUID, *, outcome: IngestInputOutcome | None, limit: int, offset: int
+    ) -> list[IngestInput]:
+        """The attempt's inputs of that outcome, or all of them, by position."""
+        ...
+
+    def first_reads(self, batch_id: UUID) -> dict[UUID, dict[UUID, IngestInputOutcome]]:
+        """Per source: each asset the batch holds now that an attempt of ``batch_attempts`` read
+        from it, ``NEW`` when one of them created it and ``REUSED`` otherwise.
+
+        One row per source and asset, however many attempts read it.
+        """
+        ...
+
+
 @runtime_checkable
 class UnitOfWork(Protocol):
     """One transaction, with a repository per entity type.
@@ -335,6 +374,11 @@ class UnitOfWork(Protocol):
         Unique on ``(source_id, position)``. An asset reached at two positions has
         two occurrences, so this, not the asset, is what says where a frame sat.
         """
+        ...
+
+    @property
+    def ingest_inputs(self) -> IngestInputRepository:
+        """The items each finished ingest job or video import read."""
         ...
 
     @property
@@ -953,6 +997,23 @@ class UnitOfWork(Protocol):
         An asset in no batch answers ``[]`` — the ordinary state of anything
         freshly ingested into a project whose ingest targeted nothing, not an
         error.
+        """
+        ...
+
+    def batch_attempts(self, batch_id: UUID) -> list[BatchAttemptRecord]:
+        """The completed ingest jobs and committed video imports linked to the batch.
+
+        A job names its target from the moment it is queued, so one that is pending or failed is
+        left out. Jobs come first, then imports, each by source registration and then by age. No
+        failure report is loaded.
+        """
+        ...
+
+    def batch_surroundings(self, batch_id: UUID) -> BatchSurroundings:
+        """How much the batch's project holds, and how much of the batch other batches hold too.
+
+        Counts only, so asking about a small batch never reads a large project's rows. An unknown
+        batch answers zeros.
         """
         ...
 

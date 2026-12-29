@@ -57,9 +57,12 @@ from visionset.inference import (
     prepare_batch_launch,
     prepare_project_launch,
     run_launch,
+    workspace_embedder,
 )
 from visionset.jobs.inline import Surface, pre_label_observer
 from visionset.kernel.domain import (
+    PROFILE_DEFAULT_SAMPLES,
+    AnalyticsEmbeddingModel,
     AssetProgress,
     AssetSort,
     BySize,
@@ -72,14 +75,17 @@ from visionset.kernel.services import (
     BatchService,
     DatasetService,
     InferenceConnectionService,
+    IngestProfileService,
     JobService,
     ProjectService,
     WorkspaceService,
 )
+from visionset.mcp._errors import Refusal, from_arguments
 from visionset.mcp._progress import PreLabelProgress, call_cancelled, reporting
 from visionset.mcp._resolve import ConnectionRef, ProjectRef, identifier
 from visionset.mcp._surface import mcp_batch, mcp_job
 from visionset.mcp._workspace import opened_workspace
+from visionset.wire import ingest_profile as wire_profile
 from visionset.wire import shapes
 
 BatchRef = Annotated[str, Field(description="The batch, by id. Batch names are not unique.")]
@@ -346,6 +352,29 @@ def get_batch(batch_id: BatchRef) -> BatchWithJobs:
     """
     with opened_workspace() as workspace:
         return _batch_payload(workspace, identifier(batch_id, what="batch_id"))
+
+
+def get_batch_profile(
+    batch_id: BatchRef,
+    max_samples: Annotated[int, Field(description="Most ids any one list shows, 1 to 20.")] = (
+        PROFILE_DEFAULT_SAMPLES
+    ),
+    embedding_model: Annotated[
+        AnalyticsEmbeddingModel | None,
+        Field(description="Whose stored vectors: `curated`. Omitted, no vector is read."),
+    ] = None,
+) -> wire_profile.IngestBatchProfile | Refusal:
+    """What is known of a batch before it is annotated or promoted. Reads only.
+
+    Contents, arrival, gaps, sources, labels and the evidence already stored; nothing is
+    decoded or embedded. Unreviewed assets are not negatives. `diversity` needs
+    `embedding_model`.
+    """
+    batch = identifier(batch_id, what="batch_id")
+    with opened_workspace() as workspace, from_arguments():
+        model = None if embedding_model is None else workspace_embedder(workspace).model
+        found = IngestProfileService(workspace).batch(batch, model=model, max_samples=max_samples)
+    return wire_profile.batch_profile(found)
 
 
 def approve_batch(

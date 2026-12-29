@@ -1310,6 +1310,20 @@
         "update": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "connection_id"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "name"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "model_id"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "model_revision"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "device"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "precision"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "endpoint_url"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "provider_id"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "credential_env"}], "returns": "InferenceConnection"}
       }
     },
+    "IngestProfileService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "attempt": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "attempt_id"}], "returns": "IngestAttemptProfile"},
+        "batch": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "EmbeddingModel | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "model"}, {"annotation": "int", "default": "5", "kind": "KEYWORD_ONLY", "name": "max_samples"}], "returns": "IngestBatchProfile"},
+        "inputs": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "attempt_id"}, {"annotation": "IngestEntryOutcome | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "outcome"}, {"annotation": "int", "default": "50", "kind": "KEYWORD_ONLY", "name": "limit"}, {"annotation": "int", "default": "0", "kind": "KEYWORD_ONLY", "name": "offset"}], "returns": "IngestInputPage"}
+      }
+    },
     "IngestService": {
       "bases": [
         "object"

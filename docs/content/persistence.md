@@ -61,7 +61,8 @@ But a rule with no backstop is a wish, so the store carries the constraint too:
 `uq_schema_project_version`, `uq_schema_draft_project_kind`, `uq_member_dataset_asset`,
 `uq_release_dataset_tag`, `uq_asset_project_content_hash`, `uq_source_project_kind_path_fps_ranges_scale`,
 `uq_annotation_asset_classification`, `uq_token_workspace_name`,
-`uq_inference_connection_name`, `uq_frame_occurrence_source_position`, `uq_track_source_external_id`,
+`uq_inference_connection_name`, `uq_frame_occurrence_source_position`, `uq_ingest_input_job_position`,
+`uq_ingest_input_import_position`, `uq_track_source_external_id`,
 `uq_curation_view_project_name`, `uq_curation_view_revision_number`, `uq_curation_view_item_key`
 and `uq_track_observation_occurrence` (plus the unique `track_observation.annotation_id`). The invariant then survives
 a service bug, a forgotten code path, and a second process.
@@ -210,6 +211,11 @@ carry Alembic read. Opening a workspace upgrades it forward, in place, after a v
   `e8a2c5d7f014` (format 48) adds `dataset_evidence_mark`, one row per dataset, and the triggers that
   move it in the same transaction as any write to what the dataset's analytics evidence is read from:
   membership, the assets' size, modality and content, labels, review progress and frame occurrences.
+  `b4f7d92c60ae` (format 49) adds `ingest_input`, one row per item an ingest job or a video import
+  read, with its name, its position, whether it was new, reused or repeated, and the asset it became.
+  A `CHECK` gives each row exactly one owner, whose deletion takes the row; deleting the asset only
+  clears `asset_id`. It backfills nothing: which items an earlier run read was never recorded, so such
+  a run is reported as unknown.
 
 Alembic is a library inside the persistence adapter. There is no `alembic.ini` and no `env.py`,
 and no VisionSet surface exposes or documents an Alembic command. SQLite is the only supported

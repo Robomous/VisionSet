@@ -86,8 +86,10 @@ from visionset.kernel.domain import (
     BackgroundJobOutcome,
     BackgroundJobState,
     Batch,
+    BatchAttemptRecord,
     BatchDeletion,
     BatchState,
+    BatchSurroundings,
     CurationItem,
     CurationItemStatus,
     CurationView,
@@ -95,6 +97,11 @@ from visionset.kernel.domain import (
     ExampleBankEntry,
     ExamplePolarity,
     FrameOccurrence,
+    IngestAttemptKind,
+    IngestInput,
+    IngestInputOutcome,
+    IngestInputTally,
+    IngestState,
     ItemFailure,
     Modality,
     ObservedLabel,
@@ -834,6 +841,94 @@ def _columns_of(row: Any) -> dict[str, Any]:
     return {column.key: getattr(row, column.key) for column in inspect(type(row)).columns}
 
 
+class SqlIngestInputRepository:
+    """The ``ingest_input`` rows, found by whichever owner has the id."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def record(self, attempt_id: UUID, inputs: Sequence[IngestInput]) -> None:
+        self._session.execute(delete(t.IngestInputRow).where(_owned_by(attempt_id)))
+        if not inputs:
+            return
+        named = list({one.asset_id for one in inputs if one.asset_id is not None})
+        stored: set[UUID] = set()
+        for at in range(0, len(named), _IN_CLAUSE_LIMIT):
+            block = named[at : at + _IN_CLAUSE_LIMIT]
+            stored.update(
+                self._session.scalars(select(t.AssetRow.id).where(t.AssetRow.id.in_(block)))
+            )
+        rows = [
+            one.model_dump() | {"asset_id": one.asset_id if one.asset_id in stored else None}
+            for one in inputs
+        ]
+        try:
+            self._session.execute(insert(t.IngestInputRow), rows)
+        except IntegrityError as exc:
+            raise _constraint_violated(exc) from exc
+
+    def tally(self, attempt_id: UUID) -> IngestInputTally | None:
+        row = t.IngestInputRow
+        counts = {
+            outcome: (total, total - kept)
+            for outcome, total, kept in self._session.execute(
+                select(row.outcome, func.count(), func.count(row.asset_id))
+                .where(_owned_by(attempt_id))
+                .group_by(row.outcome)
+            )
+        }
+        if not counts:
+            return None
+        new = counts.get(IngestInputOutcome.NEW, (0, 0))
+        reused = counts.get(IngestInputOutcome.REUSED, (0, 0))
+        return IngestInputTally(
+            new=new[0],
+            reused=reused[0],
+            repeated=counts.get(IngestInputOutcome.REPEATED, (0, 0))[0],
+            deleted=new[1] + reused[1],
+        )
+
+    def page(
+        self, attempt_id: UUID, *, outcome: IngestInputOutcome | None, limit: int, offset: int
+    ) -> list[IngestInput]:
+        statement = select(t.IngestInputRow).where(_owned_by(attempt_id))
+        if outcome is not None:
+            statement = statement.where(t.IngestInputRow.outcome == outcome)
+        rows = self._session.scalars(
+            statement.order_by(t.IngestInputRow.position).limit(limit).offset(offset)
+        )
+        return [m.ingest_input_to_domain(row) for row in rows]
+
+    def first_reads(self, batch_id: UUID) -> dict[UUID, dict[UUID, IngestInputOutcome]]:
+        row = t.IngestInputRow
+        held = select(t.BatchAssetRow.asset_id).where(t.BatchAssetRow.batch_id == batch_id)
+        found: dict[UUID, dict[UUID, IngestInputOutcome]] = {}
+        for owner, owned, finished in (
+            (t.IngestJobRow, row.ingest_job_id, IngestState.COMPLETED),
+            (t.VideoImportRow, row.video_import_id, VideoImportState.COMMITTED),
+        ):
+            for source_id, asset_id, created in self._session.execute(
+                select(
+                    owner.source_id,
+                    row.asset_id,
+                    func.max(case((row.outcome == IngestInputOutcome.NEW, 1), else_=0)),
+                )
+                .select_from(row)
+                .join(owner, owner.id == owned)
+                .where(owner.batch_id == batch_id, owner.state == finished)
+                .where(row.asset_id.in_(held), row.outcome != IngestInputOutcome.REPEATED)
+                .group_by(owner.source_id, row.asset_id)
+            ):
+                outcome = IngestInputOutcome.NEW if created else IngestInputOutcome.REUSED
+                found.setdefault(source_id, {})[cast(UUID, asset_id)] = outcome
+        return found
+
+
+def _owned_by(attempt_id: UUID) -> Any:
+    row = t.IngestInputRow
+    return or_(row.ingest_job_id == attempt_id, row.video_import_id == attempt_id)
+
+
 class SqlUnitOfWork:
     """The repositories of one transaction, all sharing a single session."""
 
@@ -848,6 +943,7 @@ class SqlUnitOfWork:
         self.video_import_frames = SqlRepository(session, m.VIDEO_IMPORT_FRAMES)
         self.ingest_jobs = SqlRepository(session, m.INGEST_JOBS)
         self.frame_occurrences = SqlRepository(session, m.FRAME_OCCURRENCES)
+        self.ingest_inputs = SqlIngestInputRepository(session)
         self.tracks = SqlRepository(session, m.TRACKS)
         self.track_observations = SqlRepository(session, m.TRACK_OBSERVATIONS)
         self.assets = SqlRepository(session, m.ASSETS)
@@ -1558,6 +1654,66 @@ class SqlUnitOfWork:
                 .where(t.BatchAssetRow.asset_id == asset_id)
                 .order_by(t.BatchAssetRow.position)
             ).all()
+        )
+
+    def batch_attempts(self, batch_id: UUID) -> list[BatchAttemptRecord]:
+        job, video, read = t.IngestJobRow, t.VideoImportRow, t.IngestInputRow
+        found: list[BatchAttemptRecord] = []
+        for row, kind, finished, owned, read_any in (
+            (
+                job,
+                IngestAttemptKind.INGEST_JOB,
+                IngestState.COMPLETED,
+                read.ingest_job_id,
+                job.processed > func.json_array_length(job.failures),
+            ),
+            (
+                video,
+                IngestAttemptKind.VIDEO_IMPORT,
+                VideoImportState.COMMITTED,
+                read.video_import_id,
+                video.received_frame_count > 0,
+            ),
+        ):
+            found += [
+                BatchAttemptRecord(
+                    id=attempt_id,
+                    source_id=source_id,
+                    kind=kind,
+                    state=finished,
+                    unrecorded=unrecorded,
+                )
+                for attempt_id, source_id, unrecorded in self._session.execute(
+                    select(row.id, row.source_id, and_(~exists().where(owned == row.id), read_any))
+                    .join(t.SourceRow, t.SourceRow.id == row.source_id)
+                    .where(row.batch_id == batch_id, row.state == finished)
+                    .order_by(text("source.rowid"), text(f"{row.__tablename__}.rowid"))
+                )
+            ]
+        return found
+
+    def batch_surroundings(self, batch_id: UUID) -> BatchSurroundings:
+        held, other = t.BatchAssetRow, aliased(t.BatchAssetRow)
+        project = select(t.BatchRow.project_id).where(t.BatchRow.id == batch_id).scalar_subquery()
+        elsewhere = exists().where(other.asset_id == held.asset_id, other.batch_id != batch_id)
+
+        def of_project(row: Any) -> Any:
+            counted = select(func.count()).select_from(row).where(row.project_id == project)
+            return counted.scalar_subquery()
+
+        assets, batches, sources, shared = self._session.execute(
+            select(
+                of_project(t.AssetRow),
+                of_project(t.BatchRow),
+                of_project(t.SourceRow),
+                select(func.count())
+                .select_from(held)
+                .where(held.batch_id == batch_id, elsewhere)
+                .scalar_subquery(),
+            )
+        ).one()
+        return BatchSurroundings(
+            assets=assets, batches=batches, sources=sources, also_in_other_batches=shared
         )
 
     def occurrences_of(self, asset_id: UUID) -> list[FrameOccurrence]:

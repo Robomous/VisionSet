@@ -336,7 +336,7 @@ A **derived sample** is one image an export hands its format, named by source as
 
 | Scope | Units it can count | What its revision covers | Limits |
 | --- | --- | --- | --- |
-| `ingest` | file entry | the job, its state, counters and failures in order, its batch id and its source | Only entries the attempt could not read are named; the rest are counted in `unlisted`. An entry has no id, so its position in the report tells namesakes apart. Assets, occurrences and annotations are unavailable: the job does not record which assets it read, and its batch can hold others |
+| `ingest` | file entry | the job, its state, counters and failures in order, its batch id and its source | Only entries the attempt could not read are named; the rest are counted in `unlisted`. An entry has no id, so its position in the report tells namesakes apart. Assets, occurrences and annotations are unavailable: this preview does not page them, and the job's batch can hold others. The [ingest profile](#ingest-and-batch-profiles) lists what a completed run read |
 | `batch` | asset, occurrence, annotation | the state, the pinned schema version and its classes, members with content and size, their labels, each asset's progress in this batch, occurrences | A draft pins no schema and has no progress. Labels are every label on the assets, whichever batch wrote them. Progress is this batch's alone, and nothing is reconciled with another batch holding the same asset. `pre_labeled` is neither reviewed nor promotable |
 | `split` | asset, occurrence, annotation, each with its fold | the manifest a publish would freeze now (members, labels, schema, recipe and seed, grouping sources, consent), `allow_unreviewed`, the assignment version, occurrences | Refused where publishing would be refused. It agrees with a release published under the same recipe from unchanged data |
 | `export` | asset, occurrence, annotation, derived sample, with folds when the release has a split | the release and its manifest hash, format, target, class selection, recipe hash, the exporter's class, the geometries and modalities it writes, and its `version` if it has one, the drivers, the VisionSet version, the budget of a recipe, the images and labels that result, occurrences | An export refused whatever the consent answers every unit `unavailable` with the refusal; one that needs consent to a loss is counted as if it were given, and `notes` says so. Occurrences are the project's current ones, as for a release selection, so importing a sequence over the same assets moves them. The images are those handed to the format: a plugin may still leave one out or refuse while writing. Missing or damaged files are not looked for, and the exported bytes have no hash until they are written |
@@ -352,6 +352,30 @@ selection: analytics and correction refuse it as `ANALYTICS_SCOPE_UNSUPPORTED`.
 Two limits follow from identifying evidence by content. An ingest resumed to an identical report
 keeps its old token valid. And every page reads the whole scope again: a preview does not use the
 selection cache.
+
+## Ingest and batch profiles
+
+[`IngestProfileService`](../../../../src/visionset/kernel/services/ingest_profile_service.py) reads
+what one ingest attempt read, and what is known of one batch before it is annotated or promoted.
+It is not an analytics scope and keeps nothing. What the counts mean is in
+[ingest](../../ingest.md#profiling-an-attempt) and [batches](../../batches.md#profiling-a-batch).
+
+```mermaid
+flowchart LR
+    Folder["IngestService<br/>a run completes"] --> Inputs[("ingest_input<br/>one row per item read")]
+    Video["VideoImportService<br/>commit"] --> Inputs
+    Inputs --> Attempt["attempt profile and inputs"]
+    Runs[("ingest jobs and<br/>video imports")] --> Attempt
+    Inputs --> Batch["batch profile"]
+    Runs --> Batch
+    Members[("batch members, labels,<br/>progress, occurrences")] --> Batch
+    Pixels[("kept image measurements")] --> Batch
+    Vectors[("stored vectors and<br/>kept comparisons")] --> Batch
+```
+
+The rows are written in the transaction that completes a run or commits an import. A run that did
+not finish has none. The batch is read in blocks of assets, so the statements grow with the blocks
+and not with the assets.
 
 ## Vector comparisons
 

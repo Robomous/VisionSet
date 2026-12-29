@@ -2850,6 +2850,30 @@
         "title": "BatchApprove",
         "type": "object"
       },
+      "BatchArrivalOut": {
+        "description": "How the assets arrived. `unknown` counts those no recorded attempt into this batch read, and,\nwhile an attempt that filled it kept no record, those otherwise `reused`.",
+        "properties": {
+          "new": {
+            "title": "New",
+            "type": "integer"
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "integer"
+          },
+          "unknown": {
+            "title": "Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new",
+          "reused",
+          "unknown"
+        ],
+        "title": "BatchArrivalOut",
+        "type": "object"
+      },
       "BatchAssetOut": {
         "description": "One item of a batch, with the job that carries it and where it has got to.\n\n`annotation_count` is every label on this asset. `min_confidence` is the lowest\nconfidence among the labels a model wrote, or `null` when none carries one; the\nscale is the one the model that wrote them scores on \u2014 a text-prompt detector's\nprompt affinity, a point-prompt segmenter's mask quality.",
         "properties": {
@@ -3128,6 +3152,109 @@
         "title": "BatchAssetPage",
         "type": "object"
       },
+      "BatchAttemptOut": {
+        "description": "An attempt that filled the batch. Its own profile tells what it could not read.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/IngestAttemptKind"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IngestState"
+              },
+              {
+                "$ref": "#/components/schemas/VideoImportState"
+              }
+            ],
+            "title": "State"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "state"
+        ],
+        "title": "BatchAttemptOut",
+        "type": "object"
+      },
+      "BatchAttemptsOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BatchAttemptOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "truncated"
+        ],
+        "title": "BatchAttemptsOut",
+        "type": "object"
+      },
+      "BatchContentsOut": {
+        "description": "What the batch holds.",
+        "properties": {
+          "assets": {
+            "title": "Assets",
+            "type": "integer"
+          },
+          "dimensions": {
+            "$ref": "#/components/schemas/ImageDimensionsOut"
+          },
+          "formats": {
+            "items": {
+              "$ref": "#/components/schemas/FormatCountOut"
+            },
+            "title": "Formats",
+            "type": "array"
+          },
+          "images": {
+            "title": "Images",
+            "type": "integer"
+          },
+          "occurrence_assets": {
+            "title": "Occurrence Assets",
+            "type": "integer"
+          },
+          "occurrences": {
+            "title": "Occurrences",
+            "type": "integer"
+          },
+          "point_clouds": {
+            "title": "Point Clouds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assets",
+          "images",
+          "point_clouds",
+          "formats",
+          "dimensions",
+          "occurrences",
+          "occurrence_assets"
+        ],
+        "title": "BatchContentsOut",
+        "type": "object"
+      },
       "BatchCorrection": {
         "additionalProperties": false,
         "description": "A correction of a completed batch: a name, and optionally a subset.",
@@ -3216,6 +3343,84 @@
         "title": "BatchFinishedOut",
         "type": "object"
       },
+      "BatchGapCode": {
+        "description": "What the workspace does not know about an asset.",
+        "enum": [
+          "no_preview",
+          "no_source",
+          "no_arrival_time",
+          "no_capture_group",
+          "no_frame_timestamp"
+        ],
+        "title": "BatchGapCode",
+        "type": "string"
+      },
+      "BatchGapOut": {
+        "description": "Every asset missing one fact; `asset_ids` is a sample.",
+        "properties": {
+          "asset_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Asset Ids",
+            "type": "array"
+          },
+          "code": {
+            "$ref": "#/components/schemas/BatchGapCode"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "count",
+          "asset_ids",
+          "truncated"
+        ],
+        "title": "BatchGapOut",
+        "type": "object"
+      },
+      "BatchLabelsOut": {
+        "description": "How far a person judged the assets. Unreviewed assets are not negatives.",
+        "properties": {
+          "labeled": {
+            "title": "Labeled",
+            "type": "integer"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "reviewed_empty": {
+            "title": "Reviewed Empty",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "unreviewed": {
+            "title": "Unreviewed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "labeled",
+          "reviewed_empty",
+          "unreviewed",
+          "skipped",
+          "note"
+        ],
+        "title": "BatchLabelsOut",
+        "type": "object"
+      },
       "BatchMembership": {
         "additionalProperties": false,
         "description": "Which assets to put in, or take out of, a draft batch.",
@@ -3256,6 +3461,28 @@
           "changed"
         ],
         "title": "BatchMembershipOut",
+        "type": "object"
+      },
+      "BatchNearDuplicatesOut": {
+        "properties": {
+          "asset_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Asset Ids",
+            "type": "array"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "size",
+          "asset_ids"
+        ],
+        "title": "BatchNearDuplicatesOut",
         "type": "object"
       },
       "BatchOut": {
@@ -3380,6 +3607,65 @@
         "title": "BatchPage",
         "type": "object"
       },
+      "BatchSourceOut": {
+        "properties": {
+          "first_seen": {
+            "title": "First Seen",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SourceKind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "first_seen",
+          "seen"
+        ],
+        "title": "BatchSourceOut",
+        "type": "object"
+      },
+      "BatchSourcesOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BatchSourceOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "truncated"
+        ],
+        "title": "BatchSourcesOut",
+        "type": "object"
+      },
       "BatchState": {
         "description": "Lifecycle: draft -> approved -> in_annotation -> completed.\n\nMembership is editable in ``draft`` and nowhere else: approval freezes the\nbatch, pins its schema version and cuts it into jobs. ``BatchService`` owns\nthe moves; ``BATCH_TRANSITIONS`` below is the whole of what is legal.",
         "enum": [
@@ -3390,6 +3676,35 @@
         ],
         "title": "BatchState",
         "type": "string"
+      },
+      "BatchSurroundingsOut": {
+        "description": "Counts of the whole project, not of the batch.",
+        "properties": {
+          "also_in_other_batches": {
+            "title": "Also In Other Batches",
+            "type": "integer"
+          },
+          "assets": {
+            "title": "Assets",
+            "type": "integer"
+          },
+          "batches": {
+            "title": "Batches",
+            "type": "integer"
+          },
+          "sources": {
+            "title": "Sources",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assets",
+          "batches",
+          "sources",
+          "also_in_other_batches"
+        ],
+        "title": "BatchSurroundingsOut",
+        "type": "object"
       },
       "BatchUpdate": {
         "additionalProperties": false,
@@ -6524,6 +6839,29 @@
         "title": "DeviceProbeOut",
         "type": "object"
       },
+      "DimensionCountOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "width",
+          "height",
+          "count"
+        ],
+        "title": "DimensionCountOut",
+        "type": "object"
+      },
       "DistortionBody": {
         "additionalProperties": false,
         "description": "OpenCV radial-tangential distortion coefficients.",
@@ -7828,6 +8166,18 @@
         "title": "ErrorBody",
         "type": "object"
       },
+      "EvidenceStatus": {
+        "description": "How much of a kind of evidence a batch has.",
+        "enum": [
+          "available",
+          "partial",
+          "missing",
+          "unavailable",
+          "not_applicable"
+        ],
+        "title": "EvidenceStatus",
+        "type": "string"
+      },
       "ExactDuplicateGroupOut": {
         "additionalProperties": false,
         "description": "Members holding identical bytes.",
@@ -8141,6 +8491,31 @@
           "total"
         ],
         "title": "ExportTargetPage",
+        "type": "object"
+      },
+      "FormatCountOut": {
+        "description": "`format` is null for images whose encoding was never recorded.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageFormat"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "format",
+          "count"
+        ],
+        "title": "FormatCountOut",
         "type": "object"
       },
       "FormatEvidenceOut": {
@@ -8640,6 +9015,86 @@
         "title": "HomeOut",
         "type": "object"
       },
+      "ImageDimensionsOut": {
+        "description": "Image sizes, most common first. `other` counts those `sizes` does not name.",
+        "properties": {
+          "distinct": {
+            "title": "Distinct",
+            "type": "integer"
+          },
+          "max_height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Height"
+          },
+          "max_width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Width"
+          },
+          "min_height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Height"
+          },
+          "min_width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Width"
+          },
+          "other": {
+            "title": "Other",
+            "type": "integer"
+          },
+          "sizes": {
+            "items": {
+              "$ref": "#/components/schemas/DimensionCountOut"
+            },
+            "title": "Sizes",
+            "type": "array"
+          },
+          "unrecorded": {
+            "title": "Unrecorded",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "distinct",
+          "sizes",
+          "other",
+          "unrecorded",
+          "min_width",
+          "max_width",
+          "min_height",
+          "max_height"
+        ],
+        "title": "ImageDimensionsOut",
+        "type": "object"
+      },
       "ImageFormat": {
         "description": "Every still-image encoding a dataset may contain. See the module docstring.\n\nA ``StrEnum`` rather than a ``Literal``, unlike ``Asset.modality``, which\nnothing outside the kernel extends. This set is **frozen\nat JPEG and PNG**: acceptance is wider \u2014 anything Pillow decodes is read \u2014\nbut everything else is normalized into these two at ingest. It costs the\npersistence layer nothing \u2014 a ``StrEnum`` member *is* a ``str``, and the\ntables already store every other enum as ``String``.",
         "enum": [
@@ -9053,6 +9508,285 @@
         "title": "InferenceProvenanceOut",
         "type": "object"
       },
+      "IngestAttemptKind": {
+        "enum": [
+          "ingest_job",
+          "video_import"
+        ],
+        "title": "IngestAttemptKind",
+        "type": "string"
+      },
+      "IngestAttemptProfileOut": {
+        "description": "What one ingest job or video import was offered, read and added.",
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "batch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id"
+          },
+          "entries": {
+            "$ref": "#/components/schemas/IngestEntryCountsOut"
+          },
+          "items": {
+            "$ref": "#/components/schemas/IngestItemCountsOut"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/IngestAttemptKind"
+          },
+          "occurrences": {
+            "$ref": "#/components/schemas/IngestOccurrenceCountOut"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "source_id": {
+            "format": "uuid",
+            "title": "Source Id",
+            "type": "string"
+          },
+          "source_kind": {
+            "$ref": "#/components/schemas/SourceKind"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IngestState"
+              },
+              {
+                "$ref": "#/components/schemas/VideoImportState"
+              }
+            ],
+            "title": "State"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "kind",
+          "project_id",
+          "source_id",
+          "source_name",
+          "source_kind",
+          "batch_id",
+          "state",
+          "entries",
+          "items",
+          "occurrences"
+        ],
+        "title": "IngestAttemptProfileOut",
+        "type": "object"
+      },
+      "IngestBatchProfileOut": {
+        "description": "What is known of one batch before annotation or promotion. `diversity` needs a model.",
+        "properties": {
+          "arrival": {
+            "$ref": "#/components/schemas/BatchArrivalOut"
+          },
+          "attempts": {
+            "$ref": "#/components/schemas/BatchAttemptsOut"
+          },
+          "batch": {
+            "$ref": "#/components/schemas/BatchContentsOut"
+          },
+          "batch_id": {
+            "format": "uuid",
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "batch_name": {
+            "title": "Batch Name",
+            "type": "string"
+          },
+          "batch_state": {
+            "$ref": "#/components/schemas/BatchState"
+          },
+          "diversity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VectorEvidenceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/BatchGapOut"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "labels": {
+            "$ref": "#/components/schemas/BatchLabelsOut"
+          },
+          "pixels": {
+            "$ref": "#/components/schemas/PixelEvidenceOut"
+          },
+          "project": {
+            "$ref": "#/components/schemas/BatchSurroundingsOut"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/BatchSourcesOut"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "batch_id",
+          "batch_name",
+          "batch_state",
+          "project_id",
+          "revision",
+          "batch",
+          "arrival",
+          "gaps",
+          "sources",
+          "attempts",
+          "labels",
+          "project",
+          "pixels",
+          "diversity"
+        ],
+        "title": "IngestBatchProfileOut",
+        "type": "object"
+      },
+      "IngestEntryCountsOut": {
+        "description": "What became of the entries the source offered. Null is not recorded; `reason` says why.",
+        "properties": {
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "failed_by_kind": {
+            "$ref": "#/components/schemas/IngestFailureCountsOut"
+          },
+          "offered": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offered"
+          },
+          "processed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processed"
+          },
+          "read": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "offered",
+          "processed",
+          "read",
+          "failed",
+          "failed_by_kind",
+          "skipped",
+          "reason"
+        ],
+        "title": "IngestEntryCountsOut",
+        "type": "object"
+      },
+      "IngestEntryOutcome": {
+        "description": "What became of one line of an attempt's inputs: an item read, or an entry that was not.",
+        "enum": [
+          "new",
+          "reused",
+          "repeated",
+          "failed",
+          "skipped"
+        ],
+        "title": "IngestEntryOutcome",
+        "type": "string"
+      },
+      "IngestFailureCountsOut": {
+        "description": "Entries that could not be read, by why.",
+        "properties": {
+          "corrupt": {
+            "title": "Corrupt",
+            "type": "integer"
+          },
+          "unreadable": {
+            "title": "Unreadable",
+            "type": "integer"
+          },
+          "unsupported": {
+            "title": "Unsupported",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unsupported",
+          "corrupt",
+          "unreadable"
+        ],
+        "title": "IngestFailureCountsOut",
+        "type": "object"
+      },
       "IngestFailureKind": {
         "description": "What became of one item the run could not simply read, split by remedy.\n\nAn enum rather than a plain ``str``, on exactly ``SourceKind``'s terms: the\nset is closed, no writer outside this build produces a value, and the kernel\nbranches on it. What makes it worth a type at all is that a report has to be\n**grouped**, not read \u2014 ``CorruptMedia``'s docstring is explicit that a\nreport unable to separate the kinds would bury real data loss under ordinary\noperator noise, and a reason sentence cannot be grouped on.\n\nThere is no partial read: a run reads one file at a time and a file either\ndecoded or did not. The kind that used to say \"some of this clip reached your\nbatch\" went with server-side video decoding \u2014 a clip is materialized by a\nclient now, and a materialization that stops halfway leaves an uncommitted\n``VideoImport`` rather than a half-filled batch.",
         "enum": [
@@ -9085,6 +9819,213 @@
           "reason"
         ],
         "title": "IngestFailureOut",
+        "type": "object"
+      },
+      "IngestInputEntryOut": {
+        "description": "One item read, or one entry that was not. `asset_id` is null once the asset is deleted.",
+        "properties": {
+          "asset_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IngestFailureKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/IngestEntryOutcome"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "outcome",
+          "name",
+          "position",
+          "asset_id",
+          "failure",
+          "reason"
+        ],
+        "title": "IngestInputEntryOut",
+        "type": "object"
+      },
+      "IngestInputPageOut": {
+        "description": "One page of an attempt's inputs. With `recorded` false only unread entries are listed.",
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IngestInputEntryOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "not_recorded_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotRecordedReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "items",
+          "total",
+          "recorded",
+          "not_recorded_reason"
+        ],
+        "title": "IngestInputPageOut",
+        "type": "object"
+      },
+      "IngestItemCountsOut": {
+        "description": "What the items read came to. Every count is null, never zero, when nothing was recorded.",
+        "properties": {
+          "assets_deleted_since": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assets Deleted Since"
+          },
+          "new": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New"
+          },
+          "not_recorded_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotRecordedReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "repeated": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeated"
+          },
+          "reused": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reused"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "unique_assets": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unique Assets"
+          }
+        },
+        "required": [
+          "recorded",
+          "not_recorded_reason",
+          "total",
+          "new",
+          "reused",
+          "repeated",
+          "unique_assets",
+          "assets_deleted_since"
+        ],
+        "title": "IngestItemCountsOut",
         "type": "object"
       },
       "IngestJobOut": {
@@ -9206,6 +10147,39 @@
           "total"
         ],
         "title": "IngestJobPage",
+        "type": "object"
+      },
+      "IngestOccurrenceCountOut": {
+        "description": "The frame positions kept for the attempt's source, or why there are none to count.",
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "count",
+          "reason"
+        ],
+        "title": "IngestOccurrenceCountOut",
         "type": "object"
       },
       "IngestStart": {
@@ -10320,6 +11294,15 @@
         "title": "NearDuplicatesOut",
         "type": "object"
       },
+      "NotRecordedReason": {
+        "description": "Why an attempt has no record of the items it read.",
+        "enum": [
+          "older_run",
+          "not_finished"
+        ],
+        "title": "NotRecordedReason",
+        "type": "string"
+      },
       "ObbBody": {
         "additionalProperties": false,
         "description": "A rotated rectangle in asset pixels: centre, side lengths and angle.\n\n`cx`, `cy` are the centre; `width` and `height` are strictly positive; the\nwidth side runs along `(cos angle, sin angle)` with `angle` in radians and\ny down, so a positive angle turns clockwise on screen. Every value must be\nfinite. A stored box is canonical: `width >= height` (sides swapped and\n`pi/2` added to the angle otherwise), `angle` in `[-pi/2, pi/2)`, and a\nsquare's angle in `[-pi/4, pi/4)`. A response may therefore spell a box\ndifferently from the request that wrote it, and still draw the same pixels.",
@@ -10742,6 +11725,66 @@
           "stages"
         ],
         "title": "PipelineValidationOut",
+        "type": "object"
+      },
+      "PixelEvidenceOut": {
+        "description": "Kept image measurements judged by the default thresholds. Nothing is decoded for it.",
+        "properties": {
+          "measured": {
+            "title": "Measured",
+            "type": "integer"
+          },
+          "missing_media": {
+            "title": "Missing Media",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "signals": {
+            "items": {
+              "$ref": "#/components/schemas/ImageSignalOut"
+            },
+            "title": "Signals",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EvidenceStatus"
+          },
+          "thresholds": {
+            "$ref": "#/components/schemas/ImageSignalThresholdsOut"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unmeasured": {
+            "title": "Unmeasured",
+            "type": "integer"
+          },
+          "unsupported_bit_depth": {
+            "title": "Unsupported Bit Depth",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "revision",
+          "version",
+          "total",
+          "measured",
+          "unmeasured",
+          "missing_media",
+          "unsupported_bit_depth",
+          "thresholds",
+          "signals"
+        ],
+        "title": "PixelEvidenceOut",
         "type": "object"
       },
       "PlannedCorrectionOut": {
@@ -19526,6 +20569,114 @@
         "title": "VectorComparisonStatusOut",
         "type": "object"
       },
+      "VectorEvidenceOut": {
+        "description": "Stored image vectors under one model. Group counts are null, with `reason`, if unread.",
+        "properties": {
+          "current": {
+            "title": "Current",
+            "type": "integer"
+          },
+          "group_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Count"
+          },
+          "grouped_assets": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grouped Assets"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/BatchNearDuplicatesOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "min_cosine": {
+            "title": "Min Cosine",
+            "type": "number"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EmbeddingModelOut"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EvidenceStatus"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "unusable": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unusable"
+          }
+        },
+        "required": [
+          "status",
+          "model",
+          "revision",
+          "total",
+          "current",
+          "stale",
+          "missing",
+          "unusable",
+          "min_cosine",
+          "group_count",
+          "grouped_assets",
+          "groups",
+          "truncated",
+          "reason"
+        ],
+        "title": "VectorEvidenceOut",
+        "type": "object"
+      },
       "Verdict": {
         "description": "What one step does with one kind of label.",
         "enum": [
@@ -22697,6 +23848,127 @@
           }
         ],
         "summary": "Pre Label Batch",
+        "tags": [
+          "batches"
+        ]
+      }
+    },
+    "/batches/{batch_id}/profile": {
+      "get": {
+        "description": "What is known of a batch before it is annotated or promoted. Read-only.\n\nNothing is decoded, embedded or queued. Unreviewed assets are not negatives, and an\nattempt's failures are told by its own profile, not here.",
+        "operationId": "get_batch_profile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Most ids any one list shows.",
+            "in": "query",
+            "name": "max_samples",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "description": "Most ids any one list shows.",
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Max Samples",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Whose stored vectors: `curated`. Omitted, no vector is read.",
+            "in": "query",
+            "name": "embedding_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AnalyticsEmbeddingModel"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Whose stored vectors: `curated`. Omitted, no vector is read.",
+              "title": "Embedding Model"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestBatchProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Batch Profile",
         "tags": [
           "batches"
         ]
@@ -27698,6 +28970,229 @@
         "summary": "Suggest Region",
         "tags": [
           "inference"
+        ]
+      }
+    },
+    "/ingest-attempts/{attempt_id}/inputs": {
+      "get": {
+        "description": "What an attempt read, in order, then the entries it could not. Read-only.",
+        "operationId": "list_ingest_inputs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Keep one kind of input.",
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/IngestEntryOutcome"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keep one kind of input.",
+              "title": "Outcome"
+            }
+          },
+          {
+            "description": "How many inputs to return.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "How many inputs to return.",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many items to skip. Counts from the start of the collection.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "How many items to skip. Counts from the start of the collection.",
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestInputPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Ingest Inputs",
+        "tags": [
+          "ingest"
+        ]
+      }
+    },
+    "/ingest-attempts/{attempt_id}/profile": {
+      "get": {
+        "description": "What one ingest attempt was offered, read and added. Read-only.\n\nThe id is an ingest job's or a video import's. A count that was not recorded is `null`,\nnever zero.",
+        "operationId": "get_ingest_profile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestAttemptProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Ingest Profile",
+        "tags": [
+          "ingest"
         ]
       }
     },

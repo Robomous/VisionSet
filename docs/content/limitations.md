@@ -33,6 +33,10 @@ browser, whose Analytics view shows them, like the embedding scores below, only 
 not measured and is counted as an unsupported bit depth; see
 [image signals](quality.md#bit-depth-and-colour). Measuring images once and keeping the result is
 not in the browser either.
+Ingest and batch [profiles](batches.md#profiling-a-batch) are not in the browser. Image
+measurement runs over a dataset only, so a batch that has not been promoted normally lacks pixel
+evidence. Each completed ingest or video import keeps a record of every item it read, about 290
+bytes each in the workspace database, and nothing prunes these records.
 Embedding outliers are scored on every surface but the browser, over at most 500 stored vectors
 per call, by brute force; above that nothing is judged, and every flag is a signal, never a
 defect. They were evaluated on synthetic data only; see

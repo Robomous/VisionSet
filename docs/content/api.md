@@ -62,6 +62,8 @@ GET    /sources/{source_id}/calibration                   null when none is stat
 PUT    /sources/{source_id}/calibration                   replaces whole; 409 CALIBRATION_IN_USE
 DELETE /sources/{source_id}/calibration                   204; 409 CALIBRATION_IN_USE
 POST   /sources/{source_id}/ingest-jobs                   launch
+GET    /ingest-attempts/{attempt_id}/profile              an ingest job or video import: entries and items
+GET    /ingest-attempts/{attempt_id}/inputs               ?outcome=&limit=&offset=; exactly what it read and could not
 GET    /sources/{source_id}/ingest-jobs
 GET    /ingest-jobs/{job_id}                              poll
 POST   /ingest-jobs/{job_id}/resume
@@ -92,6 +94,7 @@ GET    /projects/{project_id}/assets/{asset_id}/occurrences frame occurrences in
 GET    /projects/{project_id}/batches
 POST   /projects/{project_id}/batches                     curate one by hand
 GET    /batches/{batch_id}
+GET    /batches/{batch_id}/profile                        ?max_samples=&embedding_model=; read-only
 PATCH  /batches/{batch_id}                                rename, in any state; nothing else changes
 GET    /batches/{batch_id}/deletion                       what deleting it would delete and keep; 409 BATCH_IMMUTABLE once completed
 DELETE /batches/{batch_id}                                ?confirm=true; its assets go too, unless used elsewhere

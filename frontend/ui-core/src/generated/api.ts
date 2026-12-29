@@ -789,6 +789,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/batches/{batch_id}/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Batch Profile
+         * @description What is known of a batch before it is annotated or promoted. Read-only.
+         *
+         *     Nothing is decoded, embedded or queued. Unreviewed assets are not negatives, and an
+         *     attempt's failures are told by its own profile, not here.
+         */
+        get: operations["get_batch_profile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/batches/{batch_id}/promote": {
         parameters: {
             query?: never;
@@ -2219,6 +2242,49 @@ export interface paths {
          *     different device, a smaller model, or a build that ships the adapter.
          */
         post: operations["suggest_region"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ingest-attempts/{attempt_id}/inputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Ingest Inputs
+         * @description What an attempt read, in order, then the entries it could not. Read-only.
+         */
+        get: operations["list_ingest_inputs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ingest-attempts/{attempt_id}/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ingest Profile
+         * @description What one ingest attempt was offered, read and added. Read-only.
+         *
+         *     The id is an ingest job's or a video import's. A count that was not recorded is `null`,
+         *     never zero.
+         */
+        get: operations["get_ingest_profile"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6879,6 +6945,19 @@ export interface components {
             partition?: (components["schemas"]["SingleJobBody"] | components["schemas"]["BySizeBody"] | components["schemas"]["BySegmentsBody"]) | null;
         };
         /**
+         * BatchArrivalOut
+         * @description How the assets arrived. `unknown` counts those no recorded attempt into this batch read, and,
+         *     while an attempt that filled it kept no record, those otherwise `reused`.
+         */
+        BatchArrivalOut: {
+            /** New */
+            new: number;
+            /** Reused */
+            reused: number;
+            /** Unknown */
+            unknown: number;
+        };
+        /**
          * BatchAssetOut
          * @description One item of a batch, with the job that carries it and where it has got to.
          *
@@ -6960,6 +7039,48 @@ export interface components {
             total: number;
         };
         /**
+         * BatchAttemptOut
+         * @description An attempt that filled the batch. Its own profile tells what it could not read.
+         */
+        BatchAttemptOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["IngestAttemptKind"];
+            /** State */
+            state: components["schemas"]["IngestState"] | components["schemas"]["VideoImportState"];
+        };
+        /** BatchAttemptsOut */
+        BatchAttemptsOut: {
+            /** Items */
+            items: components["schemas"]["BatchAttemptOut"][];
+            /** Total */
+            total: number;
+            /** Truncated */
+            truncated: boolean;
+        };
+        /**
+         * BatchContentsOut
+         * @description What the batch holds.
+         */
+        BatchContentsOut: {
+            /** Assets */
+            assets: number;
+            dimensions: components["schemas"]["ImageDimensionsOut"];
+            /** Formats */
+            formats: components["schemas"]["FormatCountOut"][];
+            /** Images */
+            images: number;
+            /** Occurrence Assets */
+            occurrence_assets: number;
+            /** Occurrences */
+            occurrences: number;
+            /** Point Clouds */
+            point_clouds: number;
+        };
+        /**
          * BatchCorrection
          * @description A correction of a completed batch: a name, and optionally a subset.
          */
@@ -7004,6 +7125,41 @@ export interface components {
             jobs_completed: number;
         };
         /**
+         * BatchGapCode
+         * @description What the workspace does not know about an asset.
+         * @enum {string}
+         */
+        BatchGapCode: "no_preview" | "no_source" | "no_arrival_time" | "no_capture_group" | "no_frame_timestamp";
+        /**
+         * BatchGapOut
+         * @description Every asset missing one fact; `asset_ids` is a sample.
+         */
+        BatchGapOut: {
+            /** Asset Ids */
+            asset_ids: string[];
+            code: components["schemas"]["BatchGapCode"];
+            /** Count */
+            count: number;
+            /** Truncated */
+            truncated: boolean;
+        };
+        /**
+         * BatchLabelsOut
+         * @description How far a person judged the assets. Unreviewed assets are not negatives.
+         */
+        BatchLabelsOut: {
+            /** Labeled */
+            labeled: number;
+            /** Note */
+            note: string;
+            /** Reviewed Empty */
+            reviewed_empty: number;
+            /** Skipped */
+            skipped: number;
+            /** Unreviewed */
+            unreviewed: number;
+        };
+        /**
          * BatchMembership
          * @description Which assets to put in, or take out of, a draft batch.
          */
@@ -7019,6 +7175,13 @@ export interface components {
             batch: components["schemas"]["BatchOut"];
             /** Changed */
             changed: string[];
+        };
+        /** BatchNearDuplicatesOut */
+        BatchNearDuplicatesOut: {
+            /** Asset Ids */
+            asset_ids: string[];
+            /** Size */
+            size: number;
         };
         /**
          * BatchOut
@@ -7063,6 +7226,30 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** BatchSourceOut */
+        BatchSourceOut: {
+            /** First Seen */
+            first_seen: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["SourceKind"];
+            /** Name */
+            name: string;
+            /** Seen */
+            seen: number;
+        };
+        /** BatchSourcesOut */
+        BatchSourcesOut: {
+            /** Items */
+            items: components["schemas"]["BatchSourceOut"][];
+            /** Total */
+            total: number;
+            /** Truncated */
+            truncated: boolean;
+        };
         /**
          * BatchState
          * @description Lifecycle: draft -> approved -> in_annotation -> completed.
@@ -7073,6 +7260,20 @@ export interface components {
          * @enum {string}
          */
         BatchState: "draft" | "approved" | "in_annotation" | "completed";
+        /**
+         * BatchSurroundingsOut
+         * @description Counts of the whole project, not of the batch.
+         */
+        BatchSurroundingsOut: {
+            /** Also In Other Batches */
+            also_in_other_batches: number;
+            /** Assets */
+            assets: number;
+            /** Batches */
+            batches: number;
+            /** Sources */
+            sources: number;
+        };
         /**
          * BatchUpdate
          * @description A batch's new name, by the rules it was created under.
@@ -8460,6 +8661,15 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** DimensionCountOut */
+        DimensionCountOut: {
+            /** Count */
+            count: number;
+            /** Height */
+            height: number;
+            /** Width */
+            width: number;
+        };
         /**
          * DistortionBody
          * @description OpenCV radial-tangential distortion coefficients.
@@ -8995,6 +9205,12 @@ export interface components {
             message: string;
         };
         /**
+         * EvidenceStatus
+         * @description How much of a kind of evidence a batch has.
+         * @enum {string}
+         */
+        EvidenceStatus: "available" | "partial" | "missing" | "unavailable" | "not_applicable";
+        /**
          * ExactDuplicateGroupOut
          * @description Members holding identical bytes.
          */
@@ -9125,6 +9341,15 @@ export interface components {
             items: components["schemas"]["ExportTargetOut"][];
             /** Total */
             total: number;
+        };
+        /**
+         * FormatCountOut
+         * @description `format` is null for images whose encoding was never recorded.
+         */
+        FormatCountOut: {
+            /** Count */
+            count: number;
+            format: components["schemas"]["ImageFormat"] | null;
         };
         /**
          * FormatEvidenceOut
@@ -9342,6 +9567,28 @@ export interface components {
             totals: components["schemas"]["WorkspaceTotalsOut"];
         };
         /**
+         * ImageDimensionsOut
+         * @description Image sizes, most common first. `other` counts those `sizes` does not name.
+         */
+        ImageDimensionsOut: {
+            /** Distinct */
+            distinct: number;
+            /** Max Height */
+            max_height: number | null;
+            /** Max Width */
+            max_width: number | null;
+            /** Min Height */
+            min_height: number | null;
+            /** Min Width */
+            min_width: number | null;
+            /** Other */
+            other: number;
+            /** Sizes */
+            sizes: components["schemas"]["DimensionCountOut"][];
+            /** Unrecorded */
+            unrecorded: number;
+        };
+        /**
          * ImageFormat
          * @description Every still-image encoding a dataset may contain. See the module docstring.
          *
@@ -9499,6 +9746,113 @@ export interface components {
             task: string | null;
         };
         /**
+         * IngestAttemptKind
+         * @enum {string}
+         */
+        IngestAttemptKind: "ingest_job" | "video_import";
+        /**
+         * IngestAttemptProfileOut
+         * @description What one ingest job or video import was offered, read and added.
+         */
+        IngestAttemptProfileOut: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Batch Id */
+            batch_id: string | null;
+            entries: components["schemas"]["IngestEntryCountsOut"];
+            items: components["schemas"]["IngestItemCountsOut"];
+            kind: components["schemas"]["IngestAttemptKind"];
+            occurrences: components["schemas"]["IngestOccurrenceCountOut"];
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            source_kind: components["schemas"]["SourceKind"];
+            /** Source Name */
+            source_name: string;
+            /** State */
+            state: components["schemas"]["IngestState"] | components["schemas"]["VideoImportState"];
+        };
+        /**
+         * IngestBatchProfileOut
+         * @description What is known of one batch before annotation or promotion. `diversity` needs a model.
+         */
+        IngestBatchProfileOut: {
+            arrival: components["schemas"]["BatchArrivalOut"];
+            attempts: components["schemas"]["BatchAttemptsOut"];
+            batch: components["schemas"]["BatchContentsOut"];
+            /**
+             * Batch Id
+             * Format: uuid
+             */
+            batch_id: string;
+            /** Batch Name */
+            batch_name: string;
+            batch_state: components["schemas"]["BatchState"];
+            diversity: components["schemas"]["VectorEvidenceOut"] | null;
+            /** Gaps */
+            gaps: components["schemas"]["BatchGapOut"][];
+            labels: components["schemas"]["BatchLabelsOut"];
+            pixels: components["schemas"]["PixelEvidenceOut"];
+            project: components["schemas"]["BatchSurroundingsOut"];
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Revision */
+            revision: string;
+            sources: components["schemas"]["BatchSourcesOut"];
+            /** Version */
+            version: number;
+        };
+        /**
+         * IngestEntryCountsOut
+         * @description What became of the entries the source offered. Null is not recorded; `reason` says why.
+         */
+        IngestEntryCountsOut: {
+            /** Failed */
+            failed: number;
+            failed_by_kind: components["schemas"]["IngestFailureCountsOut"];
+            /** Offered */
+            offered: number | null;
+            /** Processed */
+            processed: number | null;
+            /** Read */
+            read: number | null;
+            /** Reason */
+            reason: string | null;
+            /** Skipped */
+            skipped: number;
+        };
+        /**
+         * IngestEntryOutcome
+         * @description What became of one line of an attempt's inputs: an item read, or an entry that was not.
+         * @enum {string}
+         */
+        IngestEntryOutcome: "new" | "reused" | "repeated" | "failed" | "skipped";
+        /**
+         * IngestFailureCountsOut
+         * @description Entries that could not be read, by why.
+         */
+        IngestFailureCountsOut: {
+            /** Corrupt */
+            corrupt: number;
+            /** Unreadable */
+            unreadable: number;
+            /** Unsupported */
+            unsupported: number;
+        };
+        /**
          * IngestFailureKind
          * @description What became of one item the run could not simply read, split by remedy.
          *
@@ -9527,6 +9881,61 @@ export interface components {
             name: string;
             /** Reason */
             reason: string;
+        };
+        /**
+         * IngestInputEntryOut
+         * @description One item read, or one entry that was not. `asset_id` is null once the asset is deleted.
+         */
+        IngestInputEntryOut: {
+            /** Asset Id */
+            asset_id: string | null;
+            failure: components["schemas"]["IngestFailureKind"] | null;
+            /** Name */
+            name: string;
+            outcome: components["schemas"]["IngestEntryOutcome"];
+            /** Position */
+            position: number | null;
+            /** Reason */
+            reason: string | null;
+        };
+        /**
+         * IngestInputPageOut
+         * @description One page of an attempt's inputs. With `recorded` false only unread entries are listed.
+         */
+        IngestInputPageOut: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Items */
+            items: components["schemas"]["IngestInputEntryOut"][];
+            not_recorded_reason: components["schemas"]["NotRecordedReason"] | null;
+            /** Recorded */
+            recorded: boolean;
+            /** Total */
+            total: number;
+        };
+        /**
+         * IngestItemCountsOut
+         * @description What the items read came to. Every count is null, never zero, when nothing was recorded.
+         */
+        IngestItemCountsOut: {
+            /** Assets Deleted Since */
+            assets_deleted_since: number | null;
+            /** New */
+            new: number | null;
+            not_recorded_reason: components["schemas"]["NotRecordedReason"] | null;
+            /** Recorded */
+            recorded: boolean;
+            /** Repeated */
+            repeated: number | null;
+            /** Reused */
+            reused: number | null;
+            /** Total */
+            total: number | null;
+            /** Unique Assets */
+            unique_assets: number | null;
         };
         /**
          * IngestJobOut
@@ -9568,6 +9977,16 @@ export interface components {
             items: components["schemas"]["IngestJobOut"][];
             /** Total */
             total: number;
+        };
+        /**
+         * IngestOccurrenceCountOut
+         * @description The frame positions kept for the attempt's source, or why there are none to count.
+         */
+        IngestOccurrenceCountOut: {
+            /** Count */
+            count: number | null;
+            /** Reason */
+            reason: string | null;
         };
         /**
          * IngestStart
@@ -10142,6 +10561,12 @@ export interface components {
             version: number;
         };
         /**
+         * NotRecordedReason
+         * @description Why an attempt has no record of the items it read.
+         * @enum {string}
+         */
+        NotRecordedReason: "older_run" | "not_finished";
+        /**
          * ObbBody
          * @description A rotated rectangle in asset pixels: centre, side lengths and angle.
          *
@@ -10381,6 +10806,30 @@ export interface components {
             prompt: string;
             /** Stages */
             stages: components["schemas"]["PipelineStageOut"][];
+        };
+        /**
+         * PixelEvidenceOut
+         * @description Kept image measurements judged by the default thresholds. Nothing is decoded for it.
+         */
+        PixelEvidenceOut: {
+            /** Measured */
+            measured: number;
+            /** Missing Media */
+            missing_media: number;
+            /** Revision */
+            revision: string;
+            /** Signals */
+            signals: components["schemas"]["ImageSignalOut"][];
+            status: components["schemas"]["EvidenceStatus"];
+            thresholds: components["schemas"]["ImageSignalThresholdsOut"];
+            /** Total */
+            total: number;
+            /** Unmeasured */
+            unmeasured: number;
+            /** Unsupported Bit Depth */
+            unsupported_bit_depth: number;
+            /** Version */
+            version: number;
         };
         /**
          * PlannedCorrectionOut
@@ -14231,6 +14680,38 @@ export interface components {
             vectors: number;
         };
         /**
+         * VectorEvidenceOut
+         * @description Stored image vectors under one model. Group counts are null, with `reason`, if unread.
+         */
+        VectorEvidenceOut: {
+            /** Current */
+            current: number;
+            /** Group Count */
+            group_count: number | null;
+            /** Grouped Assets */
+            grouped_assets: number | null;
+            /** Groups */
+            groups: components["schemas"]["BatchNearDuplicatesOut"][];
+            /** Min Cosine */
+            min_cosine: number;
+            /** Missing */
+            missing: number;
+            model: components["schemas"]["EmbeddingModelOut"];
+            /** Reason */
+            reason: string | null;
+            /** Revision */
+            revision: string;
+            /** Stale */
+            stale: number;
+            status: components["schemas"]["EvidenceStatus"];
+            /** Total */
+            total: number;
+            /** Truncated */
+            truncated: boolean;
+            /** Unusable */
+            unusable: number | null;
+        };
+        /**
          * Verdict
          * @description What one step does with one kind of label.
          * @enum {string}
@@ -16338,6 +16819,78 @@ export interface operations {
             };
             /** @description The resource's state refuses this request */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_batch_profile: {
+        parameters: {
+            query?: {
+                /** @description Most ids any one list shows. */
+                max_samples?: number;
+                /** @description Whose stored vectors: `curated`. Omitted, no vector is read. */
+                embedding_model?: components["schemas"]["AnalyticsEmbeddingModel"] | null;
+            };
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestBatchProfileOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -19517,6 +20070,147 @@ export interface operations {
             };
             /** @description An http connection's endpoint did not answer */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_ingest_inputs: {
+        parameters: {
+            query?: {
+                /** @description Keep one kind of input. */
+                outcome?: components["schemas"]["IngestEntryOutcome"] | null;
+                /** @description How many inputs to return. */
+                limit?: number;
+                /** @description How many items to skip. Counts from the start of the collection. */
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestInputPageOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_ingest_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestAttemptProfileOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

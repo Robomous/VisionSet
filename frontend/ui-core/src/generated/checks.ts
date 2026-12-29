@@ -648,14 +648,104 @@ export const checkUnmeasuredCountsOut: Check<Schemas["UnmeasuredCountsOut"]> =
 export const checkImageSignalReportOut: Check<Schemas["ImageSignalReportOut"]> =
   /*#__PURE__*/ object({ "assets": [true, isInteger], "flagged": [true, isInteger], "limits": [true, checkQualityLimitsOut], "measured": [true, isInteger], "signals": [true, arrayOf(checkImageSignalOut)], "skipped": [true, isInteger], "subject_id": [true, isString], "thresholds": [true, checkImageSignalThresholdsOut], "truncated": [true, isBoolean], "unmeasured": [true, checkUnmeasuredCountsOut], "version": [true, isInteger] } as const);
 
-export const checkIngestFailureKind: Check<Schemas["IngestFailureKind"]> =
-  /*#__PURE__*/ oneOf(["unsupported", "corrupt", "unreadable", "skipped"] as const);
+export const checkIngestAttemptKind: Check<Schemas["IngestAttemptKind"]> =
+  /*#__PURE__*/ oneOf(["ingest_job", "video_import"] as const);
 
-export const checkIngestFailureOut: Check<Schemas["IngestFailureOut"]> =
-  /*#__PURE__*/ object({ "kind": [true, checkIngestFailureKind], "name": [true, isString], "reason": [true, isString] } as const);
+export const checkIngestFailureCountsOut: Check<Schemas["IngestFailureCountsOut"]> =
+  /*#__PURE__*/ object({ "corrupt": [true, isInteger], "unreadable": [true, isInteger], "unsupported": [true, isInteger] } as const);
+
+export const checkIngestEntryCountsOut: Check<Schemas["IngestEntryCountsOut"]> =
+  /*#__PURE__*/ object({ "failed": [true, isInteger], "failed_by_kind": [true, checkIngestFailureCountsOut], "offered": [true, either([isInteger, isNull] as const)], "processed": [true, either([isInteger, isNull] as const)], "read": [true, either([isInteger, isNull] as const)], "reason": [true, either([isString, isNull] as const)], "skipped": [true, isInteger] } as const);
+
+export const checkNotRecordedReason: Check<Schemas["NotRecordedReason"]> =
+  /*#__PURE__*/ oneOf(["older_run", "not_finished"] as const);
+
+export const checkIngestItemCountsOut: Check<Schemas["IngestItemCountsOut"]> =
+  /*#__PURE__*/ object({ "assets_deleted_since": [true, either([isInteger, isNull] as const)], "new": [true, either([isInteger, isNull] as const)], "not_recorded_reason": [true, either([checkNotRecordedReason, isNull] as const)], "recorded": [true, isBoolean], "repeated": [true, either([isInteger, isNull] as const)], "reused": [true, either([isInteger, isNull] as const)], "total": [true, either([isInteger, isNull] as const)], "unique_assets": [true, either([isInteger, isNull] as const)] } as const);
+
+export const checkIngestOccurrenceCountOut: Check<Schemas["IngestOccurrenceCountOut"]> =
+  /*#__PURE__*/ object({ "count": [true, either([isInteger, isNull] as const)], "reason": [true, either([isString, isNull] as const)] } as const);
 
 export const checkIngestState: Check<Schemas["IngestState"]> =
   /*#__PURE__*/ oneOf(["pending", "running", "completed", "failed"] as const);
+
+export const checkSourceKind: Check<Schemas["SourceKind"]> =
+  /*#__PURE__*/ oneOf(["image_directory", "video", "point_cloud_directory", "image_sequence", "point_cloud_sequence"] as const);
+
+export const checkVideoImportState: Check<Schemas["VideoImportState"]> =
+  /*#__PURE__*/ oneOf(["open", "committed", "aborted"] as const);
+
+export const checkIngestAttemptProfileOut: Check<Schemas["IngestAttemptProfileOut"]> =
+  /*#__PURE__*/ object({ "attempt_id": [true, isString], "batch_id": [true, either([isString, isNull] as const)], "entries": [true, checkIngestEntryCountsOut], "items": [true, checkIngestItemCountsOut], "kind": [true, checkIngestAttemptKind], "occurrences": [true, checkIngestOccurrenceCountOut], "project_id": [true, isString], "source_id": [true, isString], "source_kind": [true, checkSourceKind], "source_name": [true, isString], "state": [true, either([checkIngestState, checkVideoImportState] as const)] } as const);
+
+export const checkBatchArrivalOut: Check<Schemas["BatchArrivalOut"]> =
+  /*#__PURE__*/ object({ "new": [true, isInteger], "reused": [true, isInteger], "unknown": [true, isInteger] } as const);
+
+export const checkBatchAttemptOut: Check<Schemas["BatchAttemptOut"]> =
+  /*#__PURE__*/ object({ "id": [true, isString], "kind": [true, checkIngestAttemptKind], "state": [true, either([checkIngestState, checkVideoImportState] as const)] } as const);
+
+export const checkBatchAttemptsOut: Check<Schemas["BatchAttemptsOut"]> =
+  /*#__PURE__*/ object({ "items": [true, arrayOf(checkBatchAttemptOut)], "total": [true, isInteger], "truncated": [true, isBoolean] } as const);
+
+export const checkFormatCountOut: Check<Schemas["FormatCountOut"]> =
+  /*#__PURE__*/ object({ "count": [true, isInteger], "format": [true, either([checkImageFormat, isNull] as const)] } as const);
+
+export const checkDimensionCountOut: Check<Schemas["DimensionCountOut"]> =
+  /*#__PURE__*/ object({ "count": [true, isInteger], "height": [true, isInteger], "width": [true, isInteger] } as const);
+
+export const checkImageDimensionsOut: Check<Schemas["ImageDimensionsOut"]> =
+  /*#__PURE__*/ object({ "distinct": [true, isInteger], "max_height": [true, either([isInteger, isNull] as const)], "max_width": [true, either([isInteger, isNull] as const)], "min_height": [true, either([isInteger, isNull] as const)], "min_width": [true, either([isInteger, isNull] as const)], "other": [true, isInteger], "sizes": [true, arrayOf(checkDimensionCountOut)], "unrecorded": [true, isInteger] } as const);
+
+export const checkBatchContentsOut: Check<Schemas["BatchContentsOut"]> =
+  /*#__PURE__*/ object({ "assets": [true, isInteger], "dimensions": [true, checkImageDimensionsOut], "formats": [true, arrayOf(checkFormatCountOut)], "images": [true, isInteger], "occurrence_assets": [true, isInteger], "occurrences": [true, isInteger], "point_clouds": [true, isInteger] } as const);
+
+export const checkBatchGapCode: Check<Schemas["BatchGapCode"]> =
+  /*#__PURE__*/ oneOf(["no_preview", "no_source", "no_arrival_time", "no_capture_group", "no_frame_timestamp"] as const);
+
+export const checkBatchGapOut: Check<Schemas["BatchGapOut"]> =
+  /*#__PURE__*/ object({ "asset_ids": [true, arrayOf(isString)], "code": [true, checkBatchGapCode], "count": [true, isInteger], "truncated": [true, isBoolean] } as const);
+
+export const checkBatchLabelsOut: Check<Schemas["BatchLabelsOut"]> =
+  /*#__PURE__*/ object({ "labeled": [true, isInteger], "note": [true, isString], "reviewed_empty": [true, isInteger], "skipped": [true, isInteger], "unreviewed": [true, isInteger] } as const);
+
+export const checkBatchSourceOut: Check<Schemas["BatchSourceOut"]> =
+  /*#__PURE__*/ object({ "first_seen": [true, isInteger], "id": [true, isString], "kind": [true, checkSourceKind], "name": [true, isString], "seen": [true, isInteger] } as const);
+
+export const checkBatchSourcesOut: Check<Schemas["BatchSourcesOut"]> =
+  /*#__PURE__*/ object({ "items": [true, arrayOf(checkBatchSourceOut)], "total": [true, isInteger], "truncated": [true, isBoolean] } as const);
+
+export const checkBatchSurroundingsOut: Check<Schemas["BatchSurroundingsOut"]> =
+  /*#__PURE__*/ object({ "also_in_other_batches": [true, isInteger], "assets": [true, isInteger], "batches": [true, isInteger], "sources": [true, isInteger] } as const);
+
+export const checkEvidenceStatus: Check<Schemas["EvidenceStatus"]> =
+  /*#__PURE__*/ oneOf(["available", "partial", "missing", "unavailable", "not_applicable"] as const);
+
+export const checkPixelEvidenceOut: Check<Schemas["PixelEvidenceOut"]> =
+  /*#__PURE__*/ object({ "measured": [true, isInteger], "missing_media": [true, isInteger], "revision": [true, isString], "signals": [true, arrayOf(checkImageSignalOut)], "status": [true, checkEvidenceStatus], "thresholds": [true, checkImageSignalThresholdsOut], "total": [true, isInteger], "unmeasured": [true, isInteger], "unsupported_bit_depth": [true, isInteger], "version": [true, isInteger] } as const);
+
+export const checkBatchNearDuplicatesOut: Check<Schemas["BatchNearDuplicatesOut"]> =
+  /*#__PURE__*/ object({ "asset_ids": [true, arrayOf(isString)], "size": [true, isInteger] } as const);
+
+export const checkVectorEvidenceOut: Check<Schemas["VectorEvidenceOut"]> =
+  /*#__PURE__*/ object({ "current": [true, isInteger], "group_count": [true, either([isInteger, isNull] as const)], "grouped_assets": [true, either([isInteger, isNull] as const)], "groups": [true, arrayOf(checkBatchNearDuplicatesOut)], "min_cosine": [true, isNumber], "missing": [true, isInteger], "model": [true, checkEmbeddingModelOut], "reason": [true, either([isString, isNull] as const)], "revision": [true, isString], "stale": [true, isInteger], "status": [true, checkEvidenceStatus], "total": [true, isInteger], "truncated": [true, isBoolean], "unusable": [true, either([isInteger, isNull] as const)] } as const);
+
+export const checkIngestBatchProfileOut: Check<Schemas["IngestBatchProfileOut"]> =
+  /*#__PURE__*/ object({ "arrival": [true, checkBatchArrivalOut], "attempts": [true, checkBatchAttemptsOut], "batch": [true, checkBatchContentsOut], "batch_id": [true, isString], "batch_name": [true, isString], "batch_state": [true, checkBatchState], "diversity": [true, either([checkVectorEvidenceOut, isNull] as const)], "gaps": [true, arrayOf(checkBatchGapOut)], "labels": [true, checkBatchLabelsOut], "pixels": [true, checkPixelEvidenceOut], "project": [true, checkBatchSurroundingsOut], "project_id": [true, isString], "revision": [true, isString], "sources": [true, checkBatchSourcesOut], "version": [true, isInteger] } as const);
+
+export const checkIngestEntryOutcome: Check<Schemas["IngestEntryOutcome"]> =
+  /*#__PURE__*/ oneOf(["new", "reused", "repeated", "failed", "skipped"] as const);
+
+export const checkIngestFailureKind: Check<Schemas["IngestFailureKind"]> =
+  /*#__PURE__*/ oneOf(["unsupported", "corrupt", "unreadable", "skipped"] as const);
+
+export const checkIngestInputEntryOut: Check<Schemas["IngestInputEntryOut"]> =
+  /*#__PURE__*/ object({ "asset_id": [true, either([isString, isNull] as const)], "failure": [true, either([checkIngestFailureKind, isNull] as const)], "name": [true, isString], "outcome": [true, checkIngestEntryOutcome], "position": [true, either([isInteger, isNull] as const)], "reason": [true, either([isString, isNull] as const)] } as const);
+
+export const checkIngestInputPageOut: Check<Schemas["IngestInputPageOut"]> =
+  /*#__PURE__*/ object({ "attempt_id": [true, isString], "items": [true, arrayOf(checkIngestInputEntryOut)], "not_recorded_reason": [true, either([checkNotRecordedReason, isNull] as const)], "recorded": [true, isBoolean], "total": [true, isInteger] } as const);
+
+export const checkIngestFailureOut: Check<Schemas["IngestFailureOut"]> =
+  /*#__PURE__*/ object({ "kind": [true, checkIngestFailureKind], "name": [true, isString], "reason": [true, isString] } as const);
 
 export const checkIngestJobOut: Check<Schemas["IngestJobOut"]> =
   /*#__PURE__*/ object({ "batch_id": [true, either([isString, isNull] as const)], "batch_name": [true, either([isString, isNull] as const)], "error": [true, either([isString, isNull] as const)], "failures": [true, arrayOf(checkIngestFailureOut)], "group_label": [true, either([isString, isNull] as const)], "id": [true, isString], "processed": [true, isInteger], "source_id": [true, isString], "state": [true, checkIngestState], "total": [true, either([isInteger, isNull] as const)] } as const);
@@ -1017,9 +1107,6 @@ export const checkSourceCalibrationOut: Check<Schemas["SourceCalibrationOut"]> =
 export const checkScanFrame: Check<Schemas["ScanFrame"]> =
   /*#__PURE__*/ oneOf(["lidar_flu", "camera_rdf", "lidar_rfu"] as const);
 
-export const checkSourceKind: Check<Schemas["SourceKind"]> =
-  /*#__PURE__*/ oneOf(["image_directory", "video", "point_cloud_directory", "image_sequence", "point_cloud_sequence"] as const);
-
 export const checkClipRange: Check<Schemas["ClipRange"]> =
   /*#__PURE__*/ object({ "end_seconds": [true, isNumber], "start_seconds": [true, isNumber] } as const);
 
@@ -1103,9 +1190,6 @@ export const checkComparedScopeOut: Check<Schemas["ComparedScopeOut"]> =
 
 export const checkVectorComparisonStatusOut: Check<Schemas["VectorComparisonStatusOut"]> =
   /*#__PURE__*/ object({ "compared": [true, isBoolean], "job": [true, either([checkBackgroundJobOut, isNull] as const)], "max_vectors": [true, isInteger], "missing": [true, isInteger], "model": [true, checkEmbeddingModelOut], "revision": [true, isString], "scope": [true, checkComparedScopeOut], "stale": [true, isInteger], "vectors": [true, isInteger] } as const);
-
-export const checkVideoImportState: Check<Schemas["VideoImportState"]> =
-  /*#__PURE__*/ oneOf(["open", "committed", "aborted"] as const);
 
 export const checkVideoImportOut: Check<Schemas["VideoImportOut"]> =
   /*#__PURE__*/ object({ "batch_id": [true, either([isString, isNull] as const)], "expected_frame_count": [true, isInteger], "id": [true, isString], "project_id": [true, isString], "received_frame_count": [true, isInteger], "source_id": [true, isString], "started_at": [true, isString], "state": [true, checkVideoImportState], "updated_at": [true, isString] } as const);
@@ -1205,11 +1289,13 @@ export const checkGetBackgroundJob = checkBackgroundJobOut;
 export const checkGetBackgroundJobArtifact = checkBlob;
 export const checkGetBatch = checkBatchOut;
 export const checkGetBatchDeletion = checkBatchDeletionOut;
+export const checkGetBatchProfile = checkIngestBatchProfileOut;
 export const checkGetCurationView = checkCurationViewDetailOut;
 export const checkGetDataset = checkDatasetOut;
 export const checkGetHome = checkHomeOut;
 export const checkGetInferenceConnection = checkConnectionOut;
 export const checkGetIngestJob = checkIngestJobOut;
+export const checkGetIngestProfile = checkIngestAttemptProfileOut;
 export const checkGetJob = checkJobOut;
 export const checkGetJobProgress = checkProgressCounts;
 export const checkGetPreprocessingRecipe = checkPreprocessingRecipeOut;
@@ -1261,6 +1347,7 @@ export const checkListFormats = checkFormatPage;
 export const checkListFrameOccurrences = checkFrameOccurrencePage;
 export const checkListGeometries = checkGeometryPage;
 export const checkListInferenceConnections = checkConnectionPage;
+export const checkListIngestInputs = checkIngestInputPageOut;
 export const checkListIngestJobs = checkIngestJobPage;
 export const checkListPreprocessingRecipes = checkPreprocessingRecipePage;
 export const checkListProjectAssets = checkAssetPage;

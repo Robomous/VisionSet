@@ -265,6 +265,13 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
         },
         lookup="kept decode",
     ),
+    "IngestProfileService": _service(
+        {
+            "attempt": "get_ingest_profile",
+            "inputs": "list_ingest_inputs",
+            "batch": "get_batch_profile",
+        }
+    ),
     "IngestService": _service(
         {
             "asset": "get_asset",

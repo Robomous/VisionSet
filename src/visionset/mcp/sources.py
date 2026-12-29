@@ -47,7 +47,9 @@ from visionset import wire
 from visionset.jobs import ingest as ingest_job
 from visionset.jobs.inline import Surface, tracked_run
 from visionset.kernel.domain import (
+    ANALYTICS_DEFAULT_LIMIT,
     DEFAULT_EXTRACTION_FPS,
+    IngestEntryOutcome,
     SampleRange,
     ScanFrame,
     VideoImport,
@@ -57,16 +59,18 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.ports import names_a_protocol
 from visionset.kernel.services import (
+    IngestProfileService,
     IngestService,
     ProjectService,
     SourceService,
     VideoIngestService,
 )
-from visionset.mcp._errors import Refusal, refused
+from visionset.mcp._errors import Refusal, from_arguments, refused
 from visionset.mcp._progress import call_cancelled, reporting
 from visionset.mcp._resolve import ProjectRef, identifier
 from visionset.mcp._workspace import opened_workspace
 from visionset.video import default_decoder
+from visionset.wire import ingest_profile as wire_profile
 from visionset.wire import shapes
 
 #: What ``ingest`` answers when the path is neither a directory nor a clip.
@@ -212,7 +216,7 @@ def ingest(
     is safe. A run with nothing new creates no batch unless `batch_name` asks.
 
     `batch_id` is what `approve_batch` takes next. `ingest_job_id` names this run
-    only: no tool reads it back, and it is not an annotation job.
+    only: `get_ingest_profile` reads it back, and it is not an annotation job.
     """
     try:
         require_one_batch_target(batch_id, batch_name)
@@ -323,6 +327,45 @@ def _ingest_clip(
         except ValueError as exc:
             return refused(str(exc))
     return wire.video_ingest(result)
+
+
+AttemptRef = Annotated[
+    str,
+    Field(description="`ingest_job_id` or a video's `import_id`, as `ingest` answers."),
+]
+
+
+def get_ingest_profile(attempt_id: AttemptRef) -> wire_profile.IngestAttemptProfile | Refusal:
+    """What one ingest attempt was offered, read and added. Reads only.
+
+    A null count was not recorded: never read it as zero. `list_ingest_inputs` names each one.
+    """
+    attempt = identifier(attempt_id, what="attempt_id")
+    with opened_workspace() as workspace:
+        found = IngestProfileService(workspace).attempt(attempt)
+    return wire_profile.attempt_profile(found)
+
+
+def list_ingest_inputs(
+    attempt_id: AttemptRef,
+    outcome: Annotated[
+        IngestEntryOutcome | None, Field(description="Keep one kind of input.")
+    ] = None,
+    limit: Annotated[int, Field(description="How many to list, 1 to 200.")] = (
+        ANALYTICS_DEFAULT_LIMIT
+    ),
+    offset: Annotated[int, Field(description="How many to skip.")] = 0,
+) -> wire_profile.IngestInputPage | Refusal:
+    """List what an attempt read, in order, then the entries it could not. Reads only.
+
+    With `recorded` false the items read are unknown, and only unread entries are listed.
+    """
+    attempt = identifier(attempt_id, what="attempt_id")
+    with opened_workspace() as workspace, from_arguments():
+        found = IngestProfileService(workspace).inputs(
+            attempt, outcome=outcome, limit=limit, offset=offset
+        )
+    return wire_profile.input_page(found)
 
 
 def list_sources(project: ProjectRef) -> shapes.Page[shapes.Source]:

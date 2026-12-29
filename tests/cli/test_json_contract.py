@@ -103,6 +103,7 @@ from visionset.inference import (
 )
 from visionset.inference.prelabel import ResolvedOffers
 from visionset.inference.runtime import decide, profile_of
+from visionset.kernel import domain
 from visionset.kernel.domain import (
     AUGMENT_OPERATIONS,
     AnalyticsBucket,
@@ -247,6 +248,7 @@ from visionset.server import (
     analytics_models,
     embedding_evidence_models,
     inference_models,
+    ingest_profile_models,
     models,
     near_duplicate_models,
     proposal_models,
@@ -255,6 +257,7 @@ from visionset.server import (
     similarity_models,
 )
 from visionset.wire import analytics as wire_analytics
+from visionset.wire import ingest_profile as wire_profile
 from visionset.wire import shapes
 
 _SELECTION = SelectionRef(token="eyJ9.0f", assets=2)
@@ -906,7 +909,131 @@ UNPROMOTED_TRUNK_FIELDS: dict[str, Any] = {
 }
 SPLIT_ASSIGNMENT = SplitAssignment(train=(uuid4(), uuid4()), val=(uuid4(),), test=())
 
+INGEST_ATTEMPT_PROFILE = domain.IngestAttemptProfile(
+    attempt_id=uuid4(),
+    kind=domain.IngestAttemptKind.VIDEO_IMPORT,
+    project_id=PROJECT.id,
+    source_id=uuid4(),
+    source_name="clip",
+    source_kind=domain.SourceKind.VIDEO,
+    state=domain.VideoImportState.OPEN,
+    entries=domain.IngestEntryCounts(
+        offered=2, processed=None, read=None, failed=0, skipped=0, reason="r"
+    ),
+    items=domain.IngestItemCounts(
+        recorded=False, not_recorded_reason=domain.NotRecordedReason.NOT_FINISHED
+    ),
+    occurrences=domain.IngestOccurrenceCount(reason="later"),
+)
+INGEST_INPUT_PAGE = domain.IngestInputPage(
+    attempt_id=uuid4(),
+    items=(
+        domain.IngestInputEntry(
+            outcome=domain.IngestEntryOutcome.NEW, name="a.png", position=0, asset_id=ASSET.id
+        ),
+        domain.IngestInputEntry(
+            outcome=domain.IngestEntryOutcome.FAILED,
+            name="b.txt",
+            failure=domain.IngestFailureKind.UNSUPPORTED,
+            reason="not an image",
+        ),
+    ),
+    total=2,
+    recorded=True,
+)
+INGEST_BATCH_PROFILE = domain.IngestBatchProfile(
+    batch_id=BATCH.id,
+    batch_name="first",
+    batch_state=domain.BatchState.DRAFT,
+    project_id=PROJECT.id,
+    revision="r",
+    batch=domain.BatchContents(
+        assets=1,
+        images=1,
+        point_clouds=0,
+        formats=(domain.FormatCount(format=None, count=1),),
+        dimensions=domain.ImageDimensions(
+            distinct=1,
+            sizes=(domain.DimensionCount(width=2, height=3, count=1),),
+            other=0,
+            unrecorded=0,
+        ),
+        occurrences=0,
+        occurrence_assets=0,
+    ),
+    arrival=domain.BatchArrival(new=0, reused=0, unknown=1),
+    gaps=(domain.BatchGap(code=domain.BatchGapCode.NO_SOURCE, count=1, asset_ids=(ASSET.id,)),),
+    sources=domain.BatchSources(
+        items=(
+            domain.BatchSource(
+                id=uuid4(), name="s", kind=domain.SourceKind.VIDEO, first_seen=1, seen=1
+            ),
+        ),
+        total=1,
+    ),
+    attempts=domain.BatchAttempts(
+        items=(
+            domain.BatchAttempt(
+                id=uuid4(),
+                kind=domain.IngestAttemptKind.INGEST_JOB,
+                state=domain.IngestState.COMPLETED,
+            ),
+        ),
+        total=1,
+    ),
+    labels=domain.BatchLabels(labeled=0, reviewed_empty=0, unreviewed=1, skipped=0),
+    project=domain.BatchSurroundings(assets=1, batches=1, sources=1, also_in_other_batches=0),
+    pixels=domain.PixelEvidence(
+        status=domain.EvidenceStatus.PARTIAL,
+        revision="p",
+        total=1,
+        measured=0,
+        unmeasured=1,
+        missing_media=0,
+        unsupported_bit_depth=0,
+        thresholds=domain.ImageSignalThresholds(),
+        signals=(
+            domain.ImageSignal(
+                code="blurry",
+                message="m",
+                remedy="r",
+                count=2,
+                evidence=(domain.ImageSignalEvidence(asset_id="a", measured=1.0, threshold=2.0),),
+            ),
+        ),
+    ),
+    diversity=domain.VectorEvidence(
+        status=domain.EvidenceStatus.AVAILABLE,
+        model=domain.EmbeddingModel(model_id="m", revision="a" * 40, preprocessing_hash="p"),
+        revision="v",
+        total=2,
+        current=2,
+        stale=0,
+        missing=0,
+        unusable=0,
+        min_cosine=0.9,
+        group_count=1,
+        grouped_assets=2,
+        groups=(domain.BatchNearDuplicates(size=2, asset_ids=(ASSET.id,)),),
+    ),
+)
+
 PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
+    (
+        "ingest_attempt_profile",
+        wire_profile.attempt_profile(INGEST_ATTEMPT_PROFILE),
+        ingest_profile_models.IngestAttemptProfileOut,
+    ),
+    (
+        "ingest_input_page",
+        wire_profile.input_page(INGEST_INPUT_PAGE),
+        ingest_profile_models.IngestInputPageOut,
+    ),
+    (
+        "ingest_batch_profile",
+        wire_profile.batch_profile(INGEST_BATCH_PROFILE),
+        ingest_profile_models.IngestBatchProfileOut,
+    ),
     ("project", wire.project(PROJECT, PROJECT_PREVIEW), models.ProjectOut),
     (
         "project_list_item",
@@ -1803,6 +1930,9 @@ def test_a_surface_defined_shape_still_serializes(payload: Mapping[str, Any]) ->
 
 
 SHAPES: dict[str, Any] = {
+    "ingest_attempt_profile": wire_profile.IngestAttemptProfile,
+    "ingest_input_page": wire_profile.IngestInputPage,
+    "ingest_batch_profile": wire_profile.IngestBatchProfile,
     "project": shapes.Project,
     "connection": shapes.Connection,
     "dataset": shapes.Dataset,
@@ -1949,3 +2079,9 @@ def test_the_projection_validates_against_its_typed_shape(
     label: str, payload: Mapping[str, Any]
 ) -> None:
     TypeAdapter(SHAPES[label]).validate_python(payload)
+
+
+def test_a_batch_profile_agrees_value_for_value_with_the_rest_model() -> None:
+    published = ingest_profile_models.IngestBatchProfileOut.of(INGEST_BATCH_PROFILE)
+
+    assert published.model_dump(mode="json") == wire_profile.batch_profile(INGEST_BATCH_PROFILE)

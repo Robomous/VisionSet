@@ -28,6 +28,7 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Add point-cloud scans | upload, with a frame chosen on the screen | multipart upload with a `frame`, then an ingest job | `ingest DIR --point-clouds FRAME` | `ingest` with `frame` |
 | Import a labeled dataset | - | - | `import FORMAT DIR` (a directory on this machine) | `inspect_import`, `import_dataset` (same) |
 | Import a video clip | yes | the video-import session endpoints, which the browser drives, and `POST /projects/{id}/video-ingests` for an upload | `ingest FILE` (needs the system video decoder) | `ingest` with a video path (same) |
+| Profile an [ingest attempt](ingest.md#profiling-an-attempt) or a [batch](batches.md#profiling-a-batch), read-only | no | `GET /ingest-attempts/{id}/profile` and `/inputs`, `GET /batches/{id}/profile` | `source ingest-profile`, `source ingest-inputs`, `batch profile` | `get_ingest_profile`, `list_ingest_inputs`, `get_batch_profile` |
 | Build and approve batches | yes | yes | `batch create`, `batch add-assets`, `batch remove-assets`, `batch approve` | `create_batch`, `add_batch_assets`, `remove_batch_assets`, `approve_batch` |
 | Rename a batch, in any state ([rules](batches.md#renaming-is-allowed-in-every-state)) | yes | `PATCH /batches/{id}` | `batch rename … --name` | `rename_batch` |
 | Read a batch or a job; move a batch's schema pin | yes | yes | `batch show`, `job show`, `batch repin` | `get_batch`, `get_job`, `repin_batch` |
