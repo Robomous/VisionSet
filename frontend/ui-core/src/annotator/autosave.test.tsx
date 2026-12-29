@@ -95,6 +95,10 @@ const writes: { method: string; path: string; url: string; body: string }[] = []
 let refuse: string | null = null;
 /** Methods whose next write is refused, stored with its reply lost, or the last thing the server answers. */
 const failNext = new Map<string, "refused" | "unheard" | "last">();
+/** Every frame's work is done, so the job can be finished. */
+let settled = false;
+/** Moves asked of the job and its frames, in order. */
+const moves: string[] = [];
 /** While set, no request is answered. */
 let offline = false;
 /** When set, the next annotation write waits until `release()` is called. */
@@ -147,7 +151,7 @@ function answer(path: string): unknown {
       batch_id: BATCH,
       state: "in_progress",
       asset_count: 2,
-      allowed_actions: jobActions("in_progress", { batchState: "in_annotation", settled: false }),
+      allowed_actions: jobActions("in_progress", { batchState: "in_annotation", settled }),
       assignee: null,
       pre_label_run: null,
     };
@@ -235,6 +239,9 @@ function write(method: string, url: URL, body: string): Response {
   }
   const sentRows = JSON.parse(body) as Row[];
   if (method === "PATCH") {
+    if (sentRows.some((row) => !stored.some((one) => one.id === row.id))) {
+      return json({ code: "ANNOTATION_NOT_FOUND", message: "no such annotation" }, 404);
+    }
     const kept = sentRows.map((row) => ({ ...(stored.find((one) => one.id === row.id) as Row), ...row }));
     stored = stored.map((row) => kept.find((one) => one.id === row.id) ?? row);
     return json({ items: kept, total: kept.length });
@@ -260,6 +267,8 @@ beforeEach(() => {
   refuse = null;
   failNext.clear();
   offline = false;
+  settled = false;
+  moves.length = 0;
   hold = false;
   vi.stubGlobal("matchMedia", (query: string) => ({
     media: query,
@@ -292,6 +301,7 @@ beforeEach(() => {
       if (failure === "last") offline = true;
       return answered;
     }
+    moves.push(`${request.method} ${path}`);
     return json({});
   });
 });
@@ -613,6 +623,202 @@ describe("autosave", () => {
       await waitFor(() => expect(saveState()).toBe("saved"));
       expect(stored).toEqual([]);
       expect(screen.queryByTestId("save-refusal")).toBeNull();
+    });
+  });
+
+  describe("when a label edited here was deleted elsewhere", () => {
+    const methods = (): string[] => writes.map((one) => one.method);
+    const xs = (): number[] => stored.map((row) => (row.geometry as { x: number }).x);
+    const deletedElsewhere = (...ids: string[]): void => {
+      stored = stored.filter((row) => !ids.includes(row.id));
+    };
+
+    async function nudge(row: number): Promise<void> {
+      await user.click(await screen.findByTestId(`object-select-${row}`));
+      await user.click(await screen.findByTestId("precision-nudge-right"));
+    }
+
+    async function pasteCopyOf(row: number): Promise<void> {
+      await user.click(await screen.findByTestId(`object-select-${row}`));
+      screen.getByTestId("annotator-root").focus();
+      await user.keyboard("{Control>}c{/Control}{Control>}v{/Control}");
+    }
+
+    const asked = (): Promise<HTMLElement> => screen.findByTestId("deleted-elsewhere");
+
+    it("saves the rest of the frame and asks about the label", async () => {
+      await open();
+      deletedElsewhere("a");
+      await nudge(0);
+      await pasteCopyOf(1);
+      await wait(AUTOSAVE_MS + 100);
+
+      expect((await asked()).textContent).toContain("vehicle 1");
+      expect(methods()).toEqual(["PATCH", "POST"]);
+      expect(stored.map((row) => row.id)).toEqual(["b", "server-1"]);
+      expect(saveState()).toBe("failed");
+      expect(screen.queryByTestId("save-refusal")).toBeNull();
+
+      await wait(AUTOSAVE_MS * 3);
+      expect(writes).toHaveLength(2);
+    });
+
+    it("drops the label, lets the frame go, and asks again when the drop is undone", async () => {
+      await open();
+      deletedElsewhere("a");
+      await nudge(0);
+      await wait(AUTOSAVE_MS + 100);
+      await asked();
+
+      await user.click(screen.getByTestId("deleted-elsewhere-drop"));
+      await waitFor(() => expect(saveState()).toBe("saved"));
+      expect(screen.queryByTestId("deleted-elsewhere")).toBeNull();
+      expect(screen.getByTestId("object-count").textContent).toBe("1");
+
+      await user.click(screen.getByTestId("tool-undo"));
+      await asked();
+      expect(saveState()).toBe("failed");
+
+      await user.click(screen.getByTestId("deleted-elsewhere-drop"));
+      await user.click(screen.getByTestId("next-asset"));
+      await waitFor(() =>
+        expect(screen.getByTestId("annotation-page").getAttribute("data-asset")).toBe(SECOND),
+      );
+      expect(methods()).toEqual(["PATCH"]);
+      expect(stored.map((row) => row.id)).toEqual(["b"]);
+    });
+
+    it("stores the label again as it was edited, once", async () => {
+      await open();
+      deletedElsewhere("a");
+      await nudge(0);
+      await wait(AUTOSAVE_MS + 100);
+      await asked();
+
+      await user.click(screen.getByTestId("deleted-elsewhere-restore"));
+      await waitFor(() => expect(saveState()).toBe("saved"));
+      await wait(AUTOSAVE_MS * 2);
+      expect(methods()).toEqual(["PATCH", "POST"]);
+      expect(xs()).toEqual([100, 11]);
+      expect(screen.queryByTestId("deleted-elsewhere")).toBeNull();
+    });
+
+    it("stays on the frame when leaving it is what finds the deletion", async () => {
+      await open();
+      deletedElsewhere("a");
+      await nudge(0);
+      await user.click(screen.getByTestId("next-asset"));
+      await asked();
+      await wait(200);
+      expect(screen.getByTestId("annotation-page").getAttribute("data-asset")).toBe(ASSET);
+    });
+
+    it("does not read as saved when the edit is undone while the label is still drawn", async () => {
+      await open();
+      deletedElsewhere("a");
+      await nudge(0);
+      await wait(AUTOSAVE_MS + 100);
+      await asked();
+
+      await user.click(screen.getByTestId("tool-undo"));
+      await wait(AUTOSAVE_MS + 100);
+      expect(screen.getByTestId("object-count").textContent).toBe("2");
+      expect(saveState()).toBe("failed");
+      expect(screen.getByTestId("deleted-elsewhere")).toBeDefined();
+    });
+
+    it("asks about a label that was created on this page", async () => {
+      await open();
+      await pasteCopyOf(1);
+      await wait(AUTOSAVE_MS + 100);
+      await waitFor(() => expect(saveState()).toBe("saved"));
+      hold = true;
+      await user.click(screen.getByTestId("precision-nudge-right"));
+      await wait(AUTOSAVE_MS + 100);
+      deletedElsewhere("server-1");
+      release();
+
+      await asked();
+      await user.click(screen.getByTestId("deleted-elsewhere-restore"));
+      await waitFor(() => expect(saveState()).toBe("saved"));
+      expect(stored.map((row) => row.id)).toEqual(["a", "b", "server-2"]);
+    });
+
+    it("settles a deletion and an edit that were both overtaken in one save", async () => {
+      await open();
+      deletedElsewhere("a", "b");
+      await nudge(1);
+      await deleteRow(user, 0);
+      await pasteCopyOf(0);
+      await wait(AUTOSAVE_MS + 100);
+
+      await asked();
+      expect(methods()).toEqual(["DELETE", "PATCH", "POST"]);
+      expect(stored.map((row) => row.id)).toEqual(["server-1"]);
+    });
+
+    it("clears the untouched labels that were deleted with it once the question is answered", async () => {
+      await open();
+      deletedElsewhere("a", "b");
+      await nudge(0);
+      await wait(AUTOSAVE_MS + 100);
+      await asked();
+      await wait(100);
+
+      await user.click(screen.getByTestId("deleted-elsewhere-drop"));
+      await waitFor(() => expect(screen.queryAllByTestId(/^object-select-/)).toHaveLength(0));
+      expect(saveState()).toBe("saved");
+      expect(stored).toEqual([]);
+    });
+
+    it("uncovers the question when a move in the job's review is what waits on it", async () => {
+      await open();
+      deletedElsewhere("a");
+      await nudge(0);
+      await wait(AUTOSAVE_MS + 100);
+      await asked();
+      screen.getByTestId("annotator-root").focus();
+      await user.keyboard("r");
+      await user.click((await screen.findAllByTestId(/^review-skip/))[0]!);
+      await waitFor(() => expect(screen.queryByTestId("job-review")).toBeNull());
+      expect(screen.getByTestId("deleted-elsewhere")).toBeDefined();
+      expect(moves).toEqual([]);
+    });
+
+    it("clears an untouched label that several overtaken edits were saved around", async () => {
+      stored.push(box("c", 200));
+      await open();
+      deletedElsewhere("a", "b", "c");
+      await nudge(0);
+      await wait(AUTOSAVE_MS + 100);
+      await asked();
+      await nudge(1);
+      await wait(AUTOSAVE_MS + 100);
+      await waitFor(() => expect(screen.getByTestId("deleted-elsewhere").textContent).toContain("vehicle 1, vehicle 2"));
+
+      await user.click(screen.getByTestId("deleted-elsewhere-drop"));
+      await waitFor(() => expect(screen.queryAllByTestId(/^object-select-/)).toHaveLength(0));
+      expect(saveState()).toBe("saved");
+    });
+
+    it("saves before finishing the job, and does not finish it while the question is open", async () => {
+      settled = true;
+      progress = "annotated";
+      await open();
+      deletedElsewhere("a");
+      await nudge(0);
+      screen.getByTestId("annotator-root").focus();
+      await user.keyboard("r");
+      await user.click(await screen.findByTestId("finish-job"));
+      await asked();
+      await waitFor(() => expect(screen.queryByTestId("job-review")).toBeNull());
+      expect(moves).toEqual([]);
+
+      await user.click(screen.getByTestId("deleted-elsewhere-drop"));
+      screen.getByTestId("annotator-root").focus();
+      await user.keyboard("r");
+      await user.click(await screen.findByTestId("finish-job"));
+      await waitFor(() => expect(moves).toEqual([`POST /jobs/${JOB}/complete`]));
     });
   });
 

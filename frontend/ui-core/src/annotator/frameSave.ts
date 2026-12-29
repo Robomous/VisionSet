@@ -22,16 +22,21 @@ export interface FrameSaveInput {
 }
 
 /**
- * A deletion refused whole because one of its labels is already gone: the record is
- * what is wrong, so reading the frame settles it.
+ * A deletion or an update refused whole because one of its labels is already gone:
+ * the record is what is wrong, so reading the frame settles it.
  */
 function namesDeletedLabel(error: unknown, session: FrameSession): boolean {
+  const step = session.getSnapshot().unanswered;
   return (
     error instanceof ApiError &&
     error.code === "ANNOTATION_NOT_FOUND" &&
-    (session.getSnapshot().unanswered?.deleted.length ?? 0) > 0
+    step !== null &&
+    step.deleted.length + step.updated.length > 0
   );
 }
+
+/** The deletion and the update of one save can each name such a label. */
+const MOST_REREADS = 2;
 
 export function useFrameSave({ jobId, assetId, session, suggestedByOf, onCreated }: FrameSaveInput) {
   const client = useApiClient();
@@ -67,12 +72,14 @@ export function useFrameSave({ jobId, assetId, session, suggestedByOf, onCreated
 
       try {
         await confirm();
-        try {
-          await send();
-        } catch (error) {
-          if (!namesDeletedLabel(error, session)) throw error;
-          await confirm();
-          await send();
+        for (let reread = 0; ; reread += 1) {
+          try {
+            await send();
+            break;
+          } catch (error) {
+            if (reread === MOST_REREADS || !namesDeletedLabel(error, session)) throw error;
+            await confirm();
+          }
         }
       } catch (error) {
         if (changed) refresh();

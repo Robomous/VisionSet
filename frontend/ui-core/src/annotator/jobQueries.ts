@@ -582,17 +582,19 @@ export function sameAnnotations(
  * The page's record of the server after a request that failed, or whose reply was
  * lost, read off `rows`, the frame's annotations asked for afterwards.
  *
- * Only what `step` tried to change is taken from the read: a label it deleted and
- * the server no longer has leaves the record, one it updated is recorded as
- * stored, and each shape it created is matched to a row this page has never seen
- * by what it says. A shape with no such row is still to be created.
+ * Only what `step` tried to change is taken from the read: a label it deleted or
+ * updated and the server no longer has leaves the record, one it updated is
+ * recorded as stored, and each shape it created is matched to a row this page has
+ * never seen by what it says. A shape with no such row is still to be created.
+ * `gone` names the updated labels that left: what becomes of those edits is the
+ * person's to say.
  */
 export function confirmedSave(
   server: readonly WireAnnotation[],
   minted: ReadonlyMap<string, string>,
   step: SavePlan<PlannedAnnotation>,
   rows: readonly WireAnnotation[],
-): { readonly plan: SavePlan<PlannedAnnotation>; readonly result: SaveResult } {
+): { readonly plan: SavePlan<PlannedAnnotation>; readonly result: SaveResult; readonly gone: readonly string[] } {
   const held = new Map(rows.map((one) => [one.id, one]));
   const known = new Set([...server.map((one) => one.id), ...minted.values()]);
   const unseen = new Map<string, WireAnnotation[]>();
@@ -605,11 +607,13 @@ export function confirmedSave(
     const row = unseen.get(contentOf(toAnnotationUpdate(one)))?.shift();
     return row === undefined ? [] : [{ one, row }];
   });
+  const gone = step.updated.map((one) => one.id).filter((id) => !held.has(id));
   return {
+    gone,
     plan: {
       created: found.map(({ one }) => one),
       updated: step.updated,
-      deleted: step.deleted.filter((id) => !held.has(id)),
+      deleted: [...step.deleted.filter((id) => !held.has(id)), ...gone],
     },
     result: {
       updated: step.updated.flatMap((one) => held.get(one.id) ?? []),

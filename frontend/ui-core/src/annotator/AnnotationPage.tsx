@@ -267,7 +267,8 @@ import { carries3DLabels, labels3D, overlay3DFor, overlay3DNotice, type Overlay3
 import type { WireAnnotation } from "./jobQueries";
 import type { BatchAsset } from "../screens/queries";
 import { useFrameSave } from "./frameSave";
-import { FrameSession } from "./frameSession";
+import { DeletedElsewhereNotice } from "./DeletedElsewhereNotice";
+import { FrameSession, undecidedLabels, withoutUndecided } from "./frameSession";
 import { useMaskWorkspace } from "./maskWorkspace";
 import { MaskOptions, MaskStrokeRefusal } from "./MaskOptions";
 import { MaskSection } from "./MaskSection";
@@ -296,6 +297,7 @@ import {
   usePinnedSchema,
   useJobTransition,
   useSetAssetProgress,
+  type PlannedAnnotation,
 } from "./jobQueries";
 import { AddClassDialog } from "./AddClassDialog";
 import { runAddClass } from "./addClassRules";
@@ -867,6 +869,7 @@ function JobScreen({
       schemaVersion={batch.data.schema_version ?? null}
       batchId={batch.data.id}
       loaded={annotations.data}
+      loadedAt={annotations.dataUpdatedAt}
       counts={progress.data ?? null}
       clipboard={clipboard}
       depthView={depthView}
@@ -963,6 +966,8 @@ interface WorkspaceProps {
   /** The batch this job belongs to. An additive version moves its pin (#381). */
   readonly batchId: string;
   readonly loaded: readonly WireAnnotation[];
+  /** When `loaded` was read. */
+  readonly loadedAt: number;
   readonly counts: {
     readonly annotated: number;
     readonly total: number;
@@ -1056,6 +1061,7 @@ function Workspace({
   schemaVersion,
   batchId,
   loaded,
+  loadedAt,
   counts,
   clipboard,
   depthView,
@@ -2078,15 +2084,27 @@ function Workspace({
   const poseDocument = poses?.snapshotDocument ?? null;
   const plan = useMemo(() => {
     const image = planSave(snapshot.document, frame.server, frame.minted);
-    return mergePlans(
-      image,
-      ...(scanPlan === null ? [] : [scanPlan]),
-      ...(maskDocument === null ? [] : [planMaskSave(maskDocument, frame.server, frame.minted)]),
-      ...(poseDocument === null ? [] : [planPoseSave(poseDocument, frame.server, frame.minted)]),
+    return withoutUndecided(
+      mergePlans(
+        image,
+        ...(scanPlan === null ? [] : [scanPlan]),
+        ...(maskDocument === null ? [] : [planMaskSave(maskDocument, frame.server, frame.minted)]),
+        ...(poseDocument === null ? [] : [planPoseSave(poseDocument, frame.server, frame.minted)]),
+      ),
+      frame.deletedElsewhere,
     );
-  }, [snapshot.document, frame.server, frame.minted, scanPlan, maskDocument, poseDocument]);
+  }, [snapshot.document, frame.server, frame.minted, frame.deletedElsewhere, scanPlan, maskDocument, poseDocument]);
   // A failed request may still have changed the server: not saved until the frame is read again.
-  const dirty = !isEmptyPlan(plan) || frame.unanswered !== null;
+  const unsent = !isEmptyPlan(plan) || frame.unanswered !== null;
+  /** Labels edited here that another client deleted. No save can settle them, only the person. */
+  const undecided = undecidedLabels(
+    frame.deletedElsewhere,
+    snapshot.document,
+    scan?.snapshot.document ?? null,
+    maskDocument,
+    poseDocument,
+  );
+  const dirty = unsent || undecided.length > 0;
 
   /**
    * The saves, one at a time.
@@ -2249,21 +2267,23 @@ function Workspace({
    * `save.error` — the `save-refusal` notice, and `Not saved` on the bar. This is
    * not "ignore the failure", it is "the failure has a home and it is not this
    * promise". `then` is the part that must not run on a refusal: a save that
-   * refused must not navigate away from the work it failed to store. Two
-   * handlers on one promise, so a failure *inside* `then` is not mistaken for
-   * the save's and stays loud.
+   * refused must not navigate away from the work it failed to store. Nor on a
+   * save that left a label for the person to decide: moving on would drop their
+   * edit unasked, perhaps before the notice was ever read. Two handlers on one
+   * promise, so a failure *inside* `then` is not mistaken for the save's and
+   * stays loud.
    */
   const attempt = useCallback(
     (then?: () => void, failed?: () => void): void => {
       commit().then(
-        () => then?.(),
+        () => (frameSession.undecided().length === 0 ? then?.() : failed?.()),
         () => {
           // Rendered off `save.error`; `failed` only lets a caller release what it held.
           failed?.();
         },
       );
     },
-    [commit],
+    [commit, frameSession],
   );
   /** The job's frames for the track timeline: where each sits, and why it cannot be written, from its own declaration. */
   const timelineAssets = useMemo(
@@ -2278,6 +2298,8 @@ function Workspace({
     [assets],
   );
   const quietRef = useRef(false);
+  /** Finish job was pressed, and its save or its request is still out. */
+  const finishing = useRef(false);
   const propagationHistory = usePropagationHistory({
     jobId,
     batchId,
@@ -2390,6 +2412,16 @@ function Workspace({
   const objects = annotationsInDrawOrder(snapshot.document).filter(
     (annotation) => !isTagAnnotation(annotation),
   );
+  /** A label by its class and the number its row in the panel carries; a tag has none. */
+  function labelName({ id, label_class: labelClass }: PlannedAnnotation): string {
+    const mask = masks?.rows.find((row) => row.annotation.id === id);
+    if (mask !== undefined) return `${labelClass} mask ${mask.number}`;
+    const pose = poses?.rows.find((row) => row.annotation.id === id);
+    if (pose !== undefined) return `${labelClass} pose ${pose.number}`;
+    const cuboids = scan === null ? [] : [...scan.snapshot.document.annotations.keys()];
+    const at = [...objects.map((one) => one.id), ...cuboids].indexOf(id);
+    return at === -1 ? `${labelClass} tag` : `${labelClass} ${at + 1}`;
+  }
   /** What the rail's hide-all hides: the drawn objects, a scan's 3D labels and the poses, never a tag. */
   const hideable = [
     ...objects.map((one) => one.id),
@@ -2818,9 +2850,9 @@ function Workspace({
    */
   const [heldFor, setHeldFor] = useState<EditedDocuments | null>(null);
   const held = isCurrent(heldFor);
-  const autosaveHeld = held && busy && dirty && !readOnly;
+  const autosaveHeld = held && busy && unsent && !readOnly;
   useEffect(() => {
-    if (readOnly || !dirty || save.isPending) return;
+    if (readOnly || !unsent || save.isPending) return;
     const tried = autosavedFor.current;
     if (tried !== null && tried.image === image && tried.scan === scanned && tried.masks === maskDocument && tried.poses === poseDocument) return;
     const current: EditedDocuments = { image, scan: scanned, masks: maskDocument, poses: poseDocument };
@@ -2840,7 +2872,7 @@ function Workspace({
       else send();
     }, AUTOSAVE_MS);
     return () => window.clearTimeout(timer);
-  }, [image, scanned, maskDocument, poseDocument, dirty, readOnly, save.isPending, busy, held, commit]);
+  }, [image, scanned, maskDocument, poseDocument, unsent, readOnly, save.isPending, busy, held, commit]);
 
   /**
    * Every read of the frame's annotations goes to the session, which takes it
@@ -2848,9 +2880,9 @@ function Workspace({
    */
   const quiet = !dirty && !save.isPending && !busy;
   useEffect(() => {
-    frameSession.receive(loaded, quiet);
+    frameSession.receive(loaded, quiet, loadedAt);
     quietRef.current = quiet;
-  }, [frameSession, loaded, quiet]);
+  }, [frameSession, loaded, loadedAt, quiet]);
   useEffect(() => {
     frameSession.repin(schema);
   }, [frameSession, schema]);
@@ -3246,7 +3278,7 @@ function Workspace({
               and a frame only looked at has had none. `Workspace` is keyed by the
               asset, so a save's success never carries to another frame. */}
           <SaveStatus
-            state={save.isPending ? "saving" : !dirty ? "saved" : save.isError ? "failed" : "edited"}
+            state={save.isPending ? "saving" : !dirty ? "saved" : save.isError || undecided.length > 0 ? "failed" : "edited"}
             held={autosaveHeld}
             quiet={!(dirty || save.isPending || save.isSuccess || save.isError)}
           />
@@ -3780,7 +3812,7 @@ function Workspace({
               and a sentence needs room; a destructive badge in a 44px row had
               neither.
             */}
-            {save.isError && dirty && (
+            {save.isError && unsent && (
               <EditorNotice
                 testId="save-refusal"
                 tone="warn"
@@ -3793,6 +3825,23 @@ function Workspace({
                   Your work is still here. The next save sends whatever the server does not have yet.
                 </p>
               </EditorNotice>
+            )}
+
+            {undecided.length > 0 && (
+              <DeletedElsewhereNotice
+                names={undecided.map(labelName)}
+                noun={noun}
+                restoreWithheld={readOnly ? viewingOnly : null}
+                onDrop={() => {
+                  frameSession.dropDeleted();
+                  // No save follows, and other labels may be gone too: a fresh read is what shows it.
+                  void queries.invalidateQueries({ queryKey: jobKeys.annotations(jobId, asset.id) });
+                }}
+                onRestore={() => {
+                  frameSession.restoreDeleted();
+                  attempt();
+                }}
+              />
             )}
 
             {/*
@@ -4071,21 +4120,35 @@ function Workspace({
           setReviewOpen(false);
           goTo(index);
         }}
-        saveThen={attempt}
+        // What holds a save back is said on the picture, which this dialog covers.
+        saveThen={(then) => attempt(then, () => setReviewOpen(false))}
         finish={{
           withheld: finishReadOnly ? (finishWithheld ?? "Viewing only") : finishWithheld,
           finished: jobState === "completed",
           pending: finishJob.isPending,
-          onFinish: () =>
+          onFinish: () => {
+            if (finishing.current) return;
+            finishing.current = true;
             // Said out loud, because the rest of what this press does is a
             // subtraction: the rail's drawing half, the classes region and the
             // frame's verbs all leave. The banner arrives in the same paint.
-            finishJob.mutate(undefined, {
-              onSuccess: () => {
+            attempt(
+              () =>
+                finishJob.mutate(undefined, {
+                  onSuccess: () => {
+                    setReviewOpen(false);
+                    toast.success(`Job finished — its ${nouns} are read-only now`);
+                  },
+                  onSettled: () => {
+                    finishing.current = false;
+                  },
+                }),
+              () => {
+                finishing.current = false;
                 setReviewOpen(false);
-                toast.success(`Job finished — its ${nouns} are read-only now`);
               },
-            }),
+            );
+          },
         }}
         onReturnFocus={returnFocus}
       />

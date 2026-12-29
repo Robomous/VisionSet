@@ -1050,9 +1050,18 @@ now rather than being waved away:
 the earlier ones are already recorded, so the next save sends only what is still missing,
 and undoing a deletion that landed stores the label again. A call that failed may still
 have been applied, if only its reply was lost: until the page has read the frame's
-annotations again the frame counts as unsaved, and the next save starts with that read. A deletion refused with `ANNOTATION_NOT_FOUND`, because a label in it is already
-gone, is settled by the same read and sent once more for the rest. A background reload that fails
+annotations again the frame counts as unsaved, and the next save starts with that read. A deletion or an
+update refused with `ANNOTATION_NOT_FOUND`, because another client already deleted a label in it, is
+settled by the same read, and the save goes on with the rest. A background reload that fails
 never replaces the open editor, since it may hold that unsaved work.
+
+**A label edited here and deleted elsewhere is a question, never a guess.** Storing it again
+unasked would undo somebody else's deletion, and dropping it would lose the edit. So the rest of
+the frame saves, the label stays drawn and out of every save, and a notice names it as the
+panel does (`crate 1`) and offers two answers: *Drop it*, which removes it as one undoable step (undo asks again), and *Store it
+again*, which saves the edited label as a new one. Until then the bar reads `Not saved`, and
+nothing that saves first moves on: not another frame, the gallery, back, or a review move.
+*Finish job* saves first and waits too. One answer covers every such label on the frame.
 
 #### Review is a flow, not an API-only edge
 
