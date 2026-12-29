@@ -115,6 +115,8 @@ visionset dataset embeddings --project P [--mask-outside] [--json]   # read-only
 visionset dataset image-signals --project P [--min-short-edge N] [--min-sharpness X] [--json]   # info only, always exit 0 when produced
 visionset dataset measure-images --project P [--limit N] [--json]   # measures what is not measured yet; Ctrl-C keeps it
 visionset dataset image-measurements --project P [--json]   # read-only
+visionset dataset refresh-analytics --project P [--json]   # keeps default analytics answers; Ctrl-C keeps nothing and exits 1
+visionset dataset analytics-refresh --project P [--json]   # read-only
 visionset dataset outliers --project P [--kind asset|region] [--method lof|knn] [--k N] [--json]   # info only, always exit 0 when produced
 visionset dataset representativeness --project P [--kind asset|region] [--group-by none|label_class] [--k N] [--clusters N] [--json]   # info only, always exit 0 when produced
 visionset dataset projection --project P [--kind asset|region] [--method pca] [--limit N] [--k N] [--seed N] [--min-per-class N] [--json]   # a read-only picture, always exit 0 when produced
@@ -1060,6 +1062,11 @@ stops it, keeps nothing and exits 1; a second one interrupts at once. More than 
 1 with `EMBEDDING_INVALID`. Vectors already compared are not compared again.
 `vector-comparison --project P [--release TAG]` → `VectorComparisonService.status`: how many vectors
 there are and whether they are compared, reads only.
+`refresh-analytics --project P` → `AnalyticsRefreshService.refresh`: computes the default analytics
+answers that are not kept and keeps them all at once, with progress on stderr. Ctrl-C stops it, keeps
+nothing and exits 1. `batch promote` refreshes nothing by itself.
+`analytics-refresh --project P` → `AnalyticsRefreshService.status`: how many answers are kept, reads
+only (see [analytics.md](analytics.md#stored-answers)).
 `suspect-annotations --project P [--predictions FILE] [--min-confidence X] [--match-iou X]
 [--geometry-iou X] [--duplicate-iou X]` → `QualityService.assess_suspect_annotations`: the trunk's
 reviewed labels ranked by evidence that they may be wrong, each a suspicion and never a confirmed

@@ -63,6 +63,42 @@ different points:
   cursors. Its refusal is `VALIDATION_ERROR` or an
   analytics code, at CLI exit 1 or in the MCP error result.
 
+## Stored answers
+
+The answers to most default queries about a dataset can be computed once and kept, so that asking
+again reads no label. This is called a refresh. It changes no result, only how long one takes.
+
+A query comes from storage when all of these hold, and is computed as usual otherwise:
+
+- the scope is a dataset, not a release, comparison or selection;
+- it has no filter, and the default bins and thresholds;
+- the metric is one that is [kept](architecture/backend/analytics.md#stored-answers): not the review
+  queue, image quality, quality issues or anything that needs a model;
+- a refresh ran since the dataset last changed.
+
+`scope.computed_at` then says when the refresh computed the answer, not when you asked. The answer is
+still about the dataset as it is now: any change to its members or labels stops the stored answers
+from matching at once.
+
+| Surface | Refresh | See what is kept |
+| --- | --- | --- |
+| SDK | `AnalyticsRefreshService.refresh(dataset_id)`, or `launch` to queue it | `AnalyticsRefreshService.status(dataset_id)` |
+| REST | `POST /datasets/{id}/analytics-refresh-jobs` | `GET /datasets/{id}/analytics-refresh` |
+| CLI | `visionset dataset refresh-analytics -p PROJECT` | `visionset dataset analytics-refresh -p PROJECT` |
+| MCP | `refresh_analytics(project)` | `get_analytics_refresh(project)` |
+
+- **The server queues one after a promotion** that added assets. The promotion does not wait for it
+  and succeeds whatever happens to it. It is a [background job](background-jobs.md): it shows
+  progress and can be cancelled.
+- **The CLI and MCP never queue one.** Promoting there refreshes nothing; run the command or tool
+  afterwards. It works in its own process, and Ctrl-C in the CLI keeps nothing and exits 1.
+- **Editing labels requests none.** Queries compute the answers until the next refresh.
+- A refresh whose dataset changes while it runs keeps nothing and fails
+  `ANALYTICS_REFRESH_SUPERSEDED`.
+- Status reports `kept` out of `answers`, `current` (a refresh ran since the last change),
+  `computed_at` of the oldest kept answer, and the latest background `job`. Kept answers live in
+  `derived/` in the workspace; they are not in backups, and deleting that folder is safe.
+
 ## A query
 
 | Field | Meaning | Limits |

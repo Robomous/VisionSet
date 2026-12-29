@@ -208,6 +208,8 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (datasets.get_image_signals, READS),
     (datasets.get_image_measurements, READS),
     (datasets.measure_images, WRITES),
+    (datasets.get_analytics_refresh, READS),
+    (datasets.refresh_analytics, WRITES),
     (datasets.get_suspect_annotations, READS),
     (datasets.get_missing_annotations, READS),
     (datasets.get_review_queue, READS),

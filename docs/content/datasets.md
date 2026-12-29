@@ -116,6 +116,10 @@ make the audit record load-bearing for behaviour, so that reading it wrong and d
 thing become the same bug. Promotion answers only *what does this batch have that the trunk does
 not*.
 
+**The server then refreshes analytics.** A promotion over REST that added assets queues a
+background [analytics refresh](analytics.md#stored-answers). The CLI and MCP do not; they have
+`dataset refresh-analytics` and `refresh_analytics` for it.
+
 At a terminal that gate is `visionset batch promote BATCH_ID`, which prints the ids of the assets it
 admitted - none, when there were none to admit, because promotion is a union and a second call is a
 no-op. `visionset dataset remove-asset ASSET_ID --project P` takes one asset out, and
@@ -292,6 +296,8 @@ GET    /datasets/{id}/quality                        → 200 QualityReportOut
 GET    /datasets/{id}/image-signals                  → 200 ImageSignalReportOut
 GET    /datasets/{id}/image-measurements             → 200 ImageMeasurementStatusOut
 POST   /datasets/{id}/image-measurement-jobs         → 202 BackgroundJobOut
+GET    /datasets/{id}/analytics-refresh              → 200 AnalyticsRefreshStatusOut
+POST   /datasets/{id}/analytics-refresh-jobs         → 202 BackgroundJobOut
 GET    /datasets/{id}/outliers                       → 200 EmbeddingOutlierReportOut
 GET    /datasets/{id}/representativeness             → 200 EmbeddingRepresentativenessReportOut
 GET    /datasets/{id}/subset                         → 200 EmbeddingSubsetReportOut

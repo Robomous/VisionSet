@@ -82,6 +82,7 @@ from visionset.inference.prelabel_statistics import PreLabelStatistics
 from visionset.inference.runtime import RuntimeDecision, RuntimeProfile, catalog_decision
 from visionset.kernel.domain import (
     AnalyticsRefreshRun,
+    AnalyticsRefreshStatus,
     Annotation,
     AnnotationJob,
     AnnotationJobState,
@@ -2886,6 +2887,18 @@ def analytics_refresh_run(value: AnalyticsRefreshRun) -> shapes.AnalyticsRefresh
         "computed": value.computed,
         "too_large": value.too_large,
         "stopped_early": value.stopped_early,
+    }
+
+
+def analytics_refresh_status(value: AnalyticsRefreshStatus) -> shapes.AnalyticsRefreshStatus:
+    """How many of a dataset's answers are kept as it is now, and its latest background run."""
+    return {
+        "dataset_id": str(value.dataset_id),
+        "answers": value.answers,
+        "kept": value.kept,
+        "current": value.current,
+        "computed_at": None if value.computed_at is None else _moment(value.computed_at),
+        "job": None if value.job is None else background_job(value.job),
     }
 
 

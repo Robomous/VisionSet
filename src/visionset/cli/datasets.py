@@ -76,6 +76,7 @@ from visionset.kernel.domain import (
     review_evidence,
 )
 from visionset.kernel.services import (
+    AnalyticsRefreshService,
     DatasetService,
     ImageMeasurementService,
     ProjectService,
@@ -394,6 +395,69 @@ def dataset_image_measurements(
         typer.echo(
             f"Latest background pass {found.job.id}: {found.job.state.value}, "
             f"{found.job.processed} of {found.job.total or found.images}."
+        )
+
+
+@dataset_app.command("refresh-analytics")
+def dataset_refresh_analytics(
+    project: ProjectOption, json_out: JsonOption = False, workspace: WorkspaceOption = None
+) -> None:
+    """Compute this dataset's default analytics answers and keep them.
+
+    Default analytics queries then answer without reading the labels, until the dataset
+    changes. A promotion here refreshes nothing. Ctrl-C stops it: nothing is kept and the
+    exit status is 1.
+    """
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        dataset = ProjectService(service).get_dataset(resolved.id)
+        with (
+            interrupt_cancels(
+                "Cancelling; no answer will be kept. Press Ctrl-C again to interrupt now."
+            ) as stop,
+            Progress(doing="Refreshing", unit="answer(s)") as progress,
+        ):
+            outcome = AnalyticsRefreshService(service).refresh(
+                dataset.id,
+                on_progress=lambda done, total: progress.update(None, done, total),
+                should_stop=stop,
+            )
+    if json_out:
+        document(wire.analytics_refresh_run(outcome))
+    if outcome.stopped_early:
+        note("Cancelled: no answer was kept.")
+        raise typer.Exit(code=EXIT_CANCELLED)
+    if json_out:
+        return
+    typer.echo(
+        f"{outcome.answers} answer(s): {outcome.computed} computed now, "
+        f"{outcome.reused} already kept."
+    )
+    if outcome.too_large:
+        typer.echo(f"Too large to keep: {outcome.too_large}.")
+
+
+@dataset_app.command("analytics-refresh")
+def dataset_analytics_refresh(
+    project: ProjectOption, json_out: JsonOption = False, workspace: WorkspaceOption = None
+) -> None:
+    """Show how many analytics answers of this dataset are kept. Computes nothing."""
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        dataset = ProjectService(service).get_dataset(resolved.id)
+        found = AnalyticsRefreshService(service).status(dataset.id)
+    if json_out:
+        document(wire.analytics_refresh_status(found))
+        return
+    age = "" if found.computed_at is None else f", computed {moment(found.computed_at)}"
+    typer.echo(
+        f"{found.kept} of {found.answers} answer(s) kept{age}; "
+        f"{'refreshed' if found.current else 'not refreshed'} since the dataset last changed."
+    )
+    if found.job is not None:
+        typer.echo(
+            f"Latest background refresh {found.job.id}: {found.job.state.value}, "
+            f"{found.job.processed} of {found.job.total or found.answers}."
         )
 
 
