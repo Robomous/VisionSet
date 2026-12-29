@@ -596,7 +596,7 @@ class VideoImportService:
         staged = [self._stage(session, selection, frame) for frame in frames]
         try:
             return self._record(import_id, staged)
-        except ConstraintViolated:
+        except (ConstraintViolated, EntityNotFound):
             # ``(import_id, ordinal)`` is unique, and the adjudication above
             # reads the staged rows *before* it inserts: two genuinely
             # concurrent appends at one never-yet-staged ordinal both find it
@@ -616,6 +616,9 @@ class VideoImportService:
             # has — the frames of one clip are sent by the page that decoded it —
             # and a store refusing a write under contention is better reported
             # than retried forever.
+            #
+            # ``EntityNotFound`` is the session swept after the read; the re-run
+            # finds no session and says so.
             return self._record(import_id, staged)
 
     def _record(self, import_id: UUID, staged: Sequence[StagedFrame]) -> VideoImport:
@@ -630,12 +633,13 @@ class VideoImportService:
             FrameContentConflict: an ordinal already holds different bytes.
             ConstraintViolated: another writer staged one of these ordinals
                 between the read below and the insert.
+            EntityNotFound: the session was swept in that same window.
         """
         with self._workspace.unit_of_work() as uow:
             session = self.require_import(uow, import_id)
             self._require_open(session)
             held = {row.ordinal: row for row in uow.video_import_frames.list(import_id)}
-            arrived = 0
+            arrived: list[StagedFrame] = []
             for candidate in staged:
                 standing = held.get(candidate.ordinal)
                 if standing is not None:
@@ -645,9 +649,19 @@ class VideoImportService:
                             " different content; abort the import and start again"
                         )
                     continue
-                held[candidate.ordinal] = uow.video_import_frames.add(candidate)
-                arrived += 1
+                held[candidate.ordinal] = candidate
+                arrived.append(candidate)
             if arrived:
+                # Changes nothing, and takes the write lock on a session confirmed
+                # open: the reads above hold none, so a commit or an abort can have
+                # finished it since.
+                moved = uow.set_video_import_state(
+                    import_id, expected=VideoImportState.OPEN, state=VideoImportState.OPEN
+                )
+                if moved is not None:
+                    raise self._not_open(import_id, moved)
+                for candidate in arrived:
+                    uow.video_import_frames.add(candidate)
                 now = datetime.now(UTC)
                 session.received_frame_count = uow.recount_video_import_frames(import_id, at=now)
                 session.updated_at = now
@@ -707,14 +721,15 @@ class VideoImportService:
         """
         try:
             return self._commit_once(import_id)
-        except ConstraintViolated:
+        except (ConstraintViolated, EntityNotFound):
             # Two commits that both read the session as open both materialize the
             # same frames, and the second insert of an asset is refused by the
             # ``(project_id, content_hash)`` index rather than settled by the
             # state rule above. The refusal ends the transaction it happened in,
             # so nothing the loser wrote survives it; the re-run reads the
             # winner's ``COMMITTED`` row and answers its batch, which is what a
-            # repeated commit is documented to do.
+            # repeated commit is documented to do. A session swept after the read
+            # is ``EntityNotFound``, and the re-run answers that it is gone.
             #
             # One retry, not a loop, for :meth:`append_frames`'s reason.
             return self._commit_once(import_id)
@@ -725,6 +740,7 @@ class VideoImportService:
         Raises:
             ConstraintViolated: another commit materialized the same frames
                 between this one's read of the session and its write.
+            EntityNotFound: the session was swept in that same window.
         """
         with self._workspace.unit_of_work() as uow:
             session = self.require_import(uow, import_id)
@@ -1131,13 +1147,18 @@ class VideoImportService:
 
     def _require_open(self, session: VideoImport) -> None:
         if session.state is not VideoImportState.OPEN:
-            raise VideoImportNotOpen(
-                f"video import {session.id} is {session.state.value}; start a new import"
-            )
+            raise self._not_open(session.id, session.state)
+
+    @staticmethod
+    def _not_open(import_id: UUID, state: VideoImportState) -> VideoImportNotOpen:
+        return VideoImportNotOpen(f"video import {import_id} is {state.value}; start a new import")
 
     def _require_source(self, uow: UnitOfWork, session: VideoImport) -> Source:
         source = uow.sources.get(session.source_id)
         if source is None:
+            # A sweep deletes the session along with its source, so only a session
+            # that is still stored names a missing one.
+            self.require_import(uow, session.id)
             raise WorkspaceCorrupt(
                 f"video import {session.id} names source {session.source_id}, which is not stored"
             )
