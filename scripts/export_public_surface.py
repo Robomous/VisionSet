@@ -46,6 +46,7 @@ from visionset.mcp import schemas as mcp_schemas
 from visionset.mcp.main import DESTRUCTIVE_TOOLS, build_server
 from visionset.wire import analytics as wire_analytics
 from visionset.wire import curation as wire_curation
+from visionset.wire import ingest_profile as wire_profile
 from visionset.wire import sequence as wire_sequence
 from visionset.wire import shapes
 
@@ -400,6 +401,7 @@ CLI_JSON: dict[str, Any] = {
     "batch pre-label": Unpinned(
         "undeclared", "cli/batches.py report_wire assembles it from dataclasses; no type yet"
     ),
+    "batch profile": wire_profile.IngestBatchProfile,
     "batch promote": shapes.Page[shapes.Asset],
     "batch remove-assets": mcp_batches.BatchMembershipChanged,
     "batch rename": mcp_batches.BatchWithJobs,
@@ -526,6 +528,8 @@ CLI_JSON: dict[str, Any] = {
     "sequence review": wire_sequence.SequenceReview,
     "sequence show": wire_sequence.SequenceRunShape,
     "settings": shapes.WorkspaceSettings,
+    "source ingest-inputs": wire_profile.IngestInputPage,
+    "source ingest-profile": wire_profile.IngestAttemptProfile,
     "source list": shapes.Page[shapes.Source],
     "source show": shapes.Source,
     "target list": shapes.Page[shapes.ExportTarget],

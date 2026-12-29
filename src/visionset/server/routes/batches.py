@@ -42,12 +42,21 @@ from visionset.inference import (
     planned,
     prepare_batch_launch,
     prepare_project_launch,
+    workspace_embedder,
 )
-from visionset.kernel.domain import AssetSort, DatasetActor, MembershipChange
+from visionset.kernel.domain import (
+    PROFILE_DEFAULT_SAMPLES,
+    PROFILE_MAX_SAMPLES,
+    AnalyticsEmbeddingModel,
+    AssetSort,
+    DatasetActor,
+    MembershipChange,
+)
 from visionset.kernel.services import (
     AnalyticsRefreshService,
     BatchService,
     DatasetService,
+    IngestProfileService,
     JobService,
     ProjectService,
     WorkspaceService,
@@ -59,6 +68,7 @@ from visionset.server.dependencies import (
     protected_router,
 )
 from visionset.server.errors import documented
+from visionset.server.ingest_profile_models import IngestBatchProfileOut
 from visionset.server.models import (
     AssetOut,
     AssetPage,
@@ -168,6 +178,28 @@ def get_batch(workspace: WorkspaceDep, batch_id: UUID) -> BatchOut:
         pre_label_run=batches.latest_pre_label_job(batch_id),
         modalities=batches.modalities(batch.project_id).get(batch.id, ()),
     )
+
+
+@router.get("/{batch_id}/profile", responses=documented(404))
+def get_batch_profile(
+    workspace: WorkspaceDep,
+    batch_id: UUID,
+    max_samples: Annotated[
+        int, Query(ge=1, le=PROFILE_MAX_SAMPLES, description="Most ids any one list shows.")
+    ] = PROFILE_DEFAULT_SAMPLES,
+    embedding_model: Annotated[
+        AnalyticsEmbeddingModel | None,
+        Query(description="Whose stored vectors: `curated`. Omitted, no vector is read."),
+    ] = None,
+) -> IngestBatchProfileOut:
+    """What is known of a batch before it is annotated or promoted. Read-only.
+
+    Nothing is decoded, embedded or queued. Unreviewed assets are not negatives, and an
+    attempt's failures are told by its own profile, not here.
+    """
+    model = None if embedding_model is None else workspace_embedder(workspace).model
+    profile = IngestProfileService(workspace).batch(batch_id, model=model, max_samples=max_samples)
+    return IngestBatchProfileOut.of(profile)
 
 
 @router.post("/{batch_id}/approve", responses=documented(404, 409))

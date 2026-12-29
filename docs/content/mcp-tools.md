@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-155 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+158 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -31,11 +31,14 @@ error envelope, and the three gate words.
 | `clear_schema_draft` | `project`, `kind`? | Throw the draft away without publishing it. |
 | `ingest` | `project`, `path`, `batch_name`?, `batch_id`?, `source_name`?, `frame`?, `group_label`?, `fps`?, `ranges`?, `sample_count`?, `start_seconds`?, `end_seconds`?, `scale`? | Ingest a directory of images or point-cloud scans, or one video file, into one batch. |
 | `list_sources` | `project` | List the origins registered in a project — the folders and clips it was built from. |
+| `get_ingest_profile` | `attempt_id` | What one ingest attempt was offered, read and added. Reads only. |
+| `list_ingest_inputs` | `attempt_id`, `outcome`?, `limit`?, `offset`? | List what an attempt read, in order, then the entries it could not. Reads only. |
 | `backfill_thumbnails` | `project` | Render the previews that are missing for a project's assets. |
 | `inspect_import` | `project`, `format`, `path` | Read an external dataset and report what importing it would do. Writes nothing. |
 | `import_dataset` | `project`, `format`, `path`, `consent_lossy`? | Import an external dataset into a project as one approved batch. Blocks until done. |
 | `list_batches` | `project` | List a project's batches with where each one's assets have got to. |
 | `get_batch` | `batch_id` | Read one batch: its state, its schema pin, its progress and its jobs. |
+| `get_batch_profile` | `batch_id`, `max_samples`?, `embedding_model`? | What is known of a batch before it is annotated or promoted. Reads only. |
 | `approve_batch` | `batch_id`, `jobs_of`?, `start`? | Freeze a batch, pin the project's active schema, and cut it into jobs. |
 | `start_batch` | `batch_id` | Open an approved batch for annotation. |
 | `get_pre_label_plan` | `batch_id`, `connection`, `geometries`?, `task`?, `prompt`? | Which classes a pre-labeling run of that connection over this batch would ask about, which it would leave out, and what shapes it would write. |

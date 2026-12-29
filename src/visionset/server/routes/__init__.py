@@ -66,6 +66,7 @@ ROUTERS: Final[tuple[APIRouter, ...]] = (
     sources.project_router,
     sources.router,
     ingest.router,
+    ingest.attempts_router,
     # Beside the sources they produce: a video import or a video ingest *is* how
     # a video source is registered — frames a client decoded, or a clip uploaded
     # for this server to decode. See ``routes/video_imports.py`` and

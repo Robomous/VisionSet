@@ -69,19 +69,24 @@ from visionset.inference import (
     prepare_batch_launch,
     run_launch,
     shapes_prose,
+    workspace_embedder,
 )
 from visionset.inference.prelabel_statistics import PreLabelStatistics
 from visionset.jobs.inline import Surface, pre_label_observer
 from visionset.kernel import ConfirmationRequired, VisionSetError
 from visionset.kernel.domain import (
     IMPLEMENTED_GEOMETRIES,
+    PROFILE_DEFAULT_SAMPLES,
+    PROFILE_MAX_SAMPLES,
     SETTLED_PROGRESS,
+    AnalyticsEmbeddingModel,
     AssetProgress,
     AssetSort,
     Batch,
     BySize,
     DatasetActor,
     GeometryType,
+    IngestBatchProfile,
     LabelPolicy,
     Partition,
 )
@@ -89,10 +94,12 @@ from visionset.kernel.services import (
     BatchService,
     DatasetService,
     InferenceConnectionService,
+    IngestProfileService,
     JobService,
     ProjectService,
     WorkspaceService,
 )
+from visionset.wire import ingest_profile as wire_profile
 from visionset.wire import shapes
 
 batch_app = typer.Typer(help="Move batches through the annotation lifecycle.", no_args_is_help=True)
@@ -490,6 +497,103 @@ def batch_show(
     )
     if not jobs:
         note("No jobs yet; approve the batch to cut them.")
+
+
+@batch_app.command("profile")
+def batch_profile(
+    batch: BatchArgument,
+    max_samples: Annotated[
+        int,
+        typer.Option(
+            "--max-samples", min=1, max=PROFILE_MAX_SAMPLES, help="Most ids any one list shows."
+        ),
+    ] = PROFILE_DEFAULT_SAMPLES,
+    embedding_model: Annotated[
+        AnalyticsEmbeddingModel | None,
+        typer.Option("--model", help="Whose stored vectors: curated. Omitted, no vector is read."),
+    ] = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Show what is known of a batch before it is annotated or promoted. Reads only."""
+    with opened_workspace(workspace) as service:
+        model = None if embedding_model is None else workspace_embedder(service).model
+        found = IngestProfileService(service).batch(batch, model=model, max_samples=max_samples)
+    if json_out:
+        document(wire_profile.batch_profile(found))
+        return
+    _print_profile(found)
+
+
+def _print_profile(found: IngestBatchProfile) -> None:
+    held, sizes = found.batch, found.batch.dimensions
+    typer.echo(f"Batch {found.batch_id}  {found.batch_name!r}  {found.batch_state.value}")
+    typer.echo(f"Revision: {found.revision}")
+    typer.echo(
+        f"Assets: {held.assets} ({held.images} image(s), {held.point_clouds} point cloud(s)), "
+        f"{held.occurrences} frame position(s) on {held.occurrence_assets} asset(s)"
+    )
+    if held.formats:
+        typer.echo(
+            "Formats: "
+            + ", ".join(
+                f"{one.count} {'not recorded' if one.format is None else one.format.value}"
+                for one in held.formats
+            )
+        )
+    if sizes.sizes:
+        typer.echo(
+            "Sizes: "
+            + ", ".join(f"{one.count} at {one.width}x{one.height}" for one in sizes.sizes)
+            + (f", {sizes.other} other" if sizes.other else "")
+        )
+    if sizes.unrecorded:
+        typer.echo(f"Size not recorded: {sizes.unrecorded}")
+    arrival, labels, project = found.arrival, found.labels, found.project
+    typer.echo(
+        f"Arrival: {arrival.new} new, {arrival.reused} reused, {arrival.unknown} not recorded"
+    )
+    typer.echo(
+        f"Labels: {labels.labeled} labeled, {labels.reviewed_empty} reviewed empty, "
+        f"{labels.unreviewed} unreviewed; {labels.skipped} skipped"
+    )
+    typer.echo(f"Note: {labels.note}")
+    pixels = found.pixels
+    typer.echo(
+        f"Pixel evidence: {pixels.status.value}, {pixels.measured} of {pixels.total} measured"
+    )
+    for signal in pixels.signals:
+        typer.echo(f"  {signal.code}: {signal.count}")
+    if found.diversity is not None:
+        vectors = found.diversity
+        groups = "not compared" if vectors.group_count is None else str(vectors.group_count)
+        typer.echo(
+            f"Vectors: {vectors.status.value}, {vectors.current} current, {vectors.stale} stale, "
+            f"{vectors.missing} missing; near-duplicate groups: {groups}"
+        )
+        if vectors.reason is not None:
+            typer.echo(f"  {vectors.reason}")
+    for gap in found.gaps:
+        if gap.count:
+            typer.echo(f"Gap {gap.code.value}: {gap.count}")
+    typer.echo(f"Sources ({found.sources.total}):")
+    table(
+        ("ID", "KIND", "NAME", "FIRST SEEN", "SEEN"),
+        [
+            (str(one.id), one.kind.value, one.name, str(one.first_seen), str(one.seen))
+            for one in found.sources.items
+        ],
+    )
+    typer.echo(f"Attempts ({found.attempts.total}):")
+    table(
+        ("ID", "KIND", "STATE"),
+        [(str(one.id), one.kind.value, one.state.value) for one in found.attempts.items],
+    )
+    typer.echo(
+        f"Whole project: {project.assets} asset(s), {project.batches} batch(es), "
+        f"{project.sources} source(s); {project.also_in_other_batches} of this batch's assets "
+        "are in other batches"
+    )
 
 
 @batch_app.command("rename")

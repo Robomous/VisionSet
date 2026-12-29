@@ -317,6 +317,12 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _o("ingest"), _o("ingest"), _v("source_register_points")
     ),
     "list_sources": Operation(_o("source list"), _o("list_sources"), _v("source_list")),
+    "get_ingest_profile": Operation(
+        _o("source ingest-profile"), _o("get_ingest_profile"), _v("ingest_profile")
+    ),
+    "list_ingest_inputs": Operation(
+        _o("source ingest-inputs"), _o("list_ingest_inputs"), _v("ingest_inputs")
+    ),
     "get_source": Operation(_o("source show"), _FOLDED, _v("source_get")),
     "list_frame_occurrences": Operation(
         _o("track occurrences"), _o("list_frame_occurrences"), _v("track_occurrences")
@@ -423,6 +429,9 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "create_batch": Operation(_o("batch create"), _o("create_batch"), _v("batch_create")),
     "list_batches": Operation(_o("batch list"), _o("list_batches"), _v("batch_list")),
     "get_batch": Operation(_o("batch show"), _o("get_batch"), _v("batch_show")),
+    "get_batch_profile": Operation(
+        _o("batch profile"), _o("get_batch_profile"), _v("batch_profile")
+    ),
     "rename_batch": Operation(_o("batch rename"), _o("rename_batch"), _v("batch_rename")),
     "delete_batch": Operation(_o("batch delete"), _o("delete_batch"), _v("batch_delete")),
     "get_batch_deletion": Operation(_o("batch delete"), _o("delete_batch"), _v("batch_deletion")),

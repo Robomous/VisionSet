@@ -11,20 +11,28 @@ Handlers are ``def``, not ``async def``, for the reason ``projects.py`` gives.
 
 from __future__ import annotations
 
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import Response, status
+from fastapi import Query, Response, status
 
 from visionset.jobs.ingest import HANDLER as ingest_handler
 from visionset.jobs.ingest import JOB_TYPE as ingest_job_type
 from visionset.jobs.ingest import payload_for as ingest_payload_for
-from visionset.kernel.domain import BackgroundJobSpec
-from visionset.kernel.services import IngestService
+from visionset.kernel.domain import (
+    ANALYTICS_DEFAULT_LIMIT,
+    ANALYTICS_MAX_LIMIT,
+    BackgroundJobSpec,
+    IngestEntryOutcome,
+)
+from visionset.kernel.services import IngestProfileService, IngestService
 from visionset.server.dependencies import RunnerDep, WorkspaceDep, protected_router
 from visionset.server.errors import documented
-from visionset.server.models import IngestJobOut
+from visionset.server.ingest_profile_models import IngestAttemptProfileOut, IngestInputPageOut
+from visionset.server.models import IngestJobOut, OffsetQuery
 
 router = protected_router(prefix="/ingest-jobs", tags=["ingest"])
+attempts_router = protected_router(prefix="/ingest-attempts", tags=["ingest"])
 
 
 @router.get("/{job_id}", responses=documented(404))
@@ -78,3 +86,32 @@ def resume_ingest(
     runner.wake()
     response.headers["Location"] = f"/ingest-jobs/{job.id}"
     return IngestJobOut.of(job)
+
+
+@attempts_router.get("/{attempt_id}/profile", responses=documented(404))
+def get_ingest_profile(workspace: WorkspaceDep, attempt_id: UUID) -> IngestAttemptProfileOut:
+    """What one ingest attempt was offered, read and added. Read-only.
+
+    The id is an ingest job's or a video import's. A count that was not recorded is `null`,
+    never zero.
+    """
+    return IngestAttemptProfileOut.of(IngestProfileService(workspace).attempt(attempt_id))
+
+
+@attempts_router.get("/{attempt_id}/inputs", responses=documented(404))
+def list_ingest_inputs(
+    workspace: WorkspaceDep,
+    attempt_id: UUID,
+    outcome: Annotated[
+        IngestEntryOutcome | None, Query(description="Keep one kind of input.")
+    ] = None,
+    limit: Annotated[
+        int, Query(ge=1, le=ANALYTICS_MAX_LIMIT, description="How many inputs to return.")
+    ] = ANALYTICS_DEFAULT_LIMIT,
+    offset: OffsetQuery = 0,
+) -> IngestInputPageOut:
+    """What an attempt read, in order, then the entries it could not. Read-only."""
+    page = IngestProfileService(workspace).inputs(
+        attempt_id, outcome=outcome, limit=limit, offset=offset
+    )
+    return IngestInputPageOut.of(page)
