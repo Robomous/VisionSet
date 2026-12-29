@@ -45,10 +45,9 @@
  * nothing a rebuild could take back. It is also exactly the state a stale cached
  * read is corrected in: returning to a frame shows the cache at once, and the
  * fresh read a moment later replaces it. A read that arrives while somebody is
- * working is left until they stop, and taken in then only if this page's record
- * has not moved since: what this page writes is a diff against what it knows the
- * server holds, so a row somebody else added is never deleted from here and a row
- * they changed is overwritten only if it is edited here too.
+ * working is noted and left: what this page writes is a diff against what it
+ * knows the server holds, so a row somebody else added is never deleted from
+ * here and a row they changed is overwritten only if it is edited here too.
  *
  * ## A scan holds two documents
  *
@@ -209,8 +208,8 @@ export class FrameSession {
   private state: FrameState;
   /** The last read `receive` was told about, taken in or not. */
   private seen: readonly WireAnnotation[];
-  /** `seen` arrived while somebody was working, and the record has not moved since. */
-  private waiting = false;
+  /** When `seen` was read: a later read that says the same is the same array. */
+  private seenAt = 0;
   private schema: unknown;
   private readonly listeners = new Set<() => void>();
 
@@ -287,13 +286,11 @@ export class FrameSession {
 
   /** One request of a save is about to leave. */
   sending(step: SavePlan<PlannedAnnotation>): void {
-    this.waiting = false;
     this.set({ ...this.state, unanswered: step });
   }
 
   /** It landed: the server holds what it answered. The document is untouched. */
   saved(step: SavePlan<PlannedAnnotation>, result: SaveResult): void {
-    this.waiting = false;
     const { server, minted } = settledSave(this.state.server, this.state.minted, step, result);
     this.set({ ...this.state, server, minted, unanswered: null });
   }
@@ -328,7 +325,6 @@ export class FrameSession {
     const known = new Set(this.state.server.map((one) => one.id));
     const fresh = rows.filter((one) => !known.has(one.id));
     if (fresh.length === 0) return;
-    this.waiting = false;
     this.set({ ...this.state, server: [...this.state.server, ...fresh] });
   }
 
@@ -343,7 +339,6 @@ export class FrameSession {
   forget(ids: readonly string[], quiet: boolean): void {
     const gone = new Set(ids);
     if (!this.state.server.some((one) => gone.has(one.id))) return;
-    this.waiting = false;
     const server = this.state.server.filter((one) => !gone.has(one.id));
     const { asset } = this.state.store.document;
     if (quiet) {
@@ -373,14 +368,15 @@ export class FrameSession {
    *
    * Taken in only when `quiet` — no unsaved work, no save out, nothing in
    * progress on the canvas — and only when it says something this page does not
-   * already know. One that arrives at any other moment is judged again when the
-   * frame falls quiet, unless a request has moved the record since: then it may
-   * describe the server before that request, and is never taken in.
+   * already know. Either way it is noted, so a read is judged once, when it
+   * arrives, and never later against a moment it did not belong to. `readAt` is
+   * what tells a new read from the last one: the query layer answers with the
+   * very same array when the server still says the same.
    */
-  receive(loaded: readonly WireAnnotation[], quiet: boolean): void {
-    if (loaded === this.seen && !(quiet && this.waiting)) return;
+  receive(loaded: readonly WireAnnotation[], quiet: boolean, readAt = 0): void {
+    if (loaded === this.seen && readAt === this.seenAt) return;
     this.seen = loaded;
-    this.waiting = !quiet;
+    this.seenAt = readAt;
     if (!quiet || sameAnnotations(loaded, this.state.server)) return;
     this.set({
       ...storesOf(this.state.store.document.asset, this.schema, loaded),

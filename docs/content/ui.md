@@ -1034,8 +1034,7 @@ now rather than being waved away:
    read is taken in only when it arrives while there is nothing to take back - no unsaved
    work, no save out, nothing in progress on the canvas - which is also how a stale cached
    read is corrected when a frame is reopened. A read that arrives while somebody is
-   working waits until they stop, and is dropped if a save has gone out since: what the
-   page writes is a diff against what it knows the server holds,
+   working is left: what the page writes is a diff against what it knows the server holds,
    so a row somebody else added is never deleted from here.
 2. **Every call is all-or-nothing, and a refusal names an index.** So an autosave never
    fires mid-gesture - not during a drag, not while a polygon's points are being placed
@@ -1062,7 +1061,7 @@ the frame saves, the label stays drawn and out of every save, and a notice names
 panel does (`crate 1`) and offers two answers: *Drop it*, which removes it as one undoable step (undo asks again), and *Store it
 again*, which saves the edited label as a new one. Until then the bar reads `Not saved`, and
 nothing that saves first moves on: not another frame, the gallery, back, or a review move.
-*Finish job* waits too. One answer covers every such label on the frame.
+*Finish job* saves first and waits too. One answer covers every such label on the frame.
 
 #### Review is a flow, not an API-only edge
 

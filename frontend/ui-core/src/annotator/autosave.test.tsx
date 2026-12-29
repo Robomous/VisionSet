@@ -95,6 +95,10 @@ const writes: { method: string; path: string; url: string; body: string }[] = []
 let refuse: string | null = null;
 /** Methods whose next write is refused, stored with its reply lost, or the last thing the server answers. */
 const failNext = new Map<string, "refused" | "unheard" | "last">();
+/** Every frame's work is done, so the job can be finished. */
+let settled = false;
+/** Moves asked of the job and its frames, in order. */
+const moves: string[] = [];
 /** While set, no request is answered. */
 let offline = false;
 /** When set, the next annotation write waits until `release()` is called. */
@@ -147,7 +151,7 @@ function answer(path: string): unknown {
       batch_id: BATCH,
       state: "in_progress",
       asset_count: 2,
-      allowed_actions: jobActions("in_progress", { batchState: "in_annotation", settled: false }),
+      allowed_actions: jobActions("in_progress", { batchState: "in_annotation", settled }),
       assignee: null,
       pre_label_run: null,
     };
@@ -263,6 +267,8 @@ beforeEach(() => {
   refuse = null;
   failNext.clear();
   offline = false;
+  settled = false;
+  moves.length = 0;
   hold = false;
   vi.stubGlobal("matchMedia", (query: string) => ({
     media: query,
@@ -295,6 +301,7 @@ beforeEach(() => {
       if (failure === "last") offline = true;
       return answered;
     }
+    moves.push(`${request.method} ${path}`);
     return json({});
   });
 });
@@ -775,6 +782,43 @@ describe("autosave", () => {
       await user.click((await screen.findAllByTestId(/^review-skip/))[0]!);
       await waitFor(() => expect(screen.queryByTestId("job-review")).toBeNull());
       expect(screen.getByTestId("deleted-elsewhere")).toBeDefined();
+      expect(moves).toEqual([]);
+    });
+
+    it("clears an untouched label that several overtaken edits were saved around", async () => {
+      stored.push(box("c", 200));
+      await open();
+      deletedElsewhere("a", "b", "c");
+      await nudge(0);
+      await wait(AUTOSAVE_MS + 100);
+      await asked();
+      await nudge(1);
+      await wait(AUTOSAVE_MS + 100);
+      await waitFor(() => expect(screen.getByTestId("deleted-elsewhere").textContent).toContain("vehicle 1, vehicle 2"));
+
+      await user.click(screen.getByTestId("deleted-elsewhere-drop"));
+      await waitFor(() => expect(screen.queryAllByTestId(/^object-select-/)).toHaveLength(0));
+      expect(saveState()).toBe("saved");
+    });
+
+    it("saves before finishing the job, and does not finish it while the question is open", async () => {
+      settled = true;
+      progress = "annotated";
+      await open();
+      deletedElsewhere("a");
+      await nudge(0);
+      screen.getByTestId("annotator-root").focus();
+      await user.keyboard("r");
+      await user.click(await screen.findByTestId("finish-job"));
+      await asked();
+      await waitFor(() => expect(screen.queryByTestId("job-review")).toBeNull());
+      expect(moves).toEqual([]);
+
+      await user.click(screen.getByTestId("deleted-elsewhere-drop"));
+      screen.getByTestId("annotator-root").focus();
+      await user.keyboard("r");
+      await user.click(await screen.findByTestId("finish-job"));
+      await waitFor(() => expect(moves).toEqual([`POST /jobs/${JOB}/complete`]));
     });
   });
 

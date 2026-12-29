@@ -869,6 +869,7 @@ function JobScreen({
       schemaVersion={batch.data.schema_version ?? null}
       batchId={batch.data.id}
       loaded={annotations.data}
+      loadedAt={annotations.dataUpdatedAt}
       counts={progress.data ?? null}
       clipboard={clipboard}
       depthView={depthView}
@@ -965,6 +966,8 @@ interface WorkspaceProps {
   /** The batch this job belongs to. An additive version moves its pin (#381). */
   readonly batchId: string;
   readonly loaded: readonly WireAnnotation[];
+  /** When `loaded` was read. */
+  readonly loadedAt: number;
   readonly counts: {
     readonly annotated: number;
     readonly total: number;
@@ -1058,6 +1061,7 @@ function Workspace({
   schemaVersion,
   batchId,
   loaded,
+  loadedAt,
   counts,
   clipboard,
   depthView,
@@ -2281,12 +2285,6 @@ function Workspace({
     },
     [commit, frameSession],
   );
-  /** Whether a label waits for the person's answer, uncovering the notice that asks for it. */
-  function showUndecided(): boolean {
-    if (frameSession.undecided().length === 0) return false;
-    setReviewOpen(false);
-    return true;
-  }
   /** The job's frames for the track timeline: where each sits, and why it cannot be written, from its own declaration. */
   const timelineAssets = useMemo(
     () =>
@@ -2300,6 +2298,8 @@ function Workspace({
     [assets],
   );
   const quietRef = useRef(false);
+  /** Finish job was pressed, and its save or its request is still out. */
+  const finishing = useRef(false);
   const propagationHistory = usePropagationHistory({
     jobId,
     batchId,
@@ -2880,9 +2880,9 @@ function Workspace({
    */
   const quiet = !dirty && !save.isPending && !busy;
   useEffect(() => {
-    frameSession.receive(loaded, quiet);
+    frameSession.receive(loaded, quiet, loadedAt);
     quietRef.current = quiet;
-  }, [frameSession, loaded, quiet]);
+  }, [frameSession, loaded, loadedAt, quiet]);
   useEffect(() => {
     frameSession.repin(schema);
   }, [frameSession, schema]);
@@ -3832,7 +3832,11 @@ function Workspace({
                 names={undecided.map(labelName)}
                 noun={noun}
                 restoreWithheld={readOnly ? viewingOnly : null}
-                onDrop={() => frameSession.dropDeleted()}
+                onDrop={() => {
+                  frameSession.dropDeleted();
+                  // No save follows, and other labels may be gone too: a fresh read is what shows it.
+                  void queries.invalidateQueries({ queryKey: jobKeys.annotations(jobId, asset.id) });
+                }}
                 onRestore={() => {
                   frameSession.restoreDeleted();
                   attempt();
@@ -4116,23 +4120,34 @@ function Workspace({
           setReviewOpen(false);
           goTo(index);
         }}
-        // The question is asked on the picture, which this dialog covers.
-        saveThen={(then) => attempt(then, showUndecided)}
+        // What holds a save back is said on the picture, which this dialog covers.
+        saveThen={(then) => attempt(then, () => setReviewOpen(false))}
         finish={{
           withheld: finishReadOnly ? (finishWithheld ?? "Viewing only") : finishWithheld,
           finished: jobState === "completed",
           pending: finishJob.isPending,
           onFinish: () => {
-            if (showUndecided()) return;
+            if (finishing.current) return;
+            finishing.current = true;
             // Said out loud, because the rest of what this press does is a
             // subtraction: the rail's drawing half, the classes region and the
             // frame's verbs all leave. The banner arrives in the same paint.
-            finishJob.mutate(undefined, {
-              onSuccess: () => {
+            attempt(
+              () =>
+                finishJob.mutate(undefined, {
+                  onSuccess: () => {
+                    setReviewOpen(false);
+                    toast.success(`Job finished — its ${nouns} are read-only now`);
+                  },
+                  onSettled: () => {
+                    finishing.current = false;
+                  },
+                }),
+              () => {
+                finishing.current = false;
                 setReviewOpen(false);
-                toast.success(`Job finished — its ${nouns} are read-only now`);
               },
-            });
+            );
           },
         }}
         onReturnFocus={returnFocus}

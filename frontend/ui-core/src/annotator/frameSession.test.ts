@@ -105,27 +105,16 @@ describe("labels edited here and deleted elsewhere", () => {
   });
 });
 
-describe("a read that arrives while somebody is working", () => {
+describe("a read that says the same as the last one", () => {
   const ids = (session: FrameSession): string[] => [...session.getSnapshot().store.document.annotations.keys()];
 
-  it("is taken in once the frame falls quiet", () => {
-    const session = new FrameSession(IMAGE, SCHEMA, [BOX]);
-    const read = [BOX, { ...BOX, id: "theirs" }];
-    session.receive(read, false);
-    expect(ids(session)).toEqual(["box"]);
-    session.receive(read, true);
-    expect(ids(session)).toEqual(["box", "theirs"]);
-  });
-
-  it("is never taken in after a save has moved the record", () => {
+  it("is taken in when it was read later, and not when the frame merely falls quiet", () => {
     const session = new FrameSession(IMAGE, SCHEMA, [BOX]);
     const read: WireAnnotation[] = [];
-    reclass(session.getSnapshot().store);
-    const plan = session.plan();
-    session.sending(plan);
-    session.receive(read, false);
-    session.saved(plan, { created: [], updated: [{ ...BOX, label_class: "other" }] });
-    session.receive(read, true);
+    session.receive(read, false, 1);
+    session.receive(read, true, 1);
     expect(ids(session)).toEqual(["box"]);
+    session.receive(read, true, 2);
+    expect(ids(session)).toEqual([]);
   });
 });
