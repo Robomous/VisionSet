@@ -15,6 +15,7 @@ import os
 import shutil
 import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -648,7 +649,7 @@ def test_verify_finds_a_blob_the_database_names_that_the_manifest_dropped(backup
 
 def _asset_blobs(root: Path) -> tuple[Path, Path]:
     """One asset's image and its preview, by path relative to a workspace or backup."""
-    with sqlite3.connect(root / "visionset.db") as connection:
+    with closing(sqlite3.connect(root / "visionset.db")) as connection, connection:
         image, preview = connection.execute(
             "SELECT content_hash, thumbnail_hash FROM asset"
             " WHERE thumbnail_hash IS NOT NULL AND thumbnail_hash != content_hash LIMIT 1"
@@ -778,7 +779,7 @@ def test_a_row_that_names_no_readable_blob_does_not_hide_a_missing_image(
 ) -> None:
     image, preview = _asset_blobs(workspace_copy)
     (workspace_copy / image).unlink()
-    with sqlite3.connect(workspace_copy / "visionset.db") as connection:
+    with closing(sqlite3.connect(workspace_copy / "visionset.db")) as connection, connection:
         connection.execute(
             "UPDATE asset SET thumbnail_hash = CAST(x'ff' AS TEXT) WHERE thumbnail_hash = ?",
             (preview.name,),
@@ -792,7 +793,7 @@ def test_a_partial_restore_still_refuses_what_it_cannot_leave_out(
     backup: Path, tmp_path: Path, damage: str
 ) -> None:
     if damage == "changed database":
-        with sqlite3.connect(backup / "visionset.db") as connection:
+        with closing(sqlite3.connect(backup / "visionset.db")) as connection, connection:
             connection.execute("UPDATE project SET name = 'renamed'")
     elif damage == "unlisted":
         (backup / "stray.txt").write_text("stray")
