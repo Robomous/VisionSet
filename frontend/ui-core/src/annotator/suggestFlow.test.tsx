@@ -355,16 +355,19 @@ beforeEach(() => {
         return json({ already_accepted: 0, written: stored });
       }
       if (path.endsWith("/annotations") && request.method === "DELETE") {
-        return deleting();
+        const answered = await deleting();
+        const gone = new Set(new URL(request.url).searchParams.getAll("id"));
+        if (answered.ok) stored = stored.filter((row) => !gone.has(row["id"] as string));
+        return answered;
       }
       if (path.endsWith("/annotations") && request.method === "POST") {
         const bodies = JSON.parse(sent[sent.length - 1].body) as Record<string, unknown>[];
         // As the kernel does: a claim becomes the connection's record, and is not stored itself.
-        stored = bodies.map(({ suggested_by: claim, ...body }) => ({
+        const written = bodies.map(({ suggested_by: claim, ...body }) => ({
           id: crypto.randomUUID(),
           schema_version: 1,
           job_id: JOB,
-          ...body,
+          ...Object.fromEntries(Object.entries(body).filter(([key]) => key !== "suggested_in_browser")),
           inference:
             claim == null
               ? null
@@ -376,7 +379,8 @@ beforeEach(() => {
                   runtime: "sam",
                 },
         }));
-        return new Response(JSON.stringify({ items: stored, total: stored.length }), {
+        stored = [...stored, ...written];
+        return new Response(JSON.stringify({ items: written, total: written.length }), {
           status: 200,
           headers: { "content-type": "application/json" },
         });

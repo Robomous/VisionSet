@@ -268,7 +268,11 @@ beforeEach(() => {
       return json({ already_accepted: 0, written });
     }
     if (saving !== null && path.endsWith("/annotations")) return saving();
-    if (request.method === "DELETE") return new Response(null, { status: 204 });
+    if (request.method === "DELETE") {
+      const gone = new Set(new URL(request.url).searchParams.getAll("id"));
+      stored = stored.filter((row) => !gone.has(row["id"] as string));
+      return new Response(null, { status: 204 });
+    }
     return json({});
   });
 });
