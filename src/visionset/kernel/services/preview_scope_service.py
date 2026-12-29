@@ -101,8 +101,8 @@ _ONLY_INGEST: Final = "only an ingest attempt reads file entries"
 _ONLY_EXPORT: Final = "only an export derives samples"
 _NOT_LISTED: Final = "the attempt has not listed its source yet"
 _INGEST_NAMES_NO_ASSET: Final = (
-    "an ingest records its counts and its failures, not which assets it read; its batch can hold "
-    "assets the attempt did not read"
+    "a preview does not list what an ingest read; the attempt's own profile and inputs do, "
+    "and its batch can hold assets the attempt did not read"
 )
 _UPPER_BOUND: Final = (
     "the images handed to the format, which may still leave one out or refuse while writing; "

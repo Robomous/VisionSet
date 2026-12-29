@@ -149,7 +149,7 @@ def _available(scope: PreviewScope) -> dict[str, int]:
 
 
 def test_an_ingest_names_its_failed_entries_and_no_asset(world: World) -> None:
-    """Including an asset the run reused: nothing stored says which assets a run read."""
+    """Including an asset the run reused: its own profile lists what a run read."""
     folder = world.tmp_path / "second"
     folder.mkdir()
     write_image(folder / "again.png", seed=0)
@@ -165,7 +165,7 @@ def test_an_ingest_names_its_failed_entries_and_no_asset(world: World) -> None:
     assert entries.unlisted == 1 and entries.reason is not None
     (failed,) = world.members(scope, PreviewUnit.FILE_ENTRY)
     assert (failed.position, failed.name) == (0, "notes.txt")
-    assert "not which assets it read" in str(scope.unit(PreviewUnit.ASSET).reason)
+    assert "the attempt's own profile" in str(scope.unit(PreviewUnit.ASSET).reason)
     assert str(world.tmp_path) not in scope.model_dump_json() + failed.model_dump_json()
     with pytest.raises(AnalyticsScopeUnsupported, match="cannot list asset members"):
         world.members(scope, PreviewUnit.ASSET)

@@ -29,6 +29,7 @@ from visionset.kernel.domain import (
     AnalyticsScopeRef,
     Annotation,
     AnnotationJob,
+    AssetProgress,
     AssetReview,
     Geometry,
     OccurrenceRef,
@@ -356,11 +357,17 @@ def _judged(
 ) -> bool:
     """A job's judgment of the label's asset, or, with no job, a person's or an import's label."""
     if label.job_id is None:
-        return label.provenance != "model"
+        return label_judged(label, None)
     if label.job_id not in jobs:
         jobs[label.job_id] = uow.annotation_jobs.get(label.job_id)
     job = jobs[label.job_id]
-    progress = None if job is None else job.progress.get(asset_id)
+    return label_judged(label, None if job is None else job.progress.get(asset_id))
+
+
+def label_judged(label: Annotation, progress: AssetProgress | None) -> bool:
+    """Whether a person judged the label, from its asset's progress in the label's own job."""
+    if label.job_id is None:
+        return label.provenance != "model"
     return progress is not None and progress not in KEYFRAME_WITHHOLDINGS
 
 
