@@ -93,6 +93,8 @@ let progress = "unannotated";
 const writes: { method: string; path: string; url: string; body: string }[] = [];
 /** When set, every annotation write refuses with this code. */
 let refuse: string | null = null;
+/** Methods whose next write fails: refused, or stored with its reply lost. */
+const failNext = new Map<string, "refused" | "unheard">();
 /** When set, the next annotation write waits until `release()` is called. */
 let hold = false;
 let release: () => void = () => {};
@@ -223,6 +225,9 @@ function answer(path: string): unknown {
 function write(method: string, url: URL, body: string): Response {
   if (method === "DELETE") {
     const gone = new Set(url.searchParams.getAll("id"));
+    if ([...gone].some((id) => !stored.some((row) => row.id === id))) {
+      return json({ code: "ANNOTATION_NOT_FOUND", message: "no such annotation" }, 404);
+    }
     stored = stored.filter((row) => !gone.has(row.id));
     return new Response(null, { status: 204 });
   }
@@ -251,6 +256,7 @@ beforeEach(() => {
   progress = "unannotated";
   writes.length = 0;
   refuse = null;
+  failNext.clear();
   hold = false;
   vi.stubGlobal("matchMedia", (query: string) => ({
     media: query,
@@ -274,7 +280,12 @@ beforeEach(() => {
           release = resolve;
         });
       }
-      return write(request.method, url, body);
+      const failure = failNext.get(request.method);
+      failNext.delete(request.method);
+      if (failure === "refused") return json({ code: "MISSING_REQUIRED_ATTRIBUTE", message: "refused" }, 422);
+      const answered = write(request.method, url, body);
+      if (failure === "unheard") throw new TypeError("connection reset");
+      return answered;
     }
     return json({});
   });
@@ -433,6 +444,140 @@ describe("autosave", () => {
     await deleteRow(user, 0);
     await wait(AUTOSAVE_MS + 50);
     await waitFor(() => expect(writes).toHaveLength(2));
+  });
+
+  describe("when a save fails part-way", () => {
+    const methods = (): string[] => writes.map((one) => one.method);
+    const xs = (): number[] => stored.map((row) => (row.geometry as { x: number }).x).sort((a, b) => a - b);
+
+    /** One unsaved save that deletes `a` and creates a copy of `b`. */
+    async function deleteAndPaste(): Promise<void> {
+      await open();
+      await user.click(await screen.findByTestId("object-select-1"));
+      screen.getByTestId("annotator-root").focus();
+      await user.keyboard("{Control>}c{/Control}");
+      await deleteRow(user, 0);
+      screen.getByTestId("annotator-root").focus();
+      await user.keyboard("{Control>}v{/Control}");
+      await waitFor(() => expect(screen.getByTestId("object-count").textContent).toBe("2"));
+    }
+
+    async function autosave(): Promise<void> {
+      await wait(AUTOSAVE_MS + 100);
+    }
+
+    async function saveNow(): Promise<void> {
+      screen.getByTestId("annotator-root").focus();
+      await user.keyboard("{Control>}s{/Control}");
+      await wait(100);
+    }
+
+    it("sends only what is still missing once the deletion landed", async () => {
+      failNext.set("POST", "refused");
+      await deleteAndPaste();
+      await autosave();
+      await waitFor(() => expect(saveState()).toBe("failed"));
+      expect(methods()).toEqual(["DELETE", "POST"]);
+
+      await saveNow();
+      await waitFor(() => expect(saveState()).toBe("saved"));
+      expect(methods()).toEqual(["DELETE", "POST", "POST"]);
+      expect(stored.map((row) => row.id)).toEqual(["b", "server-1"]);
+      expect(screen.queryByTestId("save-refusal")).toBeNull();
+    });
+
+    it("stores the deleted label again when both edits are undone", async () => {
+      failNext.set("POST", "refused");
+      await deleteAndPaste();
+      await autosave();
+      await waitFor(() => expect(saveState()).toBe("failed"));
+
+      await user.click(screen.getByTestId("tool-undo"));
+      await user.click(screen.getByTestId("tool-undo"));
+      expect(saveState()).not.toBe("saved");
+      await autosave();
+      await waitFor(() => expect(saveState()).toBe("saved"));
+      expect(xs()).toEqual([10, 100]);
+    });
+
+    it("drops the refusal when undoing it leaves nothing to save", async () => {
+      refuse = "ASSET_NOT_WRITABLE";
+      await open();
+      await deleteRow(user, 0);
+      await autosave();
+      expect(await screen.findByTestId("save-refusal")).toBeDefined();
+
+      await user.click(screen.getByTestId("tool-undo"));
+      expect(saveState()).toBe("saved");
+      expect(screen.queryByTestId("save-refusal")).toBeNull();
+    });
+
+    it("takes a deletion whose reply was lost as done, and moves on", async () => {
+      failNext.set("DELETE", "unheard");
+      await open();
+      await deleteRow(user, 0);
+      await autosave();
+      await waitFor(() => expect(saveState()).toBe("failed"));
+
+      await user.click(screen.getByTestId("next-asset"));
+      await waitFor(() =>
+        expect(screen.getByTestId("annotation-page").getAttribute("data-asset")).toBe(SECOND),
+      );
+      expect(methods()).toEqual(["DELETE"]);
+      expect(stored.map((row) => row.id)).toEqual(["b"]);
+    });
+
+    it("does not read as saved when a deletion whose reply was lost is undone, and restores the label", async () => {
+      failNext.set("DELETE", "unheard");
+      await open();
+      await deleteRow(user, 0);
+      await autosave();
+      await waitFor(() => expect(saveState()).toBe("failed"));
+
+      await user.click(screen.getByTestId("tool-undo"));
+      expect(saveState()).toBe("failed");
+      await autosave();
+      await waitFor(() => expect(saveState()).toBe("saved"));
+      expect(xs()).toEqual([10, 100]);
+    });
+
+    it("puts back an edit whose reply was lost when it is undone", async () => {
+      failNext.set("PATCH", "unheard");
+      await open();
+      await user.click(await screen.findByTestId("object-select-0"));
+      await user.click(await screen.findByTestId("precision-nudge-right"));
+      await autosave();
+      await waitFor(() => expect(saveState()).toBe("failed"));
+      expect(xs()).toEqual([11, 100]);
+
+      await user.click(screen.getByTestId("tool-undo"));
+      await autosave();
+      await waitFor(() => expect(saveState()).toBe("saved"));
+      expect(xs()).toEqual([10, 100]);
+    });
+
+    it("does not store a shape twice when the reply to its creation was lost", async () => {
+      failNext.set("POST", "unheard");
+      await deleteAndPaste();
+      await autosave();
+      await waitFor(() => expect(saveState()).toBe("failed"));
+
+      await saveNow();
+      await waitFor(() => expect(saveState()).toBe("saved"));
+      expect(methods()).toEqual(["DELETE", "POST"]);
+      expect(stored.map((row) => row.id)).toEqual(["b", "server-1"]);
+    });
+
+    it("still deletes the rest when one of the labels is already gone", async () => {
+      await open();
+      stored = stored.filter((row) => row.id !== "a");
+      await deleteRow(user, 0);
+      await deleteRow(user, 0);
+      await autosave();
+      await waitFor(() => expect(saveState()).toBe("saved"));
+      expect(stored).toEqual([]);
+      expect(screen.queryByTestId("save-refusal")).toBeNull();
+    });
   });
 
   it("holds while a gesture is in flight on the canvas", async () => {

@@ -1005,8 +1005,8 @@ the refusal would be correct while the screen looked broken. The page walks job 
 **Saving is a diff against what the server holds, and the answer is kept.** The
 annotator mints client-side ids and the kernel mints its own (#40 declined a
 `rebaseAnnotationId` for this reason). A save computes created / updated / deleted
-against the page's record of the server and sends up to three all-or-nothing calls -
-**deletes first**, so a failure leaves the smaller document a retry can be built from.
+against the page's record of the server and sends up to three calls - deletes, then
+updates, then creates - each all-or-nothing on its own.
 The kernel answers each with the rows it stored, in the order they were sent, and that
 answer becomes the page's record (`settledSave`): the stored rows, and which local id the
 server knows by which of its own. **The document itself is never rewritten by a save** -
@@ -1045,6 +1045,14 @@ now rather than being waved away:
 3. **"I forgot" and "I closed the tab"** are still covered as they were: navigating saves
    first, and the `beforeunload` guard holds the tab while anything is unsaved *or a save
    is still out*.
+
+**The record follows each call, not the save** (`useFrameSave`). When a later call fails,
+the earlier ones are already recorded, so the next save sends only what is still missing,
+and undoing a deletion that landed stores the label again. A call whose reply never came -
+a dropped connection, a `5xx` - may or may not have been applied: until the page has read
+the frame's annotations again the frame counts as unsaved, and the next save starts with
+that read. A deletion refused with `ANNOTATION_NOT_FOUND`, because a label in it is already
+gone, is settled by the same read and sent once more for the rest.
 
 #### Review is a flow, not an API-only edge
 

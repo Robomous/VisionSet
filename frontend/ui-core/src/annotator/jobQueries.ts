@@ -30,8 +30,8 @@
  * mints its own on write (the document deliberately has no `rebaseAnnotationId`).
  * A save computes created / updated / deleted against *what the server holds* and
  * sends up to three all-or-nothing calls. The kernel answers each with the rows it
- * stored, in the order they were sent, and `settledSave` folds that answer into
- * the page's record of the server — the rows themselves, and which local id the
+ * stored, in the order they were sent, and `settledSave` folds each answer into
+ * the page's record of the server as it arrives — the rows themselves, and which local id the
  * server knows by which of its own (`minted`). The document is never rewritten:
  * the next plan reads a shape created here through `minted`, so it addresses the
  * server's id without the shape, its undo history or its selection having to
@@ -533,7 +533,7 @@ export interface SaveResult {
 }
 
 /**
- * The page's record of the server after a save landed.
+ * The page's record of the server after a save, or one request of it, landed.
  *
  * Built from the kernel's own answer rather than from what was sent, so a field
  * the kernel keeps for itself (`model_ref` and `confidence` on an update) is
@@ -578,6 +578,50 @@ export function sameAnnotations(
   });
 }
 
+/**
+ * The page's record of the server after a request whose outcome was never heard,
+ * read off `rows`, the frame's annotations asked for afterwards.
+ *
+ * Only what `step` tried to change is taken from the read: a label it deleted and
+ * the server no longer has leaves the record, one it updated is recorded as
+ * stored, and the shapes it created are matched to rows this page has never seen
+ * by what they say. One request is all or nothing, so a creation counts as stored
+ * only when every shape in it is found.
+ */
+export function confirmedSave(
+  server: readonly WireAnnotation[],
+  minted: ReadonlyMap<string, string>,
+  step: SavePlan<PlannedAnnotation>,
+  rows: readonly WireAnnotation[],
+): { readonly plan: SavePlan<PlannedAnnotation>; readonly result: SaveResult } {
+  const held = new Map(rows.map((one) => [one.id, one]));
+  const known = new Set([...server.map((one) => one.id), ...minted.values()]);
+  const unseen = new Map<string, WireAnnotation[]>();
+  for (const row of rows) {
+    if (known.has(row.id)) continue;
+    const content = contentOf(projected(row));
+    unseen.set(content, [...(unseen.get(content) ?? []), row]);
+  }
+  const found = step.created.flatMap((one) => unseen.get(contentOf(toAnnotationUpdate(one)))?.shift() ?? []);
+  const stored = found.length === step.created.length;
+  return {
+    plan: {
+      created: stored ? step.created : [],
+      updated: step.updated,
+      deleted: step.deleted.filter((id) => !held.has(id)),
+    },
+    result: {
+      updated: step.updated.flatMap((one) => held.get(one.id) ?? []),
+      created: stored ? found : [],
+    },
+  };
+}
+
+/** What a label says, whatever id it goes by. */
+function contentOf(one: object): string {
+  return canonicalJson({ ...one, id: null });
+}
+
 /** A loaded annotation in the shape an update would send, so the two compare. */
 function projected(one: WireAnnotation): Record<string, unknown> {
   return {
@@ -591,97 +635,129 @@ function projected(one: WireAnnotation): Record<string, unknown> {
   };
 }
 
+/** Told about each request of a save: before it is sent, and once it landed. */
+export interface SaveSteps {
+  readonly sending: (step: SavePlan<PlannedAnnotation>) => void;
+  readonly landed: (step: SavePlan<PlannedAnnotation>, result: SaveResult) => void;
+}
+
+const NOTHING_PLANNED: SavePlan<PlannedAnnotation> = { created: [], updated: [], deleted: [] };
+const NOTHING_STORED: SaveResult = { updated: [], created: [] };
+const UNWATCHED: SaveSteps = { sending: () => {}, landed: () => {} };
+
 /**
- * Send the plan, then invalidate.
+ * Send the plan: up to three requests, each all-or-nothing on its own.
  *
- * **Deletes first**, and the order is not arbitrary: each call is all-or-nothing,
- * so a plan that both removes an annotation and adds one is two transactions
- * whatever the order — but deleting first means a failure leaves the *smaller*
- * document, which is the state a retry can be built from. Creates last, because
- * they are the ones whose ids the client does not know yet.
+ * A later one can fail after an earlier one landed, so a caller that keeps a
+ * record of the server must follow `steps` rather than the promise. Deletes
+ * first; creates last, because they are the ones whose ids the client does not
+ * know yet.
  */
+export async function sendPlan(
+  client: ReturnType<typeof useApiClient>,
+  jobId: string,
+  plan: SavePlan<PlannedAnnotation>,
+  suggestedByOf: (annotationId: string) => SuggestionClaim | null,
+  steps: SaveSteps = UNWATCHED,
+): Promise<SaveResult> {
+  let updated: readonly WireAnnotation[] = [];
+  let created: readonly WireAnnotation[] = [];
+  if (plan.deleted.length > 0) {
+    const step = { ...NOTHING_PLANNED, deleted: plan.deleted };
+    steps.sending(step);
+    unwrap(
+      await client.DELETE("/jobs/{job_id}/annotations", {
+        params: { path: { job_id: jobId }, query: { id: [...plan.deleted] } },
+      }),
+      checkDeleteAnnotations,
+    );
+    steps.landed(step, NOTHING_STORED);
+  }
+  if (plan.updated.length > 0) {
+    const step = { ...NOTHING_PLANNED, updated: plan.updated };
+    steps.sending(step);
+    updated = unwrap(
+      await client.PATCH("/jobs/{job_id}/annotations", {
+        params: { path: { job_id: jobId } },
+        // The one cast in the data layer, and it is the readonly boundary
+        // rather than a shape mismatch: the annotator's `Geometry` carries
+        // `readonly` tuples (frozen models) while `openapi-typescript`
+        // emits mutable arrays. Structurally identical, and a gate already
+        // proves it — `tests/scripts/` checks the mirror against the spec.
+        body: plan.updated.map(toAnnotationUpdate) as never,
+      }),
+      checkUpdateAnnotations,
+    ).items;
+    steps.landed(step, { ...NOTHING_STORED, updated });
+  }
+  if (plan.created.length > 0) {
+    const unclaimed = plan.created.filter((one) => one.inference != null && suggestedByOf(one.id) === null);
+    const known =
+      unclaimed.every((one) => one.inference?.runtime === BROWSER_RUNTIME)
+        ? []
+        : await client.GET("/inference/connections", {}).then(
+            (answer) => unwrap(answer, checkListInferenceConnections).items,
+            () => [],
+          );
+    const recovered = new Map(
+      unclaimed.flatMap((one) => {
+        const by = one.inference == null ? null : claimFromRecord(one.inference, known);
+        return by === null ? [] : [[one.id, by] as const];
+      }),
+    );
+    const step = { ...NOTHING_PLANNED, created: plan.created };
+    steps.sending(step);
+    created = unwrap(
+      await client.POST("/jobs/{job_id}/annotations", {
+        params: { path: { job_id: jobId } },
+        body: plan.created.map((one) =>
+          toAnnotationCreate(one, suggestedByOf(one.id) ?? recovered.get(one.id) ?? null),
+        ) as never,
+      }),
+      checkAddAnnotations,
+    ).items;
+    steps.landed(step, { ...NOTHING_STORED, created });
+  }
+  return { updated, created };
+}
+
+/** Reload everything that reads what a save writes. */
+export function useRefreshSaved(jobId: string, assetId: string | undefined): () => void {
+  const queries = useQueryClient();
+  return () => {
+    // The page keeps the answer itself (`settledSave`), so this reload is for
+    // everybody else who reads the frame — the gallery's tiles, a later visit —
+    // and for the open page only as `FrameSession.receive` allows: a reload
+    // never rewrites a document somebody is still working on.
+    void queries.invalidateQueries({ queryKey: jobKeys.annotations(jobId, assetId ?? "none") });
+    void queries.invalidateQueries({ queryKey: jobKeys.progress(jobId) });
+    // **A declaration goes stale exactly like a count does.** The job's
+    // `allowed_actions` is refined by whether every asset has settled — the
+    // kernel does that refinement because a job carries its own per-asset map
+    // — so the *first* save of a job changes what the job may be asked to do.
+    // Without this, `complete` stays absent from a listing fetched when
+    // everything was `unannotated`, and Finish job is disabled over a job that
+    // is finished. Caught by the full-cycle browser run, which is the only
+    // suite that annotates three assets and then presses it.
+    void queries.invalidateQueries({ queryKey: jobKeys.job(jobId) });
+    void queries.invalidateQueries({ queryKey: ["batches"] });
+    // Deleting an observed annotation deletes its observation, and an edit
+    // moves the progress a track's status counts.
+    void queries.invalidateQueries({ queryKey: trackKeys.all });
+  };
+}
+
+/** Send one plan, then invalidate. An open frame saves through `useFrameSave` instead. */
 export function useSaveAnnotations(
   jobId: string,
   assetId: string | undefined,
   suggestedByOf: (annotationId: string) => SuggestionClaim | null = () => null,
 ) {
   const client = useApiClient();
-  const queries = useQueryClient();
-
   return useMutation({
-    mutationFn: async (plan: SavePlan<PlannedAnnotation>): Promise<SaveResult> => {
-      let updated: readonly WireAnnotation[] = [];
-      let created: readonly WireAnnotation[] = [];
-      if (plan.deleted.length > 0) {
-        unwrap(
-          await client.DELETE("/jobs/{job_id}/annotations", {
-            params: { path: { job_id: jobId }, query: { id: [...plan.deleted] } },
-          }),
-        checkDeleteAnnotations,
-        );
-      }
-      if (plan.updated.length > 0) {
-        updated = unwrap(
-          await client.PATCH("/jobs/{job_id}/annotations", {
-            params: { path: { job_id: jobId } },
-            // The one cast in the data layer, and it is the readonly boundary
-            // rather than a shape mismatch: the annotator's `Geometry` carries
-            // `readonly` tuples (frozen models) while `openapi-typescript`
-            // emits mutable arrays. Structurally identical, and a gate already
-            // proves it — `tests/scripts/` checks the mirror against the spec.
-            body: plan.updated.map(toAnnotationUpdate) as never,
-          }),
-        checkUpdateAnnotations,
-        ).items;
-      }
-      if (plan.created.length > 0) {
-        const unclaimed = plan.created.filter((one) => one.inference != null && suggestedByOf(one.id) === null);
-        const known =
-          unclaimed.every((one) => one.inference?.runtime === BROWSER_RUNTIME)
-            ? []
-            : await client.GET("/inference/connections", {}).then(
-                (answer) => unwrap(answer, checkListInferenceConnections).items,
-                () => [],
-              );
-        const recovered = new Map(
-          unclaimed.flatMap((one) => {
-            const by = one.inference == null ? null : claimFromRecord(one.inference, known);
-            return by === null ? [] : [[one.id, by] as const];
-          }),
-        );
-        created = unwrap(
-          await client.POST("/jobs/{job_id}/annotations", {
-            params: { path: { job_id: jobId } },
-            body: plan.created.map((one) =>
-              toAnnotationCreate(one, suggestedByOf(one.id) ?? recovered.get(one.id) ?? null),
-            ) as never,
-          }),
-        checkAddAnnotations,
-        ).items;
-      }
-      return { updated, created };
-    },
-    onSuccess: () => {
-      // The page keeps the answer itself (`settledSave`), so this reload is for
-      // everybody else who reads the frame — the gallery's tiles, a later visit —
-      // and for the open page only as `FrameSession.receive` allows: a reload
-      // never rewrites a document somebody is still working on.
-      void queries.invalidateQueries({ queryKey: jobKeys.annotations(jobId, assetId ?? "none") });
-      void queries.invalidateQueries({ queryKey: jobKeys.progress(jobId) });
-      // **A declaration goes stale exactly like a count does.** The job's
-      // `allowed_actions` is refined by whether every asset has settled — the
-      // kernel does that refinement because a job carries its own per-asset map
-      // — so the *first* save of a job changes what the job may be asked to do.
-      // Without this, `complete` stays absent from a listing fetched when
-      // everything was `unannotated`, and Finish job is disabled over a job that
-      // is finished. Caught by the full-cycle browser run, which is the only
-      // suite that annotates three assets and then presses it.
-      void queries.invalidateQueries({ queryKey: jobKeys.job(jobId) });
-      void queries.invalidateQueries({ queryKey: ["batches"] });
-      // Deleting an observed annotation deletes its observation, and an edit
-      // moves the progress a track's status counts.
-      void queries.invalidateQueries({ queryKey: trackKeys.all });
-    },
+    mutationFn: (plan: SavePlan<PlannedAnnotation>): Promise<SaveResult> =>
+      sendPlan(client, jobId, plan, suggestedByOf),
+    onSuccess: useRefreshSaved(jobId, assetId),
   });
 }
 
