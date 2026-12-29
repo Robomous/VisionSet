@@ -41,6 +41,7 @@ from typing import Any, Final
 from uuid import UUID
 
 from sqlalchemy import (
+    CheckConstraint,
     Connection,
     ForeignKey,
     Index,
@@ -1197,6 +1198,38 @@ class FrameOccurrenceRow(Base):
     timestamp: Mapped[float | None] = mapped_column(Float, nullable=True)
     asset_id: Mapped[UUID] = mapped_column(
         SaUuid, ForeignKey("asset.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+
+
+class IngestInputRow(Base):
+    """One item an ingest attempt read, and the asset it resolved to.
+
+    Exactly one owner is set, an ingest job or a video import, and each unique constraint is also
+    the index its owner's rows are found by. ``asset_id`` is NULL once the asset was deleted: the
+    attempt still read that item.
+    """
+
+    __tablename__ = "ingest_input"
+    __table_args__ = (
+        UniqueConstraint("ingest_job_id", "position", name="uq_ingest_input_job_position"),
+        UniqueConstraint("video_import_id", "position", name="uq_ingest_input_import_position"),
+        CheckConstraint(
+            "(ingest_job_id IS NULL) <> (video_import_id IS NULL)", name="ck_ingest_input_one_owner"
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(SaUuid, primary_key=True)
+    ingest_job_id: Mapped[UUID | None] = mapped_column(
+        SaUuid, ForeignKey("ingest_job.id", ondelete="CASCADE"), nullable=True
+    )
+    video_import_id: Mapped[UUID | None] = mapped_column(
+        SaUuid, ForeignKey("video_import.id", ondelete="CASCADE"), nullable=True
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    outcome: Mapped[str] = mapped_column(String, nullable=False)
+    asset_id: Mapped[UUID | None] = mapped_column(
+        SaUuid, ForeignKey("asset.id", ondelete="SET NULL"), index=True, nullable=True
     )
 
 

@@ -75,6 +75,7 @@ from visionset.kernel.domain import (
     InferenceConnection,
     InferenceProvenance,
     IngestFailure,
+    IngestInput,
     IngestJob,
     IngestState,
     ItemFailure,
@@ -943,6 +944,10 @@ def stored_embedding_to_row(embedding: StoredEmbedding) -> t.AssetEmbeddingRow:
         content_hash=embedding.content_hash,
         created_at=embedding.created_at.isoformat(),
     )
+
+
+def ingest_input_to_domain(row: Any) -> IngestInput:
+    return IngestInput.model_validate(_columns(row))
 
 
 def stored_embedding_to_domain(row: Any) -> StoredEmbedding:
