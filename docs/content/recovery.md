@@ -43,6 +43,8 @@ directories on the machine that holds the workspace.
   user's Hugging Face cache and never in a workspace: a restored workspace keeps every connection's
   pinned model and revision, and on a machine whose cache lacks them you set the connection up
   again ([fetching weights](inference.md#fetching-weights)).
+- A file the workspace has already lost does not stop the backup. It is listed as `missing`, and
+  restoring that backup needs `--partial`. A lost preview is listed apart, and never blocks a restore.
 - It does not open or migrate the workspace, so it works on a workspace this build would migrate.
 
 Details: [workspaces.md](workspaces.md#backup-verify-and-restore).
@@ -70,8 +72,10 @@ visionset workspace verify /mnt/backups/road-signs-2026-11-30
 visionset workspace restore /mnt/backups/road-signs-2026-11-30 ~/datasets/road-signs-restored
 ```
 
-MCP: `restore_workspace`. The backup is verified first and any finding refuses the restore with
-`BACKUP_VERIFICATION_FAILED`, before anything is written. The destination must not exist or must be
+MCP: `restore_workspace`. The backup is verified first and any finding but a missing preview refuses
+the restore with `BACKUP_VERIFICATION_FAILED`, before anything is written. When images or exports are
+missing from the backup, `visionset workspace restore --partial` restores everything else and lists
+them. `visionset backfill-thumbnails` renders missing previews again. The destination must not exist or must be
 empty (`RESTORE_DESTINATION_REFUSED`), so a restore can never overwrite a workspace: restore beside
 it, stop the server, then swap the two directories yourself. A backup taken by a later VisionSet
 is `WORKSPACE_FORMAT_TOO_NEW`. A backup from an older one is restored as it is and migrates, after

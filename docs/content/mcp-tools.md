@@ -166,7 +166,7 @@ error envelope, and the three gate words.
 | `get_workspace_settings` | — | Read the version, MLflow tracking status and job executor values. No secrets. |
 | `backup_workspace` | `destination` | Write a verifiable backup of this workspace to a local directory. |
 | `verify_workspace` | `path`? | Check a backup, or a workspace, for missing, changed and unexpected files. |
-| `restore_workspace` | `backup`, `destination` | Restore a backup into a fresh directory, as a workspace of its own. |
+| `restore_workspace` | `backup`, `destination`, `partial`? | Restore a backup into a fresh directory, as a workspace of its own. |
 | `init_workspace` | `name`? | Create the VisionSet workspace this server is pointed at, when it has none. |
 
 ## Offered only with `--allow-destructive`

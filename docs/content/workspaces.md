@@ -564,7 +564,9 @@ written (`BACKUP_VERIFICATION_FAILED` otherwise). That connection may create `-w
 beside a closed workspace for the length of the copy and removes them when it closes. The
 workspace is not opened and not migrated, so a workspace this build would migrate can be backed
 up as it is. Every blob copied is checked against the digest it is named for, and a damaged one
-refuses the backup, naming it. Left out, because none of it is workspace content: `uploads/`
+refuses the backup, naming it. A blob the database names that the workspace no longer holds does not:
+the backup is written, and its summary lists the blob under `missing`, or under `missing_previews`
+when only a preview names it. Left out, because none of it is workspace content: `uploads/`
 (staging, reproducible from the upload), a pre-release `models/` directory (obsolete weights;
 current weights are in the user's Hugging Face cache and are never in a backup),
 `.ui-session`, `backups/`, `derived/` (answers that can be computed again), and the temporaries a killed writer leaves (`blobs/.put-*` and the
@@ -598,8 +600,15 @@ never a refusal; `visionset workspace verify` exits 1 when `ok` is false. Only i
 cannot be read at all refuses: a path that is neither (`NOT_A_WORKSPACE`), or a manifest that is
 not one (`BACKUP_VERIFICATION_FAILED`).
 
-**Restore.** The backup is verified first, and any finding refuses the restore with
-`BACKUP_VERIFICATION_FAILED` before anything is written. A backup taken by a later VisionSet is
+**Restore.** The backup is verified first, and any finding but a missing preview refuses the restore
+with `BACKUP_VERIFICATION_FAILED` before anything is written. A preview can be rendered again with
+`visionset backfill-thumbnails` while its image is there, so a missing one is left out and listed under `missing_previews`.
+`--partial` (`partial` over MCP and in the SDK) also goes without any other missing blob or export,
+whether the workspace had lost it before the backup or the backup lost it since, and lists it under
+`missing`. Keep that list: the restored workspace lacks those files too, and `verify` on it finds the
+missing blobs but does not check exports. A changed file, a file the manifest does not list, a
+directory that cannot be read, and a missing or damaged database refuse a partial restore as well.
+A backup taken by a later VisionSet is
 `WORKSPACE_FORMAT_TOO_NEW`. The destination must not exist or must be empty
 (`RESTORE_DESTINATION_REFUSED`): a restore never overwrites a workspace, including the one the
 backup came from - restore beside it, then swap the directories yourself. Each file is

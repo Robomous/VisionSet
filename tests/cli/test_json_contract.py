@@ -1690,6 +1690,8 @@ BACKUP_SUMMARY = BackupSummary(
     created_at=datetime(2026, 11, 29, 12, 0, 0, 123456, tzinfo=UTC),
     files=3,
     bytes=4096,
+    missing=("blobs/aa/bb/" + "a" * 64,),
+    missing_previews=("blobs/cc/dd/" + "c" * 64,),
 )
 WORKSPACE_VERIFICATION = WorkspaceVerification(
     subject=VerificationSubject.BACKUP,
@@ -1701,7 +1703,13 @@ WORKSPACE_VERIFICATION = WorkspaceVerification(
     database="ok",
 )
 RESTORE_SUMMARY = RestoreSummary(
-    path="/restored", format_version=24, files=3, bytes=4096, migrates_on_open=True
+    path="/restored",
+    format_version=24,
+    files=3,
+    bytes=4096,
+    migrates_on_open=True,
+    missing=("blobs/aa/bb/" + "a" * 64,),
+    missing_previews=("blobs/cc/dd/" + "c" * 64,),
 )
 WORKSPACE_CHECK = WorkspaceCheck(
     path="/drifted",

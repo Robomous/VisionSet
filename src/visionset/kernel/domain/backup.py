@@ -99,6 +99,10 @@ class BackupSummary(BaseModel):
     created_at: datetime
     files: int
     bytes: int
+    #: Blobs the database names that the workspace did not hold, by path, previews apart.
+    missing: tuple[str, ...] = ()
+    #: The same for blobs only a preview names, which can be rendered again.
+    missing_previews: tuple[str, ...] = ()
 
 
 class RestoreSummary(BaseModel):
@@ -111,6 +115,10 @@ class RestoreSummary(BaseModel):
     files: int
     bytes: int
     migrates_on_open: bool
+    #: What a partial restore went without: blobs and exports, previews apart.
+    missing: tuple[str, ...] = ()
+    #: Previews the backup lacked, which can be rendered again.
+    missing_previews: tuple[str, ...] = ()
 
 
 class VerificationSubject(StrEnum):

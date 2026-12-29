@@ -32,7 +32,8 @@ class DatabaseArchive(Protocol):
 
     Nothing here migrates, stamps or re-journals the file, except ``recover``, which is
     only ever given a private copy. The inspecting reads
-    (``format_version``, ``integrity``, ``referenced_blobs``) write nothing at all;
+    (``format_version``, ``integrity``, ``referenced_blobs``, ``preview_blobs``) write
+    nothing at all;
     ``snapshot`` and ``capture`` take SQLite's locks and may create the WAL sidecars.
     """
 
@@ -93,4 +94,8 @@ class DatabaseArchive(Protocol):
 
     def referenced_blobs(self, db_path: Path) -> frozenset[str]:
         """Every blob digest a row of the database names."""
+        ...
+
+    def preview_blobs(self, db_path: Path) -> frozenset[str]:
+        """The referenced blobs that only a preview names, so they can be rendered again."""
         ...

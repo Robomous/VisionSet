@@ -48,7 +48,9 @@ def backup_workspace(
     each file's size and SHA-256 is written last. Uploads in progress, model
     weights and earlier backups are left out, and nothing is migrated. A
     destination that holds anything, or lies inside the workspace, is refused
-    with `BACKUP_DESTINATION_REFUSED`.
+    with `BACKUP_DESTINATION_REFUSED`. A blob the workspace lacks does not stop
+    the backup: `missing` lists it, and a backup with any needs `partial` to be
+    restored. `missing_previews` can be rendered again and never blocks a restore.
     """
     if (refusal := _relative(destination)) is not None:
         return refusal
@@ -92,11 +94,22 @@ def restore_workspace(
             )
         ),
     ],
+    partial: Annotated[
+        bool,
+        Field(
+            description=(
+                "Restore the rest when images or exports are missing from the backup, "
+                "and list them in `missing`."
+            )
+        ),
+    ] = False,
 ) -> shapes.RestoreSummary | Refusal:
     """Restore a backup into a fresh directory, as a workspace of its own.
 
     The backup is verified first and nothing is written unless every file
-    matches its manifest (`BACKUP_VERIFICATION_FAILED`). Never overwrites
+    matches its manifest (`BACKUP_VERIFICATION_FAILED`), except that a missing
+    preview is left out and listed in `missing_previews`. `partial` also leaves out
+    missing images and exports, so ask the person first. Never overwrites
     anything: a destination that holds anything is refused with
     `RESTORE_DESTINATION_REFUSED`, so restoring over the live workspace is
     impossible here — restore beside it and let a person swap the directories.
@@ -105,4 +118,5 @@ def restore_workspace(
     """
     if (refusal := _relative(backup, destination)) is not None:
         return refusal
-    return wire.restore_summary(WorkspaceService.backups().restore(Path(backup), Path(destination)))
+    summary = WorkspaceService.backups().restore(Path(backup), Path(destination), partial=partial)
+    return wire.restore_summary(summary)
