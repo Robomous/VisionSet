@@ -15,17 +15,15 @@ from uuid import UUID
 
 from pydantic import JsonValue
 
-from visionset.jobs.context import workspace_for
+from visionset.jobs.context import still_holds, workspace_for
 from visionset.jobs.registry import HandlerRef, register
 from visionset.kernel.domain import (
     IMAGE_MEASUREMENT_JOB_TYPE,
-    BackgroundJobState,
     ItemFailure,
-    RunFence,
     UnmeasuredCounts,
 )
 from visionset.kernel.ports import ProgressReporter
-from visionset.kernel.services import ImageMeasurementService, WorkspaceService
+from visionset.kernel.services import ImageMeasurementService
 from visionset.kernel.services.image_measurement_service import DATASET_KEY, REVISION_KEY
 from visionset.wire import image_measurement_run
 
@@ -64,17 +62,6 @@ def run(
         revision=str(payload[REVISION_KEY]),
         on_progress=progress,
         should_stop=reporter.is_cancelled,
-        still_held=lambda: _holds(workspace, reporter),
+        still_held=lambda: still_holds(workspace, reporter),
     )
     return cast("dict[str, JsonValue]", image_measurement_run(outcome))
-
-
-def _holds(workspace: WorkspaceService, reporter: ProgressReporter) -> bool:
-    """Whether the row this run executes under is still its own."""
-    fence = getattr(reporter, "fence", None)
-    if not isinstance(fence, RunFence):
-        return True
-    row = workspace.job_queue.get(fence.job_id)
-    return (
-        row is not None and row.state is BackgroundJobState.RUNNING and row.worker == fence.worker
-    )

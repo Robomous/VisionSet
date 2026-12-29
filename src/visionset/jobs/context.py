@@ -34,6 +34,8 @@ import sys
 from pathlib import Path
 from typing import Final
 
+from visionset.kernel.domain import BackgroundJobState, RunFence
+from visionset.kernel.ports import ProgressReporter
 from visionset.kernel.services import WorkspaceService
 
 _logger: Final = logging.getLogger(__name__)
@@ -72,6 +74,17 @@ def workspace_for(root: Path) -> WorkspaceService:
         workspace = WorkspaceService.open(root)
         _WORKSPACES[root] = workspace
     return workspace
+
+
+def still_holds(workspace: WorkspaceService, reporter: ProgressReporter) -> bool:
+    """Whether the row this run executes under is still its own."""
+    fence = getattr(reporter, "fence", None)
+    if not isinstance(fence, RunFence):
+        return True
+    row = workspace.job_queue.get(fence.job_id)
+    return (
+        row is not None and row.state is BackgroundJobState.RUNNING and row.worker == fence.worker
+    )
 
 
 def close_workspaces() -> None:
