@@ -1058,8 +1058,8 @@ never replaces the open editor, since it may hold that unsaved work.
 
 **A label edited here and deleted elsewhere is a question, never a guess.** Storing it again
 unasked would undo somebody else's deletion, and dropping it would lose the edit. So the rest of
-the frame saves, the label stays drawn and out of every save, and a notice names its class and
-offers two answers: *Drop it*, which removes it as one undoable step (undo asks again), and *Store it
+the frame saves, the label stays drawn and out of every save, and a notice names it as the
+panel does (`crate 1`) and offers two answers: *Drop it*, which removes it as one undoable step (undo asks again), and *Store it
 again*, which saves the edited label as a new one. Until then the bar reads `Not saved`, and
 nothing that saves first moves on: not another frame, the gallery, back, or a review move.
 *Finish job* waits too. One answer covers every such label on the frame.

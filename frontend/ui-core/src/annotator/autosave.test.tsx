@@ -646,7 +646,7 @@ describe("autosave", () => {
       await pasteCopyOf(1);
       await wait(AUTOSAVE_MS + 100);
 
-      expect((await asked()).textContent).toContain("vehicle");
+      expect((await asked()).textContent).toContain("vehicle 1");
       expect(methods()).toEqual(["PATCH", "POST"]);
       expect(stored.map((row) => row.id)).toEqual(["b", "server-1"]);
       expect(saveState()).toBe("failed");

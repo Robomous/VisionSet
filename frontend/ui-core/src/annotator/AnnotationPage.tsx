@@ -297,6 +297,7 @@ import {
   usePinnedSchema,
   useJobTransition,
   useSetAssetProgress,
+  type PlannedAnnotation,
 } from "./jobQueries";
 import { AddClassDialog } from "./AddClassDialog";
 import { runAddClass } from "./addClassRules";
@@ -2411,6 +2412,16 @@ function Workspace({
   const objects = annotationsInDrawOrder(snapshot.document).filter(
     (annotation) => !isTagAnnotation(annotation),
   );
+  /** A label by its class and the number its row in the panel carries; a tag has none. */
+  function labelName({ id, label_class: labelClass }: PlannedAnnotation): string {
+    const mask = masks?.rows.find((row) => row.annotation.id === id);
+    if (mask !== undefined) return `${labelClass} mask ${mask.number}`;
+    const pose = poses?.rows.find((row) => row.annotation.id === id);
+    if (pose !== undefined) return `${labelClass} pose ${pose.number}`;
+    const cuboids = scan === null ? [] : [...scan.snapshot.document.annotations.keys()];
+    const at = [...objects.map((one) => one.id), ...cuboids].indexOf(id);
+    return at === -1 ? `${labelClass} tag` : `${labelClass} ${at + 1}`;
+  }
   /** What the rail's hide-all hides: the drawn objects, a scan's 3D labels and the poses, never a tag. */
   const hideable = [
     ...objects.map((one) => one.id),
@@ -3818,7 +3829,7 @@ function Workspace({
 
             {undecided.length > 0 && (
               <DeletedElsewhereNotice
-                classes={undecided.map((one) => one.label_class)}
+                names={undecided.map(labelName)}
                 noun={noun}
                 restoreWithheld={readOnly ? viewingOnly : null}
                 onDrop={() => frameSession.dropDeleted()}

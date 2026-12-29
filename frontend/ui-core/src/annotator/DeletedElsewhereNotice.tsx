@@ -8,8 +8,8 @@ import { EditorNotice } from "./EditorNotice";
 import { keepCanvasFocus } from "./keepCanvasFocus";
 
 export interface DeletedElsewhereNoticeProps {
-  /** The class of each label, one entry per label. */
-  readonly classes: readonly string[];
+  /** Each label as the panel lists it: its class and its number. */
+  readonly names: readonly string[];
   /** What the frame is called: "image", "scan". */
   readonly noun: string;
   /** Why nothing can be stored here now, or `null`. */
@@ -18,28 +18,28 @@ export interface DeletedElsewhereNoticeProps {
   readonly onRestore: () => void;
 }
 
-/** `crate ×2, bus`: every class once, with how many when there are several. */
-function counted(classes: readonly string[]): string {
-  const counts = new Map<string, number>();
-  for (const one of classes) counts.set(one, (counts.get(one) ?? 0) + 1);
-  return [...counts].map(([name, count]) => (count === 1 ? name : `${name} ×${count}`)).join(", ");
+const MOST_NAMED = 6;
+
+function listed(names: readonly string[]): string {
+  const more = names.length - MOST_NAMED;
+  return names.slice(0, MOST_NAMED).join(", ") + (more > 0 ? ` and ${more} more` : "");
 }
 
 export function DeletedElsewhereNotice({
-  classes,
+  names,
   noun,
   restoreWithheld,
   onDrop,
   onRestore,
 }: DeletedElsewhereNoticeProps): JSX.Element {
-  const one = classes.length === 1;
+  const one = names.length === 1;
   const them = one ? "it" : "them";
   return (
     <EditorNotice testId="deleted-elsewhere" tone="warn" icon={<TriangleAlert className="size-4" />}>
       <p className="font-medium text-foreground">
-        {one ? "A label you edited was deleted elsewhere" : `${classes.length} labels you edited were deleted elsewhere`}
+        {one ? "A label you edited was deleted elsewhere" : `${names.length} labels you edited were deleted elsewhere`}
       </p>
-      <p className="text-foreground">{counted(classes)}</p>
+      <p className="text-foreground">{listed(names)}</p>
       <p className="text-muted-foreground">
         {`Drop ${them}, or store ${them} again as ${one ? "a new label" : "new labels"}. This ${noun} stays open until you choose.`}
       </p>
@@ -47,7 +47,7 @@ export function DeletedElsewhereNotice({
         <Button
           variant="outline"
           size="sm"
-          className="h-7 gap-1.5"
+          className="h-7 gap-1.5 bg-background"
           data-testid="deleted-elsewhere-drop"
           onMouseDown={keepCanvasFocus}
           onClick={onDrop}
@@ -58,7 +58,7 @@ export function DeletedElsewhereNotice({
         <Button
           variant="outline"
           size="sm"
-          className="h-7 gap-1.5"
+          className="h-7 gap-1.5 bg-background"
           data-testid="deleted-elsewhere-restore"
           disabled={restoreWithheld !== null}
           onMouseDown={keepCanvasFocus}
