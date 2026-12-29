@@ -143,6 +143,14 @@ def test_creating_a_project_creates_its_one_empty_dataset_under_its_name(tmp_pat
     workspace.close()
 
 
+def test_a_description_utf8_cannot_encode_creates_nothing(tmp_path: Path) -> None:
+    workspace, projects = _service(tmp_path)
+    with pytest.raises(InvalidName, match="unpaired Unicode surrogate"):
+        projects.create("signs", "x\ud800")
+    assert projects.list() == []
+    workspace.close()
+
+
 def test_a_project_name_is_stored_in_composed_unicode_form(tmp_path: Path) -> None:
     assert CAFE_DECOMPOSED != CAFE_COMPOSED
     workspace, projects = _service(tmp_path)
@@ -319,6 +327,16 @@ def test_a_description_is_stored_as_written_and_a_blank_one_clears_it(tmp_path: 
         projects.update(project.id, description="something to clear")
         assert projects.update(project.id, description=blank).description is None
         assert projects.get(project.id).description is None
+    workspace.close()
+
+
+def test_a_description_utf8_cannot_encode_changes_nothing(tmp_path: Path) -> None:
+    workspace, projects = _service(tmp_path)
+    project = projects.create("signs", "street furniture")
+    with pytest.raises(InvalidName, match="unpaired Unicode surrogate"):
+        projects.update(project.id, name="lanes", description="x\ud800")
+    after = projects.get(project.id)
+    assert (after.name, after.description) == ("signs", "street furniture")
     workspace.close()
 
 

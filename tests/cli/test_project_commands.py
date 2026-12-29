@@ -102,6 +102,21 @@ def test_update_recases_renames_and_describes_but_needs_something_to_change(root
     assert _stored(root) == ["b"]
 
 
+def test_a_description_utf8_cannot_encode_is_an_invalid_name_on_create_and_update(
+    root: Path,
+) -> None:
+    refusal = _refusal(root, "project", "create", "demo", "--description", "x\udcff")
+    assert refusal["code"] == "INVALID_NAME"
+    assert "unpaired Unicode surrogate" in refusal["message"]
+    assert _stored(root) == []
+
+    ok(root, "project", "create", "demo")
+    refusal = _refusal(root, "project", "update", "demo", "--description", "x\udcff")
+    assert refusal["code"] == "INVALID_NAME"
+    assert "unpaired Unicode surrogate" in refusal["message"]
+    assert _stored(root) == ["demo"]
+
+
 # --- delete ------------------------------------------------------------------
 
 

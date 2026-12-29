@@ -6,6 +6,7 @@ test_project_service.py`'s subject, and restating it here would be two tests
 that fail together and tell you nothing extra.
 """
 
+import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -84,6 +85,30 @@ def test_a_create_that_is_refused_says_which_kind_of_refusal_it_is(client: TestC
     assert blank.json()["detail"] is None
     assert (typo.status_code, typo.json()["code"]) == (422, "VALIDATION_ERROR")
     assert typo.json()["detail"]["errors"]
+
+
+def test_a_project_description_utf8_cannot_encode_is_refused_and_stores_nothing(
+    client: TestClient,
+) -> None:
+    created_body = json.dumps({"name": "half", "description": "x\ud800"})
+    response = client.post(
+        "/projects", content=created_body, headers={"Content-Type": "application/json"}
+    )
+    assert (response.status_code, response.json()["code"]) == (422, "INVALID_NAME")
+    assert "unpaired Unicode surrogate" in response.json()["message"]
+    assert client.get("/projects").json() == {"items": [], "total": 0}
+
+    made = created(client, "traffic-lights", "night shots")
+    update_body = json.dumps({"name": "renamed", "description": "x\ud800"})
+    response = client.patch(
+        f"/projects/{made['id']}",
+        content=update_body,
+        headers={"Content-Type": "application/json"},
+    )
+    assert (response.status_code, response.json()["code"]) == (422, "INVALID_NAME")
+    assert "unpaired Unicode surrogate" in response.json()["message"]
+    kept = client.get(f"/projects/{made['id']}").json()
+    assert (kept["name"], kept["description"]) == ("traffic-lights", "night shots")
 
 
 # --- listing -----------------------------------------------------------------

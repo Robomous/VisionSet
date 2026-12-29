@@ -30,6 +30,7 @@ from uuid import UUID
 from visionset.kernel.domain import (
     PROMOTABLE_PROGRESS,
     SETTLED_PROGRESS,
+    UNENCODABLE_TEXT,
     AssetProgress,
     BatchState,
     ClassCount,
@@ -40,11 +41,13 @@ from visionset.kernel.domain import (
     ProjectStage,
     ProjectStats,
     ReleaseDigest,
+    is_encodable,
     normalize_name,
 )
 from visionset.kernel.errors import (
     ConfirmationRequired,
     ConstraintViolated,
+    InvalidName,
     ProjectNameTaken,
     ProjectNotFound,
     WorkspaceCorrupt,
@@ -366,9 +369,12 @@ class ProjectService:
         """Add a project and its empty dataset, both or neither.
 
         Raises:
-            InvalidName: the name is blank once stripped.
+            InvalidName: the name is blank once stripped, or the description holds
+                text UTF-8 cannot encode.
             ProjectNameTaken: another project in this workspace holds it.
         """
+        if description is not None and not is_encodable(description):
+            raise InvalidName(f"a project description must not hold {UNENCODABLE_TEXT}")
         try:
             with self._workspace.unit_of_work() as uow:
                 resolved = self._workspace.require_project_name(uow, name)
@@ -414,12 +420,15 @@ class ProjectService:
 
         Raises:
             ProjectNotFound: no such project in this workspace.
-            InvalidName: the name is blank once stripped.
+            InvalidName: the name is blank once stripped, or the description holds
+                text UTF-8 cannot encode.
             ProjectNameTaken: a *different* project in this workspace holds it.
         """
         try:
             with self._workspace.unit_of_work() as uow:
                 project = self._require(uow, project_id)
+                if description is not None and not is_encodable(description):
+                    raise InvalidName(f"a project description must not hold {UNENCODABLE_TEXT}")
                 changes: dict[str, str | None] = {}
                 if name is not None:
                     resolved = self._workspace.require_project_name(uow, name, exclude=project.id)
