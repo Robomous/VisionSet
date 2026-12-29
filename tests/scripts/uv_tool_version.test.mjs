@@ -10,7 +10,7 @@ const read = (...parts) => readFileSync(join(ROOT, ...parts), "utf8");
 
 test("CI requests an exact reviewed uv version", () => {
   const workflow = read(".github", "workflows", "ci.yml");
-  const setupUvCount = [...workflow.matchAll(/uses: astral-sh\/setup-uv@v7/g)].length;
+  const setupUvCount = [...workflow.matchAll(/uses: astral-sh\/setup-uv@(?:v7$|[0-9a-f]{40} # v7$)/gm)].length;
   const installSteps = workflow
     .split(/^ {6}- name: Install uv\n/m)
     .slice(1)

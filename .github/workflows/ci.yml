@@ -617,7 +617,7 @@ jobs:
 
       - name: Install uv
         if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           version: "0.12.3"
           enable-cache: true
@@ -630,7 +630,7 @@ jobs:
           COVERAGE_FILE: ${{ runner.temp }}/python.coverage
         run: |
           mkdir -p coverage-reports
-          uv sync --locked --only-group dev
+          uv sync --locked --only-group dev --no-build
           uv run --no-sync coverage combine \
             "$PARTS/coverage-python-1/python-1.coverage" \
             "$PARTS/coverage-python-2/python-2.coverage" \
