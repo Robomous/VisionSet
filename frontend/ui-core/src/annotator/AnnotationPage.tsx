@@ -798,7 +798,12 @@ function JobScreen({
     if (showing !== undefined) onAssetChange?.(showing);
   }, [showing, onAssetChange]);
 
-  const failure = [job, batch, schema, assets].find((query) => query.isError)?.error ?? null;
+  // A reload that fails keeps what is on screen, which may hold unsaved work; only a
+  // first read, or a record that is gone, takes the page.
+  const failure =
+    [job, batch, schema, assets].find(
+      (query) => query.isError && (query.data === undefined || isNotOnRecord(asApiError(query.error).code)),
+    )?.error ?? null;
   if (failure !== null) {
     const error = asApiError(failure);
     // A record that is not there is an answer, not a failure to retry: the

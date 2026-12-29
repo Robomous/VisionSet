@@ -1052,7 +1052,8 @@ and undoing a deletion that landed stores the label again. A call whose reply ne
 a dropped connection, a `5xx` - may or may not have been applied: until the page has read
 the frame's annotations again the frame counts as unsaved, and the next save starts with
 that read. A deletion refused with `ANNOTATION_NOT_FOUND`, because a label in it is already
-gone, is settled by the same read and sent once more for the rest.
+gone, is settled by the same read and sent once more for the rest. A background reload that fails
+never replaces the open editor, since it may hold that unsaved work.
 
 #### Review is a flow, not an API-only edge
 

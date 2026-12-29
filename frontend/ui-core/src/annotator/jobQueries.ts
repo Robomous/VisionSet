@@ -584,9 +584,8 @@ export function sameAnnotations(
  *
  * Only what `step` tried to change is taken from the read: a label it deleted and
  * the server no longer has leaves the record, one it updated is recorded as
- * stored, and the shapes it created are matched to rows this page has never seen
- * by what they say. One request is all or nothing, so a creation counts as stored
- * only when every shape in it is found.
+ * stored, and each shape it created is matched to a row this page has never seen
+ * by what it says. A shape with no such row is still to be created.
  */
 export function confirmedSave(
   server: readonly WireAnnotation[],
@@ -602,17 +601,19 @@ export function confirmedSave(
     const content = contentOf(projected(row));
     unseen.set(content, [...(unseen.get(content) ?? []), row]);
   }
-  const found = step.created.flatMap((one) => unseen.get(contentOf(toAnnotationUpdate(one)))?.shift() ?? []);
-  const stored = found.length === step.created.length;
+  const found = step.created.flatMap((one) => {
+    const row = unseen.get(contentOf(toAnnotationUpdate(one)))?.shift();
+    return row === undefined ? [] : [{ one, row }];
+  });
   return {
     plan: {
-      created: stored ? step.created : [],
+      created: found.map(({ one }) => one),
       updated: step.updated,
       deleted: step.deleted.filter((id) => !held.has(id)),
     },
     result: {
       updated: step.updated.flatMap((one) => held.get(one.id) ?? []),
-      created: stored ? found : [],
+      created: found.map(({ row }) => row),
     },
   };
 }

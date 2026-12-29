@@ -93,8 +93,10 @@ let progress = "unannotated";
 const writes: { method: string; path: string; url: string; body: string }[] = [];
 /** When set, every annotation write refuses with this code. */
 let refuse: string | null = null;
-/** Methods whose next write fails: refused, or stored with its reply lost. */
-const failNext = new Map<string, "refused" | "unheard">();
+/** Methods whose next write is refused, stored with its reply lost, or the last thing the server answers. */
+const failNext = new Map<string, "refused" | "unheard" | "last">();
+/** While set, no request is answered. */
+let offline = false;
 /** When set, the next annotation write waits until `release()` is called. */
 let hold = false;
 let release: () => void = () => {};
@@ -257,6 +259,7 @@ beforeEach(() => {
   writes.length = 0;
   refuse = null;
   failNext.clear();
+  offline = false;
   hold = false;
   vi.stubGlobal("matchMedia", (query: string) => ({
     media: query,
@@ -268,6 +271,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (request: Request) => {
     const url = new URL(request.url);
     const path = url.pathname;
+    if (offline) throw new TypeError("connection refused");
     if (request.method === "GET") return json(answer(path));
     const body = await request.clone().text();
     if (path === "/inference/suggest") return json(SUGGESTION);
@@ -285,6 +289,7 @@ beforeEach(() => {
       if (failure === "refused") return json({ code: "MISSING_REQUIRED_ATTRIBUTE", message: "refused" }, 422);
       const answered = write(request.method, url, body);
       if (failure === "unheard") throw new TypeError("connection reset");
+      if (failure === "last") offline = true;
       return answered;
     }
     return json({});
@@ -565,6 +570,35 @@ describe("autosave", () => {
       await saveNow();
       await waitFor(() => expect(saveState()).toBe("saved"));
       expect(methods()).toEqual(["DELETE", "POST"]);
+      expect(stored.map((row) => row.id)).toEqual(["b", "server-1"]);
+    });
+
+    it("stores only the shape that is missing when a creation whose reply was lost is found in part", async () => {
+      failNext.set("POST", "unheard");
+      await deleteAndPaste();
+      await user.keyboard("{Control>}v{/Control}");
+      await waitFor(() => expect(screen.getByTestId("object-count").textContent).toBe("3"));
+      await autosave();
+      await waitFor(() => expect(saveState()).toBe("failed"));
+      expect(stored).toHaveLength(3);
+      stored = stored.filter((row) => row.id !== "server-1");
+
+      await saveNow();
+      await waitFor(() => expect(saveState()).toBe("saved"));
+      expect(stored.map((row) => row.id)).toEqual(["b", "server-2", "server-3"]);
+    });
+
+    it("keeps the unsaved work on screen when the server stops answering after the deletion", async () => {
+      failNext.set("DELETE", "last");
+      await deleteAndPaste();
+      await autosave();
+      await waitFor(() => expect(saveState()).toBe("failed"));
+      await wait(500);
+      expect(screen.getByTestId("object-count").textContent).toBe("2");
+
+      offline = false;
+      await saveNow();
+      await waitFor(() => expect(saveState()).toBe("saved"));
       expect(stored.map((row) => row.id)).toEqual(["b", "server-1"]);
     });
 
