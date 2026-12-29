@@ -2,8 +2,9 @@
 
 Status: **accepted** ([#2080](https://github.com/Robomous/VisionSet/issues/2080)). In force in
 `kernel/domain/derived_result.py`, the `DerivedResultStore` port and `SqliteDerivedResultStore`.
-[Image measurements](../backend/analytics.md#image-measurements) and
-[vector comparisons](../backend/analytics.md#vector-comparisons) are kept in it.
+[Image measurements](../backend/analytics.md#image-measurements),
+[vector comparisons](../backend/analytics.md#vector-comparisons) and
+[the answers of some metrics](../backend/analytics.md#stored-answers) are kept in it.
 
 Some answers cost a read of a whole dataset, or more. An operation a person asked for may keep such
 an answer so the next question is quick. This decision says what that copy is, what identifies it
@@ -35,8 +36,11 @@ Nothing authoritative may point at a derived answer, and nothing may need one to
   in the key. The store cannot notice an omission.
 - **A read never writes.** `get` returns the payload or nothing. It creates, repairs and deletes
   nothing, and leaves no trace of having been called. A miss is always a legal answer.
-- **Publishing is explicit and checked.** `publish` belongs to an operation asked for by name. Just
-  before writing, it has the caller read the evidence again, and stores nothing if it moved. A
+- **Publishing is explicit and checked.** `publish` belongs to an operation
+  [somebody asked for](#what-counts-as-asking). Just before writing, it has the caller check the
+  evidence again, by reading it or by comparing
+  [the dataset's mark](an-analytics-result-names-its-evidence-and-a-read-never-writes.md#finding-a-digest-already-computed),
+  and stores nothing if it moved. A
   cancelled operation raises from that check, and nothing is stored. Evidence that moves between the check and
   the commit does no harm: the answer is still right for the revision its key names.
 - **An entry is replaced whole or not at all.** One transaction removes the earlier entry, makes
@@ -50,6 +54,25 @@ Nothing authoritative may point at a derived answer, and nothing may need one to
   moment may report `stored` and lose its entry, which is a miss like any other.
 - **The store never fails its caller.** Busy, full, read-only or missing all come back as a miss or
   as `unavailable`, and are logged.
+
+## What counts as asking
+
+A person asks for stored work in one of two ways:
+
+- **By name**: a refresh, a measurement or a comparison, over REST, the CLI, MCP or the SDK.
+- **By promoting a batch on the server.** Promotion is itself an explicit operation, it is what
+  makes the dataset's answers out of date, and it is documented to queue a refresh when it added
+  images. The refresh is a [background job](../../background-jobs.md) like any other: it is listed, it
+  shows progress and it can be cancelled. It is not part of the promotion. If it cannot be queued,
+  fails or is cancelled, the promotion has still succeeded and every answer is still correct.
+
+Nothing else counts. Opening a view, running a query or following a selection never starts stored
+work. Neither does saving a label or finishing a correction: labels change many times an hour, and
+the answers are computed on demand until the next refresh.
+
+**The CLI and MCP never queue one.** They do their work in their own process and may run where no
+server would ever pick the job up. Refreshing inline would make every promotion there wait for a
+read of the whole dataset. They offer the refresh as a command and a tool of its own instead.
 
 ## The budget
 
