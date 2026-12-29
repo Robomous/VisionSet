@@ -32,7 +32,6 @@ from visionset.kernel import (
     PoseAnswerMisaligned,
     ProposalStale,
     SchemaHasNoDetectableClass,
-    UnsupportedMedia,
     UnsupportedPrompt,
     UnsupportedTask,
 )
@@ -644,27 +643,11 @@ def photographs(orientation: int) -> type[World]:
     return Photographed
 
 
-def test_a_photograph_whose_exif_turns_it_is_refused_before_any_model_runs(tmp_path: Path) -> None:
-    for case0, orientation in enumerate(
-        [
-            3,
-            6,
-            8,
-            2,
-        ]
-    ):
-        case_dir = tmp_path / f"{case0}"
-        case_dir.mkdir()
-        made = photographs(orientation)(case_dir)
-        with pytest.raises(UnsupportedMedia, match=f"EXIF orientation {orientation}"):
-            made.propose()
-        assert made.pool.built == 0
-        assert made.pool.detector_asked == []
-        made.fixture.close()
-
-
-def test_an_upright_photograph_is_proposed_for(tmp_path: Path) -> None:
-    made = photographs(1)(tmp_path)
+@pytest.mark.parametrize("orientation", [1, 3])
+def test_a_photograph_is_proposed_for_whatever_its_exif_orientation(
+    tmp_path: Path, orientation: int
+) -> None:
+    made = photographs(orientation)(tmp_path)
     assert len(made.propose().proposals) == 2
     made.fixture.close()
 

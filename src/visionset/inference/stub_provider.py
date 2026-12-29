@@ -35,14 +35,12 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Iterator, Mapping
-from io import BytesIO
 from pathlib import Path
 from types import TracebackType
 from typing import Final
 from uuid import UUID
 
-from PIL import Image
-
+from visionset.inference._picture import upright_size
 from visionset.kernel.domain import (
     AssetPrediction,
     AssetSegmentation,
@@ -192,8 +190,7 @@ class StubSegmenter:
         prompt = request.prompt
         if isinstance(prompt, BoxPrompt) and self.takes_boxes:
             for target in request.targets:
-                with Image.open(BytesIO(target.content)) as image:
-                    size = (image.width, image.height)
+                size = upright_size(target.content)
                 yield AssetSegmentation(
                     asset_id=target.asset_id,
                     model_ref=self.model_ref,
@@ -215,8 +212,7 @@ class StubSegmenter:
         # where its click landed.
         at = prompt.positive[0]
         for target in request.targets:
-            with Image.open(BytesIO(target.content)) as image:
-                size = (image.width, image.height)
+            size = upright_size(target.content)
             yield AssetSegmentation(
                 asset_id=target.asset_id,
                 model_ref=self.model_ref,
@@ -252,8 +248,7 @@ class StubTextDetector:
                 f"{prompt.kind!r}, which it has no way to interpret"
             )
         for target in request.targets:
-            with Image.open(BytesIO(target.content)) as image:
-                width, height = image.width, image.height
+            width, height = upright_size(target.content)
             yield AssetPrediction(
                 asset_id=target.asset_id,
                 model_ref=self.model_ref,
@@ -288,8 +283,7 @@ class StubVisualDetector:
                 f"{prompt.kind!r}, which it has no way to interpret"
             )
         for target in request.targets:
-            with Image.open(BytesIO(target.content)) as image:
-                width, height = image.width, image.height
+            width, height = upright_size(target.content)
             regions = []
             for exemplar in prompt.exemplars:
                 x, y, box_width, box_height = exemplar.box
@@ -455,8 +449,7 @@ class StubMultiTask(StubSegmenter):
                 f"with {prompt.kind!r}, which it has no way to interpret"
             )
         for target in request.targets:
-            with Image.open(BytesIO(target.content)) as image:
-                width, height = image.width, image.height
+            width, height = upright_size(target.content)
             if isinstance(prompt, NoPrompt):
                 regions: tuple[PredictedRegion, ...] = (
                     PredictedRegion(

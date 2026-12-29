@@ -82,8 +82,10 @@ def a_request(
     *,
     targets: int = 1,
     minimum_confidence: float = 0.0,
+    orientation: int | None = None,
 ) -> PredictionRequest:
-    content = write_image(tmp_path / "t.png", size=(20, 16)).read_bytes()
+    path = write_image(tmp_path / "t.png", size=(20, 16), orientation=orientation)
+    content = path.read_bytes()
     return PredictionRequest(
         targets=tuple(
             PredictionTarget(asset_id=uuid4(), content=content, media_type="image/png")
@@ -325,6 +327,26 @@ def test_an_answer_outside_the_contract_is_one_sentence_naming_the_endpoint(
                 list(runner.predict(a_request(tmp_path, WORDS, targets=2)))
             assert urlsplit(endpoint.url).netloc in str(refused.value)
             assert said in str(refused.value)
+
+
+def test_a_mask_for_a_turned_picture_is_the_size_it_is_displayed_at(tmp_path: Path) -> None:
+    """Stored 20 x 16 with orientation 6, so the asset is 16 x 20."""
+    with serving_endpoint() as endpoint:
+        runner = RemoteSegmenter(hosted(endpoint.url))
+        request = a_request(tmp_path, POINTS, orientation=6)
+
+        def answered(mask: str) -> dict[str, object]:
+            asset_id = str(request.targets[0].asset_id)
+            segments = [{"score": 0.5, "mask": mask}]
+            return {"answers": [{"asset_id": asset_id, "model_ref": "r", "segments": segments}]}
+
+        endpoint.predict_body = answered(mask_png(16, 20, lit=(0, 0, 2, 2)))
+        (answer,) = list(runner.segment(request))
+        endpoint.predict_body = answered(mask_png(20, 16, lit=(0, 0, 2, 2)))
+        with pytest.raises(InferenceEndpointUnavailable, match="16 by 20"):
+            list(runner.segment(request))
+    rows = answer.segments[0].mask
+    assert (len(rows[0]), len(rows)) == (16, 20)
 
 
 def test_a_mask_of_the_wrong_size_or_not_base64_is_refused(tmp_path: Path) -> None:

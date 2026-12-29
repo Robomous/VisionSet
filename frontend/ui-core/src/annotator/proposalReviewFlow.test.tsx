@@ -757,7 +757,7 @@ describe("detector to pose", () => {
 
   it.each([
     ["KEYPOINT_SKELETON_MISMATCH", 409, "no keypoints class names these 17 joints in order: nose, left_eye", "nose, left_eye"],
-    ["UNSUPPORTED_MEDIA", 422, "this picture carries an EXIF orientation that turns it; save it with the turn applied", "EXIF orientation"],
+    ["UNSUPPORTED_MEDIA", 422, "asset 1 is a point_cloud, and this reads images only", "reads images only"],
     ["LOCAL_INFERENCE_UNAVAILABLE", 500, 'install it with pip install "visionset[onnx]"', "visionset[onnx]"],
     ["POSE_ANSWER_MISALIGNED", 500, "An internal error occurred.", "cannot be matched to the people the detector found"],
   ])("renders %s as a sentence a person can act on", async (code, status, message, expected) => {
