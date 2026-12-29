@@ -17,7 +17,7 @@
  * user works and `n/m` counts down under them — and an asset already annotated
  * cannot be navigated *back* to.
  *
- * The stable list is the batch's asset listing filtered to this job:
+ * The stable list is the batch's asset listing narrowed to this job (`job=`) and paged to its end:
  * `BatchAssetOut` carries `job_id` and `progress`, which is exactly the pair a
  * navigator needs, and `docs/content/api.md` gives that collection the only paging
  * parameters in the API precisely because it can hold fifty thousand frames.
@@ -66,7 +66,7 @@ import {
 
 import { useApiClient } from "../data/VisionSetDataProvider";
 import type { Proposal, ProposalAcceptance, ProposalSet } from "../data/inferenceQueries";
-import { unwrap } from "../data/errors";
+import { ApiError, unwrap } from "../data/errors";
 import {
   checkAcceptProposals,
   checkAddAnnotations,
@@ -202,7 +202,14 @@ export function usePinnedSchema(
   });
 }
 
-/** This job's assets, in the batch's own order. See the note about `next`. */
+/** One request's worth of a job's assets: paging bounds each response, not the job. */
+export const JOB_ASSETS_PAGE_SIZE = 1000;
+
+/** The client's own code for a listing that ran out before the job did, or never held the frame. */
+export const JOB_ASSETS_INCOMPLETE = "JOB_ASSETS_INCOMPLETE";
+export const JOB_ASSETS_INCOMPLETE_PROSE = "The server did not list all of this job's assets. Try again.";
+
+/** Every asset of this job, in the batch's own order. See the note about `next`. */
 export function useJobAssets(
   batchId: string | undefined,
   jobId: string,
@@ -212,16 +219,23 @@ export function useJobAssets(
     queryKey: batchKeys.jobAssets(batchId ?? "none", jobId),
     enabled: batchId !== undefined,
     queryFn: async () => {
-      // One window, deliberately large: a *job* is a partition of a batch and is
-      // the unit somebody sits down to annotate, so it is bounded by how much work
-      // a person takes on rather than by how big the batch is.
-      const page = unwrap(
-        await client.GET("/batches/{batch_id}/assets", {
-          params: { path: { batch_id: batchId ?? "" }, query: { limit: 1000, offset: 0 } },
-        }),
-        checkListBatchAssets,
-      );
-      return page.items.filter((asset) => asset.job_id === jobId);
+      const assets: BatchAsset[] = [];
+      for (;;) {
+        const page = unwrap(
+          await client.GET("/batches/{batch_id}/assets", {
+            params: {
+              path: { batch_id: batchId ?? "" },
+              query: { job: jobId, limit: JOB_ASSETS_PAGE_SIZE, offset: assets.length },
+            },
+          }),
+          checkListBatchAssets,
+        );
+        assets.push(...page.items);
+        if (assets.length >= page.total) return assets;
+        if (page.items.length === 0) {
+          throw new ApiError({ code: JOB_ASSETS_INCOMPLETE, message: JOB_ASSETS_INCOMPLETE_PROSE });
+        }
+      }
     },
   });
 }

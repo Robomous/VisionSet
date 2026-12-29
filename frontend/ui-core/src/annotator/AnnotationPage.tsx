@@ -292,6 +292,8 @@ import {
   useAssetCalibration,
   useBatchOf,
   useJob,
+  JOB_ASSETS_INCOMPLETE,
+  JOB_ASSETS_INCOMPLETE_PROSE,
   useJobAssets,
   useJobProgress,
   usePinnedSchema,
@@ -802,11 +804,11 @@ function JobScreen({
 
   // A reload that fails keeps what is on screen, which may hold unsaved work; only a
   // first read, or a record that is gone, takes the page.
-  const failure =
-    [job, batch, schema, assets].find(
-      (query) => query.isError && (query.data === undefined || isNotOnRecord(asApiError(query.error).code)),
-    )?.error ?? null;
-  if (failure !== null) {
+  const failed = [job, batch, schema, assets].find(
+    (query) => query.isError && (query.data === undefined || isNotOnRecord(asApiError(query.error).code)),
+  );
+  const failure = failed?.error ?? null;
+  if (failed !== undefined && failure !== null) {
     const error = asApiError(failure);
     // A record that is not there is an answer, not a failure to retry: the
     // whole window says so, with the way back to the projects.
@@ -824,7 +826,12 @@ function JobScreen({
       );
     }
     return (
-      <ErrorState code={error.code} message={refusalProse(failure)} onRetry={() => void job.refetch()} />
+      <ErrorState code={error.code} message={refusalProse(failure)} onRetry={() => void failed.refetch()} />
+    );
+  }
+  if (assets.data !== undefined && asset === undefined && !assets.isFetching) {
+    return (
+      <ErrorState code={JOB_ASSETS_INCOMPLETE} message={JOB_ASSETS_INCOMPLETE_PROSE} onRetry={() => void assets.refetch()} />
     );
   }
   // Each `.data` checked on its own rather than through `isPending`: four queries
@@ -930,7 +937,7 @@ interface WorkspaceProps {
    * fact the day a job pages.
    */
   readonly assets: readonly BatchAsset[];
-  /** `assets` holds every frame the job counts; the read stops at one page. */
+  /** `assets` holds every frame the job counts; false while the two reads disagree. */
   readonly assetsComplete: boolean;
   readonly asset: {
     readonly id: string;
