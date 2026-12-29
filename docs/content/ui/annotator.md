@@ -68,7 +68,8 @@ accessible name.
   rolls in from below when it changes (220ms; a fade under reduced motion), and the ring's arc
   eases to its new length. What is still waiting, state by state, is the job's review's — below.
 - **The save state says where the work is, without a tooltip** — `Edited`, `Saving`,
-  `All saved`, or, after a refusal, `Not saved` in the `warning` tone. A pill with a hairline: a
+  `All saved`, or, after a refusal or while a label deleted elsewhere waits for an answer,
+  `Not saved` in the `warning` tone. A pill with a hairline: a
   dot that is the state (muted while edited, pulsing while saving, `success` once saved,
   `warning` after a refusal) and the word, the four words sharing one grid cell so its width
   never changes. It is a live `status`, and it comes first, before the progress. **It claims a
@@ -190,7 +191,7 @@ the shortcut sheet, which derives its rows from the live binding registry.
 
 **In-editor messages have one surface, top-right of the stage** (`EditorNotice`). Every
 sentence the editor floats over the picture goes into one column inset 16px from the
-stage's top and right edges: a refused save, a refused progress move, and a batch or job
+stage's top and right edges: a refused save, the question about a label another client deleted, a refused progress move, and a batch or job
 that could not be opened. **The suggest tool is not in that column**: what it is doing,
 why it cannot, and its options are the tool's own, so they are said in the tool's bar
 above the picture (*The tool strip*, below) and never over the thing being outlined. Top-right is the corner nothing else occupies:

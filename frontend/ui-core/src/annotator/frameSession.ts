@@ -28,6 +28,14 @@
  * certain: until the frame is read again (`confirm`), the record may be wrong
  * about it and the frame does not count as saved.
  *
+ * ## A label edited here and deleted elsewhere is the person's to settle
+ *
+ * When that read shows an edited label is gone, storing it again would undo
+ * somebody else's deletion and dropping it would lose the edit, so neither is
+ * done here. Its local id joins `deletedElsewhere`, the plan leaves it out while
+ * the rest of the frame saves, and it stays undecided until the person drops it
+ * (`dropDeleted`) or has it stored again (`restoreDeleted`).
+ *
  * ## When a read is taken in
  *
  * `receive` is told every answer the annotation query gives, and takes one in —
@@ -37,9 +45,10 @@
  * nothing a rebuild could take back. It is also exactly the state a stale cached
  * read is corrected in: returning to a frame shows the cache at once, and the
  * fresh read a moment later replaces it. A read that arrives while somebody is
- * working is noted and left: what this page writes is a diff against what it
- * knows the server holds, so a row somebody else added is never deleted from
- * here and a row they changed is overwritten only if it is edited here too.
+ * working is left until they stop, and taken in then only if this page's record
+ * has not moved since: what this page writes is a diff against what it knows the
+ * server holds, so a row somebody else added is never deleted from here and a row
+ * they changed is overwritten only if it is edited here too.
  *
  * ## A scan holds two documents
  *
@@ -65,10 +74,15 @@
 
 import {
   AnnotatorStore,
+  documentCommand,
   documentFromWire,
   maskDocumentFromWire,
   parseAssetDescriptor,
   poseDocumentFromWire,
+  removeAnnotationsCommand,
+  removeMaskAnnotationsCommand,
+  removePoseAnnotationsCommand,
+  removeScanAnnotations,
   scanDocumentFromWire,
   type AssetDescriptor,
   type MaskDocument,
@@ -107,6 +121,30 @@ export interface FrameState {
   readonly minted: ReadonlyMap<string, string>;
   /** The request sent that has no good answer: still out, or failed. `null` when there is none. */
   readonly unanswered: SavePlan<PlannedAnnotation> | null;
+  /** Local ids of labels edited here that the server no longer has: neither saved nor dropped until the person says. */
+  readonly deletedElsewhere: ReadonlySet<string>;
+}
+
+const NONE_DELETED: ReadonlySet<string> = new Set();
+
+/** The labels still drawn here whose fate the person has to choose. */
+export function undecidedLabels(
+  deletedElsewhere: ReadonlySet<string>,
+  ...documents: readonly ({ readonly annotations: ReadonlyMap<string, PlannedAnnotation> } | null)[]
+): readonly PlannedAnnotation[] {
+  if (deletedElsewhere.size === 0) return [];
+  return documents.flatMap((one) =>
+    [...(one?.annotations.values() ?? [])].filter((annotation) => deletedElsewhere.has(annotation.id)),
+  );
+}
+
+/** The plan without the labels still to be decided: the record lacks them, so they would read as new. */
+export function withoutUndecided(
+  plan: SavePlan<PlannedAnnotation>,
+  deletedElsewhere: ReadonlySet<string>,
+): SavePlan<PlannedAnnotation> {
+  if (deletedElsewhere.size === 0) return plan;
+  return { ...plan, created: plan.created.filter((one) => !deletedElsewhere.has(one.id)) };
 }
 
 function storeOf(asset: AssetDescriptor, schema: unknown, annotations: readonly unknown[]): AnnotatorStore {
@@ -171,6 +209,8 @@ export class FrameSession {
   private state: FrameState;
   /** The last read `receive` was told about, taken in or not. */
   private seen: readonly WireAnnotation[];
+  /** `seen` arrived while somebody was working, and the record has not moved since. */
+  private waiting = false;
   private schema: unknown;
   private readonly listeners = new Set<() => void>();
 
@@ -182,6 +222,7 @@ export class FrameSession {
       server: loaded,
       minted: new Map(),
       unanswered: null,
+      deletedElsewhere: NONE_DELETED,
     };
   }
 
@@ -196,29 +237,71 @@ export class FrameSession {
 
   /** What a save sent now would carry — read live, never from a render. */
   plan(): SavePlan<PlannedAnnotation> {
-    const { store, scanStore, maskStore, poseStore, server, minted } = this.state;
-    return mergePlans(
-      planSave(store.document, server, minted),
-      ...(scanStore === null ? [] : [planScanSave(scanStore.document, server, minted)]),
-      ...(maskStore === null ? [] : [planMaskSave(maskStore.document, server, minted)]),
-      ...(poseStore === null ? [] : [planPoseSave(poseStore.document, server, minted)]),
+    const { store, scanStore, maskStore, poseStore, server, minted, deletedElsewhere } = this.state;
+    return withoutUndecided(
+      mergePlans(
+        planSave(store.document, server, minted),
+        ...(scanStore === null ? [] : [planScanSave(scanStore.document, server, minted)]),
+        ...(maskStore === null ? [] : [planMaskSave(maskStore.document, server, minted)]),
+        ...(poseStore === null ? [] : [planPoseSave(poseStore.document, server, minted)]),
+      ),
+      deletedElsewhere,
     );
+  }
+
+  /** The labels the person has yet to drop or store again — read live, like `plan`. */
+  undecided(): readonly PlannedAnnotation[] {
+    const { store, scanStore, maskStore, poseStore, deletedElsewhere } = this.state;
+    return undecidedLabels(
+      deletedElsewhere,
+      store.document,
+      scanStore?.document ?? null,
+      maskStore?.document ?? null,
+      poseStore?.document ?? null,
+    );
+  }
+
+  /** Accept the deletion: the labels leave the frame as one undoable step in each history, and an undo asks again. */
+  dropDeleted(): void {
+    const ids = this.undecided().map((one) => one.id);
+    const { store, scanStore, maskStore, poseStore } = this.state;
+    const held = (annotations: ReadonlyMap<string, unknown>): string[] => ids.filter((id) => annotations.has(id));
+    store.execute(removeAnnotationsCommand(held(store.document.annotations)));
+    scanStore?.execute(
+      documentCommand<ScanDocument>("delete", (document) =>
+        removeScanAnnotations(document, held(document.annotations)),
+      ),
+    );
+    maskStore?.execute(removeMaskAnnotationsCommand(held(maskStore.document.annotations)));
+    poseStore?.execute(removePoseAnnotationsCommand(held(poseStore.document.annotations)));
+  }
+
+  /** Keep the edits: the next save stores the labels as new ones. */
+  restoreDeleted(): void {
+    const restored = new Set(this.undecided().map((one) => one.id));
+    this.set({
+      ...this.state,
+      deletedElsewhere: new Set([...this.state.deletedElsewhere].filter((id) => !restored.has(id))),
+    });
   }
 
   /** One request of a save is about to leave. */
   sending(step: SavePlan<PlannedAnnotation>): void {
+    this.waiting = false;
     this.set({ ...this.state, unanswered: step });
   }
 
   /** It landed: the server holds what it answered. The document is untouched. */
   saved(step: SavePlan<PlannedAnnotation>, result: SaveResult): void {
+    this.waiting = false;
     const { server, minted } = settledSave(this.state.server, this.state.minted, step, result);
     this.set({ ...this.state, server, minted, unanswered: null });
   }
 
   /**
    * The frame's rows, read after the unanswered request: what it stored joins the
-   * record as if it had been answered, and is returned. The document is untouched.
+   * record as if it had been answered, and is returned. A label it edited that is
+   * no longer there is left to the person. The document is untouched.
    */
   confirm(rows: readonly WireAnnotation[]): {
     readonly created: readonly PlannedAnnotation[];
@@ -226,8 +309,13 @@ export class FrameSession {
   } {
     const { server, minted, unanswered } = this.state;
     if (unanswered === null) return { created: [], stored: [] };
-    const { plan, result } = confirmedSave(server, minted, unanswered, rows);
+    const { plan, result, gone } = confirmedSave(server, minted, unanswered, rows);
     this.saved(plan, result);
+    if (gone.length > 0) {
+      const lost = new Set(gone);
+      const local = [...minted].flatMap(([id, serverId]) => (lost.delete(serverId) ? [id] : []));
+      this.set({ ...this.state, deletedElsewhere: new Set([...this.state.deletedElsewhere, ...local, ...lost]) });
+    }
     return { created: plan.created, stored: result.created };
   }
 
@@ -240,6 +328,7 @@ export class FrameSession {
     const known = new Set(this.state.server.map((one) => one.id));
     const fresh = rows.filter((one) => !known.has(one.id));
     if (fresh.length === 0) return;
+    this.waiting = false;
     this.set({ ...this.state, server: [...this.state.server, ...fresh] });
   }
 
@@ -254,10 +343,17 @@ export class FrameSession {
   forget(ids: readonly string[], quiet: boolean): void {
     const gone = new Set(ids);
     if (!this.state.server.some((one) => gone.has(one.id))) return;
+    this.waiting = false;
     const server = this.state.server.filter((one) => !gone.has(one.id));
     const { asset } = this.state.store.document;
     if (quiet) {
-      this.set({ ...storesOf(asset, this.schema, server), server, minted: new Map(), unanswered: null });
+      this.set({
+        ...storesOf(asset, this.schema, server),
+        server,
+        minted: new Map(),
+        unanswered: null,
+        deletedElsewhere: NONE_DELETED,
+      });
       return;
     }
     const kept = (annotations: ReadonlyMap<string, unknown> | undefined): unknown[] =>
@@ -277,18 +373,21 @@ export class FrameSession {
    *
    * Taken in only when `quiet` — no unsaved work, no save out, nothing in
    * progress on the canvas — and only when it says something this page does not
-   * already know. Either way it is noted, so a read is judged once, when it
-   * arrives, and never later against a moment it did not belong to.
+   * already know. One that arrives at any other moment is judged again when the
+   * frame falls quiet, unless a request has moved the record since: then it may
+   * describe the server before that request, and is never taken in.
    */
   receive(loaded: readonly WireAnnotation[], quiet: boolean): void {
-    if (loaded === this.seen) return;
+    if (loaded === this.seen && !(quiet && this.waiting)) return;
     this.seen = loaded;
+    this.waiting = !quiet;
     if (!quiet || sameAnnotations(loaded, this.state.server)) return;
     this.set({
       ...storesOf(this.state.store.document.asset, this.schema, loaded),
       server: loaded,
       minted: new Map(),
       unanswered: null,
+      deletedElsewhere: NONE_DELETED,
     });
   }
 
