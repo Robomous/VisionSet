@@ -968,12 +968,73 @@ finds its batch deleted raises `BatchNotFound` and announces nothing.
 subclass of the first: a caller catching "you need a flag" and retrying with the flag would
 otherwise loop, which is the shape `SchemaChangeWouldOrphan` already argues for.
 
+## Profiling a batch
+
+`IngestProfileService.batch(id)` tells what is known of one batch, so it can be checked before it
+is annotated or [promoted](datasets.md). It is `GET /batches/{id}/profile`, `visionset batch
+profile` and the MCP tool `get_batch_profile`. It works in every state. It only reads: it writes
+nothing, queues nothing, and decodes and embeds nothing.
+
+| Part | What it holds |
+| --- | --- |
+| `batch` | assets, images and point clouds, stored formats, image sizes, frame occurrences |
+| `arrival` | assets the linked attempts recorded as `new` or `reused`, and `unknown` for the rest |
+| `gaps` | assets with no preview, source, arrival time or capture group, and video frames with no timestamp |
+| `sources` | per source, the assets first stored from it and the assets it showed |
+| `attempts` | the ingest jobs and video imports that filled the batch: id, kind and state |
+| `labels` | `labeled`, `reviewed_empty`, `unreviewed` and `skipped` |
+| `project` | the whole project's assets, batches and sources, and how many of this batch's assets other batches hold |
+| `pixels` | image signals from measurements already kept |
+| `diversity` | stored vectors and near-duplicate groups, only when a model is named |
+| `revision` | a digest to compare two reads |
+
+`arrival` sums to the assets. An asset that one attempt created and a later one read again is
+`new`. `unknown` covers assets added by hand or imported, and runs from before inputs were
+recorded. Every list of ids holds 5 by default and at most 20 (`max_samples`); the counts stay
+exact. At most 50 sources, attempts or image sizes are named, and the rest are counted.
+
+**Unreviewed is not a negative.** It means nobody has judged the asset. The first three label
+counts sum to the assets, and count judgement made in any batch. `skipped` is apart: it counts the
+assets that a job of this batch skipped.
+
+**A batch profile says nothing about what a run could not read.** Damaged and unsupported files
+are reported by the [attempt's profile](ingest.md#profiling-an-attempt). `attempts` names the runs
+to look at.
+
+`project` counts the project, not the batch, and `revision` does not include it. The revision
+moves with the batch's state, members, labels and review, the attempts that filled it and the
+evidence read.
+
+### Pixel and vector evidence
+
+`pixels` uses [kept measurements](quality.md#keeping-measurements) and the default
+[image signal](quality.md) thresholds. A signal is not a confirmed defect. **A measurement pass
+runs over a dataset only.** So before promotion, a batch normally has pixel evidence only for
+images whose content was already measured through the dataset.
+
+`diversity` needs a model, `curated`, and uses the vectors already stored for the batch's images.
+`embed run --batch` or `embed_assets` stores them beforehand. It counts `current`, `stale` and
+`missing` vectors, and lists groups of near-duplicates. Over 500 current vectors, the groups come
+only from a [kept comparison](analytics.md#comparing-a-large-scopes-vectors) of exactly those
+vectors.
+
+| `status` | What it means |
+| --- | --- |
+| `available` | every image has the evidence |
+| `partial` | some images have it |
+| `missing` | none has it |
+| `unavailable` | `diversity` only: there are too many vectors to compare for one answer, with a `reason` |
+| `not_applicable` | the batch holds no image |
+
+The profile does not report licence evidence.
+
 ## At a terminal
 
 ```bash
 visionset batch list --project road-signs
 visionset batch create --project road-signs --name curated --asset "$ASSET"
 visionset batch show "$BATCH"
+visionset batch profile "$BATCH"
 visionset batch rename "$BATCH" --name "Morning drive"
 visionset batch add-assets "$BATCH" --asset "$ASSET"
 visionset batch remove-assets "$BATCH" --asset "$ASSET"
@@ -1046,6 +1107,7 @@ POST /batches/{id}/pre-label { "connection_id": …, "minimum_confidence": …,
                                                         same launch over a single job
 POST /batches/{id}/promote                           → 200 AssetPage, the assets that entered;
                                                         queues an analytics refresh if any did
+GET  /batches/{id}/profile                           → 200, the [batch profile](#profiling-a-batch)
 GET  /batches/{id}/jobs                              → 200 JobPage
 GET  /batches/{id}/assets?limit=&offset=&progress=&sort=   → 200 BatchAssetPage
 

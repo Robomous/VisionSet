@@ -274,12 +274,12 @@ or a re-run of the same source does not put in a batch.
 
 ## Failure splits by remedy, not by severity
 
-A file that is not an image, or one whose bytes will not decode, is *reported*: one
-`IngestFailure` carrying the item's name, the reason, and which of the two it was. The run carries
-on, because an operator with five thousand files needs the other four thousand nine hundred. The
-name and the reason are kept apart so a report renders as a table rather than as a list of
-sentences, and `IngestFailureKind` exists so it can be **grouped** - real data loss must not be
-buried under ordinary operator noise.
+A file that is not an image, or one whose bytes will not decode, is *reported*: one `IngestFailure`
+carrying the item's name, the reason, and which kind it was: `unsupported`, `corrupt`, `unreadable`
+or `skipped`. The run carries on, because an operator with five thousand files needs the other four
+thousand nine hundred. The name and the reason are kept apart so a report renders as a table rather
+than as a list of sentences, and `IngestFailureKind` exists so it can be **grouped** - real data
+loss must not be buried under ordinary operator noise.
 
 The report is on the row as well as in the return value, written as the run goes rather than at
 the end: a report that only appeared once the run finished would be invisible for exactly as
@@ -287,10 +287,9 @@ long as it is interesting.
 
 There used to be a third failure - `partial`, for a clip whose tail ran out mid-extraction, kept
 alongside `frames_produced` and `frames_expected_estimate` - and it is gone along with the
-server-side decoder that produced it. `IngestFailureKind` has two members now, both a total loss
-for the one file they name, because no decode runs inside this service. A clip that stops
-*partway* is a video-import session that is aborted, not a failure of this table: see the next
-section.
+server-side decoder that produced it. Every kind left means that the one file it names became no
+asset, because no video decode runs inside this service. A clip that stops *partway* is a
+video-import session that is aborted, not a failure of this table: see the next section.
 
 ## A video import that stops halfway leaves a session, not a partial batch
 
@@ -439,6 +438,8 @@ POST /projects/{id}/sources/images        multipart: the files + an optional nam
 POST /projects/{id}/sources/point-clouds  the same + a required frame             → 201 SourceOut
 POST /sources/{id}/ingest-jobs                                                    → 202 IngestJobOut
 GET  /ingest-jobs/{id}                                                            → 200 IngestJobOut
+GET  /ingest-attempts/{id}/profile                                                → 200 the attempt's profile
+GET  /ingest-attempts/{id}/inputs                                                 → 200 one page of its inputs
 GET  /batches/{id}/assets                                                         → 200 the assets
 ```
 
@@ -748,6 +749,62 @@ committed nor touched for a day is deleted *through its source*, which cascades 
 every frame staged under it away together. Deleting the session alone would leave one `VIDEO`
 source per abandoned attempt behind forever, which is the same unbounded growth one table over. A
 committed session is never swept - its source is the provenance of assets somebody is annotating.
+
+## Profiling an attempt
+
+`IngestProfileService` tells what one attempt was offered, read and added. An attempt is an ingest
+job or a video import, and `attempt(id)` takes either id. Its `kind` says which. It only reads: it
+writes nothing, queues nothing and decodes nothing.
+
+Over REST it is `GET /ingest-attempts/{id}/profile` and `GET /ingest-attempts/{id}/inputs`, on the
+CLI `source ingest-profile` and `source ingest-inputs`, and on MCP `get_ingest_profile` and
+`list_ingest_inputs`. The profile of the batch an attempt filled is
+[separate](batches.md#profiling-a-batch).
+
+An **entry** is what the source offered: a file of a folder, or a frame of a clip. An **item** is
+one image or scan that an entry decoded to. One animated file is one entry and many items. A
+**unique asset** is one content.
+
+| `entries` | What it counts |
+| --- | --- |
+| `offered` | the entries the source offered; for a video, the frames the import expected |
+| `processed` | the entries dealt with; for a video, the frames received |
+| `read` | the entries that could be read; for a video, the frames received |
+| `failed` | entries that could not be read, also split into `unsupported`, `corrupt` and `unreadable` |
+| `skipped` | entries that are not a regular file, such as a subdirectory |
+
+For a completed folder run, `offered` is `read + failed + skipped`. A video import has no failed
+or skipped entries.
+
+| `items` | What it counts |
+| --- | --- |
+| `total` | the items read: `new + reused + repeated` |
+| `new` | first item of content that the attempt created an asset for |
+| `reused` | first item of content that the project already held |
+| `repeated` | an item whose content the same attempt had already read |
+| `unique_assets` | `new + reused` |
+| `assets_deleted_since` | how many of those assets have been deleted since |
+
+Entries and items do not have to match, because one entry can hold many items. `occurrences` counts
+the frame positions the video source keeps now. A folder has none, and the profile says so with a
+reason.
+
+**The inputs are listed exactly.** The items read come first, in the order read, with their name,
+position, outcome and asset id. The entries that were not read follow, with their name, failure
+kind and reason. A name is never a path on the server. An item whose asset was deleted has no asset
+id. `outcome` keeps one of `new`, `reused`, `repeated`, `failed` or `skipped`. A page holds 50
+lines by default and at most 200, from `offset`.
+
+**What was not recorded is null, never zero.** Items are recorded when an attempt completes, or
+when a video import is committed. Until then, and after a failed run or an aborted import,
+`items.recorded` is false with `not_recorded_reason: not_finished`. An attempt that finished before
+items were recorded says `older_run`. Every item count is then null, and the inputs list only the
+entries that were not read. A completed run that read nothing is recorded with zeros. An aborted
+import keeps no count of the frames it received, so `processed` and `read` are null with a reason.
+
+**A resumed run is profiled as its last attempt.** An asset that the failed attempt had already
+stored counts as `reused`. An [imported labeled dataset](import.md) leaves no attempt, so only its
+[batch](batches.md#profiling-a-batch) can be profiled.
 
 ## In the browser
 

@@ -133,6 +133,8 @@ the exact tool names, parameters, and descriptions served to clients.
 | --- | --- |
 | `ingest` | A local directory of stills in, or of point-cloud scans with a `frame`, one batch out - none when nothing new was read and no `batch_name` was given. `batch_id` adds to an existing draft batch of the project instead (and excludes `batch_name`: giving both is `VALIDATION_ERROR`, as it is over REST), `source_name` names the source. Synchronous; the answer is `visionset.wire.ingest_outcome`, the document `visionset ingest --json` prints too. `~` is expanded. A video file path is decoded by the system video decoder, with optional `ranges` and `sample_count`; see [ingest.md](ingest.md#server-side-video-ingest). |
 | `list_sources` | The folders a project was built from, and the clips a browser import declared for it - read-only, both kinds. |
+| `get_ingest_profile` | What one ingest job or video import was offered, read and added. Reads only. See [ingest.md](ingest.md#profiling-an-attempt). |
+| `list_ingest_inputs` | The items it read and the entries it could not, paged; `outcome` keeps one kind. |
 | `backfill_thumbnails` | Render previews that are missing. |
 | `inspect_import` | What importing a labeled dataset from a local directory would do and drop. Writes nothing. |
 | `import_dataset` | A labeled dataset from a local directory in, one approved batch out, labels as `import` provenance. Refuses a loss until `consent_lossy` names its kind. Synchronous, with progress. See [import.md](import.md). |
@@ -143,6 +145,7 @@ the exact tool names, parameters, and descriptions served to clients.
 | --- | --- |
 | `list_batches` | Outstanding work, with progress. |
 | `get_batch` | One batch: state, schema pin, progress, jobs. |
+| `get_batch_profile` | What a batch holds, how its assets arrived and what evidence exists about them. Reads only. See [batches.md](batches.md#profiling-a-batch). |
 | `create_batch` | Start a draft over a chosen set of a project's assets. |
 | `add_batch_assets` | Put assets into a draft. |
 | `remove_batch_assets` | Take assets out of a draft. Deletes nothing. |
