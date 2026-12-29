@@ -154,7 +154,8 @@ class BatchContentsOut(BaseModel):
 
 
 class BatchArrivalOut(BaseModel):
-    """How the assets arrived. `unknown` counts those no recorded attempt into this batch read."""
+    """How the assets arrived. `unknown` counts those no recorded attempt into this batch read, and,
+    while an attempt that filled it kept no record, those otherwise `reused`."""
 
     new: int
     reused: int

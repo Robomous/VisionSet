@@ -6946,7 +6946,8 @@ export interface components {
         };
         /**
          * BatchArrivalOut
-         * @description How the assets arrived. `unknown` counts those no recorded attempt into this batch read.
+         * @description How the assets arrived. `unknown` counts those no recorded attempt into this batch read, and,
+         *     while an attempt that filled it kept no record, those otherwise `reused`.
          */
         BatchArrivalOut: {
             /** New */
