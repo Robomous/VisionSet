@@ -4,6 +4,7 @@ Versions are 1..N and none is ever edited, so the only write here is appending
 the next one. The rest is reading, plus the two gates on narrowing the contract.
 """
 
+import json
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
@@ -368,3 +369,27 @@ def test_a_comparison_that_names_no_two_versions_is_refused(
         response = compare(client, project, **query)
         assert response.status_code == 422, query
         assert response.json()["code"] == "VALIDATION_ERROR"
+
+
+@pytest.mark.parametrize(
+    ("body", "code"),
+    [
+        ({"classes": [{"name": "x\ud800", "geometries": ["bbox"]}]}, "VALIDATION_ERROR"),
+        (
+            {"classes": [{"name": "x", "geometries": ["bbox"]}], "description": "x\ud800"},
+            "INVALID_SCHEMA",
+        ),
+    ],
+    ids=["class", "description"],
+)
+def test_text_utf8_cannot_encode_publishes_no_version(
+    client: TestClient, body: dict[str, object], code: str
+) -> None:
+    project = client.post("/projects", json={"name": "half"}).json()["id"]
+    response = client.post(
+        f"/projects/{project}/schema/versions",
+        content=json.dumps(body),
+        headers={"Content-Type": "application/json"},
+    )
+    assert (response.status_code, response.json()["code"]) == (422, code)
+    assert client.get(f"/projects/{project}/schema").json()["code"] == "SCHEMA_NOT_FOUND"

@@ -205,7 +205,7 @@ class WorkspaceRecoveryNotNeeded(VisionSetError):
 
 class InvalidName(VisionSetError):
     """A name was blank once surrounding whitespace was removed, too long, held a
-    control character, or — for a release tag — was not a slug."""
+    control character or half a character, or — for a release tag — was not a slug."""
 
 
 class ProjectNameTaken(VisionSetError):
@@ -1722,8 +1722,8 @@ class ThumbnailNotCached(VisionSetError):
 class UnserializableManifest(VisionSetError):
     """A manifest holds a value canonical JSON cannot express.
 
-    A NaN or infinite number. Annotation geometry refuses them when it is built,
-    so this guards what reaches a manifest another way. Refused rather than
+    A NaN or infinite number, or text UTF-8 cannot encode. Both are refused where
+    they are written, so this guards what reaches a manifest another way. Refused rather than
     written as ``null`` or as the token ``NaN`` — the first loses data silently
     and the second produces a document no other tool can parse, in a file whose
     whole purpose is to be verifiable.

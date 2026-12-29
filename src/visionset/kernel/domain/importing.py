@@ -25,7 +25,7 @@ from visionset.kernel.domain.calibration import (
 )
 from visionset.kernel.domain.depth import MAX_DEPTH_SOURCE_LENGTH, DepthLoss, DepthOrigin
 from visionset.kernel.domain.geometry import Geometry, KeypointsGeometry
-from visionset.kernel.domain.names import normalize_name
+from visionset.kernel.domain.names import UNENCODABLE_TEXT, is_encodable, normalize_name
 from visionset.kernel.domain.schema import (
     Attribute,
     AttributeValue,
@@ -69,6 +69,8 @@ def _class_name(value: str) -> str:
     stripped = value.strip()
     if not stripped:
         raise ValueError("a class name must contain at least one non-blank character")
+    if not is_encodable(stripped):
+        raise ValueError(f"a class name must not hold {UNENCODABLE_TEXT}")
     return stripped
 
 

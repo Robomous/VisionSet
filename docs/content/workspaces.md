@@ -416,7 +416,7 @@ Normalization, and where each layer applies:
 | case-insensitive comparison (Unicode `casefold`) | service |
 | case-insensitive comparison (ASCII, `COLLATE NOCASE`) | the index |
 | blank name rejected (`InvalidName`) | service |
-| longer than 255 characters, or holding a control character, tab or line break, rejected (`InvalidName`) | service, on write only |
+| longer than 255 characters, or holding a control character, tab, line break or [unpaired surrogate](annotations.md#text-is-encodable-as-utf-8-on-every-surface), rejected (`InvalidName`) | service, on write only |
 
 NFC matters concretely: macOS filesystems hand out decomposed strings, so `café` typed in
 Finder and `café` typed in a terminal are different byte sequences that must not become two

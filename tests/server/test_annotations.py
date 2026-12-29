@@ -8,6 +8,7 @@ nothing was written and the message alone cannot say which item it meant.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from uuid import uuid4
@@ -450,3 +451,37 @@ def test_an_annotation_route_refuses_a_request_with_no_token(client: TestClient)
 
     assert response.status_code == 401
     assert response.json()["code"] == "UNAUTHORIZED"
+
+
+@pytest.mark.parametrize(
+    ("label", "code"),
+    [
+        ({"attributes": {"text": "x\ud800"}}, "INVALID_ATTRIBUTE_VALUE"),
+        ({"attributes": {"x\ud800": "y"}}, "UNKNOWN_ATTRIBUTE"),
+        ({"attributes": {"x\ud800": "y"}, "provenance": "nobody"}, "VALIDATION_ERROR"),
+    ],
+    ids=["value", "key", "echoed"],
+)
+def test_text_utf8_cannot_encode_is_a_422_and_stores_nothing(
+    client: TestClient,
+    tmp_path: Path,
+    runner: InlineDispatcher,
+    label: dict[str, object],
+    code: str,
+) -> None:
+    sign = {
+        "name": "sign",
+        "geometries": ["bbox"],
+        "attributes": [{"name": "text", "kind": "string"}],
+    }
+    batch_id, job_id = open_job(client, runner, tmp_path, images=1, classes=[sign])
+    [asset] = asset_ids(client, batch_id)
+
+    response = client.post(
+        f"/jobs/{job_id}/annotations",
+        content=json.dumps([a_box(asset, **label)]),
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert (response.status_code, response.json()["code"]) == (422, code)
+    assert stored(client, job_id, asset) == []

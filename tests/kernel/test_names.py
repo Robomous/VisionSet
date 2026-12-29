@@ -8,7 +8,7 @@ from visionset.kernel.domain import derived_name, normalize_name, normalize_rele
 from visionset.kernel.errors import InvalidName
 
 
-@pytest.mark.parametrize("name", ["a\nb", "a\tb", "a\x00b", "a b", "x" * 256])
+@pytest.mark.parametrize("name", ["a\nb", "a\tb", "a\x00b", "a b", "x" * 256, "a\ud800"])
 def test_a_name_that_breaks_a_listing_is_refused_on_write(name: str) -> None:
     with pytest.raises(InvalidName):
         normalize_name(name, what="project")
@@ -41,6 +41,7 @@ def test_a_tag_lookup_skips_the_slug_rule() -> None:
 
 def test_a_derived_name_is_made_storable_rather_than_refused() -> None:
     assert derived_name("dash\tcam\n", what="batch") == "dash cam"
+    assert derived_name("dash\ud800cam", what="batch") == "dash cam"
     assert derived_name("x" * 300, what="batch") == "x" * 255
     with pytest.raises(InvalidName):
         derived_name("\t\n", what="batch")

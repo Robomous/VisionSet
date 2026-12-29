@@ -33,6 +33,7 @@ from visionset.kernel.domain import (
     SEQUENCE_KINDS,
     TRACK_PROPOSAL_JOB_TYPE,
     TRACK_PROPOSALS_RESULT_KEY,
+    UNENCODABLE_TEXT,
     Annotation,
     AnnotationJob,
     AnnotationOperation,
@@ -60,6 +61,7 @@ from visionset.kernel.domain import (
     TrackStatus,
     annotation_revision,
     derived,
+    is_encodable,
     require_seed_count,
     require_seeds,
     seed_of,
@@ -1162,6 +1164,8 @@ def _require_declared(schema: AnnotationSchema, label_class: str) -> None:
 def _require_text(value: str, *, what: str) -> None:
     if not value.strip():
         raise InvalidName(f"a track's {what} must contain at least one non-blank character")
+    if not is_encodable(value):
+        raise InvalidName(f"a track's {what} must not hold {UNENCODABLE_TEXT}")
 
 
 def _stamp_touched(uow: UnitOfWork, job: AnnotationJob, asset_ids: Iterable[UUID]) -> None:

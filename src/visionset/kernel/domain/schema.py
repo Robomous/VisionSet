@@ -30,6 +30,8 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from visionset.kernel.domain.names import UNENCODABLE_TEXT, is_encodable
+
 
 class GeometryType(StrEnum):
     BBOX = "bbox"
@@ -127,6 +129,8 @@ class Attribute(BaseModel):
         stripped = value.strip()
         if not stripped:
             raise ValueError("an attribute name must contain at least one non-blank character")
+        if not is_encodable(stripped):
+            raise ValueError(f"an attribute name must not hold {UNENCODABLE_TEXT}")
         return stripped
 
     @model_validator(mode="after")
@@ -138,6 +142,11 @@ class Attribute(BaseModel):
                 )
             if len(set(self.options)) != len(self.options):
                 raise ValueError(f"attribute {self.name!r} repeats an option")
+            for option in self.options:
+                if not is_encodable(option):
+                    raise ValueError(
+                        f"attribute {self.name!r} has the option {option!r} with {UNENCODABLE_TEXT}"
+                    )
         elif self.options is not None:
             raise ValueError(f"attribute {self.name!r} is a {self.kind} and cannot carry options")
         return self
@@ -165,6 +174,8 @@ class Attribute(BaseModel):
         if self.kind == "select" and value not in (self.options or ()):
             allowed = ", ".join(repr(option) for option in self.options or ())
             return f"is a select and {value!r} is not one of its options ({allowed})"
+        if isinstance(value, str) and not is_encodable(value):
+            return f"got {value!r}, which holds {UNENCODABLE_TEXT}"
         return None
 
 
@@ -194,6 +205,8 @@ class KeypointSpec(BaseModel):
         names = tuple(name.strip() for name in value)
         if any(not name for name in names):
             raise ValueError("a keypoint name must contain at least one non-blank character")
+        if not all(is_encodable(name) for name in names):
+            raise ValueError(f"a keypoint name must not hold {UNENCODABLE_TEXT}")
         folded = [name.casefold() for name in names]
         if len(set(folded)) != len(folded):
             raise ValueError("two keypoints share a name, ignoring case")
@@ -328,6 +341,8 @@ class LabelClass(BaseModel):
         stripped = value.strip()
         if not stripped:
             raise ValueError("a class name must contain at least one non-blank character")
+        if not is_encodable(stripped):
+            raise ValueError(f"a class name must not hold {UNENCODABLE_TEXT}")
         return stripped
 
     @field_validator("geometries")

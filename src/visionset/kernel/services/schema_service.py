@@ -44,6 +44,7 @@ from uuid import UUID
 from visionset.kernel.domain import (
     IMPLEMENTED_GEOMETRIES,
     REPINNABLE_STATES,
+    UNENCODABLE_TEXT,
     Annotation,
     AnnotationSchema,
     Asset,
@@ -59,6 +60,7 @@ from visionset.kernel.domain import (
     SchemaProvenance,
     SchemaPublication,
     diff_classes,
+    is_encodable,
 )
 from visionset.kernel.errors import (
     ConstraintViolated,
@@ -355,6 +357,8 @@ class SchemaService:
         proposed = tuple(classes)
         self._require_project(uow, project_id)
         _require_coherent(proposed)
+        if description is not None and not is_encodable(description):
+            raise InvalidSchema(f"the version's description holds {UNENCODABLE_TEXT}")
 
         active = self.active(uow, project_id)
         if active is not None and proposed == active.classes:

@@ -17,19 +17,21 @@ with no owner, two writers are the ordinary case rather than the exceptional one
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic import ValidationError
 
 from visionset.kernel.domain import (
+    UNENCODABLE_TEXT,
     DraftLabelClass,
     LabelClass,
     Project,
     SchemaDraft,
     SchemaProvenance,
     SchemaPublication,
+    is_encodable,
 )
 from visionset.kernel.errors import InvalidSchema, ProjectNotFound, SchemaDraftNotFound, StaleWrite
 from visionset.kernel.ports import UnitOfWork
@@ -117,10 +119,12 @@ class SchemaDraftService:
         does not describe the draft on disk.
 
         Raises:
+            InvalidSchema: the note or a class holds text UTF-8 cannot encode.
             ProjectNotFound: no such project in this workspace.
             StaleWrite: a draft already exists and ``expected_revision`` is not
                 its current one — including ``None``, which asks to create.
         """
+        _require_encodable(classes, note)
         with self._workspace.unit_of_work() as uow:
             self._require_project(uow, project_id)
             stored = self._stored(uow, project_id, kind)
@@ -289,6 +293,27 @@ class SchemaDraftService:
         return next(
             (draft for draft in uow.schema_drafts.list(project_id) if draft.kind == kind), None
         )
+
+
+def _require_encodable(classes: Sequence[DraftLabelClass], note: str) -> None:
+    """A draft may be unfinished, but text UTF-8 cannot encode could never be read back."""
+    if not is_encodable(note):
+        raise InvalidSchema(f"the draft's note holds {UNENCODABLE_TEXT}")
+    for index, declared in enumerate(classes):
+        plain = DraftLabelClass.model_validate(declared).model_dump(mode="json")
+        if not all(is_encodable(text) for text in _texts(plain)):
+            raise InvalidSchema(f"classes.{index}: a text holds {UNENCODABLE_TEXT}")
+
+
+def _texts(value: object) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _texts(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _texts(item)
 
 
 def _as_label_classes(draft: SchemaDraft) -> tuple[LabelClass, ...]:

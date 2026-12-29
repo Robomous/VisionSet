@@ -491,3 +491,20 @@ def test_a_too_deep_file_beside_the_instances_is_reported_not_raised(tmp_path: P
     assert [(loss.kind, loss.subject) for loss in losses] == [
         (ImportLossKind.LABEL, "captions_train.json")
     ]
+
+
+def test_text_utf8_cannot_encode_loses_a_value_and_refuses_a_class_name(tmp_path: Path) -> None:
+    workspace, project = _project(tmp_path)
+    service = ImportService(workspace)
+    row = {"category_id": 1, "bbox": [1, 1, 4, 4], "attributes": {"note": "x\ud800"}}
+    for name in ("value", "name"):
+        write_image(tmp_path / name / "images" / "a.png", size=(32, 24))
+    value = _write(tmp_path / "value", _with_cats(["car"], [row]))
+    named = _write(tmp_path / "name", _with_cats(["x\ud800"], [row]))
+
+    plan = service.inspect(project.id, CocoImporter(), value)
+    with pytest.raises(ImportSourceUnreadable, match="unpaired Unicode surrogate"):
+        service.inspect(project.id, CocoImporter(), named)
+    workspace.close()
+
+    assert [(loss.kind, loss.count) for loss in plan.losses] == [(ImportLossKind.ATTRIBUTE, 1)]
