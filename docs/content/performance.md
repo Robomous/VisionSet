@@ -509,7 +509,8 @@ services the routes call, at 500, 5,000 and 10,000 images. Its numbers and budge
 
 | Operation | What is called |
 | --- | --- |
-| `query` | One `class_counts` query over the trunk |
+| `query` | One `class_counts` query over the trunk, with no answer kept |
+| `query_kept` | The same query, with [the dataset's answers kept](architecture/backend/analytics.md#stored-answers) |
 | `drill_down` | The first 50 occurrences of that answer's selection token |
 | `compare` | `class_counts` of the release against the trunk |
 | `gallery` | The first page of 48 occurrences, the page size of the view |
@@ -548,10 +549,11 @@ Some requests and reads are left out:
   file cache is **not** dropped, so cold does not mean read from a cold disk.
 - **Warm** is ten calls in one process, after two calls that are discarded. The ten calls of
   `gallery_next` go through the selection's later pages in turn.
-- **Only `gallery_next` measures reuse.** The
-  [selections the workspace keeps](architecture/backend/analytics.md#paging-a-selection) are dropped
-  before every timed call, so a warm call of any other operation reads its evidence again.
-  `gallery_next` then reads the first page, untimed.
+- **Only `gallery_next` and `query_kept` measure reuse.** The
+  [selections the workspace keeps](architecture/backend/analytics.md#paging-a-selection) and the
+  kept answers are dropped before every timed call, so a warm call of any other operation reads its
+  evidence again. `gallery_next` then reads the first page, untimed. `query_kept` starts with every
+  answer kept, by a refresh that is not timed either.
 - **p95 is the slowest sample**, because there are five cold samples and ten warm ones.
 - **No two timed samples run at once.** The parent runs one child at a time.
 - **Counts come from their own process** (`analytics-counts`), so counting cannot slow a timed call.
@@ -570,11 +572,12 @@ at sizes from 12 to 1,801 images, on both sides of 48, 500, 900 and 1,000.
 
 | Operation | SQL statements | Decodes |
 | --- | --- | --- |
-| `query` | 8 + 3B | 0 |
+| `query` | 11 + 3B | 0 |
+| `query_kept` | 3 | 0 |
 | `drill_down`, `gallery` (first page) | 11 + 4B | 0 |
 | `gallery_next` (any later page) | 0 | 0 |
 | `compare` | 27 + 3B | 0 |
-| `overview` | 59 + 12B + 4 x min(N, 48) | 0 |
+| `overview` | 62 + 12B + 4 x min(N, 48) | 0 |
 | `decoded_images` | 8 + 3B | N up to 1,000 images, then 0 |
 | `compared_vectors` up to 500 images | 8 + 3N + 4B | 0 |
 | `compared_vectors` over 500 images | 8 + 4B | 0 |
@@ -584,6 +587,10 @@ B is the number of blocks of 500 images, ceil(N / 500).
 - **3B is one read of the trunk**: each block's asset rows, labels and frame occurrences. A block
   whose labels came from a model takes one or more statements for their records, which this workspace
   has none of. A release is read from its manifest, so `compare` pays 3B once.
+- **A kept answer costs three statements at any size**: the dataset, its project and its mark. A
+  query that could have been answered from one pays the same three before it reads the trunk. The
+  lookup in `derived/results.sqlite` is not in these counts: it is made of a fixed number of reads by
+  key, on a connection of its own.
 - **The first page adds one statement per block**, to put the selection's occurrences in order.
 - **12B in `overview`** is the query, the first gallery page, the stats and the quality report. Each
   asset on the page then costs two statements, and so does each thumbnail.
@@ -632,7 +639,8 @@ uv run python scripts/bench_baseline.py --profile analytics --workdir workspace-
 | 10,000 | `decoded_images` | 1,163 / 1,173 | 1,187 / 1,246 | 247 | 582 |
 | 10,000 | `compared_vectors` | 1,438 / 1,463 | 1,388 / 1,463 | 247 | 642 |
 
-These are one machine's numbers, not guarantees.
+These are one machine's numbers, not guarantees. `query_kept` was added after this baseline: its
+statements are budgeted, and its time has not been recorded yet.
 
 - **Time grows linearly with the trunk**, about 0.12 ms per asset for a query, a drill-down or the
   first gallery page. At 10,000 images each of them takes about 1.2 s.
