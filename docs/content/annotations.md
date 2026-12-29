@@ -454,9 +454,10 @@ an unpaired surrogate, which UTF-8 cannot encode, so neither a response nor a re
 The kernel refuses it: an attribute value with `INVALID_ATTRIBUTE_VALUE`, a class, attribute, option
 or keypoint name while the class is built (`VALIDATION_ERROR` over REST), a schema draft or a version
 description with `INVALID_SCHEMA`, and any other name with `INVALID_NAME`. Nothing is written. An
-import drops such a value as an `attribute` loss and refuses a source whose class name holds one. A
-workspace that stored one before this rule has it rewritten as its visible escape, such as `\ud800`,
-when it is upgraded - see [persistence.md](persistence.md#migrations-and-format_version).
+import drops such a value as an `attribute` loss and refuses a source whose class name holds one. An
+ingest report shows a file name that is not UTF-8 with the visible escape, such as `\udcff`. A
+workspace that stored such text before this rule has it rewritten as that kind of escape when it is
+upgraded - see [persistence.md](persistence.md#migrations-and-format_version).
 
 ## Provenance is the model's own rule, not the service's
 

@@ -13,6 +13,7 @@ same asset" compares ids rather than row counts.
 
 import hashlib
 import os
+import sys
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from io import BytesIO
@@ -1754,6 +1755,20 @@ def test_a_mixed_folder_keeps_exactly_the_good_files_and_reports_each_refusal(
         assert failure.name not in failure.reason
         assert str(tmp_path) not in failure.reason
     assert (result.created, result.failed) == (3, 3)
+    fixture.close()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux allows such a file name")
+def test_a_refused_file_whose_name_is_not_utf8_is_reported_readably(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    write_image(fixture.stills / "a.png", seed=1)
+    write_unsupported_file(fixture.stills / os.fsdecode(b"bad\xff.txt"))
+    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
+
+    result = fixture.ingest.ingest(source.id)
+
+    assert [failure.name for failure in result.failures] == [r"bad\udcff.txt"]
+    assert len(result.assets) == 1
     fixture.close()
 
 

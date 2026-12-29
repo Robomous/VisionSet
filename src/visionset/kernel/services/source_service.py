@@ -53,6 +53,7 @@ from visionset.kernel.domain import (
     IMPORTED_SEQUENCE_KINDS,
     OVERLAP_SOURCES_SHOWN,
     SEQUENCE_KINDS,
+    UNENCODABLE_TEXT,
     FrameOccurrence,
     OverlappingSource,
     Project,
@@ -62,11 +63,13 @@ from visionset.kernel.domain import (
     SourceOverlap,
     canonical_path,
     geometry_needs_scan_frame,
+    is_encodable,
     normalize_name,
 )
 from visionset.kernel.errors import (
     AssetNotFound,
     CalibrationInUse,
+    InvalidName,
     ProjectNotFound,
     SourceNotFound,
     SourceNotSequence,
@@ -361,6 +364,8 @@ class SourceService:
             raise NotADirectoryError(f"{path} is not a directory")
         name = None if display_name is None else normalize_name(display_name, what="source name")
         params = dict(capture_params or {})
+        if not all(is_encodable(text) for text in (*params, *params.values())):
+            raise InvalidName(f"a capture parameter must not hold {UNENCODABLE_TEXT}")
         with self._workspace.unit_of_work() as uow:
             self._require_project(uow, project_id)
             for stored in uow.sources.list(project_id):

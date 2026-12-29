@@ -33,6 +33,15 @@ def is_encodable(text: str) -> bool:
     return _SURROGATE.search(text) is None
 
 
+def displayable(text: str) -> str:
+    """``text`` with each unpaired surrogate as its visible escape, such as ``\\udcff``.
+
+    For a name that is reported rather than chosen: on Linux a file name that is not
+    UTF-8 reaches Python holding them.
+    """
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def normalize_name(value: str, *, what: str, lookup: bool = False) -> str:
     """The canonical stored form: NFC, outer whitespace stripped, else as typed.
 

@@ -61,6 +61,7 @@ from pydantic import (
 
 from visionset.kernel.domain.calibration import Modality
 from visionset.kernel.domain.export_target import ResizeStrategy, Task
+from visionset.kernel.domain.names import UNENCODABLE_TEXT, is_encodable
 from visionset.kernel.domain.release import canonical_bytes, sha256_hex
 from visionset.kernel.domain.schema import GeometryType
 
@@ -1177,6 +1178,8 @@ class ClassBalance(BaseModel):
             raise ValueError(f"a balance names at most {MAX_BALANCE_TARGETS} classes")
         if any(not name.strip() for name in self.targets):
             raise ValueError("a balance target names a class, not an empty string")
+        if not all(is_encodable(name) for name in self.targets):
+            raise ValueError(f"a balance target must not hold {UNENCODABLE_TEXT}")
         return self
 
     def __hash__(self) -> int:

@@ -715,6 +715,7 @@ from visionset.kernel.domain.missing_annotations import (
 from visionset.kernel.domain.names import (
     UNENCODABLE_TEXT,
     derived_name,
+    displayable,
     is_encodable,
     normalize_name,
     normalize_release_tag,
@@ -2712,6 +2713,7 @@ __all__ = [
     "media_type_of",
     "UNENCODABLE_TEXT",
     "derived_name",
+    "displayable",
     "is_encodable",
     "normalize_name",
     "normalize_release_tag",

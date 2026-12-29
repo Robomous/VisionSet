@@ -1014,8 +1014,8 @@ def canonical_bytes(model: BaseModel) -> bytes:
     except UnicodeEncodeError as exc:
         near = text[max(0, exc.start - 40) : exc.end]
         raise UnserializableManifest(
-            f"this release carries text with {UNENCODABLE_TEXT}, ending {near!r}. Fix the "
-            "value and publish again"
+            f"this document carries text with {UNENCODABLE_TEXT}, ending {near!r}. Fix the "
+            "value and try again"
         ) from exc
 
 

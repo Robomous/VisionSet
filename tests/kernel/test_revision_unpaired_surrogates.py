@@ -27,13 +27,13 @@ def test_only_an_unpaired_surrogate_is_rewritten_and_names_stay_distinct(tmp_pat
     labels = {
         "half": {"text": "x\ud800", "k\udfff": 1},
         "whole": {"text": "\U0001f697"},
-        "typed": {"text": r"\ud800"},
+        "typed": {"text": r"x\ud800"},
     }
     classes = [
         {
             "name": "c\ud800",
             "geometries": ["bbox"],
-            "attributes": [{"name": "a", "kind": "select", "options": ["o\ud800", "o\ud801"]}],
+            "attributes": [{"name": "a", "kind": "select", "options": ["o\ud800", r"o\ud800"]}],
         }
     ]
     engine = create_engine(f"sqlite:///{tmp_path / 'visionset.db'}")
@@ -67,9 +67,9 @@ def test_only_an_unpaired_surrogate_is_rewritten_and_names_stay_distinct(tmp_pat
     finally:
         engine.dispose()
 
-    assert json.loads(stored["half"]) == {"text": r"x\ud800", r"k\udfff": 1}
+    assert json.loads(stored["half"]) == {"text": r"x\\ud800", r"k\\udfff": 1}
     assert stored["whole"] == json.dumps(labels["whole"])
     assert stored["typed"] == json.dumps(labels["typed"])
     for [label_class] in upgraded:
-        assert label_class["name"] == r"c\ud800"
-        assert label_class["attributes"][0]["options"] == [r"o\ud800", r"o\ud801"]
+        assert label_class["name"] == r"c\\ud800"
+        assert label_class["attributes"][0]["options"] == [r"o\\ud800", r"o\ud800"]

@@ -206,6 +206,7 @@ def test_an_absent_balance_leaves_the_canonical_bytes_and_hash_alone() -> None:
         ({"policy": "uniform", "targets": {"car": 3}}, "names no targets"),
         ({"policy": "class_target"}, "at least one class"),
         ({"policy": "class_target", "targets": {"": 3}}, "not an empty string"),
+        ({"policy": "class_target", "targets": {"x\ud800": 3}}, "unpaired Unicode surrogate"),
         ({"policy": "class_target", "targets": {"car": 0}}, "greater than or equal to 1"),
         ({"policy": "uniform", "max_variants": 0}, "greater than or equal to 1"),
     ],
