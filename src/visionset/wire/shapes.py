@@ -933,6 +933,7 @@ class RestoreSummary(TypedDict):
     bytes: int
     migrates_on_open: bool
     missing: list[str]
+    mismatched: list[str]
     missing_previews: list[str]
 
 

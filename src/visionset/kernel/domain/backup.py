@@ -117,7 +117,9 @@ class RestoreSummary(BaseModel):
     migrates_on_open: bool
     #: What a partial restore went without: blobs and exports, previews apart.
     missing: tuple[str, ...] = ()
-    #: Previews the backup lacked, which can be rendered again.
+    #: What it left out because its bytes had changed: blobs and exports, previews apart.
+    mismatched: tuple[str, ...] = ()
+    #: Previews left out, missing or changed, which can be rendered again.
     missing_previews: tuple[str, ...] = ()
 
 

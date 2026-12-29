@@ -54,6 +54,7 @@ never exist without the dataset it is supposed to be created with.
 
 from __future__ import annotations
 
+import logging
 import os
 import shlex
 import shutil
@@ -122,6 +123,8 @@ from visionset.kernel.services.selection_cache import SelectionCache
 #: server reads, so the two have to agree on one spelling of "the workspace", and
 #: ``docker/compose.yaml`` already sets this one.
 WORKSPACE_ENV_VAR = "VISIONSET_WORKSPACE"
+
+_logger = logging.getLogger(__name__)
 
 #: How many entries a "this directory is not empty" message names.
 _PREVIEW = 3
@@ -779,7 +782,9 @@ def _back_up_before_migrating(root: Path, stored: int, archive: DatabaseArchive)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     name = f"pre-migration-v{stored}-to-v{latest}-{stamp}-{uuid4().hex[:8]}"
     try:
-        BackupService(archive).back_up_before_migrating(root, root / BACKUPS_DIRNAME / name)
+        summary = BackupService(archive).back_up_before_migrating(
+            root, root / BACKUPS_DIRNAME / name
+        )
     except VisionSetError as exc:
         # Same class, so the code is unchanged; the sentence says why an open wrote at all.
         raise type(exc)(
@@ -787,6 +792,13 @@ def _back_up_before_migrating(root: Path, stored: int, archive: DatabaseArchive)
             f"{stored} to {latest}, and that backup failed, so the workspace was left "
             f"unchanged: {exc}"
         ) from exc
+    if summary.missing:
+        _logger.warning(
+            "the workspace lacks %d file(s) its database names, so the backup taken before "
+            "upgrading it lacks them too, and restoring %s needs a partial restore",
+            len(summary.missing),
+            summary.path,
+        )
 
 
 @contextmanager

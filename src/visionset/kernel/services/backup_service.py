@@ -459,6 +459,10 @@ class BackupService:
     def back_up_before_migrating(self, workspace_root: Path, destination: Path) -> BackupSummary:
         """The backup ``WorkspaceService.open`` takes into the workspace's own ``backups/``.
 
+        A blob is linked, not read, so one that is already damaged is not noticed here:
+        ``verify`` reports it, and only a partial :meth:`restore` goes without it. A
+        missing one is in the summary.
+
         Raises:
             BackupDestinationRefused: ``destination`` already holds something, or
                 ``backups/`` is a file.
@@ -501,10 +505,11 @@ class BackupService:
         copied. An older backup is restored as it is and migrates — after its
         own pre-migration backup — the first time it is opened.
 
-        A missing preview never refuses it, because it can be rendered again.
-        ``partial`` also goes without any other missing blob or export. The summary
-        lists both. A changed file, one the manifest does not list, a directory that
-        cannot be read, and a missing or damaged database refuse it either way.
+        A missing or changed preview never refuses it, because it can be rendered
+        again. ``partial`` also goes without any other missing or changed blob or
+        export. All are left out of the workspace, and the summary lists them. A file
+        the manifest does not list, one that cannot be read, and a missing or damaged
+        database refuse it either way.
 
         Raises:
             RestoreDestinationRefused: ``destination`` holds something, is a file,
@@ -537,19 +542,39 @@ class BackupService:
             # Otherwise what is there but unreadable would pass for missing.
             raise BackupVerificationFailed(f"{exc}. Nothing was restored") from exc
         report = self._verify_backup(source, manifest)
-        lost, previews = self._sorted_missing(source / DB_FILENAME, report.missing)
-        blocking = report.model_copy(update={"missing": () if partial else lost})
+        for path in report.mismatched:
+            if (source / path).is_file() and not os.access(source / path, os.R_OK):
+                raise BackupVerificationFailed(
+                    f"{source / path} cannot be read. Make it readable, then try again. "
+                    f"Nothing was restored"
+                )
+        db = source / DB_FILENAME
+        lost, lost_previews = self._previews_apart(db, report.missing)
+        changed, changed_previews = self._previews_apart(db, report.mismatched)
+        previews = tuple(sorted({*lost_previews, *changed_previews}))
+        required = report.model_copy(
+            update={
+                "missing": (),
+                "mismatched": tuple(path for path in changed if path == DB_FILENAME),
+            }
+        )
+        blocking = (
+            required
+            if partial
+            else report.model_copy(update={"missing": lost, "mismatched": changed})
+        )
         if not blocking.ok:
             remedy = (
-                ". A partial restore brings back everything else and lists what is missing"
-                if blocking.model_copy(update={"missing": ()}).ok
+                ". A partial restore leaves these files out, brings back everything else "
+                "and lists what it left out"
+                if required.ok
                 else ""
             )
             raise BackupVerificationFailed(
                 f"the backup at {source} does not match its manifest ({_findings(blocking)}); "
                 f"nothing was restored. Run verify on it to see every finding{remedy}"
             )
-        absent = {*lost, *previews}
+        absent = {*lost, *changed, *previews}
         restored = [entry for entry in manifest.files if entry.path not in absent]
         stamped = self._archive.format_version(source / DB_FILENAME)
         if stamped != manifest.format_version:
@@ -574,6 +599,7 @@ class BackupService:
             bytes=sum(entry.size for entry in restored),
             migrates_on_open=manifest.format_version < latest,
             missing=lost,
+            mismatched=changed,
             missing_previews=previews,
         )
 
@@ -792,7 +818,7 @@ class BackupService:
             if format_version is None:
                 raise WorkspaceCorrupt(f"the snapshot of {root / DB_FILENAME} carries no schema")
             named = self._archive.referenced_blobs(staging / DB_FILENAME)
-            lost, previews = self._sorted_missing(
+            lost, previews = self._previews_apart(
                 staging / DB_FILENAME,
                 {blob_path(blob) for blob in named} - {entry.path for entry in entries},
             )
@@ -819,12 +845,12 @@ class BackupService:
             missing_previews=previews,
         )
 
-    def _sorted_missing(
-        self, db: Path, missing: Iterable[str]
+    def _previews_apart(
+        self, db: Path, paths: Iterable[str]
     ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-        """``missing`` in order, with the paths only a preview names split off."""
+        """``paths`` in order, with the paths only a preview names split off."""
         rendered = {blob_path(blob) for blob in self._archive.preview_blobs(db)}
-        found = sorted(missing)
+        found = sorted(paths)
         return (
             tuple(path for path in found if path not in rendered),
             tuple(path for path in found if path in rendered),

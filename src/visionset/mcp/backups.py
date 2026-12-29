@@ -98,8 +98,8 @@ def restore_workspace(
         bool,
         Field(
             description=(
-                "Restore the rest when images or exports are missing from the backup, "
-                "and list them in `missing`."
+                "Leave out images and exports that are missing or damaged in the backup, "
+                "and list them in `missing` and `mismatched`."
             )
         ),
     ] = False,
@@ -108,8 +108,8 @@ def restore_workspace(
 
     The backup is verified first and nothing is written unless every file
     matches its manifest (`BACKUP_VERIFICATION_FAILED`), except that a missing
-    preview is left out and listed in `missing_previews`. `partial` also leaves out
-    missing images and exports, so ask the person first. Never overwrites
+    or damaged preview is left out and listed in `missing_previews`. `partial` also
+    leaves out missing and damaged images and exports, so ask the person first. Never overwrites
     anything: a destination that holds anything is refused with
     `RESTORE_DESTINATION_REFUSED`, so restoring over the live workspace is
     impossible here — restore beside it and let a person swap the directories.
