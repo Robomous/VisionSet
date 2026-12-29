@@ -62,6 +62,7 @@ from uuid import UUID
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from visionset.inference._picture import upright_size
 from visionset.kernel.domain import (
     ALLOWED_HOSTS_ENV_VAR,
     CREDENTIAL_ENVS_ENV_VAR,
@@ -689,7 +690,7 @@ class RemoteSegmenter(_Remote):
                 f"{request.prompt.kind!r}, which it has no way to interpret"
             )
         url, answers = self._answers(request)
-        sizes = {target.asset_id: _size_of(target) for target in request.targets}
+        sizes = {target.asset_id: upright_size(target.content) for target in request.targets}
         parsed: list[AssetSegmentation] = []
         for raw in answers:
             try:
@@ -719,11 +720,6 @@ class RemoteSegmenter(_Remote):
 
 def _listed(shapes: frozenset[GeometryType]) -> str:
     return ", ".join(sorted(shape.value for shape in shapes))
-
-
-def _size_of(target: PredictionTarget) -> tuple[int, int]:
-    with Image.open(BytesIO(target.content)) as image:
-        return image.size
 
 
 def _rows_of(encoded: str, *, url: str, size: tuple[int, int]) -> list[bytes]:

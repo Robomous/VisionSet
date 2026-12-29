@@ -1158,6 +1158,11 @@ A text prompt is `{ "kind": "text", "phrases": ["cat", "dog"] }`. The answer is
 - for `point_suggest`, `{ "asset_id", "model_ref", "segments": [ { "score", "mask" } ] }`, where
   `mask` is a **base64 PNG at the asset's own size** and any non-zero pixel is inside the mask.
 
+`content` is the asset's stored file, so a photograph keeps its EXIF orientation tag. **Apply that
+orientation before predicting**, as every local model does: the asset's size, the points sent and
+every box, polygon and mask answered are in the picture as displayed. This side can refuse a mask of
+the wrong size, but cannot tell that a box or polygon was measured on the unturned pixels.
+
 An image nobody found anything on still answers, with an empty `regions` or `segments` - "found
 nothing" and "was not looked at" are different facts. Anything outside this shape - a missing or
 extra answer, a mask of the wrong size, a blank `model_ref` - is refused as
@@ -1767,13 +1772,6 @@ single detector's are, and cut to the picture. A box with no asked class is coun
 sent to the pose model: the most confident, with ties keeping the detector's order. The rest are
 counted in `instances_unsegmented`, as is a pose whose points are not finite numbers. When the
 detector finds nothing, the pose model is not asked.
-
-**A photograph whose EXIF orientation turns or mirrors it is refused** with `UNSUPPORTED_MEDIA`
-before any model runs. VisionSet measures a picture after applying that orientation, and so does
-RTMPose, but the RF-DETR, D-FINE and Grounding DINO detectors read the stored pixels as they are,
-so their boxes and RTMPose's joints would be in
-different frames. Save the picture with the turn applied to its pixels and the tag removed, and
-ingest that file.
 
 **What a proposal carries.** `confidence` is the detector's score. RTMPose's per-joint scores
 are not stored and never become a visibility: a low score drops no joint and marks none. A joint

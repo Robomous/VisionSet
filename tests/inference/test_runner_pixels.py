@@ -25,6 +25,7 @@ from visionset.inference import (
     transformers_provider,
     upernet_provider,
 )
+from visionset.inference._picture import upright_size
 from visionset.inference.dfine_provider import DFineDetector
 from visionset.inference.owl_provider import OwlDetector
 from visionset.inference.rfdetr_provider import RfDetrDetector, RfDetrSegmenter
@@ -58,6 +59,27 @@ def grey_16(samples: tuple[int, ...] = SAMPLES) -> bytes:
     row = struct.pack(f"<{8 * len(samples)}H", *(one for one in samples for _ in range(8)))
     out = io.BytesIO()
     Image.frombytes("I;16", (8 * len(samples), 16), row * 16).save(out, format="PNG")
+    return out.getvalue()
+
+
+RED, BLUE = (200, 0, 0), (0, 0, 200)
+TURNED = {
+    # orientation: the size as displayed, and where red and blue are displayed
+    2: ((32, 16), (24, 8), (8, 8)),
+    3: ((32, 16), (24, 8), (8, 8)),
+    6: ((16, 32), (8, 8), (8, 24)),
+    8: ((16, 32), (8, 24), (8, 8)),
+}
+
+
+def turned(orientation: int) -> bytes:
+    """A 32 x 16 PNG stored red on the left and blue on the right, to be displayed turned."""
+    image = Image.new("RGB", (32, 16), BLUE)
+    image.paste(RED, (0, 0, 16, 16))
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    out = io.BytesIO()
+    image.save(out, format="PNG", exif=exif)
     return out.getvalue()
 
 
@@ -150,22 +172,16 @@ def asked(prompt: Prompt, content: bytes) -> PredictionRequest:
     )
 
 
-@pytest.mark.parametrize("name", RUNNERS)
-def test_a_16_bit_greyscale_png_reaches_the_model_scaled_not_clipped(
-    name: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def handed_to(name: str, content: bytes, monkeypatch: pytest.MonkeyPatch) -> Any:
     module, runner, prompt = RUNNERS[name]
     monkeypatch.setattr(module, "imported", lambda _: StubTorch())
-
     with pytest.raises(_Handed) as handed:
-        list(runner()(asked(prompt, grey_16())))
-
-    given = handed.value.given
-    assert (given.mode, given.size) == ("RGB", (32, 16))
-    assert [given.getpixel((4 + 8 * at, 8)) for at in range(4)] == [(v, v, v) for v in SHADES]
+        list(runner()(asked(prompt, content)))
+    return handed.value.given
 
 
-def test_a_16_bit_greyscale_png_reaches_the_pose_model_scaled_not_clipped() -> None:
+def crop_at(box: tuple[float, float, float, float], content: bytes) -> list[float]:
+    """The RGB the pose model is given at the centre of ``box``."""
     crops: list[Any] = []
 
     class Session:
@@ -175,27 +191,64 @@ def test_a_16_bit_greyscale_png_reaches_the_pose_model_scaled_not_clipped() -> N
 
     estimator = RtmPoseEstimator("m", "r", device="cpu", connection_name="p")
     estimator._ready = Session  # type: ignore[assignment, method-assign]
-    person = BoxPrompt(boxes=((8.0, 4.0, 8.0, 8.0),))
-
     with pytest.raises(InferenceConnectionNotRunnable, match="handed over"):
-        list(estimator.estimate(asked(person, grey_16((32768,) * 4))))
-
+        list(estimator.estimate(asked(BoxPrompt(boxes=(box,)), content)))
     (crop,) = crops
     centre = crop[:, crop.shape[1] // 2, crop.shape[2] // 2]
-    assert [
-        float(value) * std + mean for value, mean, std in zip(centre, MEAN, STD, strict=True)
-    ] == pytest.approx([128.0] * 3, abs=0.01)
+    return [float(v) * std + mean for v, mean, std in zip(centre, MEAN, STD, strict=True)]
+
+
+def a_frame(content: bytes, size: tuple[int, int] = (32, 16)) -> SequenceFrame:
+    return SequenceFrame(
+        occurrence=FrameOccurrence(source_id=uuid4(), position=0, timestamp=None, asset_id=uuid4()),
+        content=content,
+        media_type="image/png",
+        width=size[0],
+        height=size[1],
+    )
+
+
+@pytest.mark.parametrize("name", RUNNERS)
+def test_a_16_bit_greyscale_png_reaches_the_model_scaled_not_clipped(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    given = handed_to(name, grey_16(), monkeypatch)
+
+    assert (given.mode, given.size) == ("RGB", (32, 16))
+    assert [given.getpixel((4 + 8 * at, 8)) for at in range(4)] == [(v, v, v) for v in SHADES]
+
+
+def test_a_16_bit_greyscale_png_reaches_the_pose_model_scaled_not_clipped() -> None:
+    given = crop_at((8.0, 4.0, 8.0, 8.0), grey_16((32768,) * 4))
+
+    assert given == pytest.approx([128.0] * 3, abs=0.01)
 
 
 def test_a_16_bit_greyscale_frame_reaches_the_video_model_scaled_not_clipped() -> None:
-    frame = SequenceFrame(
-        occurrence=FrameOccurrence(source_id=uuid4(), position=0, timestamp=None, asset_id=uuid4()),
-        content=grey_16(),
-        media_type="image/png",
-        width=32,
-        height=16,
-    )
-
-    given = decoded_frame(frame)
+    given = decoded_frame(a_frame(grey_16()))
 
     assert [given.getpixel((4 + 8 * at, 8)) for at in range(4)] == [(v, v, v) for v in SHADES]
+
+
+@pytest.mark.parametrize("orientation", TURNED)
+@pytest.mark.parametrize("name", RUNNERS)
+def test_a_turned_picture_reaches_the_model_as_displayed(
+    name: str, orientation: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    size, red, blue = TURNED[orientation]
+
+    given = handed_to(name, turned(orientation), monkeypatch)
+
+    assert (given.size, given.getpixel(red), given.getpixel(blue)) == (size, RED, BLUE)
+
+
+@pytest.mark.parametrize("orientation", TURNED)
+def test_a_turned_picture_reaches_the_pose_and_video_models_as_displayed(orientation: int) -> None:
+    size, red, blue = TURNED[orientation]
+    content = turned(orientation)
+
+    for (x, y), colour in ((red, RED), (blue, BLUE)):
+        assert crop_at((x - 2.0, y - 2.0, 4.0, 4.0), content) == pytest.approx(colour, abs=0.01)
+    given = decoded_frame(a_frame(content, size))
+    assert (given.size, given.getpixel(red), given.getpixel(blue)) == (size, RED, BLUE)
+    assert upright_size(content) == size

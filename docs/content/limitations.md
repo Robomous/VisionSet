@@ -357,11 +357,7 @@ controls.
   backbone was pre-trained on AI Challenger as well as COCO. AI Challenger is understood to be
   released for non-commercial research only, but its terms could not be read because the site that
   published them no longer serves them. That is recorded as a lineage caveat beside the verdict,
-  not as a block. A photograph whose EXIF orientation turns or mirrors it is refused by the pose
-  pipeline with `UNSUPPORTED_MEDIA`, whatever the detector: the RF-DETR, D-FINE and Grounding DINO
-  detectors read the stored pixels without applying that orientation while RTMPose applies it, so
-  their boxes and the joints would not line up. Such a picture has to be saved with the turn
-  applied to its pixels and re-ingested before it can be posed.
+  not as a block.
 
 ## Platforms
 

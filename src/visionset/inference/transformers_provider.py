@@ -27,19 +27,16 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from io import BytesIO
 from pathlib import Path
 from typing import Any, Final
 
-from PIL import Image
-
 from visionset.inference import _device, _fp16, _memory, evidence
 from visionset.inference._extra import imported
+from visionset.inference._picture import upright_rgb
 from visionset.inference.availability import require_safetensors_snapshot
 from visionset.inference.hub_cache import hub_cache_dir
 from visionset.inference.nms import DEFAULT_IOU_THRESHOLD, suppressed
 from visionset.inference.weights import HuggingFaceWeights, not_cached
-from visionset.kernel.adapters.pillow_image_processor import eight_bit
 from visionset.kernel.domain import (
     AssetPrediction,
     BboxGeometry,
@@ -227,7 +224,7 @@ class LocalTransformersProvider:
         reason and has the same remedy.
         """
         with _memory.translated(torch, device=device, model_ref=self.model_ref):
-            image = self._decoded(target)
+            image = upright_rgb(target.content)
             inputs = processor(images=image, text=text, return_tensors="pt").to(device)
             with _fp16.forward_guard(torch, device_type=device.split(":")[0], half=half):
                 outputs = model(**inputs)
@@ -251,18 +248,6 @@ class LocalTransformersProvider:
                     iou_threshold=self._nms_iou_threshold,
                 ),
             )
-
-    def _decoded(self, target: PredictionTarget) -> Any:
-        """The bytes as an RGB image.
-
-        Pillow rather than anything the optional runtime brings: it is already a
-        hard dependency for the media adapters, so decoding costs a base install
-        nothing and is importable at the top of this module like an ordinary
-        thing. ``RGB`` unconditionally — a greyscale or palette image would
-        otherwise reach a three-channel model as the wrong shape, and a palette
-        PNG is an ordinary thing to find in a dataset.
-        """
-        return eight_bit(Image.open(BytesIO(target.content))).convert("RGB")
 
     def _ready(self) -> tuple[Any, Any, str, bool]:
         """The processor, the model, the device it is on, and whether it is half.

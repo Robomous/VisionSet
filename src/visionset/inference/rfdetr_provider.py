@@ -46,12 +46,9 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Final
-
-from PIL import Image
 
 from visionset.inference import _device, _fp16, _memory, evidence
 from visionset.inference._extra import imported
@@ -61,7 +58,6 @@ from visionset.inference.families import architecture_family
 from visionset.inference.hub_cache import hub_cache_dir
 from visionset.inference.names import normalized
 from visionset.inference.weights import HuggingFaceWeights, not_cached
-from visionset.kernel.adapters.pillow_image_processor import eight_bit
 from visionset.kernel.domain import (
     AssetPrediction,
     BboxGeometry,
@@ -418,7 +414,7 @@ class RfDetrDetector(_RfDetrRunner):
         minimum_confidence: float,
     ) -> AssetPrediction:
         with _memory.translated(torch, device=device, model_ref=self.model_ref):
-            image = eight_bit(Image.open(BytesIO(target.content))).convert("RGB")
+            image = upright_rgb(target.content)
             inputs = processor(images=image, return_tensors="pt").to(device)
             with _fp16.forward_guard(torch, device_type=device.split(":")[0], half=half):
                 outputs = model(**inputs)
