@@ -82,8 +82,8 @@ cursor or the key of an answer.
 This is not the revision counter rejected above, for three reasons:
 
 - **No writer has to remember it.** SQLite triggers change it in the same transaction as the write,
-  whichever code path made the write. A cascade, a bulk write and a write by another program are
-  covered in the same way, and a write that is rolled back takes its change back with it.
+  whichever part of VisionSet made the write. Cascades and bulk writes are covered in the same way,
+  and a write that is rolled back takes its change back with it.
 - **A forgotten table fails a test.** The test asks SQLite which tables an evidence read touches and
   changes every column of each one. If the digest moves and the mark does not, it fails.
 - **A mark is never used twice.** A plain number would return to an earlier value when a backup is
@@ -92,7 +92,14 @@ This is not the revision counter rejected above, for three reasons:
 
 The mark can move when the digest does not, for example when a label is changed and changed back.
 That costs one read of the evidence and is never wrong. Work on images that are not in the dataset
-does not move it. What it adds to a write is in
+does not move it.
+
+It has one limit. A person who edits `visionset.db` with another tool can change the evidence without
+moving the mark: `REPLACE` removes a row without running its delete trigger, and with foreign keys
+off a delete does not cascade. Such an edit is not supported. After one, delete the `derived/`
+folder, which is always safe. VisionSet keeps foreign keys on and never uses `REPLACE`.
+
+What it adds to a write is in
 [Performance](../../performance.md#what-the-mark-adds-to-a-write).
 
 ## Why not store an answer on read

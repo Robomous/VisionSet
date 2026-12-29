@@ -283,7 +283,8 @@ flowchart LR
 
 - **Requests merge.** A job that has not started reads the evidence when it does, so another request
   for the same dataset answers with that job. A running job is answered only while the mark is the
-  one it was queued at; otherwise a second one is queued behind it.
+  one it was queued at; otherwise a second one is queued behind it. A crash can leave two in the
+  queue, and the second then finds everything kept.
 - **A promotion never waits for it**, and never fails because of it.
 - **The CLI and MCP do not queue one**, and promoting there refreshes nothing. They have an explicit
   command and tool. [The decision](../decisions/a-stored-analytics-answer-is-disposable.md#what-counts-as-asking)
