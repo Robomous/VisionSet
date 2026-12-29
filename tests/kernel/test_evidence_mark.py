@@ -17,7 +17,8 @@ from typing import Any, Final, cast
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import Engine, event
+from tests.fixtures.store_reads import executed_statements
 from tests.kernel.test_annotation_conformance import Fixture, _valid
 from tests.kernel.test_curation_view_storage import _before, _schema, _upgraded
 
@@ -514,6 +515,35 @@ _STILL: Final = {
 @pytest.mark.parametrize("statement", _STILL.values(), ids=_STILL.keys())
 def test_a_write_no_digest_reads_moves_no_mark(world: World, statement: str) -> None:
     assert world.moved_by(statement) == (False, False)
+
+
+def test_a_write_during_the_read_never_pairs_a_mark_with_another_digest(world: World) -> None:
+    """Committed by another connection after each statement of the read in turn."""
+
+    def read() -> tuple[str | None, str]:
+        evidence = world.evidence()
+        return evidence.mark, evidence.revision
+
+    relabel = f"UPDATE annotation SET label_class = 'class {{}}' {_FIRST_LABEL}"
+    with executed_statements() as statements:
+        read()
+    for moment in range(len(statements)):
+        before, seen = read(), 0
+
+        def write(*_: Any, at: int = moment) -> None:
+            nonlocal seen
+            if seen == at:
+                world.raw.execute(relabel.format(at))
+            seen += 1
+
+        event.listen(Engine, "after_cursor_execute", write)
+        try:
+            found = read()
+        finally:
+            event.remove(Engine, "after_cursor_execute", write)
+        after = read()
+        assert before[0] != after[0] and before[1] != after[1]
+        assert found in (before, after), statements[moment]
 
 
 def test_another_projects_dataset_moves_its_own_mark_only(world: World) -> None:

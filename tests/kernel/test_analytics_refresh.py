@@ -19,6 +19,7 @@ from typing import Any, Final
 from uuid import UUID
 
 import pytest
+from sqlalchemy import Engine, event
 from tests.fixtures.media import write_image
 from tests.fixtures.store_reads import executed_statements
 from tests.kernel.test_analytics_review import _model
@@ -67,6 +68,7 @@ from visionset.kernel.services import (
     SourceService,
     WorkspaceService,
     _analytics_answers,
+    analytics_refresh_service,
 )
 from visionset.kernel.services._analytics_answers import KEPT_QUERIES, Kept, kept_query
 
@@ -596,6 +598,53 @@ def test_an_edit_or_a_lost_row_during_a_refresh_publishes_nothing(fixture: Fixtu
     assert _answers(ws, dataset_id) == _truth(ws, dataset_id)
 
 
+def test_an_edit_while_the_evidence_is_read_never_files_it_under_the_new_mark(
+    fixture: Fixture,
+) -> None:
+    ws, dataset_id = fixture.workspace, fixture.dataset_id
+    before, assets = _answers(ws, dataset_id), fixture.assets
+    edited = False
+
+    def edit(*args: Any) -> None:
+        nonlocal edited
+        if not edited and "FROM annotation " in args[2]:
+            edited = True
+            with WorkspaceService.open(ws.root) as other:
+                DatasetService(other).remove_asset(dataset_id, assets[0])
+
+    event.listen(Engine, "before_cursor_execute", edit)
+    try:
+        with pytest.raises(AnalyticsRefreshSuperseded):
+            _refresh(ws, dataset_id)
+    finally:
+        event.remove(Engine, "before_cursor_execute", edit)
+    assert _kept(ws, dataset_id) == (0, False)
+    assert before != _answers(ws, dataset_id) == _truth(ws, dataset_id)
+
+
+def test_an_edit_after_the_first_look_reuses_no_answer_of_the_earlier_evidence(
+    fixture: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, dataset_id = fixture.workspace, fixture.dataset_id
+    with monkeypatch.context() as patched:
+        patched.setattr(analytics_refresh_service, "KEPT_QUERIES", KEPT_QUERIES[:3])
+        _refresh(ws, dataset_id)
+
+    seen: list[int] = []
+
+    def edit(done: int, total: int) -> None:
+        if not seen:
+            fixture.datasets.remove_asset(dataset_id, fixture.assets[0])
+        seen.append(done)
+
+    run = _refresh(ws, dataset_id, on_progress=edit)
+
+    assert seen[:2] == [3, 1]
+    assert (run.reused, run.computed) == (0, _TOTAL)
+    assert _kept(ws, dataset_id) == (_TOTAL, True)
+    assert _answers(ws, dataset_id) == _truth(ws, dataset_id)
+
+
 @pytest.mark.parametrize("asked", [0, 5, _TOTAL])
 def test_a_stopped_refresh_keeps_nothing_and_says_so(fixture: Fixture, asked: int) -> None:
     """``asked`` times it goes on; the last question comes just before the answers are stored."""
@@ -756,6 +805,9 @@ def test_another_build_or_payload_shape_starts_from_nothing(
         with monkeypatch.context() as patched:
             patched.setattr(_analytics_answers, name, value)
             assert _kept(ws, dataset_id) == expected, name
+    monkeypatch.setattr(_analytics_answers, "__version__", "0.0.0")
+    run = _refresh(ws, dataset_id)
+    assert (run.reused, run.computed) == (0, _TOTAL), "the same digest, computed by another build"
 
 
 def test_a_dataset_with_no_mark_is_measured_and_never_kept(fixture: Fixture) -> None:
@@ -788,6 +840,7 @@ def test_requests_merge_into_a_run_that_will_see_the_dataset_as_it_is(fixture: F
     queue.claim("w", job_id=first.id)
     second = service.launch(dataset_id)
     assert second.id != first.id, "it may have read the dataset before it changed"
+    assert service.status(dataset_id).job == second
     queue.claim("w", job_id=second.id)
     assert service.launch(dataset_id).id == second.id, "running, over the dataset as it is"
 
