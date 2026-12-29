@@ -570,14 +570,14 @@ at sizes from 12 to 1,801 images, on both sides of 48, 500, 900 and 1,000.
 
 | Operation | SQL statements | Decodes |
 | --- | --- | --- |
-| `query` | 7 + 3B | 0 |
-| `drill_down`, `gallery` (first page) | 10 + 4B | 0 |
+| `query` | 8 + 3B | 0 |
+| `drill_down`, `gallery` (first page) | 11 + 4B | 0 |
 | `gallery_next` (any later page) | 0 | 0 |
-| `compare` | 26 + 3B | 0 |
-| `overview` | 57 + 12B + 4 x min(N, 48) | 0 |
-| `decoded_images` | 7 + 3B | N up to 1,000 images, then 0 |
-| `compared_vectors` up to 500 images | 7 + 3N + 4B | 0 |
-| `compared_vectors` over 500 images | 7 + 4B | 0 |
+| `compare` | 27 + 3B | 0 |
+| `overview` | 59 + 12B + 4 x min(N, 48) | 0 |
+| `decoded_images` | 8 + 3B | N up to 1,000 images, then 0 |
+| `compared_vectors` up to 500 images | 8 + 3N + 4B | 0 |
+| `compared_vectors` over 500 images | 8 + 4B | 0 |
 
 B is the number of blocks of 500 images, ceil(N / 500).
 

@@ -37,10 +37,20 @@ last for that reason and are marked; leave them where they are.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Final
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, Index, Integer, String, UniqueConstraint, exists, text
+from sqlalchemy import (
+    Connection,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    event,
+    exists,
+    text,
+)
 from sqlalchemy import Uuid as SaUuid
 from sqlalchemy.orm import DeclarativeBase, Mapped, column_property, mapped_column
 from sqlalchemy.types import JSON, Float
@@ -748,6 +758,23 @@ class DatasetMemberRow(Base):
     )
 
 
+class DatasetEvidenceMarkRow(Base):
+    """A value that moves whenever something a dataset's evidence is digested from does.
+
+    Written only by :data:`EVIDENCE_MARK_TRIGGERS`, in the transaction of the write they follow.
+    ``nonce`` keeps a restored or copied file from repeating a mark at the same number; ``number``
+    keeps two processes sharing a random stream apart.
+    """
+
+    __tablename__ = "dataset_evidence_mark"
+
+    dataset_id: Mapped[UUID] = mapped_column(
+        SaUuid, ForeignKey("dataset.id", ondelete="CASCADE"), primary_key=True
+    )
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
+    nonce: Mapped[str] = mapped_column(String, nullable=False)
+
+
 class DatasetChangeRow(Base):
     __tablename__ = "dataset_change"
 
@@ -1294,3 +1321,45 @@ class CurationViewItemRow(Base):
     score: Mapped[float | None] = mapped_column(Float, nullable=True)
     status: Mapped[str] = mapped_column(String, nullable=False)
     status_at: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+def _evidence_mark_triggers() -> dict[str, str]:
+    nonce = "lower(hex(randomblob(16)))"
+    found = {
+        "evidence_mark_dataset_insert": (
+            "AFTER INSERT ON dataset BEGIN "
+            "INSERT INTO dataset_evidence_mark (dataset_id, number, nonce) "
+            f"VALUES (NEW.id, 0, {nonce}); END"
+        )
+    }
+
+    def moved_by(table: str, column: str, *events: str, of: str = "") -> None:
+        for name in events:
+            rows = {"insert": ["NEW"], "delete": ["OLD"], "update": ["OLD", "NEW"]}[name]
+            owners = ", ".join(f"{row}.{column}" for row in rows)
+            if column != "dataset_id":
+                owners = f"SELECT dataset_id FROM dataset_member WHERE asset_id IN ({owners})"
+            found[f"evidence_mark_{table}_{name}"] = (
+                f"AFTER {name.upper()}{of if name == 'update' else ''} ON {table} BEGIN "
+                f"UPDATE dataset_evidence_mark SET number = number + 1, nonce = {nonce} "
+                f"WHERE dataset_id IN ({owners}); END"
+            )
+
+    every = ("insert", "delete", "update")
+    moved_by("dataset_member", "dataset_id", *every)
+    moved_by("asset", "id", "update", of=" OF id, content_hash, width, height, modality")
+    moved_by("annotation", "asset_id", *every)
+    moved_by("annotation_job_asset", "asset_id", *every, of=" OF job_id, asset_id, progress")
+    moved_by("frame_occurrence", "asset_id", *every)
+    return {name: f"CREATE TRIGGER {name} {body}" for name, body in found.items()}
+
+
+#: Trigger name to its ``CREATE`` text. A revision creates them; these are what it is held to.
+#: A revision that rebuilds a table drops the triggers on it and has to create them again.
+EVIDENCE_MARK_TRIGGERS: Final = _evidence_mark_triggers()
+
+
+@event.listens_for(Base.metadata, "after_create")
+def _create_evidence_mark_triggers(_metadata: object, connection: Connection, **_: object) -> None:
+    for statement in EVIDENCE_MARK_TRIGGERS.values():
+        connection.exec_driver_sql(statement)

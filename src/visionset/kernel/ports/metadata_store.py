@@ -659,6 +659,15 @@ class UnitOfWork(Protocol):
         """
         ...
 
+    def evidence_mark(self, dataset_id: UUID) -> str | None:
+        """An opaque value that moves with every write the dataset's evidence depends on.
+
+        Two equal marks mean the members, labels, review state and occurrences are as they were.
+        A write that changes none of those may move it too, and it never returns to an earlier
+        value. ``None`` means unknown, so nothing may be reused for it.
+        """
+        ...
+
     def hold_writes(self) -> None:
         """Take the store's write lock now, and keep it until this unit of work ends.
 

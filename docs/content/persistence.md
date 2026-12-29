@@ -207,6 +207,9 @@ carry Alembic read. Opening a workspace upgrades it forward, in place, after a v
   [unpaired surrogate](annotations.md#text-is-encodable-as-utf-8-on-every-surface) in label attributes,
   schema classes, schema drafts, ingest reports and capture parameters as a visible escape, such as
   `\ud800`.
+  `e8a2c5d7f014` (format 48) adds `dataset_evidence_mark`, one row per dataset, and the triggers that
+  move it in the same transaction as any write to what the dataset's analytics evidence is read from:
+  membership, the assets' size, modality and content, labels, review progress and frame occurrences.
 
 Alembic is a library inside the persistence adapter. There is no `alembic.ini` and no `env.py`,
 and no VisionSet surface exposes or documents an Alembic command. SQLite is the only supported

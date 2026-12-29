@@ -55,7 +55,7 @@
       {
         "max_assets": null,
         "statements": {
-          "fixed": 7,
+          "fixed": 8,
           "per_asset": 0,
           "per_500_assets": 3,
           "per_first_page_asset": 0
@@ -72,7 +72,7 @@
       {
         "max_assets": null,
         "statements": {
-          "fixed": 10,
+          "fixed": 11,
           "per_asset": 0,
           "per_500_assets": 4,
           "per_first_page_asset": 0
@@ -89,7 +89,7 @@
       {
         "max_assets": null,
         "statements": {
-          "fixed": 26,
+          "fixed": 27,
           "per_asset": 0,
           "per_500_assets": 3,
           "per_first_page_asset": 0
@@ -106,7 +106,7 @@
       {
         "max_assets": null,
         "statements": {
-          "fixed": 10,
+          "fixed": 11,
           "per_asset": 0,
           "per_500_assets": 4,
           "per_first_page_asset": 0
@@ -140,7 +140,7 @@
       {
         "max_assets": null,
         "statements": {
-          "fixed": 57,
+          "fixed": 59,
           "per_asset": 0,
           "per_500_assets": 12,
           "per_first_page_asset": 4
@@ -157,7 +157,7 @@
       {
         "max_assets": 1000,
         "statements": {
-          "fixed": 7,
+          "fixed": 8,
           "per_asset": 0,
           "per_500_assets": 3,
           "per_first_page_asset": 0
@@ -172,7 +172,7 @@
       {
         "max_assets": null,
         "statements": {
-          "fixed": 7,
+          "fixed": 8,
           "per_asset": 0,
           "per_500_assets": 3,
           "per_first_page_asset": 0
@@ -189,7 +189,7 @@
       {
         "max_assets": 500,
         "statements": {
-          "fixed": 7,
+          "fixed": 8,
           "per_asset": 3,
           "per_500_assets": 4,
           "per_first_page_asset": 0
@@ -204,7 +204,7 @@
       {
         "max_assets": null,
         "statements": {
-          "fixed": 7,
+          "fixed": 8,
           "per_asset": 0,
           "per_500_assets": 4,
           "per_first_page_asset": 0

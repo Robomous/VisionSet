@@ -1171,6 +1171,13 @@ class SqlUnitOfWork:
         connection.exec_driver_sql("BEGIN")
         connection.exec_driver_sql("SELECT count(*) FROM sqlite_master").all()
 
+    def evidence_mark(self, dataset_id: UUID) -> str | None:
+        mark = t.DatasetEvidenceMarkRow
+        found = self._session.execute(
+            select(mark.number, mark.nonce).where(mark.dataset_id == dataset_id)
+        ).one_or_none()
+        return None if found is None else f"{found.number}-{found.nonce}"
+
     def hold_writes(self) -> None:
         """A no-op ``UPDATE`` of the one workspace row: SQLite's write lock, taken now."""
         self._session.execute(update(t.WorkspaceRow).values(name=t.WorkspaceRow.name))

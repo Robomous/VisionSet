@@ -12,12 +12,18 @@ from pathlib import Path
 
 from sqlalchemy import create_engine, event
 
+from visionset.kernel.adapters._tables import EVIDENCE_MARK_TRIGGERS
 from visionset.kernel.adapters.migrations import FORMAT_VERSION as L
 from visionset.kernel.adapters.migrations import run_legacy_steps
 
 #: The tables the revisions after the base revision add, newest first. A test that fakes an
 #: older file by rewriting a fresh one's stamp drops them too, or the bridge finds them extra.
-POST_BASELINE_TABLES = ("curation_view_item", "curation_view_revision", "curation_view")
+POST_BASELINE_TABLES = (
+    "dataset_evidence_mark",
+    "curation_view_item",
+    "curation_view_revision",
+    "curation_view",
+)
 
 #: The indexes they add to tables a legacy file already has.
 POST_BASELINE_INDEXES = (
@@ -26,9 +32,14 @@ POST_BASELINE_INDEXES = (
     "ix_dataset_member_asset_id",
 )
 
+#: The triggers they add to tables a legacy file already has.
+POST_BASELINE_TRIGGERS = tuple(EVIDENCE_MARK_TRIGGERS)
+
 
 def drop_post_baseline_tables(execute: Callable[[str], object]) -> None:
     """Remove from a fresh file what no build before the base revision wrote."""
+    for trigger in POST_BASELINE_TRIGGERS:
+        execute(f"DROP TRIGGER {trigger}")
     for table in POST_BASELINE_TABLES:
         execute(f"DROP TABLE {table}")
     for index in POST_BASELINE_INDEXES:

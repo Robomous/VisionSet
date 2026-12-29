@@ -8,6 +8,7 @@ the packaged chain is never touched. The real chain and its manifest must pass.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -472,6 +473,11 @@ _GAPS: dict[str, tuple[str, MetaData]] = {
     ),
     "CHECK constraint": (_TABLE.format(extra=", CHECK (id > 0)"), _widget()),
     "unnamed constraint": (_TABLE.format(extra=", UNIQUE (name)"), _widget()),
+    "trigger": (
+        _TABLE.format(extra="")
+        + ";CREATE TRIGGER w AFTER INSERT ON widget BEGIN DELETE FROM widget; END",
+        _widget(),
+    ),
     "type spelling": (
         _TABLE.format(extra="").replace("name VARCHAR", "name VARCHAR(30)"),
         _widget(),
@@ -492,7 +498,7 @@ def test_the_stored_text_catches_what_reflection_cannot_see(tmp_path: Path) -> N
         directory.mkdir()
         script = "from alembic import op\nrevision = 'w1'\ndown_revision = None\n\n\n"
         script += "def upgrade() -> None:\n"
-        for statement in sql.split(";"):
+        for statement in re.split(r";(?=CREATE)", sql):
             script += f"    op.execute({statement!r})\n"
         (directory / "w1_widget.py").write_text(script, encoding="utf-8")
         revisions, _ = cr.read_revisions(directory)
