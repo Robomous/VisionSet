@@ -33,6 +33,9 @@ on:
 # which lists a pull request's changed files from the API rather than from git
 # history — which is also what frees it from caring how shallow a checkout is.
 # Read-only, like its neighbour.
+#
+# One job asks for more: `sonar` adds `id-token: write`, which lets it prove its identity to
+# SonarQube Cloud and grants nothing on this repository. It runs no repository code.
 permissions:
   contents: read
   pull-requests: read
@@ -97,6 +100,7 @@ jobs:
       inference: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.inference }}
       formats: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.formats }}
       dependencies: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.dependencies }}
+      sonar: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.sonar }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -280,6 +284,7 @@ jobs:
         env:
           TMPDIR: /dev/shm
           SHARD: ${{ matrix.shard }}
+          COVERAGE_FILE: ${{ runner.temp }}/python-${{ matrix.shard }}.coverage
         run: |
           case "$SHARD" in
             1) set -- $PYTEST_SHARD_1 ;;
@@ -287,7 +292,20 @@ jobs:
             3) set -- tests; for dir in $PYTEST_SHARD_1 $PYTEST_SHARD_2; do set -- "$@" "--ignore=$dir"; done ;;
             *) echo "::error::no pytest shard $SHARD"; exit 1 ;;
           esac
-          uv run pytest -n auto "$@"
+          uv run pytest -n auto --cov --cov-report= "$@"
+
+      # Raw data, not a report: `coverage reports` combines the three shards, and fails when
+      # one is missing. An upload error is not a test failure, so it does not fail this
+      # required check.
+      - name: Upload this shard's coverage data
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-python-${{ matrix.shard }}
+          path: ${{ runner.temp }}/python-${{ matrix.shard }}.coverage
+          if-no-files-found: error
+          retention-days: 7
 
       # A change that only touches README.md or docs/content: the generated pages' drift
       # gates and the tests that execute or cross-check the documentation.
@@ -529,13 +547,23 @@ jobs:
       - name: Test (shard 1 of 2)
         if: matrix.shard == 1 && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true')
         run: |
-          pnpm -r --filter '!@visionset/ui-core' test
-          pnpm --filter @visionset/ui-core test --shard=1/2
+          pnpm -r --filter '!@visionset/ui-core' test --coverage
+          pnpm --filter @visionset/ui-core test --coverage --shard=1/2
           pnpm test:scripts
 
       - name: Test (shard 2 of 2)
         if: matrix.shard == 2 && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true')
-        run: pnpm --filter @visionset/ui-core test --shard=2/2
+        run: pnpm --filter @visionset/ui-core test --coverage --shard=2/2
+
+      - name: Upload this shard's coverage reports
+        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-frontend-${{ matrix.shard }}
+          path: frontend/*/coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 7
 
   # The required `frontend` context: build and lint above, and both test shards.
   frontend-result:
@@ -557,6 +585,155 @@ jobs:
               *) echo "::error::a part ended '$result'"; exit 1 ;;
             esac
           done
+
+  # One coverage report per language from the shards above, for `sonar` to import. A shard
+  # that failed or was cancelled skips this job and the analysis with it, so a partial report
+  # is never published. A group the pull request did not touch leaves its report out: a pull
+  # request's coverage is judged on its changed files, and it changed none of those. On `main`
+  # every group runs, so both reports are always there.
+  #
+  # Apart from `sonar` because it runs repository code, which must not share a job with that
+  # one's identity token.
+  coverage:
+    name: coverage reports
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [changes, python, frontend-test]
+    if: ${{ !cancelled() && needs.python.result == 'success' && needs['frontend-test'].result == 'success' }}
+    outputs:
+      analyze: ${{ needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.docker == 'true' || needs.changes.outputs['agent-plugins-real'] == 'true' || needs.changes.outputs.sonar == 'true' }}
+      measured: ${{ needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download the shards' coverage
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-*
+          path: ${{ runner.temp }}/parts
+
+      - name: Install uv
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.12.3"
+          enable-cache: true
+
+      # Every shard is named, so a missing one is an error rather than a smaller report.
+      - name: Combine the Python shards
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        env:
+          PARTS: ${{ runner.temp }}/parts
+          COVERAGE_FILE: ${{ runner.temp }}/python.coverage
+        run: |
+          mkdir -p coverage-reports
+          uv sync --locked --only-group dev
+          uv run --no-sync coverage combine \
+            "$PARTS/coverage-python-1/python-1.coverage" \
+            "$PARTS/coverage-python-2/python-2.coverage" \
+            "$PARTS/coverage-python-3/python-3.coverage"
+          uv run --no-sync coverage xml -o coverage-reports/python.xml
+          python3 -m scripts.coverage_reports python coverage-reports/python.xml
+
+      - name: Join the frontend shards
+        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        env:
+          PARTS: ${{ runner.temp }}/parts
+        run: |
+          mkdir -p coverage-reports
+          python3 -m scripts.coverage_reports frontend coverage-reports/frontend.lcov \
+            "$PARTS/coverage-frontend-1" "$PARTS/coverage-frontend-2"
+
+      - name: Say what this run measured
+        env:
+          PYTHON: ${{ needs.changes.result != 'success' || needs.changes.outputs.python == 'true' }}
+          FRONTEND: ${{ needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true' }}
+        run: |
+          {
+            echo "| Coverage | Measured by this run |"
+            echo "| --- | --- |"
+            echo "| Python | $PYTHON |"
+            echo "| Frontend | $FRONTEND |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        with:
+          name: combined-coverage
+          path: coverage-reports/
+          if-no-files-found: error
+          retention-days: 7
+
+  # SonarQube Cloud: static analysis plus the coverage above. Informational: it does not wait
+  # for the quality gate and is not a required check. CONTRIBUTING.md, "Coverage and
+  # SonarQube analysis", has the activation steps and every reason this job skips.
+  #
+  # `id-token: write` lets the job exchange its GitHub identity for a token that can only
+  # submit analyses to this project and expires soon after, so no secret is stored. The
+  # permission is why nothing here installs or runs repository code, every action is pinned
+  # to a commit, and only the scan step receives the token. The scanner does read
+  # `sonar-project.properties` from the change, so review that file like this one. GitHub withholds the permission
+  # from forks, and Dependabot's changes touch no first-party code: both skip, and `main` is
+  # analysed after the merge.
+  sonar:
+    name: SonarQube analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: coverage
+    if: ${{ !cancelled() && needs.coverage.result == 'success' && needs.coverage.outputs.analyze == 'true' && vars.SONARQUBE_ANALYSIS == 'enabled' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # Full history: the scanner dates and attributes each line to tell new code from old.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Runs can finish out of order or be re-run later, and the last analysis submitted
+      # becomes the current one. A newer commit has its own run.
+      - name: Is this still the newest commit?
+        id: tip
+        env:
+          REF: ${{ github.event_name == 'push' && github.ref || format('refs/pull/{0}/head', github.event.pull_request.number) }}
+          SHA: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
+        run: |
+          listing=$(git ls-remote --exit-code "https://github.com/$GITHUB_REPOSITORY" "$REF")
+          if [ "${listing%%[[:space:]]*}" = "$SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::skipped: $REF has moved on to a commit with its own run"
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.tip.outputs.current == 'true' && needs.coverage.outputs.measured == 'true'
+        with:
+          name: combined-coverage
+          path: coverage-reports
+
+      - name: Exchange the job's identity for a SonarQube token
+        id: auth
+        if: steps.tip.outputs.current == 'true'
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+        with:
+          sonar-region: us
+          export-env: "false"
+
+      - name: Scan
+        if: steps.tip.outputs.current == 'true'
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ steps.auth.outputs.sonar-token }}
+          SONAR_REGION: ${{ steps.auth.outputs.sonar-region }}
+        with:
+          args: >
+            -Dsonar.organization=${{ steps.auth.outputs.organization }}
+            -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
 
   # M4's behavioural contract: v1's Playwright specs, re-pointed at the annotator
   # demo. A job of its own rather than a step in `frontend`, because root

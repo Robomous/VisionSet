@@ -505,7 +505,8 @@ wheel `wheel build` built, installs it into an empty environment, and drives vid
 → a trainer loading the result. It runs whenever the Python or frontend files it depends on change, and in full on every push to `main`.
 
 It is **already a required status**. Most `ci.yml` jobs are required; the ones that are not
-include `agent plugins`, `media e2e`, `browser inference runtime`, `tracking smoke`, every job in
+include `agent plugins`, `media e2e`, `browser inference runtime`, `tracking smoke`,
+`coverage reports`, `SonarQube analysis`, every job in
 `security-scans.yml`, and `React Doctor`. The job that does not run on a pull request at all is
 `annotator bench (chromium, manual)`, for the reason two paragraphs down. What enforces
 that is a **ruleset** named `main`, not the older per-branch protection settings — legacy branch
@@ -543,8 +544,8 @@ leg. Each runs on every pull request and fails when any part failed, was cancell
 `.github/path-filters.yml` decides it, and `ci.yml`'s `changes` job publishes one boolean per
 group: `python`, `frontend`, `docker`, `docs`, `agent-plugins`, `agent-plugins-real` (the
 real-process half, which reads no documentation), `docs-tests` (README.md and
-`docs/content/**`: only the documentation checks run), `inference`, `formats` and
-`dependencies`. A job whose group did not change is skipped by its own `if:`, which GitHub reports as a passing check, so a required job never goes unreported; matrix jobs skip their steps instead, because a skipped matrix job does not report its per-leg names. If the filter job itself fails, the work runs.
+`docs/content/**`: only the documentation checks run), `inference`, `formats`,
+`dependencies` and `sonar` (what only the [SonarQube analysis](#coverage-and-sonarqube-analysis) reads). A job whose group did not change is skipped by its own `if:`, which GitHub reports as a passing check, so a required job never goes unreported; matrix jobs skip their steps instead, because a skipped matrix job does not report its per-leg names. If the filter job itself fails, the work runs.
 Anything that is not a pull request runs every group, and so does a pull request that changes
 `ci.yml` or `path-filters.yml`. To force a full run of a branch, `gh workflow run ci.yml --ref <branch>`;
 a manual run also starts `annotator bench (chromium, manual)`. `repo-gates` runs on every change, because
@@ -554,6 +555,68 @@ dependency audits in `security-scans.yml`, which runs `exceptions` and `secrets`
 `node scripts/check_ci_path_coverage.mjs` fails on an unclassified path or a dead pattern. `tests/scripts/ci_job_reads.test.mjs` fails when a file a gated job executes names a repository path outside that job's groups; fix the group, or list a false positive with its reason. It is a heuristic over string literals, imports and `package.json` scripts — a backstop, not proof; it cannot see a path built at run time.
 
 The [merge rule](#merging) holds regardless of what the ruleset enforces.
+
+### Coverage and SonarQube analysis
+
+The pytest and vitest shards record coverage as they run; no suite runs a second time for it. Three jobs in
+`ci.yml` carry it:
+
+1. Each `python` shard uploads its raw coverage data, and each `frontend (test …)` shard its LCOV reports.
+2. `coverage reports` combines them into `coverage-reports/python.xml` and `coverage-reports/frontend.lcov`.
+   `scripts/coverage_reports.py` fails the job when a shard or a package is missing, or when a report names a
+   path that is not a tracked file. The artifact `combined-coverage` holds both.
+3. `SonarQube analysis` scans the same commit with those reports and submits the result to SonarQube Cloud.
+
+`sonar-project.properties` says what is source, what is test and what is left out. Everything tracked is analysed
+as source unless a pattern there says otherwise, so a new test directory or generated file needs a pattern;
+`tests/scripts/sonar_analysis.test.mjs` fails when a test file is classified as source. Coverage covers
+`src/visionset` and `frontend/*/src`. The browser suites, the smoke jobs that install optional or heavy
+dependencies (including the inference runtime) and the agent-plugin tests are not measured, so code only they
+reach reads as uncovered.
+
+**It is informational.** The job does not wait for the quality gate, and neither job is a required check.
+
+**When the analysis does not run.** None of these is an error:
+
+| Situation | What happens |
+| --- | --- |
+| A `python` or `frontend (test …)` shard failed or was cancelled | `coverage reports` and the analysis skip, so partial coverage is never published |
+| The pull request changed only prose, or a settings file outside the groups `coverage reports` reads | The analysis skips; `main` is analysed after the merge |
+| The pull request did not touch one language | That language's report is left out and the job summary says so. Coverage of a pull request is judged on its changed files, and it changed none of those |
+| The pull request comes from a fork or from Dependabot | The analysis skips; `main` is analysed after the merge. GitHub gives forks no identity token, and this repository does not work around that with `pull_request_target` or a stored token |
+| A newer commit reached `main` or the pull request since the run started | The run for the newer commit does the analysis |
+| A manual run (`workflow_dispatch`) | The analysis skips |
+| The repository variable `SONARQUBE_ANALYSIS` is not `enabled` | The analysis skips |
+
+**Activating it** takes a maintainer, once, in this order. The scan fails if automatic analysis is still on, which
+is why the variable comes last:
+
+1. In SonarQube Cloud, enable secretless analysis for GitHub Actions in the organization's analysis settings. The
+   repository must be bound to one project there through the GitHub integration.
+2. In the project's analysis method settings, turn automatic analysis off.
+3. Set the switch: `gh variable set SONARQUBE_ANALYSIS --body enabled`. Deleting the variable turns the job off again.
+
+The job authenticates with its GitHub identity token (`id-token: write`), exchanged for a short-lived token that can
+only submit analyses. There is no secret to create or rotate. Because of that permission the job must not
+install or run repository code, and its actions are pinned to commits; the same test holds both.
+
+**Locally**, the same coverage without the analysis:
+
+```bash
+uv run pytest -n auto --cov --cov-report=term --cov-report=html   # htmlcov/index.html
+pnpm -r build && pnpm -r test --coverage                          # frontend/<package>/coverage/lcov.info
+```
+
+**Troubleshooting**
+
+| Message | Cause |
+| --- | --- |
+| `Access denied` in the token step | Secretless analysis is not enabled for the organization |
+| `No GitHub OIDC token is available to this job` | The job lost `id-token: write`, or the run comes from a fork |
+| `This repository is not bound to a SonarQube Cloud project` | The project is not bound through the GitHub integration, or it is in another region than the job's `sonar-region` |
+| The scan fails saying automatic analysis is enabled | Step 2 above |
+| `can't be indexed twice` in the scan | A test pattern is in `sonar.test.inclusions` but not in `sonar.exclusions` |
+| `names files that are not tracked` in `coverage reports` | A report's paths are not relative to the repository root; check `[tool.coverage]` in `pyproject.toml` or the shared vitest coverage settings |
 
 ### Tags and publishing
 

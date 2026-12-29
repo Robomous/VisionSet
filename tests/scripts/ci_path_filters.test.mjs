@@ -186,6 +186,7 @@ const ALL_GATED = [
   "frontend",
   "inference",
   "python",
+  "sonar",
 ];
 
 test("a README-only change wakes only the documentation-tests group", () => {

@@ -267,6 +267,18 @@ dependencies:
   - ".github/actions/**"
   - ".github/path-filters.yml"
 
+# `sonar`: what only the SonarQube analysis reads. It also runs for `python`, `frontend`,
+# `docker` and `agent-plugins-real`, so this adds its own configuration and the
+# documentation site's code. A few analysed settings files wake nothing; `main` covers them.
+sonar:
+  - "sonar-project.properties"
+  - "docs/astro.config.mjs"
+  - "docs/integrations/**"
+  - "docs/scripts/**"
+  - "docs/src/**"
+  - ".github/workflows/ci.yml"
+  - ".github/path-filters.yml"
+
 # Tracked paths that no job reads, declared so the coverage checker can tell
 # "deliberately inert" apart from "nobody classified this yet". Adding a file
 # here is a claim that changing it cannot break a check — if that stops being
