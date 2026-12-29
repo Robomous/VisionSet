@@ -640,7 +640,7 @@ uv run python scripts/bench_baseline.py --profile analytics --workdir workspace-
 | 10,000 | `compared_vectors` | 1,438 / 1,463 | 1,388 / 1,463 | 247 | 642 |
 
 These are one machine's numbers, not guarantees. `query_kept` was added after this baseline: its
-statements are budgeted, and its time has not been recorded yet.
+statements are budgeted, and its time is in [Stored answers](#stored-answers) below.
 
 - **Time grows linearly with the trunk**, about 0.12 ms per asset for a query, a drill-down or the
   first gallery page. At 10,000 images each of them takes about 1.2 s.
@@ -652,6 +652,45 @@ statements are budgeted, and its time has not been recorded yet.
   the difference is lost in the trunk read at 10,000.
 - **A bound refuses before the expensive part, not before the read.** Over 1,000 images nothing is
   decoded and over 500 vectors nothing is compared, but the refusal still costs a trunk read.
+
+### Stored answers
+
+What a [stored answer](analytics.md#stored-answers) saves, measured on the same machine on
+2026-12-28 over a dataset of 10,000 images and 30,000 boxes, with 64 x 48 pixel images because these
+queries decode none. Each figure is a warm median.
+
+| Operation | Time (ms) |
+| --- | ---: |
+| Reading the evidence alone | 1,063 |
+| `class_counts`, nothing stored | 1,104 |
+| `geometry_distribution` by `relative_box_area`, nothing stored | 1,213 |
+| `geometry_distribution` by `geometry_anomaly`, nothing stored | 1,110 |
+| Any of the three, stored | 0.9 to 1.1 |
+| Refreshing all 19 answers | 1,875 |
+| Refreshing when every answer is already stored | 1.5 |
+
+- **Reading the evidence is 88% to 96% of a query at this size.** Finding an answer without that
+  read is what makes storing one worth it.
+- **A stored answer takes 3 SQL statements at any size**, and two or three lookups in the derived store.
+- **A default query with nothing stored runs 3 statements more** than before, to look for an answer.
+- **The 19 answers take 53 KB** on disk.
+
+### What the mark adds to a write
+
+SQLite triggers move
+[a dataset's mark](architecture/decisions/an-analytics-result-names-its-evidence-and-a-read-never-writes.md#finding-a-digest-already-computed)
+with every write its answers depend on. Medians of four runs with the triggers and four without, in
+alternating order, on copies of the same workspace:
+
+| Write | Without (ms) | With (ms) | Added |
+| --- | ---: | ---: | ---: |
+| Promoting 10,000 images | 3,012 | 3,322 | 10% |
+| 100 labels, one transaction each | 896 | 910 | 2% |
+| 20,000 labels in one transaction | 838 | 1,249 | 49% |
+
+The cost is about 0.02 to 0.03 ms for each row written. A person saving labels does not notice it. A large
+import does its bulk write in one transaction, so it pays the most, and decoding its images still
+takes far longer.
 
 ### Before and after block reads
 
