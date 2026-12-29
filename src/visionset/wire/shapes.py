@@ -909,6 +909,8 @@ class BackupSummary(TypedDict):
     created_at: str
     files: int
     bytes: int
+    missing: list[str]
+    missing_previews: list[str]
 
 
 @closed
@@ -930,6 +932,8 @@ class RestoreSummary(TypedDict):
     files: int
     bytes: int
     migrates_on_open: bool
+    missing: list[str]
+    missing_previews: list[str]
 
 
 @closed

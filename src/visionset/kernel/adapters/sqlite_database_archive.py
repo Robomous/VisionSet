@@ -41,6 +41,8 @@ _BLOB_COLUMNS: Final = (
     (t.AssetDepthRow.__tablename__, ("content_hash",)),
     (t.AssetEmbeddingRow.__tablename__, ("content_hash",)),
 )
+#: The one of those columns whose blobs are rendered from another blob.
+_PREVIEW_COLUMN: Final = "thumbnail_hash"
 
 _ACTION: Final = "writing a backup"
 
@@ -85,13 +87,15 @@ def _tables(connection: sqlite3.Connection) -> set[str]:
     return {name for (name,) in rows}
 
 
-def _named_blobs(connection: sqlite3.Connection) -> frozenset[str]:
+def _named_blobs(connection: sqlite3.Connection, *, previews: bool = True) -> frozenset[str]:
     present = _tables(connection)
     found: set[str] = set()
     for table, columns in _BLOB_COLUMNS:
         if table not in present:
             continue
         for column in columns:
+            if column == _PREVIEW_COLUMN and not previews:
+                continue
             rows = connection.execute(
                 f"SELECT DISTINCT {column} FROM {table} WHERE {column} IS NOT NULL"
             )
@@ -330,6 +334,19 @@ class SqliteDatabaseArchive:
             return frozenset()
         try:
             return _named_blobs(connection)
+        except sqlite3.Error:
+            return frozenset()
+        finally:
+            connection.close()
+
+    def preview_blobs(self, db_path: Path) -> frozenset[str]:
+        """Empty when the database cannot be read, so nothing is taken for a preview."""
+        try:
+            connection = _inspecting(db_path)
+        except sqlite3.Error:
+            return frozenset()
+        try:
+            return _named_blobs(connection) - _named_blobs(connection, previews=False)
         except sqlite3.Error:
             return frozenset()
         finally:

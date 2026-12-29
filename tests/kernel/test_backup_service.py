@@ -40,11 +40,13 @@ from visionset.kernel.adapters import SqliteDatabaseArchive
 from visionset.kernel.adapters._tables import META_TABLE
 from visionset.kernel.adapters.revisions import FORMATS
 from visionset.kernel.domain import BACKUP_MANIFEST_FILENAME, VerificationSubject
+from visionset.kernel.domain.layout import blob_path
 from visionset.kernel.services import (
     BACKUPS_DIRNAME,
     EXPORTS_DIRNAME,
     WORKSPACE_ENV_VAR,
     BackupService,
+    IngestService,
     ProjectService,
     ReleaseService,
     TokenService,
@@ -610,6 +612,87 @@ def test_verify_finds_a_blob_the_database_names_that_the_manifest_dropped(backup
     (backup / dropped["path"]).unlink()
     report = WorkspaceService.backups().verify(backup)
     assert dropped["path"] in report.missing
+
+
+def _asset_blobs(root: Path) -> tuple[Path, Path]:
+    """One asset's image and its preview, by path relative to a workspace or backup."""
+    with sqlite3.connect(root / "visionset.db") as connection:
+        image, preview = connection.execute(
+            "SELECT content_hash, thumbnail_hash FROM asset"
+            " WHERE thumbnail_hash IS NOT NULL AND thumbnail_hash != content_hash LIMIT 1"
+        ).fetchone()
+    return Path(blob_path(image)), Path(blob_path(preview))
+
+
+def test_a_backup_reports_a_missing_image_and_only_a_partial_restore_goes_without_it(
+    workspace_copy: Path, tmp_path: Path
+) -> None:
+    image, _ = _asset_blobs(workspace_copy)
+    (workspace_copy / image).unlink()
+    backups = WorkspaceService.backups()
+
+    summary = backups.backup(workspace_copy, tmp_path / "backup")
+
+    assert (summary.missing, summary.missing_previews) == ((image.as_posix(),), ())
+    with pytest.raises(BackupVerificationFailed, match=r"1 missing.*partial restore"):
+        backups.restore(tmp_path / "backup", tmp_path / "restored")
+    assert not (tmp_path / "restored").exists()
+
+    restored = backups.restore(tmp_path / "backup", tmp_path / "restored", partial=True)
+
+    assert (restored.missing, restored.missing_previews) == ((image.as_posix(),), ())
+    assert backups.verify(tmp_path / "restored").missing == (image.as_posix(),)
+    assert _releases(tmp_path / "restored") == _releases(workspace_copy)
+
+
+def test_a_missing_preview_does_not_decide_whether_a_backup_restores(
+    workspace_copy: Path, tmp_path: Path
+) -> None:
+    _, preview = _asset_blobs(workspace_copy)
+    (workspace_copy / preview).unlink()
+    backups = WorkspaceService.backups()
+
+    summary = backups.backup(workspace_copy, tmp_path / "backup")
+    restored = backups.restore(tmp_path / "backup", tmp_path / "restored")
+
+    assert (summary.missing, summary.missing_previews) == ((), (preview.as_posix(),))
+    assert (restored.missing, restored.missing_previews) == ((), (preview.as_posix(),))
+    with WorkspaceService.open(tmp_path / "restored") as workspace:
+        project = ProjectService(workspace).resolve("road-signs")
+        IngestService(workspace).backfill_thumbnails(project.id)
+    assert backups.verify(tmp_path / "restored").ok
+
+
+def test_a_partial_restore_goes_without_files_the_backup_lost_after_it_was_taken(
+    backup: Path, tmp_path: Path
+) -> None:
+    image, preview = _asset_blobs(backup)
+    export = next(path for path in sorted((backup / EXPORTS_DIRNAME).rglob("*")) if path.is_file())
+    held = len(_manifest(backup)["files"])
+    for path in (backup / image, backup / preview, export):
+        path.unlink()
+
+    restored = WorkspaceService.backups().restore(backup, tmp_path / "restored", partial=True)
+
+    lost = sorted((image.as_posix(), export.relative_to(backup).as_posix()))
+    assert (list(restored.missing), restored.missing_previews) == (lost, (preview.as_posix(),))
+    assert restored.files == held - 3 == len(_tree(tmp_path / "restored"))
+
+
+@pytest.mark.parametrize("damage", ["changed", "unlisted", "no database"])
+def test_a_partial_restore_still_refuses_what_is_not_missing(
+    backup: Path, tmp_path: Path, damage: str
+) -> None:
+    if damage == "changed":
+        _a_blob(backup).write_bytes(b"damaged")
+    elif damage == "unlisted":
+        (backup / "stray.txt").write_text("stray")
+    else:
+        (backup / "visionset.db").unlink()
+    with pytest.raises(BackupVerificationFailed, match="nothing was restored") as refused:
+        WorkspaceService.backups().restore(backup, tmp_path / "restored", partial=True)
+    assert "partial restore" not in str(refused.value)
+    assert not (tmp_path / "restored").exists()
 
 
 def test_a_blob_that_does_not_match_its_name_refuses_a_copying_backup(

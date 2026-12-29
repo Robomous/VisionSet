@@ -28,7 +28,8 @@ without one.
   manifest, and the upward search for a workspace stops at one, because opening would change its
   database and break the manifest.
 - **Nothing is skipped silently.** A symbolic link under `blobs/` or `exports/` refuses the backup,
-  and so does a blob that does not match its name.
+  and so does a blob that does not match its name. A blob the workspace has already lost cannot be
+  copied, so the backup is written without it and says so (#2340).
 - **Only workspace content is in it.** `uploads/`, `models/`, `.ui-session`, `backups/`, `derived/`
   and the temporaries a killed writer leaves are not. `models/` is the obsolete pre-release weights cache;
   current weights are never in a workspace at all
@@ -37,7 +38,9 @@ without one.
 - **A backup and a restore write only into a fresh directory.** Neither merges into, nor
   overwrites, anything; a backup is never written inside the workspace it copies.
 - **A restore is verified before it writes.** Any mismatch refuses it, and a backup from a later
-  VisionSet is refused. An older one is restored as it is and migrates on its next open.
+  VisionSet is refused. Only a missing file can be gone without: a preview always, because it is
+  rendered from its image, and any other blob or export when the caller asks for a partial restore.
+  The result lists what is missing (#2340). An older one is restored as it is and migrates on its next open.
 - **`open` backs up before it migrates, and does not migrate without the backup.** The backup goes
   into `backups/pre-migration-v<old>-to-v<new>-<UTC time>-<suffix>/` with blobs and published
   exports hard-linked, and is never

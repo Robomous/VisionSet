@@ -42,6 +42,16 @@ def _size(count: int) -> str:
     return f"{scaled:.1f} {unit}"
 
 
+def _note_missing(missing: tuple[str, ...], previews: tuple[str, ...]) -> None:
+    for path in missing:
+        note(f"  missing: {path}")
+    if previews:
+        note(
+            f"{len(previews)} preview(s) are missing. `visionset backfill-thumbnails` "
+            f"renders them again."
+        )
+
+
 @workspace_app.command("backup")
 def workspace_backup(
     destination: Annotated[
@@ -55,7 +65,8 @@ def workspace_backup(
 
     Safe while a server is running on the workspace: the database is copied as
     one consistent snapshot. Uploads in progress, downloaded model weights and
-    earlier backups are left out. Nothing is migrated.
+    earlier backups are left out. Nothing is migrated. An image the workspace
+    lacks does not stop the backup; it is listed as missing.
     """
     with domain_errors():
         summary = WorkspaceService.backups().backup(resolve_workspace_root(workspace), destination)
@@ -63,6 +74,12 @@ def workspace_backup(
         f"Backed up {summary.files} file(s), {_size(summary.bytes)}, "
         f"at format_version {summary.format_version}."
     )
+    if summary.missing:
+        note(
+            f"WARNING: the workspace lacks {len(summary.missing)} file(s) its database names, "
+            f"so this backup lacks them too. Restoring it needs --partial."
+        )
+    _note_missing(summary.missing, summary.missing_previews)
     if json_out:
         document(wire.backup_summary(summary))
     else:
@@ -113,16 +130,28 @@ def workspace_restore(
         Path,
         typer.Argument(help="Where to put the restored workspace. Must not exist, or be empty."),
     ],
+    partial: Annotated[
+        bool,
+        typer.Option(
+            "--partial",
+            help="Restore the rest when files are missing from the backup, and list them.",
+        ),
+    ] = False,
     json_out: JsonOption = False,
 ) -> None:
     """Restore BACKUP into the fresh directory DESTINATION.
 
     The backup is verified first and nothing is written if it does not match its
-    manifest. Never overwrites a workspace: restore beside it, then swap.
+    manifest, except that a missing preview is listed and left out. --partial
+    does the same for any missing image or export. Never overwrites a workspace:
+    restore beside it, then swap.
     """
     with domain_errors():
-        summary = WorkspaceService.backups().restore(backup, destination)
+        summary = WorkspaceService.backups().restore(backup, destination, partial=partial)
     note(f"Restored {summary.files} file(s), {_size(summary.bytes)}.")
+    if summary.missing:
+        note(f"WARNING: {len(summary.missing)} file(s) were missing from the backup.")
+    _note_missing(summary.missing, summary.missing_previews)
     if summary.migrates_on_open:
         note(
             f"It is at format_version {summary.format_version}; opening it migrates it, "

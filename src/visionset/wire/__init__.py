@@ -1902,6 +1902,8 @@ def backup_summary(value: BackupSummary) -> shapes.BackupSummary:
         "created_at": _moment(value.created_at),
         "files": value.files,
         "bytes": value.bytes,
+        "missing": list(value.missing),
+        "missing_previews": list(value.missing_previews),
     }
 
 
@@ -1932,6 +1934,8 @@ def restore_summary(value: RestoreSummary) -> shapes.RestoreSummary:
         "files": value.files,
         "bytes": value.bytes,
         "migrates_on_open": value.migrates_on_open,
+        "missing": list(value.missing),
+        "missing_previews": list(value.missing_previews),
     }
 
 

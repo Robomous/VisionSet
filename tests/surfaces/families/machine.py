@@ -29,6 +29,7 @@ from visionset import wire
 from visionset.cli.main import app
 from visionset.formats import registry
 from visionset.kernel.domain import REPORT_VERSION, BackupManifest
+from visionset.kernel.domain.layout import blob_path
 from visionset.kernel.error_codes import error_code, error_detail
 from visionset.kernel.services import (
     EXPORT_REPORT_FILENAME,
@@ -106,6 +107,16 @@ def _backed_up_with_a_changed_blob(world: World) -> None:
 
 def _backed_up_with_a_missing_blob(world: World) -> None:
     _blobs(_backup_to(world))[0].unlink()
+
+
+def _without_an_image(world: World) -> None:
+    """The workspace loses an image's bytes, and is backed up after that."""
+    with _workspace(world.root) as workspace:
+        project = ProjectService(workspace).list()[0]
+        with workspace.unit_of_work() as uow:
+            digest = min(asset.content_hash for asset in uow.assets.list(project.id))
+    (world.root / blob_path(digest)).unlink()
+    _backup_to(world)
 
 
 def _backed_up_with_a_stray_file(world: World) -> None:
@@ -588,6 +599,24 @@ SCENARIOS: tuple[Scenario, ...] = (
         prepare=_backed_up_with_a_changed_blob,
     ),
     _scenario(
+        "machine-restore-a-backup-taken-without-an-image",
+        "promoted",
+        "workspace_restore",
+        {"backup": "valid", "destination": "fresh"},
+        NO_REST,
+        refusal="BACKUP_VERIFICATION_FAILED",
+        prepare=_without_an_image,
+    ),
+    _scenario(
+        "machine-restore-the-rest-of-a-backup-taken-without-an-image",
+        "promoted",
+        "workspace_restore",
+        {"backup": "valid", "destination": "fresh", "partial": True},
+        NO_REST,
+        expected={"path_is_destination": True, "bytes_match_backup": True},
+        prepare=_without_an_image,
+    ),
+    _scenario(
         "machine-restore-into-an-occupied-directory",
         "promoted",
         "workspace_restore",
@@ -807,12 +836,14 @@ class SdkVerbs:
 
         return _attempt(self, act)
 
-    def workspace_restore(self: Any, *, backup: str, destination: str) -> Outcome:
+    def workspace_restore(
+        self: Any, *, backup: str, destination: str, partial: bool = False
+    ) -> Outcome:
         source = _path(self.world, self.scratch, "empty" if backup == "empty" else "backup")
         target = _destination(self.world, self.scratch, destination)
 
         def act() -> Outcome:
-            summary = WorkspaceService.backups().restore(source, target)
+            summary = WorkspaceService.backups().restore(source, target, partial=partial)
             return _restore_fields(self, plain(wire.restore_summary(summary)), target, source)
 
         return _attempt(self, act)
@@ -966,10 +997,13 @@ class CliVerbs:
         # Exits 1 when anything does not match, with the verification printed.
         return _cli_fold(self, result, lambda doc: _verification_outcome(self, doc), exits=(0, 1))
 
-    def workspace_restore(self: Any, *, backup: str, destination: str) -> Outcome:
+    def workspace_restore(
+        self: Any, *, backup: str, destination: str, partial: bool = False
+    ) -> Outcome:
         source = _path(self.world, self.scratch, "empty" if backup == "empty" else "backup")
         target = _destination(self.world, self.scratch, destination)
-        result = _invoke("workspace", "restore", str(source), str(target), "--json")
+        flags = ["--partial"] if partial else []
+        result = _invoke("workspace", "restore", str(source), str(target), *flags, "--json")
         return _cli_fold(self, result, lambda doc: _restore_fields(self, doc, target, source))
 
     def workspace_check(self: Any, *, target: str) -> Outcome:
@@ -1050,7 +1084,9 @@ class McpVerbs:
             "verify_workspace", lambda doc: _verification_outcome(self, doc), **arguments
         )
 
-    def workspace_restore(self: Any, *, backup: str, destination: str) -> Outcome:
+    def workspace_restore(
+        self: Any, *, backup: str, destination: str, partial: bool = False
+    ) -> Outcome:
         source = _path(self.world, self.scratch, "empty" if backup == "empty" else "backup")
         target = _destination(self.world, self.scratch, destination)
         return self._fold(
@@ -1058,6 +1094,7 @@ class McpVerbs:
             lambda doc: _restore_fields(self, doc, target, source),
             backup=str(source),
             destination=str(target),
+            partial=partial,
         )
 
     def workspace_init(self: Any, *, target: str, name: str | None) -> Outcome:

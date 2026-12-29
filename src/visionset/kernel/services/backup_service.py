@@ -31,7 +31,7 @@ import shlex
 import shutil
 import stat
 import tempfile
-from collections.abc import Callable, Iterator, Set
+from collections.abc import Callable, Iterable, Iterator, Set
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -425,7 +425,8 @@ class BackupService:
         exports instead of copying them, falling back to a copy across file
         systems — a backup on the same disk then shares their storage, and does
         not survive that disk. An export file that is replaced while the backup
-        runs is left out rather than failing it.
+        runs is left out rather than failing it. A blob the database names that the
+        workspace lacks does not fail it either: the summary lists it.
 
         Raises:
             NotAWorkspace: there is no workspace at ``workspace_root``, or it is a backup.
@@ -486,19 +487,26 @@ class BackupService:
             f"nor a workspace (no {DB_FILENAME})"
         )
 
-    def restore(self, backup: Path | str, destination: Path | str) -> RestoreSummary:
+    def restore(
+        self, backup: Path | str, destination: Path | str, *, partial: bool = False
+    ) -> RestoreSummary:
         """Write the backup at ``backup`` into the fresh directory ``destination``.
 
         The backup is verified first and every file is re-hashed as it is
         copied. An older backup is restored as it is and migrates — after its
         own pre-migration backup — the first time it is opened.
 
+        A missing preview never refuses it, because it can be rendered again.
+        ``partial`` also goes without any other missing blob or export. The summary
+        lists both. A changed file, one the manifest does not list, and a missing or
+        damaged database refuse it either way.
+
         Raises:
             RestoreDestinationRefused: ``destination`` holds something, is a file,
                 has a file where a parent directory should be, or lies inside the
                 backup.
             BackupVerificationFailed: the backup is not a backup, or does not match
-                its manifest.
+                its manifest in a way this restore does not go without.
             WorkspaceFormatTooNew: the backup was taken by a later VisionSet.
             WorkspaceDiskFull: the destination's disk filled.
             WorkspaceNotWritable: the destination could not be written.
@@ -519,11 +527,20 @@ class BackupService:
                 f"the VisionSet that took it, or a later one"
             )
         report = self._verify_backup(source, manifest)
-        if not report.ok:
-            raise BackupVerificationFailed(
-                f"the backup at {source} does not match its manifest ({_findings(report)}); "
-                f"nothing was restored. Run verify on it to see every finding"
+        lost, previews = self._sorted_missing(source / DB_FILENAME, report.missing)
+        blocking = report.model_copy(update={"missing": () if partial else lost})
+        if not blocking.ok:
+            remedy = (
+                ". A partial restore brings back everything else and lists what is missing"
+                if blocking.model_copy(update={"missing": ()}).ok
+                else ""
             )
+            raise BackupVerificationFailed(
+                f"the backup at {source} does not match its manifest ({_findings(blocking)}); "
+                f"nothing was restored. Run verify on it to see every finding{remedy}"
+            )
+        absent = {*lost, *previews}
+        restored = [entry for entry in manifest.files if entry.path not in absent]
         stamped = self._archive.format_version(source / DB_FILENAME)
         if stamped != manifest.format_version:
             raise BackupVerificationFailed(
@@ -532,7 +549,7 @@ class BackupService:
             )
 
         with _staging_for(target, _TO_RESTORE, RestoreDestinationRefused) as staging:
-            for entry in manifest.files:
+            for entry in restored:
                 copied = _copy(source / entry.path, staging / entry.path, entry.path, _TO_RESTORE)
                 if copied != entry:
                     raise BackupVerificationFailed(
@@ -543,9 +560,11 @@ class BackupService:
         return RestoreSummary(
             path=str(target),
             format_version=manifest.format_version,
-            files=len(manifest.files),
-            bytes=sum(entry.size for entry in manifest.files),
+            files=len(restored),
+            bytes=sum(entry.size for entry in restored),
             migrates_on_open=manifest.format_version < latest,
+            missing=lost,
+            missing_previews=previews,
         )
 
     def check(self, workspace_root: Path | str) -> WorkspaceCheck:
@@ -762,6 +781,11 @@ class BackupService:
             format_version = self._archive.format_version(staging / DB_FILENAME)
             if format_version is None:
                 raise WorkspaceCorrupt(f"the snapshot of {root / DB_FILENAME} carries no schema")
+            named = self._archive.referenced_blobs(staging / DB_FILENAME)
+            lost, previews = self._sorted_missing(
+                staging / DB_FILENAME,
+                {blob_path(blob) for blob in named} - {entry.path for entry in entries},
+            )
             manifest = BackupManifest(
                 manifest_version=BACKUP_MANIFEST_VERSION,
                 visionset_version=__version__,
@@ -781,6 +805,19 @@ class BackupService:
             created_at=manifest.created_at,
             files=len(entries),
             bytes=sum(entry.size for entry in entries),
+            missing=lost,
+            missing_previews=previews,
+        )
+
+    def _sorted_missing(
+        self, db: Path, missing: Iterable[str]
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """``missing`` in order, with the paths only a preview names split off."""
+        rendered = {blob_path(blob) for blob in self._archive.preview_blobs(db)}
+        found = sorted(missing)
+        return (
+            tuple(path for path in found if path not in rendered),
+            tuple(path for path in found if path in rendered),
         )
 
     def _fill(

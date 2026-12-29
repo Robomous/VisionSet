@@ -16,6 +16,7 @@ from visionset.kernel.adapters import SqliteDatabaseArchive
 from visionset.kernel.adapters._tables import META_TABLE
 from visionset.kernel.adapters.revisions import FORMATS
 from visionset.kernel.domain import BACKUP_MANIFEST_FILENAME
+from visionset.kernel.domain.layout import blob_path
 from visionset.kernel.services import BACKUPS_DIRNAME, WORKSPACE_ENV_VAR, WorkspaceService
 
 
@@ -167,3 +168,24 @@ def test_recover_refuses_a_workspace_that_opens_with_its_code(tmp_path: Path) ->
     assert result.exit_code == 1
     assert json.loads(result.stdout)["error"]["code"] == "WORKSPACE_RECOVERY_NOT_NEEDED"
     assert not (tmp_path / "out").exists()
+
+
+def test_a_backup_warns_of_a_missing_file_and_restore_needs_partial(
+    root: Path, tmp_path: Path
+) -> None:
+    named = SqliteDatabaseArchive().referenced_blobs(root / "visionset.db")
+    previews = SqliteDatabaseArchive().preview_blobs(root / "visionset.db")
+    lost = blob_path(min(named - previews))
+    (root / lost).unlink()
+    backup = tmp_path / "backup"
+
+    taken = run(root, "workspace", "backup", str(backup))
+    assert taken.exit_code == 0
+    assert "WARNING" in taken.stderr
+    assert f"missing: {lost}" in taken.stderr
+    assert taken.stdout.strip() == str(backup.resolve())
+
+    assert _restore(str(backup), str(tmp_path / "restored")).exit_code == 1
+    restored = _restore(str(backup), str(tmp_path / "restored"), "--partial", "--json")
+    assert restored.exit_code == 0
+    assert json.loads(restored.stdout)["missing"] == [lost]
