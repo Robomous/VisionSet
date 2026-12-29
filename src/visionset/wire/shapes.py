@@ -2390,6 +2390,17 @@ class SimilarityScope(TypedDict):
 
 
 @closed
+class AnalyticsRefreshRun(TypedDict):
+    dataset_id: str
+    revision: str
+    answers: int
+    reused: int
+    computed: int
+    too_large: int
+    stopped_early: bool
+
+
+@closed
 class VectorComparisonRun(TypedDict):
     scope: SimilarityScope
     revision: str

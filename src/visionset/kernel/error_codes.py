@@ -71,6 +71,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.ExampleBankNotEmbedded: "EXAMPLE_BANK_NOT_EMBEDDED",
     errors.SuggestionCandidatesExceeded: "SUGGESTION_CANDIDATES_EXCEEDED",
     errors.AnalyticsComparisonRefused: "ANALYTICS_COMPARISON_REFUSED",
+    errors.AnalyticsRefreshSuperseded: "ANALYTICS_REFRESH_SUPERSEDED",
     errors.AnalyticsScopeUnsupported: "ANALYTICS_SCOPE_UNSUPPORTED",
     errors.AnalyticsSelectionStale: "ANALYTICS_SELECTION_STALE",
     errors.NothingToCorrect: "NOTHING_TO_CORRECT",

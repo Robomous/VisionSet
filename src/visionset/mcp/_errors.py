@@ -57,6 +57,7 @@ from pydantic import ConfigDict, RootModel, ValidationError, with_config
 from typing_extensions import TypedDict
 
 from visionset.kernel import (
+    AnalyticsRefreshSuperseded,
     BatchNotComplete,
     ConfirmationRequired,
     DepthWouldReplaceSupplied,
@@ -247,6 +248,10 @@ _HINTS: Final[dict[type[BaseException], str]] = {
     VectorComparisonSuperseded: (
         "The scope's vectors changed while they were compared, so nothing was kept. Call "
         "`compare_vectors` again."
+    ),
+    AnalyticsRefreshSuperseded: (
+        "The dataset changed while its answers were computed, so nothing was kept. Queries still "
+        "answer; refresh them again."
     ),
 }
 """A next step this surface can add under the kernel's sentence.

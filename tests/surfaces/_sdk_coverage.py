@@ -100,6 +100,10 @@ _SCOPED_DISCOVERY_NO_ADAPTER_YET = (
     "no REST, CLI or MCP surface discovers missing objects within a scope yet (#1901, #1902)"
 )
 
+_ANALYTICS_REFRESH_NO_ADAPTER_YET = (
+    "no REST, CLI or MCP surface refreshes the kept analytics answers yet (#2327)"
+)
+
 SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
     "AnalyticsService": _service(
         {
@@ -109,6 +113,9 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "compare": "compare_analytics",
         },
         lookup="occurrences query_unpaged selected_assets",
+    ),
+    "AnalyticsRefreshService": _service(
+        only=dict.fromkeys(("status", "launch", "refresh"), _ANALYTICS_REFRESH_NO_ADAPTER_YET)
     ),
     "CorrectionService": _service(
         {

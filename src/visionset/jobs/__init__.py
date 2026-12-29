@@ -28,6 +28,7 @@ adapter. What lives here is *what the work is* and *where it runs*.
 """
 
 from visionset.jobs import (
+    analytics_refresh,
     export,
     image_measurement,
     ingest,
@@ -59,6 +60,7 @@ __all__ = [
     "HandlerRef",
     "JobHandler",
     "JobRunner",
+    "analytics_refresh",
     "export",
     "image_measurement",
     "ingest",

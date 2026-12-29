@@ -16,11 +16,12 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-223 codes, alphabetical.
+224 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
 | `ANALYTICS_COMPARISON_REFUSED` | 422 | The two sides of an analytics comparison belong to different projects. |  |  |
+| `ANALYTICS_REFRESH_SUPERSEDED` | 409 | The dataset changed while its analytics answers were being computed. | The dataset changed while its answers were computed, so nothing was kept. Queries still answer; refresh them again. |  |
 | `ANALYTICS_SCOPE_UNSUPPORTED` | 422 | An analytics call names a scope it does not serve: the reserved `view`, or a preview's. |  |  |
 | `ANALYTICS_SELECTION_STALE` | 409 | A selection token was minted at another evidence revision than its scope holds now. |  |  |
 | `ANALYTICS_TOKEN_INVALID` | 422 | An analytics selection token or cursor is malformed, tampered with, or not this query's. |  |  |

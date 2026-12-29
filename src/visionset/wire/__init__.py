@@ -81,6 +81,7 @@ from visionset.inference import (
 from visionset.inference.prelabel_statistics import PreLabelStatistics
 from visionset.inference.runtime import RuntimeDecision, RuntimeProfile, catalog_decision
 from visionset.kernel.domain import (
+    AnalyticsRefreshRun,
     Annotation,
     AnnotationJob,
     AnnotationJobState,
@@ -2872,6 +2873,19 @@ def embedding_model(value: EmbeddingModel) -> shapes.EmbeddingModelIdentity:
         "model_id": value.model_id,
         "revision": value.revision,
         "preprocessing_hash": value.preprocessing_hash,
+    }
+
+
+def analytics_refresh_run(value: AnalyticsRefreshRun) -> shapes.AnalyticsRefreshRun:
+    """One refresh of a dataset's kept answers: the background job's result."""
+    return {
+        "dataset_id": str(value.dataset_id),
+        "revision": value.revision,
+        "answers": value.answers,
+        "reused": value.reused,
+        "computed": value.computed,
+        "too_large": value.too_large,
+        "stopped_early": value.stopped_early,
     }
 
 
