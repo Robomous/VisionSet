@@ -95,6 +95,7 @@ from visionset.kernel.domain import (
     IngestCompleted,
     IngestFailure,
     IngestFailureKind,
+    IngestInput,
     IngestJob,
     IngestResult,
     IngestState,
@@ -106,6 +107,7 @@ from visionset.kernel.domain import (
     ThumbnailBackfill,
     derived_name,
     normalize_name,
+    recorded_inputs,
     report_name,
     require_move,
     require_one_batch_target,
@@ -697,6 +699,11 @@ class IngestService:
                         },
                     )
                 )
+                # In the transaction that completes the run, and after its first write: a
+                # completed run always has its record, and no deletion can come in between.
+                uow.ingest_inputs.record(
+                    job_id, _inputs(job_id, Path(source.locator), candidates, assets, written)
+                )
         except BaseException as exc:
             # BaseException on purpose: a Ctrl-C or SystemExit leaves no other
             # code that knows this row is mid-run, and a row left at ``running``
@@ -1121,6 +1128,21 @@ class IngestService:
         with self._workspace.unit_of_work() as uow:
             source = self._sources.require_source(uow, source_id)
             return uow.ingest_jobs.list(source.id)
+
+
+def _inputs(
+    job_id: UUID, root: Path, candidates: list[Asset], assets: list[Asset], created: set[UUID]
+) -> list[IngestInput]:
+    """The record of the items this run read, in the order it read them."""
+    stored = {asset.content_hash: asset.id for asset in assets}
+    return recorded_inputs(
+        (
+            (position, report_name(one.uri, root=root), stored[one.content_hash])
+            for position, one in enumerate(candidates)
+        ),
+        created,
+        ingest_job_id=job_id,
+    )
 
 
 def _subject(job_id: UUID) -> str:
