@@ -9,9 +9,12 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
+import { coverage } from "../vitest.coverage.mjs";
+
 export default defineConfig({
   plugins: [react()],
   test: {
+    coverage,
     environment: "jsdom",
     globals: false,
     // Both extensions. The app owns transport, token persistence, rail state and

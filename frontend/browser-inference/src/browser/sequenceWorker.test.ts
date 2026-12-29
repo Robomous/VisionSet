@@ -70,12 +70,16 @@ const REQUEST: SequenceRequest = {
 let messages: { message: FromWorker; transfer: unknown }[];
 let dispatch: (message: ToWorker) => void;
 
+// Coverage slows the worker's per-pixel loops several times over, past the default second.
 const replyTo = (id: number) =>
-  vi.waitFor(() => {
-    const found = messages.find((entry) => entry.message.id === id);
-    if (found === undefined) throw new Error(`no reply to ${id}`);
-    return found;
-  });
+  vi.waitFor(
+    () => {
+      const found = messages.find((entry) => entry.message.id === id);
+      if (found === undefined) throw new Error(`no reply to ${id}`);
+      return found;
+    },
+    { timeout: 4_000 },
+  );
 
 const step = (id: number, at: number, sessionId = "s"): ToWorker => ({
   kind: "sequence-step",

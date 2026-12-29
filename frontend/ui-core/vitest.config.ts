@@ -17,6 +17,8 @@ import { availableParallelism } from "node:os";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
+import { coverage } from "../vitest.coverage.mjs";
+
 /**
  * How many test files run at once, and why it is a quarter of the cores rather
  * than vitest's own default.
@@ -53,6 +55,7 @@ const MAX_WORKERS = Math.max(2, Math.floor(availableParallelism() / 4));
 export default defineConfig({
   plugins: [react()],
   test: {
+    coverage,
     environment: "jsdom",
     // Explicit imports from "vitest" in every test file, matching the annotator's
     // suite. Globals would make a test file's dependencies invisible.
