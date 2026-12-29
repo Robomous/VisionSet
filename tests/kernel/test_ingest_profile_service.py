@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -15,6 +15,7 @@ from tests.fixtures.workspace_state import blob_hashes, dump
 from tests.kernel.test_analytics_similarity import APART, NEAR, NEAR_TOO, Chosen
 from tests.kernel.test_curation_view_storage import _before, _schema, _upgraded
 from tests.kernel.test_embedding import MODEL, REV2
+from tests.kernel.test_image_signals import SCAN
 from tests.kernel.test_video_import_service import _frame
 
 from visionset.kernel import BatchNotFound, IngestJobNotFound
@@ -23,8 +24,10 @@ from visionset.kernel.adapters.revision_runner import packaged_chain
 from visionset.kernel.domain import (
     PROFILE_MAX_SAMPLES,
     AnnotationJob,
+    Asset,
     AssetProgress,
     BatchGapCode,
+    BatchState,
     BboxGeometry,
     BySize,
     DatasetMember,
@@ -40,6 +43,7 @@ from visionset.kernel.domain import (
     IngestBatchProfile,
     IngestEntryOutcome,
     IngestFailureKind,
+    IngestJob,
     IngestResult,
     IngestState,
     LabelClass,
@@ -65,6 +69,7 @@ from visionset.kernel.services import (
     WorkspaceService,
     _analytics_similarity,
     image_measurement_service,
+    ingest_profile_service,
 )
 
 NEW, REUSED, REPEATED = "new", "reused", "repeated"
@@ -359,9 +364,7 @@ def test_an_open_or_aborted_import_records_nothing_and_an_abort_forgets_its_coun
 def test_an_older_run_is_unknown_and_never_zero(world: World) -> None:
     run = world.ingest(world.folder("one", 2))
     video = world.clip(7, 8)
-    with sqlite3.connect(world.root / "visionset.db") as connection:
-        connection.execute("DELETE FROM ingest_input")
-    connection.close()
+    _write(world, "DELETE FROM ingest_input")
 
     for attempt_id in (run.job_id, video):
         told = world.profiles.attempt(attempt_id)
@@ -490,6 +493,81 @@ def test_a_batchs_attempts_say_nothing_of_what_failed(world: World) -> None:
     assert "secret-notes" not in str(told) and "fail" not in str(told)
 
 
+def test_an_unfinished_or_failed_job_aimed_at_the_batch_is_no_part_of_its_profile(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = world.ingest(world.folder("one", 2))
+    assert run.batch_id is not None
+    before = world.profiles.batch(run.batch_id)
+    source = SourceService(world.workspace).register_images(
+        world.project.id, world.folder("two", 1, first_seed=9)
+    )
+
+    pending = world.ingests.enqueue(source.id, batch_id=run.batch_id)
+    assert pending.batch_id == run.batch_id
+    after = world.profiles.batch(run.batch_id)
+    assert (after.attempts, after.revision) == (before.attempts, before.revision)
+
+    def dies(*_: object) -> None:
+        raise RuntimeError("interrupted")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(IngestService, "_materialize", dies)
+        with pytest.raises(RuntimeError):
+            world.ingests.resume(pending.id)
+    assert world.ingests.get(pending.id).state is IngestState.FAILED
+    after = world.profiles.batch(run.batch_id)
+    assert (after.attempts, after.revision) == (before.attempts, before.revision)
+
+    world.ingests.resume(pending.id)
+    done = world.profiles.batch(run.batch_id)
+    assert [one.id for one in done.attempts.items] == [run.job_id, pending.id]
+    assert done.revision != before.revision
+
+
+def test_a_reused_asset_is_unknown_while_a_run_that_filled_the_batch_kept_no_record(
+    world: World,
+) -> None:
+    folder = world.folder("one", 2)
+    older = world.ingest(folder)
+    assert older.batch_id is not None
+    _write(world, "DELETE FROM ingest_input")
+    write_image(folder / "z.png", seed=9)
+    world.ingest(folder, batch_id=older.batch_id)
+
+    told = world.profiles.batch(older.batch_id)
+
+    assert told.arrival.model_dump() == {"new": 1, "reused": 0, "unknown": 2}
+    assert [(one.name, one.seen) for one in told.sources.items] == [("one", 3)]
+
+    empty = world.ingest(world.folder("empty"), batch_name="later")
+    later = world.ingest(folder, batch_name="later")
+    assert empty.batch_id is None and later.batch_id is not None
+    arrival = world.profiles.batch(later.batch_id).arrival
+    assert arrival.model_dump() == {"new": 0, "reused": 3, "unknown": 0}
+
+
+def test_a_profile_reads_no_failure_report(world: World) -> None:
+    run = world.ingest(world.folder("one", 2))
+    assert run.batch_id is not None
+    world.ingest(world.folder("two", 1, first_seed=9))
+    _write(world, "UPDATE ingest_job SET failures = 'no report' WHERE id <> ?", run.job_id.hex)
+
+    with executed_statements() as statements:
+        world.profiles.batch(run.batch_id)
+
+    counted = "json_array_length(ingest_job.failures)"
+    assert sum(counted in one for one in statements) == 1
+    assert not any("failures" in one.replace(counted, "") for one in statements)
+
+
+def _write(world: World, statement: str, *values: object) -> None:
+    connection = sqlite3.connect(world.root / "visionset.db")
+    with connection:
+        assert connection.execute(statement, values).rowcount
+    connection.close()
+
+
 def _gap(told: IngestBatchProfile, code: BatchGapCode) -> tuple[int, int, bool]:
     (one,) = [gap for gap in told.gaps if gap.code is code]
     return one.count, len(one.asset_ids), one.truncated
@@ -602,6 +680,29 @@ def test_missing_media_is_not_called_unmeasured(world: World) -> None:
     assert (pixels.total, pixels.unmeasured, pixels.missing_media) == (2, 1, 1)
 
 
+def test_an_image_that_cannot_be_measured_is_not_counted_against_the_status(world: World) -> None:
+    folder = world.folder("deep")
+    Image.new("I;16", (64, 64), 30_000).save(folder / "deep.png")
+    run = world.ingest(folder)
+    assert run.batch_id is not None
+    (deep,) = run.asset_ids
+    world.measure(deep)
+
+    def status() -> tuple[EvidenceStatus, int, int, int]:
+        assert run.batch_id is not None
+        pixels = world.profiles.batch(run.batch_id).pixels
+        return pixels.status, pixels.total, pixels.measured, pixels.unsupported_bit_depth
+
+    assert status() == (EvidenceStatus.NOT_APPLICABLE, 1, 0, 1)
+    others = world.ingest(world.folder("one", 2), batch_id=run.batch_id)
+    assert status() == (EvidenceStatus.MISSING, 3, 0, 1)
+    first, second = others.asset_ids
+    world.measure(first)
+    assert status() == (EvidenceStatus.PARTIAL, 3, 1, 1)
+    world.measure(second)
+    assert status() == (EvidenceStatus.AVAILABLE, 3, 2, 1)
+
+
 def test_vectors_are_told_only_for_the_model_named(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -636,7 +737,11 @@ def test_vectors_are_told_only_for_the_model_named(
     assert (full.status, full.group_count) == (EvidenceStatus.AVAILABLE, 2)
     assert full.revision != some.revision
 
-    other = told(MODEL.model_copy(update={"revision": REV2})).diversity
+    unused = [
+        told(MODEL.model_copy(update=one)) for one in ({"revision": REV2}, {"model_id": "other"})
+    ]
+    assert unused[0].revision != unused[1].revision
+    other = unused[0].diversity
     assert other is not None
     assert (other.status, other.stale, other.missing) == (EvidenceStatus.MISSING, 4, 0)
 
@@ -670,6 +775,180 @@ def test_the_revision_moves_with_the_batch_and_not_with_the_project_or_the_sampl
 
     world.batches.add_assets(run.batch_id, elsewhere.asset_ids)
     assert world.profiles.batch(run.batch_id).revision != first.revision
+
+    alike = [world.batches.create(world.project.id, name, run.asset_ids) for name in "xy"]
+    assert len({world.profiles.batch(one.id).revision for one in alike}) == 2
+
+
+def test_the_revision_is_still_when_an_asset_the_batch_no_longer_holds_is_deleted(
+    world: World,
+) -> None:
+    run = world.ingest(world.folder("one", 3))
+    assert run.batch_id is not None
+    first = world.profiles.batch(run.batch_id)
+    gone = run.asset_ids[0]
+    world.batches.remove_assets(run.batch_id, [gone])
+    without = world.profiles.batch(run.batch_id)
+    assert without.revision != first.revision
+
+    with world.workspace.unit_of_work() as uow:
+        uow.assets.delete(gone)
+
+    assert world.profiles.attempt(run.job_id).items.assets_deleted_since == 1
+    assert world.profiles.batch(run.batch_id) == without.model_copy(
+        update={"project": without.project.model_copy(update={"assets": 2})}
+    )
+
+
+class Evident:
+    """A batch in progress that has some of every evidence, and the ways to move one of it."""
+
+    def __init__(self, world: World) -> None:
+        self.world = world
+        run = world.ingest(world.folder("one", 4))
+        assert run.batch_id is not None
+        self.batch_id, self.source_id = run.batch_id, run.source_id
+        self.labeled, self.bare, self.third, self.last = run.asset_ids
+        self.scan = Asset(
+            project_id=world.project.id,
+            modality="point_cloud",
+            content_hash="0" * 64,
+            uri="scan.pcd",
+            point_cloud=SCAN,
+        )
+        with world.workspace.unit_of_work() as uow:
+            uow.assets.add(self.scan)
+        world.batches.add_assets(run.batch_id, [self.scan.id])
+        self.job = world.open_job(run.batch_id)
+        self.human = _box(self.labeled)
+        self.shown = FrameOccurrence(
+            source_id=self.source_id, position=0, timestamp=0.0, asset_id=self.bare
+        )
+        self.empty_run = IngestJob(
+            source_id=self.source_id, state=IngestState.COMPLETED, batch_id=run.batch_id
+        )
+        with world.workspace.unit_of_work() as uow:
+            uow.annotations.add(self.human)
+            guess = {"provenance": "model", "model_ref": "m", "confidence": 0.4}
+            uow.annotations.add(_box(self.labeled, job_id=self.job.id, **guess))
+            uow.frame_occurrences.add(self.shown)
+            uow.ingest_jobs.add(self.empty_run)
+        world.embed({self.labeled: NEAR, self.bare: APART})
+
+    def revision(self) -> str:
+        return self.world.profiles.batch(self.batch_id, model=MODEL).revision
+
+    def asset(self, asset_id: UUID, **facts: object) -> None:
+        with self.world.workspace.unit_of_work() as uow:
+            stored = uow.assets.get(asset_id)
+            assert stored is not None
+            uow.assets.update(stored.model_copy(update=facts))
+
+    def label(self, **facts: object) -> None:
+        with self.world.workspace.unit_of_work() as uow:
+            uow.annotations.update(self.human.model_copy(update=facts))
+
+    def relabel(self) -> None:
+        with self.world.workspace.unit_of_work() as uow:
+            uow.annotations.delete(self.human.id)
+            uow.annotations.add(self.human.model_copy(update={"id": uuid4()}))
+
+    def occurrence(self, **facts: object) -> None:
+        with self.world.workspace.unit_of_work() as uow:
+            uow.frame_occurrences.update(self.shown.model_copy(update=facts))
+
+    def mark(self, asset_id: UUID, progress: AssetProgress) -> None:
+        JobService(self.world.workspace).mark(self.job.id, asset_id, progress)
+
+    def batch(self, **facts: object) -> None:
+        with self.world.workspace.unit_of_work() as uow:
+            stored = uow.batches.get(self.batch_id)
+            assert stored is not None
+            uow.batches.update(stored.model_copy(update=facts))
+
+    def attempt(self) -> None:
+        with self.world.workspace.unit_of_work() as uow:
+            uow.ingest_jobs.add(self.empty_run.model_copy(update={"id": uuid4()}))
+
+    def another_source(self) -> UUID:
+        folder = self.world.folder("elsewhere")
+        return SourceService(self.world.workspace).register_images(self.world.project.id, folder).id
+
+    def lose_media(self) -> None:
+        with self.world.workspace.unit_of_work() as uow:
+            stored = uow.assets.get(self.bare)
+        assert stored is not None
+        digest = stored.content_hash
+        (self.world.root / "blobs" / digest[:2] / digest[2:4] / digest).unlink()
+
+
+MOVES: dict[str, Callable[[Evident, pytest.MonkeyPatch], object]] = {
+    "profile version": lambda e, patch: patch.setattr(
+        ingest_profile_service, "INGEST_BATCH_PROFILE_VERSION", 999
+    ),
+    "batch state": lambda e, _: e.batch(state=BatchState.COMPLETED),
+    "scan content": lambda e, _: _write(
+        e.world, "UPDATE asset SET content_hash = ? WHERE id = ?", "1" * 64, e.scan.id.hex
+    ),
+    "format": lambda e, _: e.asset(e.bare, format=ImageFormat.JPEG),
+    "width": lambda e, _: e.asset(e.bare, width=999),
+    "height": lambda e, _: e.asset(e.bare, height=999),
+    "first source": lambda e, _: e.asset(e.bare, source_id=None),
+    "frame timestamp": lambda e, _: e.asset(e.bare, frame_index=3, frame_timestamp=1.5),
+    "capture group": lambda e, _: e.asset(e.bare, group_label="scene"),
+    "preview": lambda e, _: e.asset(e.bare, thumbnail_hash=None),
+    "arrival time": lambda e, _: e.asset(e.bare, ingested_at=None),
+    "label content": lambda e, _: e.label(
+        geometry=BboxGeometry(x=2, y=2, width=4, height=4),
+    ),
+    "label maker": lambda e, _: e.label(provenance="import"),
+    "label identity": lambda e, _: e.relabel(),
+    "label judged beside a judged one": lambda e, _: e.mark(e.labeled, AssetProgress.ANNOTATED),
+    "reviewed empty": lambda e, _: e.mark(e.bare, AssetProgress.ANNOTATED),
+    "skipped": lambda e, _: e.mark(e.bare, AssetProgress.SKIPPED),
+    "occurrence position": lambda e, _: e.occurrence(position=7),
+    "occurrence timestamp": lambda e, _: e.occurrence(timestamp=None),
+    "occurrence asset": lambda e, _: e.occurrence(asset_id=e.third),
+    "occurrence source": lambda e, _: e.occurrence(source_id=e.another_source()),
+    "attempt": lambda e, _: e.attempt(),
+    "attempt without a record": lambda e, _: _write(
+        e.world, "UPDATE ingest_job SET processed = 1 WHERE id = ?", e.empty_run.id.hex
+    ),
+    "read outcome": lambda e, _: _write(
+        e.world, "UPDATE ingest_input SET outcome = 'reused' WHERE asset_id = ?", e.bare.hex
+    ),
+    "read asset": lambda e, _: _write(
+        e.world,
+        "UPDATE ingest_input SET asset_id = ? WHERE asset_id = ?",
+        e.scan.id.hex,
+        e.bare.hex,
+    ),
+    "read source": lambda e, _: _write(
+        e.world, "UPDATE ingest_job SET source_id = ?", e.another_source().hex
+    ),
+    "pixel measurement": lambda e, _: e.world.measure(e.bare),
+    "missing media": lambda e, _: e.lose_media(),
+    "current vectors": lambda e, _: e.world.embed({e.third: APART}),
+    "stale vectors": lambda e, _: e.world.embed(
+        {e.third: APART}, MODEL.model_copy(update={"revision": REV2})
+    ),
+    "vector status": lambda e, patch: patch.setattr(
+        _analytics_similarity, "ANALYTICS_MAX_COMPARED_VECTORS", 1
+    ),
+}
+
+
+@pytest.mark.parametrize("moved", MOVES)
+def test_the_revision_moves_with_each_thing_the_profile_reads(
+    world: World, monkeypatch: pytest.MonkeyPatch, moved: str
+) -> None:
+    evident = Evident(world)
+    before = evident.revision()
+    assert evident.revision() == before
+
+    MOVES[moved](evident, monkeypatch)
+
+    assert evident.revision() != before
 
 
 def _state(world: World) -> tuple[object, ...]:

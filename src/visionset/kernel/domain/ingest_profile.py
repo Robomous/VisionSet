@@ -138,6 +138,21 @@ class IngestInputTally(BaseModel):
         return self.new + self.reused + self.repeated
 
 
+class BatchAttemptRecord(BaseModel):
+    """What the store says of one finished attempt that filled a batch.
+
+    ``unrecorded`` is true when it read something and no record of it was kept.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: UUID
+    source_id: UUID
+    kind: IngestAttemptKind
+    state: IngestState | VideoImportState
+    unrecorded: bool
+
+
 class BatchSurroundings(BaseModel):
     """What the store counted of the project around one batch."""
 
@@ -346,7 +361,9 @@ class BatchArrival(BaseModel):
     """How the batch's assets arrived, as the attempts that filled it recorded. Sums to the assets.
 
     An asset one attempt created and a later one read again is ``new``. ``unknown`` counts those
-    no recorded attempt into this batch read: added by hand, imported, or from an older run.
+    no recorded attempt into this batch read: added by hand, imported, or from an older run. While
+    an attempt that filled it kept no record, it also counts those otherwise ``reused``, because
+    that attempt may have created them.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -403,7 +420,7 @@ class BatchSources(BaseModel):
 
 
 class BatchAttempt(BaseModel):
-    """An attempt that filled the batch. What it could not read is told by its own profile."""
+    """A finished attempt that filled the batch. Its own profile tells what it could not read."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -444,6 +461,7 @@ class PixelEvidence(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    #: Over the images that can be measured: ``total`` less ``unsupported_bit_depth``.
     status: EvidenceStatus
     revision: str
     version: int = IMAGE_SIGNALS_VERSION

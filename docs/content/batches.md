@@ -981,7 +981,7 @@ nothing, queues nothing, and decodes and embeds nothing.
 | `arrival` | assets the linked attempts recorded as `new` or `reused`, and `unknown` for the rest |
 | `gaps` | assets with no preview, source, arrival time or capture group, and video frames with no timestamp |
 | `sources` | per source, the assets first stored from it and the assets it showed |
-| `attempts` | the ingest jobs and video imports that filled the batch: id, kind and state |
+| `attempts` | the completed ingest jobs and committed video imports that filled the batch: id, kind and state |
 | `labels` | `labeled`, `reviewed_empty`, `unreviewed` and `skipped` |
 | `project` | the whole project's assets, batches and sources, and how many of this batch's assets other batches hold |
 | `pixels` | image signals from measurements already kept |
@@ -990,8 +990,10 @@ nothing, queues nothing, and decodes and embeds nothing.
 
 `arrival` sums to the assets. An asset that one attempt created and a later one read again is
 `new`. `unknown` covers assets added by hand or imported, and runs from before inputs were
-recorded. Every list of ids holds 5 by default and at most 20 (`max_samples`); the counts stay
-exact. At most 50 sources, attempts or image sizes are named, and the rest are counted.
+recorded. If one of the linked attempts is such a run, an asset seen only as reused is `unknown`
+too, because that run may have created it. Every list of ids holds 5 by default and at most 20
+(`max_samples`); the counts stay exact. At most 50 sources, attempts or image sizes are named, and
+the rest are counted.
 
 **Unreviewed is not a negative.** It means nobody has judged the asset. The first three label
 counts sum to the assets, and count judgement made in any batch. `skipped` is apart: it counts the
@@ -999,11 +1001,13 @@ assets that a job of this batch skipped.
 
 **A batch profile says nothing about what a run could not read.** Damaged and unsupported files
 are reported by the [attempt's profile](ingest.md#profiling-an-attempt). `attempts` names the runs
-to look at.
+to look at. A pending or failed run aimed at the batch has not filled it, so it is not listed and
+does not move `revision`.
 
 `project` counts the project, not the batch, and `revision` does not include it. The revision
-moves with the batch's state, members, labels and review, the attempts that filled it and the
-evidence read.
+moves with the batch's state, members, labels and review, the attempts that filled it, what they
+recorded of the members, and the evidence read. An asset that left the batch no longer counts, so
+deleting it later moves nothing.
 
 ### Pixel and vector evidence
 
@@ -1020,11 +1024,14 @@ vectors.
 
 | `status` | What it means |
 | --- | --- |
-| `available` | every image has the evidence |
-| `partial` | some images have it |
-| `missing` | none has it |
+| `available` | every image it applies to has the evidence |
+| `partial` | some of them have it |
+| `missing` | none of them has it |
 | `unavailable` | `diversity` only: there are too many vectors to compare for one answer, with a `reason` |
-| `not_applicable` | the batch holds no image |
+| `not_applicable` | the batch holds no image it applies to |
+
+For `pixels`, an image counted in `unsupported_bit_depth` cannot be measured, so the status leaves
+it out. It stays in `total`. `diversity` applies to every image.
 
 The profile does not report licence evidence.
 

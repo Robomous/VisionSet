@@ -33,6 +33,7 @@ from visionset.kernel.domain import (
     Batch,
     BatchArrival,
     BatchAttempt,
+    BatchAttemptRecord,
     BatchAttempts,
     BatchContents,
     BatchGap,
@@ -133,7 +134,8 @@ class _Evidence:
     assets: Sequence[Asset]
     sources: Mapping[UUID, Source]
     occurrences: Sequence[FrameOccurrence]
-    attempts: Sequence[IngestJob | VideoImport]
+    attempts: Sequence[BatchAttemptRecord]
+    #: Per source, what the attempts read from it that the batch still holds.
     reads: Mapping[UUID, Mapping[UUID, IngestInputOutcome]]
     reviews: Mapping[UUID, AssetReview]
     skipped: frozenset[UUID]
@@ -360,16 +362,6 @@ class IngestProfileService:
             if asset_id not in held:
                 raise WorkspaceCorrupt(f"batch {batch.id} holds asset {asset_id}, not stored")
         sources = {one.id: one for one in uow.sources.list(batch.project_id)}
-        jobs = uow.ingest_jobs.list_many(list(sources))
-        attempts: list[IngestJob | VideoImport] = [
-            job
-            for source_id in sources
-            for job in jobs.get(source_id, ())
-            if job.batch_id == batch.id
-        ]
-        attempts += [
-            one for one in uow.video_imports.list(batch.project_id) if one.batch_id == batch.id
-        ]
         reviews: dict[UUID, AssetReview] = {}
         skipped: set[UUID] = set()
         labels: dict[UUID, list[_LabelLine]] = {}
@@ -406,8 +398,8 @@ class IngestProfileService:
             assets=[held[one] for one in batch.asset_ids],
             sources=sources,
             occurrences=uow.occurrences_showing(batch.asset_ids),
-            attempts=attempts,
-            reads=uow.ingest_inputs.first_reads([one.id for one in attempts]),
+            attempts=uow.batch_attempts(batch.id),
+            reads=uow.ingest_inputs.first_reads(batch.id),
             reviews=reviews,
             skipped=frozenset(skipped),
             labels=labels,
@@ -531,13 +523,18 @@ def _contents(found: _Evidence, images: Sequence[Asset]) -> BatchContents:
 
 
 def _arrival(found: _Evidence) -> BatchArrival:
-    outcomes: dict[UUID, set[IngestInputOutcome]] = {}
-    for read in found.reads.values():
-        for asset_id, outcome in read.items():
-            outcomes.setdefault(asset_id, set()).add(outcome)
-    known = [outcomes[one.id] for one in found.assets if one.id in outcomes]
-    new = sum(1 for one in known if IngestInputOutcome.NEW in one)
-    return BatchArrival(new=new, reused=len(known) - new, unknown=len(found.assets) - len(known))
+    created = {
+        asset_id
+        for read in found.reads.values()
+        for asset_id, outcome in read.items()
+        if outcome is IngestInputOutcome.NEW
+    }
+    reused = len({asset_id for read in found.reads.values() for asset_id in read} - created)
+    if any(one.unrecorded for one in found.attempts):
+        reused = 0
+    return BatchArrival(
+        new=len(created), reused=reused, unknown=len(found.assets) - len(created) - reused
+    )
 
 
 def _gaps(found: _Evidence, samples: int) -> tuple[BatchGap, ...]:
@@ -575,16 +572,13 @@ def _gaps(found: _Evidence, samples: int) -> tuple[BatchGap, ...]:
 
 
 def _sources(found: _Evidence, shown: Mapping[UUID, set[UUID]]) -> BatchSources:
-    members = {one.id for one in found.assets}
     first = Counter(one.source_id for one in found.assets if one.source_id is not None)
     seen: dict[UUID, set[UUID]] = {source_id: set(ids) for source_id, ids in shown.items()}
     for asset in found.assets:
         if asset.source_id is not None:
             seen.setdefault(asset.source_id, set()).add(asset.id)
-    for attempt in found.attempts:
-        read = found.reads.get(attempt.id, {}).keys() & members
-        if read:
-            seen.setdefault(attempt.source_id, set()).update(read)
+    for source_id, read in found.reads.items():
+        seen.setdefault(source_id, set()).update(read)
     registered = {source_id: place for place, source_id in enumerate(found.sources)}
     ranked = sorted(
         (one for one in seen if one in registered),
@@ -609,7 +603,7 @@ def _sources(found: _Evidence, shown: Mapping[UUID, set[UUID]]) -> BatchSources:
 def _attempts(found: _Evidence) -> BatchAttempts:
     return BatchAttempts(
         items=tuple(
-            BatchAttempt(id=one.id, kind=_kind(one), state=one.state)
+            BatchAttempt(id=one.id, kind=one.kind, state=one.state)
             for one in found.attempts[:PROFILE_MAX_ROWS]
         ),
         total=len(found.attempts),
@@ -660,7 +654,7 @@ def _pixels(
         findings=findings,
     )
     return PixelEvidence(
-        status=_status(measured, len(images)),
+        status=_status(measured, len(images) - len(kept.unsupported)),
         revision=_digest(
             {
                 "version": report.version,
@@ -732,7 +726,7 @@ def _revision(found: _Evidence, pixels: PixelEvidence, diversity: VectorEvidence
                 (
                     [
                         str(one.id),
-                        [one.content_hash, one.modality, one.format, one.width, one.height],
+                        [one.content_hash, one.format, one.width, one.height],
                         [
                             None if one.source_id is None else str(one.source_id),
                             one.frame_timestamp,
@@ -751,14 +745,12 @@ def _revision(found: _Evidence, pixels: PixelEvidence, diversity: VectorEvidence
                 [str(one.source_id), one.position, str(one.asset_id), one.timestamp]
                 for one in found.occurrences
             ),
-            "attempts": [
-                [
-                    str(one.id),
-                    one.state,
-                    sorted([str(key), kind] for key, kind in found.reads.get(one.id, {}).items()),
-                ]
-                for one in found.attempts
-            ],
+            "attempts": [[str(one.id), one.unrecorded] for one in found.attempts],
+            "reads": sorted(
+                [str(source_id), str(asset_id), outcome]
+                for source_id, read in found.reads.items()
+                for asset_id, outcome in read.items()
+            ),
             "pixels": pixels.revision,
             "vectors": None
             if diversity is None
@@ -766,7 +758,6 @@ def _revision(found: _Evidence, pixels: PixelEvidence, diversity: VectorEvidence
                 diversity.model.model_dump(mode="json"),
                 diversity.revision,
                 diversity.stale,
-                diversity.missing,
                 diversity.status,
             ],
         }

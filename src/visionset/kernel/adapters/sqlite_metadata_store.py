@@ -86,6 +86,7 @@ from visionset.kernel.domain import (
     BackgroundJobOutcome,
     BackgroundJobState,
     Batch,
+    BatchAttemptRecord,
     BatchDeletion,
     BatchState,
     BatchSurroundings,
@@ -96,9 +97,11 @@ from visionset.kernel.domain import (
     ExampleBankEntry,
     ExamplePolarity,
     FrameOccurrence,
+    IngestAttemptKind,
     IngestInput,
     IngestInputOutcome,
     IngestInputTally,
+    IngestState,
     ItemFailure,
     Modality,
     ObservedLabel,
@@ -896,23 +899,28 @@ class SqlIngestInputRepository:
         )
         return [m.ingest_input_to_domain(row) for row in rows]
 
-    def first_reads(
-        self, attempt_ids: Sequence[UUID]
-    ) -> dict[UUID, dict[UUID, IngestInputOutcome]]:
+    def first_reads(self, batch_id: UUID) -> dict[UUID, dict[UUID, IngestInputOutcome]]:
         row = t.IngestInputRow
-        wanted = list(dict.fromkeys(attempt_ids))
+        held = select(t.BatchAssetRow.asset_id).where(t.BatchAssetRow.batch_id == batch_id)
         found: dict[UUID, dict[UUID, IngestInputOutcome]] = {}
-        for at in range(0, len(wanted), _IN_CLAUSE_LIMIT):
-            block = wanted[at : at + _IN_CLAUSE_LIMIT]
-            for owner in (row.ingest_job_id, row.video_import_id):
-                for attempt_id, asset_id, outcome in self._session.execute(
-                    select(owner, row.asset_id, row.outcome)
-                    .where(owner.in_(block))
-                    .where(row.outcome != IngestInputOutcome.REPEATED)
-                ):
-                    read = found.setdefault(cast(UUID, attempt_id), {})
-                    if asset_id is not None:
-                        read[asset_id] = IngestInputOutcome(outcome)
+        for owner, owned, finished in (
+            (t.IngestJobRow, row.ingest_job_id, IngestState.COMPLETED),
+            (t.VideoImportRow, row.video_import_id, VideoImportState.COMMITTED),
+        ):
+            for source_id, asset_id, created in self._session.execute(
+                select(
+                    owner.source_id,
+                    row.asset_id,
+                    func.max(case((row.outcome == IngestInputOutcome.NEW, 1), else_=0)),
+                )
+                .select_from(row)
+                .join(owner, owner.id == owned)
+                .where(owner.batch_id == batch_id, owner.state == finished)
+                .where(row.asset_id.in_(held), row.outcome != IngestInputOutcome.REPEATED)
+                .group_by(owner.source_id, row.asset_id)
+            ):
+                outcome = IngestInputOutcome.NEW if created else IngestInputOutcome.REUSED
+                found.setdefault(source_id, {})[cast(UUID, asset_id)] = outcome
         return found
 
 
@@ -1647,6 +1655,42 @@ class SqlUnitOfWork:
                 .order_by(t.BatchAssetRow.position)
             ).all()
         )
+
+    def batch_attempts(self, batch_id: UUID) -> list[BatchAttemptRecord]:
+        job, video, read = t.IngestJobRow, t.VideoImportRow, t.IngestInputRow
+        found: list[BatchAttemptRecord] = []
+        for row, kind, finished, owned, read_any in (
+            (
+                job,
+                IngestAttemptKind.INGEST_JOB,
+                IngestState.COMPLETED,
+                read.ingest_job_id,
+                job.processed > func.json_array_length(job.failures),
+            ),
+            (
+                video,
+                IngestAttemptKind.VIDEO_IMPORT,
+                VideoImportState.COMMITTED,
+                read.video_import_id,
+                video.received_frame_count > 0,
+            ),
+        ):
+            found += [
+                BatchAttemptRecord(
+                    id=attempt_id,
+                    source_id=source_id,
+                    kind=kind,
+                    state=finished,
+                    unrecorded=unrecorded,
+                )
+                for attempt_id, source_id, unrecorded in self._session.execute(
+                    select(row.id, row.source_id, and_(~exists().where(owned == row.id), read_any))
+                    .join(t.SourceRow, t.SourceRow.id == row.source_id)
+                    .where(row.batch_id == batch_id, row.state == finished)
+                    .order_by(text("source.rowid"), text(f"{row.__tablename__}.rowid"))
+                )
+            ]
+        return found
 
     def batch_surroundings(self, batch_id: UUID) -> BatchSurroundings:
         held, other = t.BatchAssetRow, aliased(t.BatchAssetRow)

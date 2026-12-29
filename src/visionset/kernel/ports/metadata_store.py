@@ -28,6 +28,7 @@ from visionset.kernel.domain import (
     BackgroundJob,
     BackgroundJobOutcome,
     Batch,
+    BatchAttemptRecord,
     BatchDeletion,
     BatchState,
     BatchSurroundings,
@@ -304,11 +305,12 @@ class IngestInputRepository(Protocol):
         """The attempt's inputs of that outcome, or all of them, by position."""
         ...
 
-    def first_reads(
-        self, attempt_ids: Sequence[UUID]
-    ) -> dict[UUID, dict[UUID, IngestInputOutcome]]:
-        """Per attempt that has rows: each asset it read that is still stored, and whether the
-        attempt created or reused it. Read in bulk."""
+    def first_reads(self, batch_id: UUID) -> dict[UUID, dict[UUID, IngestInputOutcome]]:
+        """Per source: each asset the batch holds now that an attempt of ``batch_attempts`` read
+        from it, ``NEW`` when one of them created it and ``REUSED`` otherwise.
+
+        One row per source and asset, however many attempts read it.
+        """
         ...
 
 
@@ -995,6 +997,15 @@ class UnitOfWork(Protocol):
         An asset in no batch answers ``[]`` — the ordinary state of anything
         freshly ingested into a project whose ingest targeted nothing, not an
         error.
+        """
+        ...
+
+    def batch_attempts(self, batch_id: UUID) -> list[BatchAttemptRecord]:
+        """The completed ingest jobs and committed video imports linked to the batch.
+
+        A job names its target from the moment it is queued, so one that is pending or failed is
+        left out. Jobs come first, then imports, each by source registration and then by age. No
+        failure report is loaded.
         """
         ...
 
