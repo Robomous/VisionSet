@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -126,3 +127,14 @@ def test_publish_without_a_revision_is_a_422_and_a_stale_one_a_409(client, proje
     assert stale.status_code == 409
     assert stale.json()["code"] == "STALE_WRITE"
     assert client.get(url).json()["revision"] == 2
+
+
+@pytest.mark.parametrize("body", [{"classes": [{"name": "x\ud800"}]}, {"note": "x\ud800"}])
+def test_text_utf8_cannot_encode_is_refused_and_no_draft_is_stored(client, project, body) -> None:
+    response = client.put(
+        f"/projects/{project}/schema/drafts/curated",
+        content=json.dumps({"classes": [], **body}),
+        headers={"Content-Type": "application/json"},
+    )
+    assert (response.status_code, response.json()["code"]) == (422, "INVALID_SCHEMA")
+    assert client.get(f"/projects/{project}/schema/drafts/curated").status_code == 404

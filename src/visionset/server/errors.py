@@ -28,6 +28,7 @@ opt out, each because its message *is* the operator's remedy — see
 
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -969,6 +970,19 @@ def _message_for(exc: BaseException) -> str:
     return str(exc)
 
 
+class _ErrorResponse(JSONResponse):
+    """JSON that can repeat what the client sent, even text UTF-8 cannot encode.
+
+    A validation error echoes its input. An unpaired surrogate in it is written
+    as the JSON escape it arrived as, or the refusal itself would answer 500.
+    """
+
+    def render(self, content: object) -> bytes:
+        return json.dumps(
+            content, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+        ).encode("utf-8", "backslashreplace")
+
+
 def error_response(exc: BaseException, *, status: int | None = None) -> JSONResponse:
     """Render ``exc`` as an :class:`ErrorBody` response.
 
@@ -997,7 +1011,7 @@ def error_response(exc: BaseException, *, status: int | None = None) -> JSONResp
         headers["Retry-After"] = str(rule.retry_after)
 
     body = ErrorBody(code=code, message=message, detail=detail)
-    return JSONResponse(body.model_dump(mode="json"), status_code=resolved, headers=headers)
+    return _ErrorResponse(body.model_dump(mode="json"), status_code=resolved, headers=headers)
 
 
 _KNOWN_STATUSES: Final = frozenset(status.value for status in HTTPStatus)
@@ -1027,7 +1041,17 @@ async def http_exception_handler(request: Request, exc: Exception) -> Response:
         return Response(status_code=exc.status_code, headers=headers)
     code = HTTPStatus(exc.status_code).name if exc.status_code in _KNOWN_STATUSES else "HTTP_ERROR"
     body = ErrorBody(code=code, message=str(exc.detail))
-    return JSONResponse(body.model_dump(mode="json"), status_code=exc.status_code, headers=headers)
+    return _ErrorResponse(
+        body.model_dump(mode="json"), status_code=exc.status_code, headers=headers
+    )
+
+
+def _plain_json(value: object) -> Any:
+    """``value`` with NaN and infinity as null, as pydantic's JSON mode writes them.
+
+    That mode itself refuses an unpaired surrogate in a key, which the echoed input may hold.
+    """
+    return json.loads(json.dumps(value), parse_constant=lambda _: None)
 
 
 async def _validation_error_handler(request: Request, exc: Exception) -> Response:
@@ -1037,9 +1061,9 @@ async def _validation_error_handler(request: Request, exc: Exception) -> Respons
     body = ErrorBody(
         code=VALIDATION_ERROR,
         message="The request payload is not processable.",
-        detail={"errors": jsonable_encoder(exc.errors())},
+        detail={"errors": _plain_json(jsonable_encoder(exc.errors()))},
     )
-    return JSONResponse(body.model_dump(mode="json"), status_code=422)
+    return _ErrorResponse(body.model_dump(), status_code=422)
 
 
 async def _unhandled_error_handler(request: Request, exc: Exception) -> Response:

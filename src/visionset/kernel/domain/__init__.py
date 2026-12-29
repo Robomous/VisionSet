@@ -712,7 +712,14 @@ from visionset.kernel.domain.missing_annotations import (
     MissingTally,
     MissingThresholds,
 )
-from visionset.kernel.domain.names import derived_name, normalize_name, normalize_release_tag
+from visionset.kernel.domain.names import (
+    UNENCODABLE_TEXT,
+    derived_name,
+    displayable,
+    is_encodable,
+    normalize_name,
+    normalize_release_tag,
+)
 from visionset.kernel.domain.near_duplicates import (
     NEAR_DUPLICATE_DEFAULT_CANDIDATES,
     NEAR_DUPLICATE_DEFAULT_LIMIT,
@@ -2704,7 +2711,10 @@ __all__ = [
     "hash_secret",
     "initial_progress",
     "media_type_of",
+    "UNENCODABLE_TEXT",
     "derived_name",
+    "displayable",
+    "is_encodable",
     "normalize_name",
     "normalize_release_tag",
     "partition_assets",

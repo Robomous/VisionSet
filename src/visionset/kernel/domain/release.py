@@ -72,6 +72,7 @@ from visionset.kernel.domain.depth import ManifestDepth
 from visionset.kernel.domain.export_target import ResizeStrategy
 from visionset.kernel.domain.geometry import Geometry, VertexVisibility
 from visionset.kernel.domain.media import PointCloudMetadata
+from visionset.kernel.domain.names import UNENCODABLE_TEXT
 from visionset.kernel.domain.schema import AttributeValue, GeometryType, LabelClass
 from visionset.kernel.errors import InvalidClassSelection, UnserializableManifest
 
@@ -991,7 +992,8 @@ def canonical_bytes(model: BaseModel) -> bytes:
     invisible in the models themselves.
 
     Raises:
-        UnserializableManifest: a number in the document is NaN or infinite.
+        UnserializableManifest: a number in the document is NaN or infinite, or a text
+            holds an unpaired surrogate, which UTF-8 cannot encode.
     """
     document = model.model_dump(mode="json")
     try:
@@ -1007,7 +1009,14 @@ def canonical_bytes(model: BaseModel) -> bytes:
             "this release carries a number JSON cannot express (NaN or infinity). Fix "
             f"the value and publish again ({exc})"
         ) from exc
-    return text.encode("utf-8")
+    try:
+        return text.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        near = text[max(0, exc.start - 40) : exc.end]
+        raise UnserializableManifest(
+            f"this document carries text with {UNENCODABLE_TEXT}, ending {near!r}. Fix the "
+            "value and try again"
+        ) from exc
 
 
 def sha256_hex(data: bytes) -> str:

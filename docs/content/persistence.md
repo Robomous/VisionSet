@@ -203,6 +203,10 @@ carry Alembic read. Opening a workspace upgrades it forward, in place, after a v
   `d41f6a0b93c7` (format 46) indexes `asset_id` on `batch_asset`, `annotation_job_asset` and
   `dataset_member`: deleting an asset looks for its rows in each, and without an index every deleted
   asset would scan all three.
+  `e63a18c5f2d4` (format 47) changes no table: it rewrites an
+  [unpaired surrogate](annotations.md#text-is-encodable-as-utf-8-on-every-surface) in label attributes,
+  schema classes, schema drafts, ingest reports and capture parameters as a visible escape, such as
+  `\ud800`.
 
 Alembic is a library inside the persistence adapter. There is no `alembic.ini` and no `env.py`,
 and no VisionSet surface exposes or documents an Alembic command. SQLite is the only supported

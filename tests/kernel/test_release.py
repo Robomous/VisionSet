@@ -174,6 +174,12 @@ def test_a_not_a_number_coordinate_is_refused_rather_than_written_as_invalid_jso
         canonical_bytes(manifest)
 
 
+def test_text_utf8_cannot_encode_is_refused_and_located() -> None:
+    manifest = _manifest(_asset("a", annotations=(_annotation(attributes={"sign": "x\ud800"}),)))
+    with pytest.raises(UnserializableManifest, match=r"sign.*ud800"):
+        canonical_bytes(manifest)
+
+
 def test_attribute_values_are_ordered_by_key_and_not_by_insertion() -> None:
     """``sort_keys`` recurses, and ``attributes`` is the one dict in the document."""
     asset = _asset("a")

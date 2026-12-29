@@ -26,6 +26,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict, Field
 
 from visionset.kernel.domain.asset import Asset, GroupLabel
+from visionset.kernel.domain.names import displayable
 
 
 class IngestState(StrEnum):
@@ -158,6 +159,8 @@ def report_name(item: Path | str, *, root: Path | None = None) -> str:
 
     A frame's ``clip.mp4#frame=42`` survives either branch: the fragment holds no
     separator, so it belongs to the basename rather than going with the path.
+
+    A name that is not UTF-8 is reported as :func:`displayable` shows it.
     """
     path = Path(item)
     if root is not None:
@@ -169,8 +172,8 @@ def report_name(item: Path | str, *, root: Path | None = None) -> str:
             pass
         else:
             if relative != Path("."):
-                return str(relative)
-    return path.name
+                return displayable(str(relative))
+    return displayable(path.name)
 
 
 class IngestJob(BaseModel):

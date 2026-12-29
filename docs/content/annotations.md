@@ -447,6 +447,18 @@ replaced. An import whose finite numbers overflow to infinity once scaled refuse
 `IMPORT_SOURCE_UNREADABLE`, and a workspace that stored such a value before this rule sheds it when
 it is opened - see [persistence.md](persistence.md#migrations-and-format_version).
 
+## Text is encodable as UTF-8, on every surface
+
+Text cut in the middle of an emoji or another character outside the Basic Multilingual Plane ends in
+an unpaired surrogate, which UTF-8 cannot encode, so neither a response nor a release could carry it.
+The kernel refuses it: an attribute value with `INVALID_ATTRIBUTE_VALUE`, a class, attribute, option
+or keypoint name while the class is built (`VALIDATION_ERROR` over REST), a schema draft or a version
+description with `INVALID_SCHEMA`, and any other name with `INVALID_NAME`. Nothing is written. An
+import drops such a value as an `attribute` loss and refuses a source whose class name holds one. An
+ingest report shows a file name that is not UTF-8 with the visible escape, such as `\udcff`. A
+workspace that stored such text before this rule has it rewritten as that kind of escape when it is
+upgraded - see [persistence.md](persistence.md#migrations-and-format_version).
+
 ## Provenance is the model's own rule, not the service's
 
 There is no `InvalidProvenance`. `provenance="model"` requiring a `model_ref`, and `confidence`

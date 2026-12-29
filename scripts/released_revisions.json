@@ -23,6 +23,10 @@
     "d41f6a0b93c7": {
       "file": "d41f6a0b93c7_index_asset_references.py",
       "sha256": "50de6c41c9f049946ace60daae2969a03bd651f8d704d76f01c893009c4a6703"
+    },
+    "e63a18c5f2d4": {
+      "file": "e63a18c5f2d4_escape_unpaired_surrogates.py",
+      "sha256": "aaa5271e9d80efefbf9c399d01715881e8719e4421c838964cda05f8975a00b5"
     }
   }
 }

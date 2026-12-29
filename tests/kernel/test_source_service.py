@@ -312,3 +312,10 @@ def test_require_video_refuses_a_source_that_is_not_a_clip() -> None:
     source = Source(project_id=uuid4(), kind=SourceKind.IMAGE_DIRECTORY, locator="/data")
     with pytest.raises(WorkspaceCorrupt, match="no video provenance"):
         source.require_video()
+
+
+def test_a_capture_parameter_utf8_cannot_encode_registers_nothing(tmp_path: Path) -> None:
+    fx = Fixture(tmp_path)
+    with pytest.raises(InvalidName, match="unpaired Unicode surrogate"):
+        fx.sources.register_images(fx.project.id, fx.stills, capture_params={"lens": "x\ud800"})
+    assert fx.sources.list(fx.project.id) == []
