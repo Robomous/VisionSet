@@ -266,6 +266,7 @@ import { scanSchemaOf, useScanWorkspace } from "./scanWorkspace";
 import { carries3DLabels, labels3D, overlay3DFor, overlay3DNotice, type Overlay3DWithheld } from "./overlay3d";
 import type { WireAnnotation } from "./jobQueries";
 import type { BatchAsset } from "../screens/queries";
+import { useFrameSave } from "./frameSave";
 import { FrameSession } from "./frameSession";
 import { useMaskWorkspace } from "./maskWorkspace";
 import { MaskOptions, MaskStrokeRefusal } from "./MaskOptions";
@@ -294,7 +295,6 @@ import {
   useJobProgress,
   usePinnedSchema,
   useJobTransition,
-  useSaveAnnotations,
   useSetAssetProgress,
 } from "./jobQueries";
 import { AddClassDialog } from "./AddClassDialog";
@@ -798,7 +798,12 @@ function JobScreen({
     if (showing !== undefined) onAssetChange?.(showing);
   }, [showing, onAssetChange]);
 
-  const failure = [job, batch, schema, assets].find((query) => query.isError)?.error ?? null;
+  // A reload that fails keeps what is on screen, which may hold unsaved work; only a
+  // first read, or a record that is gone, takes the page.
+  const failure =
+    [job, batch, schema, assets].find(
+      (query) => query.isError && (query.data === undefined || isNotOnRecord(asApiError(query.error).code)),
+    )?.error ?? null;
   if (failure !== null) {
     const error = asApiError(failure);
     // A record that is not there is an answer, not a failure to retry: the
@@ -1950,7 +1955,20 @@ function Workspace({
   // function and no overrides are passed here, so the two agree by construction.
   const registry = useMemo(() => defaultRegistry(store.document.schema, maskBindings ?? []), [store, maskBindings]);
 
-  const save = useSaveAnnotations(jobId, asset.id, (id) => suggestedBy.current.get(id) ?? null);
+  const save = useFrameSave({
+    jobId,
+    assetId: asset.id,
+    session: frameSession,
+    suggestedByOf: (id) => suggestedBy.current.get(id) ?? null,
+    onCreated: (created, stored) => {
+      warnUnclaimed(created, stored, toast.warning);
+      const recorded = created.flatMap((one, position) => {
+        const inference = stored[position]?.inference;
+        return inference == null ? [] : [[one.id, inference] as const];
+      });
+      if (recorded.length > 0) setSavedRecords((known) => new Map([...known, ...recorded]));
+    },
+  });
   // The add-a-class chain. The *active* schema, not this batch's pin: the next version is
   // composed on what the project declares now, and the pin is what moves onto it.
   //
@@ -2067,7 +2085,8 @@ function Workspace({
       ...(poseDocument === null ? [] : [planPoseSave(poseDocument, frame.server, frame.minted)]),
     );
   }, [snapshot.document, frame.server, frame.minted, scanPlan, maskDocument, poseDocument]);
-  const dirty = !isEmptyPlan(plan);
+  // A failed request may still have changed the server: not saved until the frame is read again.
+  const dirty = !isEmptyPlan(plan) || frame.unanswered !== null;
 
   /**
    * The saves, one at a time.
@@ -2090,16 +2109,8 @@ function Workspace({
    */
   const commit = useCallback((): Promise<void> => {
     const turn = saveQueue.current.then(async () => {
-      const next = frameSession.plan();
-      if (isEmptyPlan(next)) return;
-      const answer = await sendSave(next);
-      frameSession.saved(next, answer);
-      warnUnclaimed(next.created, answer.created, toast.warning);
-      const recorded = next.created.flatMap((one, position) => {
-        const inference = answer.created[position]?.inference;
-        return inference == null ? [] : [[one.id, inference] as const];
-      });
-      if (recorded.length > 0) setSavedRecords((known) => new Map([...known, ...recorded]));
+      if (frameSession.getSnapshot().unanswered === null && isEmptyPlan(frameSession.plan())) return;
+      await sendSave();
     });
     // The chain carries on whatever this turn's outcome; the outcome is the
     // caller's, who holds `turn`.
@@ -3769,7 +3780,7 @@ function Workspace({
               and a sentence needs room; a destructive badge in a 44px row had
               neither.
             */}
-            {save.isError && (
+            {save.isError && dirty && (
               <EditorNotice
                 testId="save-refusal"
                 tone="warn"
@@ -3779,7 +3790,7 @@ function Workspace({
                 <p className="font-medium text-foreground">{thisAsset} could not be saved</p>
                 <p className="text-muted-foreground">{refusalProse(save.error)}</p>
                 <p className="text-muted-foreground">
-                  Your work is still here — nothing has been discarded.
+                  Your work is still here. The next save sends whatever the server does not have yet.
                 </p>
               </EditorNotice>
             )}

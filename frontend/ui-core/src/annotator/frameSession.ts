@@ -21,6 +21,13 @@
  * before the save landed. The next plan is the document against that record, so
  * a shape drawn while a save was out is simply the next save's work.
  *
+ * A save is up to three requests, and the record follows each one: the request
+ * about to leave is noted (`sending`), and its answer folded in (`saved`) before
+ * the next is sent. One that failed stays noted in `unanswered`, whether it was
+ * refused or its reply was lost, because only a read tells the two apart for
+ * certain: until the frame is read again (`confirm`), the record may be wrong
+ * about it and the frame does not count as saved.
+ *
  * ## When a read is taken in
  *
  * `receive` is told every answer the annotation query gives, and takes one in —
@@ -70,6 +77,7 @@ import {
 } from "@visionset/annotator";
 
 import {
+  confirmedSave,
   mergePlans,
   planMaskSave,
   planPoseSave,
@@ -97,6 +105,8 @@ export interface FrameState {
   readonly server: readonly WireAnnotation[];
   /** Local id → the server's id, for each shape created here and stored. */
   readonly minted: ReadonlyMap<string, string>;
+  /** The request sent that has no good answer: still out, or failed. `null` when there is none. */
+  readonly unanswered: SavePlan<PlannedAnnotation> | null;
 }
 
 function storeOf(asset: AssetDescriptor, schema: unknown, annotations: readonly unknown[]): AnnotatorStore {
@@ -171,6 +181,7 @@ export class FrameSession {
       ...storesOf(parseAssetDescriptor(asset), schema, loaded),
       server: loaded,
       minted: new Map(),
+      unanswered: null,
     };
   }
 
@@ -194,10 +205,30 @@ export class FrameSession {
     );
   }
 
-  /** A save landed: the server holds what it answered. The document is untouched. */
-  saved(plan: SavePlan<PlannedAnnotation>, result: SaveResult): void {
-    const { server, minted } = settledSave(this.state.server, this.state.minted, plan, result);
-    this.set({ ...this.state, server, minted });
+  /** One request of a save is about to leave. */
+  sending(step: SavePlan<PlannedAnnotation>): void {
+    this.set({ ...this.state, unanswered: step });
+  }
+
+  /** It landed: the server holds what it answered. The document is untouched. */
+  saved(step: SavePlan<PlannedAnnotation>, result: SaveResult): void {
+    const { server, minted } = settledSave(this.state.server, this.state.minted, step, result);
+    this.set({ ...this.state, server, minted, unanswered: null });
+  }
+
+  /**
+   * The frame's rows, read after the unanswered request: what it stored joins the
+   * record as if it had been answered, and is returned. The document is untouched.
+   */
+  confirm(rows: readonly WireAnnotation[]): {
+    readonly created: readonly PlannedAnnotation[];
+    readonly stored: readonly WireAnnotation[];
+  } {
+    const { server, minted, unanswered } = this.state;
+    if (unanswered === null) return { created: [], stored: [] };
+    const { plan, result } = confirmedSave(server, minted, unanswered, rows);
+    this.saved(plan, result);
+    return { created: plan.created, stored: result.created };
   }
 
   /**
@@ -226,7 +257,7 @@ export class FrameSession {
     const server = this.state.server.filter((one) => !gone.has(one.id));
     const { asset } = this.state.store.document;
     if (quiet) {
-      this.set({ ...storesOf(asset, this.schema, server), server, minted: new Map() });
+      this.set({ ...storesOf(asset, this.schema, server), server, minted: new Map(), unanswered: null });
       return;
     }
     const kept = (annotations: ReadonlyMap<string, unknown> | undefined): unknown[] =>
@@ -257,6 +288,7 @@ export class FrameSession {
       ...storesOf(this.state.store.document.asset, this.schema, loaded),
       server: loaded,
       minted: new Map(),
+      unanswered: null,
     });
   }
 
