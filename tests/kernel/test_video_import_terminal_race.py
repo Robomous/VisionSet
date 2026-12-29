@@ -1,4 +1,4 @@
-"""What two terminal calls arriving together on one import session answer.
+"""What a terminal call answers when another call reaches the same import session.
 
 The sibling of `test_video_import_concurrency.py`, which covers the appends.
 The same invariant holds: **the answer a caller receives is the one the contract
@@ -157,9 +157,13 @@ def test_a_commit_racing_an_abort_gets_a_typed_answer(
 
 
 def _after_the_first_read(
-    monkeypatch: pytest.MonkeyPatch, method: str, work: Callable[[], object]
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    work: Callable[[], object],
+    *,
+    of: object = m.VIDEO_IMPORTS,
 ) -> None:
-    """Run `work` to completion right after the next `method` read of the sessions.
+    """Run `work` to completion right after the next `method` read of `of`.
 
     The caller under test then acts on a row that is already out of date.
     """
@@ -168,7 +172,7 @@ def _after_the_first_read(
 
     def gated(self: SqlRepository[Any], *args: Any) -> Any:
         found = original(self, *args)
-        if self._mapping is m.VIDEO_IMPORTS and pending:  # noqa: SLF001
+        if self._mapping is of and pending:  # noqa: SLF001
             pending.pop()()
         return found
 
@@ -259,6 +263,70 @@ def test_an_abort_of_a_session_swept_meanwhile_answers_not_found(
 
     with pytest.raises(VideoImportNotFound):
         there.abort(full.import_id)
+
+
+@pytest.mark.parametrize("read", [m.VIDEO_IMPORTS, m.SOURCES], ids=["session", "source"])
+def test_a_commit_of_a_session_swept_meanwhile_answers_not_found(
+    full: Fixture, monkeypatch: pytest.MonkeyPatch, read: object
+) -> None:
+    here, there = full.writers()
+    project_id = here.get(full.import_id).project_id
+    _age(full)
+    _after_the_first_read(monkeypatch, "get", lambda: _start_another(full, here), of=read)
+
+    with pytest.raises(VideoImportNotFound):
+        there.commit(full.import_id)
+
+    monkeypatch.undo()
+    with full.workspace.unit_of_work() as uow:
+        assert uow.batches.list(project_id) == []
+
+
+@pytest.mark.parametrize(
+    ("method", "read"),
+    [("get", m.VIDEO_IMPORTS), ("get", m.SOURCES), ("list", m.VIDEO_IMPORT_FRAMES)],
+    ids=["session", "source", "staged-frames"],
+)
+def test_an_append_to_a_session_swept_meanwhile_answers_not_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, method: str, read: object
+) -> None:
+    partial = Fixture(tmp_path)
+    here, there = partial.writers()
+    _age(partial)
+    _after_the_first_read(monkeypatch, method, lambda: _start_another(partial, here), of=read)
+
+    with pytest.raises(VideoImportNotFound):
+        there.append_frames(partial.import_id, [_frame(0)])
+
+    partial.close()
+
+
+@pytest.mark.parametrize("ending", ["commit", "abort"])
+def test_an_append_that_read_the_session_open_writes_nothing_into_a_finished_one(
+    full: Fixture, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    here, there = full.writers()
+
+    def settle() -> None:
+        getattr(here, ending)(full.import_id)
+
+    def settle_at_the_next_read() -> None:
+        _after_the_first_read(monkeypatch, "get", settle)
+
+    # The first session read belongs to the check before decoding; the second is
+    # the writing transaction's own.
+    _after_the_first_read(monkeypatch, "get", settle_at_the_next_read)
+
+    with pytest.raises(VideoImportNotOpen):
+        there.append_frames(full.import_id, [_frame(0)])
+
+    monkeypatch.undo()
+    session = here.get(full.import_id)
+    committed = ending == "commit"
+    assert session.state is (VideoImportState.COMMITTED if committed else VideoImportState.ABORTED)
+    assert session.received_frame_count == (WRITERS * PER_WRITER if committed else 0)
+    with full.workspace.unit_of_work() as uow:
+        assert uow.video_import_frames.list(full.import_id) == []
 
 
 def test_two_sweeps_of_one_abandoned_session_both_open_their_import(
