@@ -21,14 +21,9 @@ export interface FrameSaveInput {
   readonly onCreated: (created: readonly PlannedAnnotation[], stored: readonly WireAnnotation[]) => void;
 }
 
-/** The kernel refused, so nothing was written. Anything else may have been applied. */
-function isRefusal(error: unknown): boolean {
-  return error instanceof ApiError && error.status >= 400 && error.status < 500;
-}
-
 /**
- * A deletion refused whole because one of its labels is already gone. The record
- * is what is wrong, so the request stays unanswered until the frame is read.
+ * A deletion refused whole because one of its labels is already gone: the record is
+ * what is wrong, so reading the frame settles it.
  */
 function namesDeletedLabel(error: unknown, session: FrameSession): boolean {
   return (
@@ -60,19 +55,14 @@ export function useFrameSave({ jobId, assetId, session, suggestedByOf, onCreated
       };
 
       const send = async (): Promise<void> => {
-        try {
-          await sendPlan(client, jobId, session.plan(), suggestedByOf, {
-            sending: (step) => session.sending(step),
-            landed: (step, result) => {
-              session.saved(step, result);
-              changed = true;
-              onCreated(step.created, result.created);
-            },
-          });
-        } catch (error) {
-          if (isRefusal(error) && !namesDeletedLabel(error, session)) session.refused();
-          throw error;
-        }
+        await sendPlan(client, jobId, session.plan(), suggestedByOf, {
+          sending: (step) => session.sending(step),
+          landed: (step, result) => {
+            session.saved(step, result);
+            changed = true;
+            onCreated(step.created, result.created);
+          },
+        });
       };
 
       try {

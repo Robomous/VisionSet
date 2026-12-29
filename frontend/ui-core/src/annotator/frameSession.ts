@@ -22,10 +22,11 @@
  * a shape drawn while a save was out is simply the next save's work.
  *
  * A save is up to three requests, and the record follows each one: the request
- * about to leave is noted (`sending`), and its answer folded in (`saved`) or the
- * note dropped (`refused`) before the next is sent. A request nobody heard the end
- * of stays noted in `unanswered`: until the frame is read again (`confirm`), the
- * record may be wrong about it and the frame does not count as saved.
+ * about to leave is noted (`sending`), and its answer folded in (`saved`) before
+ * the next is sent. One that failed stays noted in `unanswered`, whether it was
+ * refused or its reply was lost, because only a read tells the two apart for
+ * certain: until the frame is read again (`confirm`), the record may be wrong
+ * about it and the frame does not count as saved.
  *
  * ## When a read is taken in
  *
@@ -104,7 +105,7 @@ export interface FrameState {
   readonly server: readonly WireAnnotation[];
   /** Local id → the server's id, for each shape created here and stored. */
   readonly minted: ReadonlyMap<string, string>;
-  /** The request sent whose outcome this page does not know, or `null`. */
+  /** The request sent that has no good answer: still out, or failed. `null` when there is none. */
   readonly unanswered: SavePlan<PlannedAnnotation> | null;
 }
 
@@ -213,11 +214,6 @@ export class FrameSession {
   saved(step: SavePlan<PlannedAnnotation>, result: SaveResult): void {
     const { server, minted } = settledSave(this.state.server, this.state.minted, step, result);
     this.set({ ...this.state, server, minted, unanswered: null });
-  }
-
-  /** It was refused: the server holds what it held. */
-  refused(): void {
-    this.set({ ...this.state, unanswered: null });
   }
 
   /**

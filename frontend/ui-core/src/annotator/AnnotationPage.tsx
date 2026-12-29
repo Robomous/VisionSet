@@ -2085,7 +2085,7 @@ function Workspace({
       ...(poseDocument === null ? [] : [planPoseSave(poseDocument, frame.server, frame.minted)]),
     );
   }, [snapshot.document, frame.server, frame.minted, scanPlan, maskDocument, poseDocument]);
-  // A request nobody heard the end of may have changed the server: not saved until it is read again.
+  // A failed request may still have changed the server: not saved until the frame is read again.
   const dirty = !isEmptyPlan(plan) || frame.unanswered !== null;
 
   /**

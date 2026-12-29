@@ -513,8 +513,10 @@ describe("autosave", () => {
       expect(await screen.findByTestId("save-refusal")).toBeDefined();
 
       await user.click(screen.getByTestId("tool-undo"));
-      expect(saveState()).toBe("saved");
+      await autosave();
+      await waitFor(() => expect(saveState()).toBe("saved"));
       expect(screen.queryByTestId("save-refusal")).toBeNull();
+      expect(writes).toHaveLength(1);
     });
 
     it("takes a deletion whose reply was lost as done, and moves on", async () => {

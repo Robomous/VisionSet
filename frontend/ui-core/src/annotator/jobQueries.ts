@@ -579,8 +579,8 @@ export function sameAnnotations(
 }
 
 /**
- * The page's record of the server after a request whose outcome was never heard,
- * read off `rows`, the frame's annotations asked for afterwards.
+ * The page's record of the server after a request that failed, or whose reply was
+ * lost, read off `rows`, the frame's annotations asked for afterwards.
  *
  * Only what `step` tried to change is taken from the read: a label it deleted and
  * the server no longer has leaves the record, one it updated is recorded as
