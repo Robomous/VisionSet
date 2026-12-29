@@ -992,9 +992,11 @@ Where M4's engine meets M3's API. Three findings shaped it.
 build `‹ filename n/m ›` is `GET /jobs/{id}/next?n=<count>`; it is wrong, because
 that route hands out **pending** assets, so the list shrinks as the user works,
 `n/m` counts down under them, and an asset already annotated cannot be navigated
-back to. The stable list is the batch's asset listing filtered to this job -
-`BatchAssetOut` carries `job_id` and `progress`, exactly the pair a navigator
-needs.
+back to. The stable list is the batch's asset listing narrowed to this job with
+`job=` and paged until `total` is reached, so every frame can be opened whatever the
+size of the batch; `BatchAssetOut` carries the `progress` a navigator needs. A listing
+that ends before `total`, or that holds no frame to open, is an error with **Retry**,
+never a loading state that does not end.
 
 **The schema is the batch's pinned version, never the project's active one.**
 Approval pins the active version, and it moves only through an explicit `repin`. An
