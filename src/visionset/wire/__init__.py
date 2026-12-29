@@ -1935,6 +1935,7 @@ def restore_summary(value: RestoreSummary) -> shapes.RestoreSummary:
         "bytes": value.bytes,
         "migrates_on_open": value.migrates_on_open,
         "missing": list(value.missing),
+        "mismatched": list(value.mismatched),
         "missing_previews": list(value.missing_previews),
     }
 

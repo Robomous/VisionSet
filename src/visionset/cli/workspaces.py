@@ -47,7 +47,7 @@ def _note_missing(missing: tuple[str, ...], previews: tuple[str, ...]) -> None:
         note(f"  missing: {path}")
     if previews:
         note(
-            f"{len(previews)} preview(s) are missing. `visionset backfill-thumbnails` "
+            f"{len(previews)} preview(s) are missing or damaged. `visionset backfill-thumbnails` "
             f"renders them again from the images that are still there."
         )
 
@@ -134,7 +134,7 @@ def workspace_restore(
         bool,
         typer.Option(
             "--partial",
-            help="Restore the rest when files are missing from the backup, and list them.",
+            help="Leave out files that are missing or damaged in the backup, and list them.",
         ),
     ] = False,
     json_out: JsonOption = False,
@@ -142,15 +142,22 @@ def workspace_restore(
     """Restore BACKUP into the fresh directory DESTINATION.
 
     The backup is verified first and nothing is written if it does not match its
-    manifest, except that a missing preview is listed and left out. --partial
-    does the same for any missing image or export. Never overwrites a workspace:
-    restore beside it, then swap.
+    manifest, except that a missing or damaged preview is listed and left out.
+    --partial does the same for any missing or damaged image or export. Never
+    overwrites a workspace: restore beside it, then swap.
     """
     with domain_errors():
         summary = WorkspaceService.backups().restore(backup, destination, partial=partial)
     note(f"Restored {summary.files} file(s), {_size(summary.bytes)}.")
     if summary.missing:
         note(f"WARNING: {len(summary.missing)} file(s) were missing from the backup.")
+    if summary.mismatched:
+        note(
+            f"WARNING: {len(summary.mismatched)} file(s) were damaged in the backup and were "
+            f"left out. The backup still holds them."
+        )
+    for path in summary.mismatched:
+        note(f"  changed: {path}")
     _note_missing(summary.missing, summary.missing_previews)
     if summary.migrates_on_open:
         note(

@@ -1709,6 +1709,7 @@ RESTORE_SUMMARY = RestoreSummary(
     bytes=4096,
     migrates_on_open=True,
     missing=("blobs/aa/bb/" + "a" * 64,),
+    mismatched=("blobs/ee/ff/" + "e" * 64,),
     missing_previews=("blobs/cc/dd/" + "c" * 64,),
 )
 WORKSPACE_CHECK = WorkspaceCheck(

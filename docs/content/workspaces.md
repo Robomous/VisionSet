@@ -600,27 +600,29 @@ never a refusal; `visionset workspace verify` exits 1 when `ok` is false. Only i
 cannot be read at all refuses: a path that is neither (`NOT_A_WORKSPACE`), or a manifest that is
 not one (`BACKUP_VERIFICATION_FAILED`).
 
-**Restore.** The backup is verified first, and any finding but a missing preview refuses the restore
-with `BACKUP_VERIFICATION_FAILED` before anything is written. A preview can be rendered again with
-`visionset backfill-thumbnails` while its image is there, so a missing one is left out and listed under `missing_previews`.
-`--partial` (`partial` over MCP and in the SDK) also goes without any other missing blob or export,
-whether the workspace had lost it before the backup or the backup lost it since, and lists it under
-`missing`. Keep that list: the restored workspace lacks those files too, and `verify` on it finds the
-missing blobs but does not check exports. A changed file, a file the manifest does not list, a
-directory that cannot be read, and a missing or damaged database refuse a partial restore as well.
-A backup taken by a later VisionSet is
+**Restore.** The backup is verified first, and any finding but a missing or damaged preview refuses
+the restore with `BACKUP_VERIFICATION_FAILED` before anything is written. A preview can be rendered
+again with `visionset backfill-thumbnails` while its image is there, so such a one is left out and
+listed under `missing_previews`. `--partial` (`partial` over MCP and in the SDK) also leaves out any
+other missing or damaged blob or export, whether that happened before the backup or since, and lists
+it under `missing` or `mismatched`. A damaged file stays in the backup. Keep those lists: the
+restored workspace lacks the files, and `verify` on it finds the missing blobs but does not check
+exports. A file the manifest does not list, one that cannot be read or is a symbolic link, and a
+missing or damaged database refuse a partial restore as well. A backup taken by a later VisionSet is
 `WORKSPACE_FORMAT_TOO_NEW`. The destination must not exist or must be empty
 (`RESTORE_DESTINATION_REFUSED`): a restore never overwrites a workspace, including the one the
-backup came from - restore beside it, then swap the directories yourself. Each file is
-re-hashed as it is copied, and the result is built in the same kind of hidden sibling and renamed
-into place last. An older backup is
-restored as it is, and migrates the first time it is opened, after its own pre-migration backup.
+backup came from - restore beside it, then swap the directories yourself. Each file is re-hashed as
+it is copied, and the result is built in the same kind of hidden sibling and renamed into place
+last. An older backup is restored as it is, and migrates the first time it is opened, after its own
+pre-migration backup.
 
 **`backups/` is never pruned.** Like blobs and exports, nothing deletes a pre-migration backup:
 whether an old generation is still needed is the user's call. In those backups, blobs and
 published exports are hard links to the workspace's own files where the file system allows (a
 copy where it does not), so they cost the disk little beyond the database snapshot - and they
-share that disk's fate. Linking an export is safe because an export job replaces a published
+share that disk's fate. A linked blob is not read when the backup is taken, so one that was already
+damaged, or is damaged in place later, is damaged in the backup too: `verify` reports it, and a
+partial restore leaves it out. Linking an export is safe because an export job replaces a published
 export by renaming a new one into place, never by rewriting its files. A command run from inside a
 backup finds the backup, not a workspace, and is refused. A pre-migration backup protects against a migration;
 `visionset workspace backup` to another disk protects against losing the disk.

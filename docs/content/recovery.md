@@ -72,14 +72,15 @@ visionset workspace verify /mnt/backups/road-signs-2026-11-30
 visionset workspace restore /mnt/backups/road-signs-2026-11-30 ~/datasets/road-signs-restored
 ```
 
-MCP: `restore_workspace`. The backup is verified first and any finding but a missing preview refuses
-the restore with `BACKUP_VERIFICATION_FAILED`, before anything is written. When images or exports are
-missing from the backup, `visionset workspace restore --partial` restores everything else and lists
-them. `visionset backfill-thumbnails` renders missing previews again. The destination must not exist or must be
-empty (`RESTORE_DESTINATION_REFUSED`), so a restore can never overwrite a workspace: restore beside
-it, stop the server, then swap the two directories yourself. A backup taken by a later VisionSet
-is `WORKSPACE_FORMAT_TOO_NEW`. A backup from an older one is restored as it is and migrates, after
-its own pre-migration backup, the first time it is opened.
+MCP: `restore_workspace`. The backup is verified first and any finding but a missing or damaged
+preview refuses the restore with `BACKUP_VERIFICATION_FAILED`, before anything is written. When
+images or exports are missing or damaged in the backup, `visionset workspace restore --partial`
+leaves them out, restores everything else and lists them. `visionset backfill-thumbnails` renders
+missing previews again. The destination must not exist or must be empty
+(`RESTORE_DESTINATION_REFUSED`), so a restore can never overwrite a workspace: restore beside it,
+stop the server, then swap the two directories yourself. A backup taken by a later VisionSet is
+`WORKSPACE_FORMAT_TOO_NEW`. A backup from an older one is restored as it is and migrates, after its
+own pre-migration backup, the first time it is opened.
 
 ## Upgrading
 
@@ -199,6 +200,9 @@ python -m pip install --pre "visionset==0.0.1b4"
 cd ~/datasets/road-signs-v20 && visionset server
 ```
 
+If `verify` reports missing or changed images, the restore is refused until you add `--partial`, which
+leaves those images out and lists them. The damaged files stay in the backup.
+
 The restored workspace holds exactly the markers it had before the upgrade: the old
 `format_version` and, for a workspace written before the Alembic baseline, no `alembic_version`
 table. The build that wrote it opens it as it is, and the new build upgrades it again on its next
@@ -243,7 +247,7 @@ carries ([api.md](api.md#the-5xx-contract)).
 | `WORKSPACE_BUSY` | Another process held the database past the 5 s busy timeout while it was being copied for the rehearsal or the backup; or, for a workspace that needs upgrading, anything else had it open, or it changed while it was being opened. Nothing was written. | Stop the other process - a server, a long CLI command, another program holding the file - and open again. |
 | `WORKSPACE_DISK_FULL`, `WORKSPACE_NOT_WRITABLE` | The rehearsal's temporary directory, or `backups/`, has no room or refuses writes. The message names which. | See [A full disk](#a-full-disk) and [A refused write](#a-refused-write). |
 | `BACKUP_DESTINATION_REFUSED` | `backups/` is a file, or the backup's directory already exists. | Move the file named `backups` aside and open again. |
-| `BACKUP_VERIFICATION_FAILED` | The pre-migration snapshot fails SQLite's quick check, or a blob does not match its name. No backup was kept and nothing was migrated. | Treat the workspace as damaged: [A damaged workspace](#a-damaged-workspace). |
+| `BACKUP_VERIFICATION_FAILED` | The pre-migration snapshot fails SQLite's quick check. No backup was kept and nothing was migrated. | Treat the workspace as damaged: [A damaged workspace](#a-damaged-workspace). |
 | `NOT_A_WORKSPACE` | No `visionset.db`, or the directory is a backup. | Point at the workspace, or restore the backup first. |
 
 ## A workspace whose schema drifted

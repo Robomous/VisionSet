@@ -42,7 +42,8 @@ def _released(root: Path) -> Path:
 
 
 def _flip_a_blob(backup: Path) -> Path:
-    blob = next(path for path in sorted((backup / "blobs").rglob("*")) if path.is_file())
+    archive, db = SqliteDatabaseArchive(), backup / "visionset.db"
+    blob = backup / blob_path(min(archive.referenced_blobs(db) - archive.preview_blobs(db)))
     content = bytearray(blob.read_bytes())
     content[0] ^= 0xFF
     blob.write_bytes(bytes(content))

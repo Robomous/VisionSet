@@ -15,6 +15,7 @@ import os
 import shutil
 import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -325,7 +326,7 @@ def test_restore_into_an_empty_directory_is_allowed(backup: Path, tmp_path: Path
 def test_restore_refuses_a_backup_that_does_not_match_its_manifest(
     backup: Path, tmp_path: Path
 ) -> None:
-    _a_blob(backup).write_bytes(b"replaced")
+    (backup / _asset_blobs(backup)[0]).write_bytes(b"replaced")
     with pytest.raises(BackupVerificationFailed, match="1 changed"):
         WorkspaceService.backups().restore(backup, tmp_path / "restored")
     assert not (tmp_path / "restored").exists()
@@ -474,6 +475,38 @@ def test_a_pre_migration_backup_restores_and_migrates_again_on_open(
     assert _releases(root) == _releases(stale)
 
 
+@pytest.mark.parametrize("damage", ["changed before", "changed after", "missing"])
+def test_a_rollback_goes_without_an_image_the_workspace_had_damaged(
+    stale: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture, damage: str
+) -> None:
+    image, _ = _asset_blobs(stale)
+    if damage == "missing":
+        (stale / image).unlink()
+    elif damage == "changed before":
+        (stale / image).write_bytes(b"damaged")
+    WorkspaceService.open(stale).close()
+    if damage == "changed after":
+        (stale / image).write_bytes(b"damaged")
+    (taken,) = _pre_migration_backups(stale)
+    backups = WorkspaceService.backups()
+    assert ("needs a partial restore" in caplog.text) is (damage == "missing")
+
+    with pytest.raises(BackupVerificationFailed, match="partial restore"):
+        backups.restore(taken, tmp_path / "restored")
+    restored = backups.restore(taken, tmp_path / "restored", partial=True)
+
+    left_out = (image.as_posix(),)
+    if damage == "missing":
+        assert (restored.missing, restored.mismatched) == (left_out, ())
+    else:
+        assert (restored.missing, restored.mismatched) == ((), left_out)
+        assert (taken / image).read_bytes() == b"damaged"
+    assert restored.format_version == STALE_VERSION
+    assert backups.verify(tmp_path / "restored").missing == left_out
+    WorkspaceService.open(tmp_path / "restored").close()
+    assert _releases(tmp_path / "restored") == _releases(stale)
+
+
 def test_a_backup_from_before_inference_records_restores_with_its_labels_unknown(
     workspace_copy: Path, tmp_path: Path
 ) -> None:
@@ -616,7 +649,7 @@ def test_verify_finds_a_blob_the_database_names_that_the_manifest_dropped(backup
 
 def _asset_blobs(root: Path) -> tuple[Path, Path]:
     """One asset's image and its preview, by path relative to a workspace or backup."""
-    with sqlite3.connect(root / "visionset.db") as connection:
+    with closing(sqlite3.connect(root / "visionset.db")) as connection, connection:
         image, preview = connection.execute(
             "SELECT content_hash, thumbnail_hash FROM asset"
             " WHERE thumbnail_hash IS NOT NULL AND thumbnail_hash != content_hash LIMIT 1"
@@ -695,12 +728,58 @@ def test_a_directory_that_cannot_be_read_does_not_pass_for_missing_files(
     assert not (tmp_path / "restored").exists()
 
 
+@pytest.mark.parametrize("which", ["image", "preview"])
+def test_a_disk_error_does_not_pass_for_a_damaged_file(
+    backup: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, which: str
+) -> None:
+    image, preview = _asset_blobs(backup)
+    failing = backup / (image if which == "image" else preview)
+    original = backup_module._hash
+
+    def reading(path: Path) -> tuple[int, str]:
+        if path == failing:
+            raise OSError(errno.EIO, os.strerror(errno.EIO), str(path))
+        return original(path)
+
+    monkeypatch.setattr(backup_module, "_hash", reading)
+    with pytest.raises(BackupVerificationFailed, match="cannot be read"):
+        WorkspaceService.backups().restore(backup, tmp_path / "restored", partial=True)
+    assert not (tmp_path / "restored").exists()
+
+
+def test_a_linked_file_does_not_pass_for_a_damaged_one(backup: Path, tmp_path: Path) -> None:
+    image, _ = _asset_blobs(backup)
+    (backup / image).rename(tmp_path / "elsewhere")
+    (backup / image).symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(BackupVerificationFailed, match="symbolic link"):
+        WorkspaceService.backups().restore(backup, tmp_path / "restored", partial=True)
+    assert not (tmp_path / "restored").exists()
+
+
+def test_a_damaged_preview_and_export_are_left_out_of_a_restore(
+    backup: Path, tmp_path: Path
+) -> None:
+    _, preview = _asset_blobs(backup)
+    (backup / preview).write_bytes(b"damaged")
+    backups = WorkspaceService.backups()
+    restored = backups.restore(backup, tmp_path / "whole")
+    assert (restored.mismatched, restored.missing_previews) == ((), (preview.as_posix(),))
+    assert not (tmp_path / "whole" / preview).exists()
+
+    export = next(path for path in sorted((backup / EXPORTS_DIRNAME).rglob("*")) if path.is_file())
+    export.write_bytes(b"edited")
+    with pytest.raises(BackupVerificationFailed, match=r"1 changed.*partial restore"):
+        backups.restore(backup, tmp_path / "restored")
+    restored = backups.restore(backup, tmp_path / "restored", partial=True)
+    assert restored.mismatched == (export.relative_to(backup).as_posix(),)
+
+
 def test_a_row_that_names_no_readable_blob_does_not_hide_a_missing_image(
     workspace_copy: Path, tmp_path: Path
 ) -> None:
     image, preview = _asset_blobs(workspace_copy)
     (workspace_copy / image).unlink()
-    with sqlite3.connect(workspace_copy / "visionset.db") as connection:
+    with closing(sqlite3.connect(workspace_copy / "visionset.db")) as connection, connection:
         connection.execute(
             "UPDATE asset SET thumbnail_hash = CAST(x'ff' AS TEXT) WHERE thumbnail_hash = ?",
             (preview.name,),
@@ -709,12 +788,13 @@ def test_a_row_that_names_no_readable_blob_does_not_hide_a_missing_image(
     assert summary.missing == (image.as_posix(),)
 
 
-@pytest.mark.parametrize("damage", ["changed", "unlisted", "no database"])
-def test_a_partial_restore_still_refuses_what_is_not_missing(
+@pytest.mark.parametrize("damage", ["changed database", "unlisted", "no database"])
+def test_a_partial_restore_still_refuses_what_it_cannot_leave_out(
     backup: Path, tmp_path: Path, damage: str
 ) -> None:
-    if damage == "changed":
-        _a_blob(backup).write_bytes(b"damaged")
+    if damage == "changed database":
+        with closing(sqlite3.connect(backup / "visionset.db")) as connection, connection:
+            connection.execute("UPDATE project SET name = 'renamed'")
     elif damage == "unlisted":
         (backup / "stray.txt").write_text("stray")
     else:

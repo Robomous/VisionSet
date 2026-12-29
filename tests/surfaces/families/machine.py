@@ -28,6 +28,7 @@ from tests.surfaces._world import PROJECT, World
 from visionset import wire
 from visionset.cli.main import app
 from visionset.formats import registry
+from visionset.kernel.adapters import SqliteDatabaseArchive
 from visionset.kernel.domain import REPORT_VERSION, BackupManifest
 from visionset.kernel.domain.layout import blob_path
 from visionset.kernel.error_codes import error_code, error_detail
@@ -101,7 +102,10 @@ def _backed_up(world: World) -> None:
 
 
 def _backed_up_with_a_changed_blob(world: World) -> None:
-    blob = _blobs(_backup_to(world))[0]
+    directory = _backup_to(world)
+    archive, db = SqliteDatabaseArchive(), directory / "visionset.db"
+    images = archive.referenced_blobs(db) - archive.preview_blobs(db)
+    blob = directory / blob_path(min(images))
     blob.write_bytes(blob.read_bytes() + b"x")
 
 
@@ -596,6 +600,15 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"backup": "valid", "destination": "fresh"},
         NO_REST,
         refusal="BACKUP_VERIFICATION_FAILED",
+        prepare=_backed_up_with_a_changed_blob,
+    ),
+    _scenario(
+        "machine-restore-the-rest-of-a-tampered-backup",
+        "promoted",
+        "workspace_restore",
+        {"backup": "valid", "destination": "fresh", "partial": True},
+        NO_REST,
+        expected={"path_is_destination": True, "bytes_match_backup": False},
         prepare=_backed_up_with_a_changed_blob,
     ),
     _scenario(
