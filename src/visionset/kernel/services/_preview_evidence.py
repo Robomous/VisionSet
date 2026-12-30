@@ -79,6 +79,11 @@ def split_revision(
     )
 
 
+def split_versions() -> tuple[str, ...]:
+    """The versions a :func:`split_revision` binds and a token does not name."""
+    return (str(_DERIVATION_VERSION), str(SPLIT_ASSIGNMENT_VERSION))
+
+
 def minted(revision: str, request: PreviewScopeRequest) -> tuple[str | None, str | None]:
     """The token naming ``request`` at ``revision``, or ``None`` and why there is none."""
     token = preview_token(PreviewTokenPayload(revision=revision, request=request))

@@ -27434,7 +27434,7 @@
     },
     "/datasets/{dataset_id}/split-preview/{token}/members": {
       "get": {
-        "description": "The members behind a split preview's counts, a page at a time. Read-only.\n\nWith `fold` and `label_class`, exactly the assets or annotations of one cell of `balance`.\nEach page reads the whole dataset again, whatever its `limit`, so ask for large pages.\n404 `DATASET_NOT_FOUND`. 409 `ANALYTICS_SELECTION_STALE` once the dataset changed: preview\nagain. 422 `ANALYTICS_TOKEN_INVALID` for a token that is malformed, altered or not a split\npreview of this dataset, and `ANALYTICS_SCOPE_UNSUPPORTED` for occurrences by class.",
+        "description": "The members behind a split preview's counts, a page at a time. Read-only.\n\nWith `fold` and `label_class`, exactly the assets or annotations of one cell of `balance`.\nThe first page reads the whole dataset, and so does the next one after any write.\n404 `DATASET_NOT_FOUND`. 409 `ANALYTICS_SELECTION_STALE` once the dataset changed: preview\nagain. 422 `ANALYTICS_TOKEN_INVALID` for a token that is malformed, altered or not a split\npreview of this dataset, and `ANALYTICS_SCOPE_UNSUPPORTED` for occurrences by class.",
         "operationId": "list_split_preview_members",
         "parameters": [
           {

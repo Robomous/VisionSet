@@ -116,6 +116,7 @@ from visionset.kernel.services.assessment_cache import AssessmentCache
 from visionset.kernel.services.backup_service import BackupService
 from visionset.kernel.services.point_sample_cache import PointSampleCache
 from visionset.kernel.services.selection_cache import SelectionCache
+from visionset.kernel.services.split_preview_cache import SplitPreviewCache
 
 #: Which workspace a surface operates on when its command line says nothing.
 #:
@@ -284,6 +285,7 @@ class WorkspaceService:
         self._point_samples = PointSampleCache()
         self._recipe_assessments = AssessmentCache()
         self._selections = SelectionCache()
+        self._split_previews = SplitPreviewCache()
 
     # --- composition: the only two ways to get one ------------------------
 
@@ -645,6 +647,15 @@ class WorkspaceService:
         return self._selections
 
     @property
+    def split_previews(self) -> SplitPreviewCache:
+        """Split previews already read for a page, one cache per open workspace.
+
+        Not a port: it holds nothing on disk. One per workspace for the reasons
+        :attr:`selections` is.
+        """
+        return self._split_previews
+
+    @property
     def auth_provider(self) -> AuthProvider:
         """Whether a presented token may operate this workspace.
 
@@ -764,6 +775,7 @@ class WorkspaceService:
         self._metadata_store.close()
         self._point_samples.clear()
         self._selections.clear()
+        self._split_previews.clear()
 
     def __enter__(self) -> WorkspaceService:
         return self

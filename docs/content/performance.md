@@ -759,6 +759,28 @@ these as an order of magnitude. Two runs, in seconds:
 A pass over 10,000 images of 48 x 40, where decoding costs almost nothing, took 8.7 s once. That is
 about the overhead of finding, checking and saving 10,000 measurements. No budget covers these.
 
+### Members of a split preview
+
+One page of [the members behind a split preview](releases.md#the-members-behind-a-cell), read through
+`PreviewScopeService.split_members` with the workspace kept open. The first page builds the release
+manifest; a later page is [cut from what the first one read](architecture/backend/analytics.md#paging-a-split-preview).
+Measured on 2026-12-29 on the same machine, on disk. The datasets are the benchmark's, with 3 boxes
+per image in 2 classes, 64 x 48 pixel images because nothing is decoded, and no sequences. Medians in
+ms, of 10 first pages and 50 later pages of 200 annotations:
+
+| Images | Labels | First page | Later page | Later page of one fold and class |
+| ---: | ---: | ---: | ---: | ---: |
+| 500 | 1,550 | 150 | 0.6 | 1.1 |
+| 5,000 | 15,050 | 1,592 | 0.6 | 5.3 |
+| 10,000 | 30,050 | 3,543 | 0.6 | 13.4 |
+
+- **A first page of 1 member costs the same as one of 200.** Anything written to the workspace makes
+  the next page a first page, and so does each CLI command and MCP call.
+- **A filtered page grows with the dataset**, because the filter goes over every label in memory.
+- **The members kept for 10,000 images take 7.7 MB**, about 190 bytes for each image and label.
+
+The machine was running other work, so read these as an order of magnitude. No budget covers them.
+
 ### Analytics beside a running job
 
 No analytics query runs as a background job today, so two existing jobs stand in for one. Both go

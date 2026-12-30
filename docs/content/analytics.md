@@ -775,6 +775,8 @@ page = previews.members(project.id, scope.token, PreviewUnit.ANNOTATION, limit=5
   else the preview read has changed. Open it again.
 - `split_members` reads the members of a split preview of one dataset, and refuses any other token
   with `ANALYTICS_TOKEN_INVALID`.
+- Later pages of a split preview are quick while the workspace stays open and nothing is written to
+  it. Every page of the other three reads the whole scope again.
 - A preview token cannot be sent to correction or resolved as a selection: both answer
   `ANALYTICS_SCOPE_UNSUPPORTED`.
 
