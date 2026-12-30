@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@robomous/ui-core";
 import { renderWithData } from "../testing/dataHarness";
+import { keyboardFocus } from "../testing/keyboardFocus";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { ScanToolOptions } from "./ScanBar";
 import { FLAT_VIEW_HINT } from "./scanHints";
@@ -128,7 +129,7 @@ describe("the scan rail and its bar", () => {
     expect(tool.getAttribute("aria-label")).toBe(NO_POLYLINE_CLASS_REASON);
     await userEvent.click(tool);
     expect(scan().toolKind).not.toBe("polyline");
-    act(() => tool.focus());
+    keyboardFocus(tool);
     expect((await screen.findByRole("tooltip")).textContent).toContain(NO_POLYLINE_CLASS_REASON);
   });
 
