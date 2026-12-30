@@ -2,7 +2,8 @@
  * The Analytics view against a **real server and a real kernel**: what the chart, the
  * gallery and a comparison show is what the analytics routes answer, a saved view brings its
  * filter and its bar back after a reload, and a selection read before the dataset changed is
- * refused as stale until it is measured again.
+ * refused as stale until it is measured again. A selection sent to correction moves the
+ * dataset's chart once promoted, and leaves the release's chart where it was.
  *
  * The project, its labels, the first release and the removal are made through the API; every
  * analytics action is made in the browser.
@@ -10,8 +11,9 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 
-import { images, openProject, token } from "./_walk";
+import { images, openBatch, openProject, putAwayPanel, token } from "./_walk";
 import { emptyWorkspace } from "./_workspace";
 
 const PROJECT = "analytics";
@@ -68,8 +70,13 @@ type Counts = Readonly<Record<string, readonly [labels: number, assets: number]>
 
 const BOXES = { classes: [], geometry_kinds: ["bbox"], splits: [] };
 
-async function labelCounts(request: APIRequestContext, dataset: string, filters?: typeof BOXES): Promise<readonly Bucket[]> {
-  const answer = await post<Answer>(request, `/datasets/${dataset}/analytics/query`, { metric: "class_counts", filters });
+async function labelCounts(
+  request: APIRequestContext,
+  id: string,
+  filters?: typeof BOXES,
+  scope: "datasets" | "releases" = "datasets",
+): Promise<readonly Bucket[]> {
+  const answer = await post<Answer>(request, `/${scope}/${id}/analytics/query`, { metric: "class_counts", filters });
   expect(answer.status).toBe("available");
   expect(answer.next_cursor).toBeNull();
   return answer.buckets;
@@ -122,16 +129,38 @@ const TRIANGLE = {
   ],
 };
 
+/** A flat grey PNG, unlike any of the server's three, for the image that is reviewed and left unlabeled. */
+function greyPng(): Buffer {
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const framed = Buffer.alloc(body.length + 8);
+    framed.writeUInt32BE(data.length, 0);
+    body.copy(framed, 4);
+    framed.writeUInt32BE(crc32(body), body.length + 4);
+    return framed;
+  };
+  const header = Buffer.from([0, 0, 1, 64, 0, 0, 0, 240, 8, 0, 0, 0, 0]);
+  const pixels = Buffer.alloc(321 * 240, 128);
+  for (let row = 0; row < 240; row += 1) pixels[row * 321] = 0;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(pixels)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
 interface World {
+  readonly project: string;
   readonly dataset: string;
   readonly release: string;
   readonly assets: readonly [string, string, string];
 }
 
 /**
- * Three images in the dataset, and `v1` published over them with a split:
+ * Four images in the dataset, and `v1` published over them with a split:
  * the first holds two crate boxes and a barrel box, the second a crate polygon and a cone
- * box, the third a crate box and a barrel box.
+ * box, the third a crate box and a barrel box, and the fourth is reviewed with no label.
  */
 async function seed(request: APIRequestContext): Promise<World> {
   const { id: project } = await post<{ id: string }>(request, "/projects", { name: PROJECT });
@@ -148,6 +177,7 @@ async function seed(request: APIRequestContext): Promise<World> {
   for (const file of images()) {
     form.append("files", new Blob([readFileSync(file)], { type: "image/png" }), path.basename(file));
   }
+  form.append("files", new Blob([new Uint8Array(greyPng())], { type: "image/png" }), "frame-empty.png");
   const source = await json<{ id: string }>(
     await request.post(`/projects/${project}/sources/images`, { headers: headers(), multipart: form }),
     "POST sources/images",
@@ -167,8 +197,8 @@ async function seed(request: APIRequestContext): Promise<World> {
   const jobs = (await get<{ items: { id: string }[] }>(request, `/batches/${batch}/jobs`)).items;
   expect(jobs).toHaveLength(1);
   const assets = (await get<{ items: { id: string }[] }>(request, `/batches/${batch}/assets`)).items.map((one) => one.id);
-  expect(assets).toHaveLength(3);
-  const [first, second, third] = assets;
+  expect(assets).toHaveLength(4);
+  const [first, second, third, unlabeled] = assets;
 
   const label = (asset_id: string, label_class: string, geometry: object) => ({ asset_id, label_class, geometry, attributes: {}, provenance: "human" });
   await post(request, `/jobs/${jobs[0].id}/annotations`, [
@@ -180,6 +210,10 @@ async function seed(request: APIRequestContext): Promise<World> {
     label(third, "crate", box(20)),
     label(third, "barrel", box(180)),
   ]);
+  await json(
+    await request.put(`/jobs/${jobs[0].id}/assets/${unlabeled}/progress`, { headers: headers(), data: { progress: "annotated" } }),
+    "PUT progress",
+  );
   await post(request, `/batches/${batch}/finish`);
   await post(request, `/batches/${batch}/promote`);
 
@@ -188,7 +222,9 @@ async function seed(request: APIRequestContext): Promise<World> {
     tag: "v1",
     split: { train: 0.4, val: 0.3, test: 0.3, seed: 0 },
   });
-  return { dataset, release, assets: [first, second, third] };
+  const negatives = await post<Answer>(request, `/datasets/${dataset}/analytics/query`, { metric: "reviewed_negatives" });
+  expect(countsOf(negatives.buckets)).toEqual({ reviewed_empty: [1, 1], unreviewed_empty: [0, 0] });
+  return { project, dataset, release, assets: [first, second, third] };
 }
 
 test("the Analytics view shows what the routes answer, through a saved view, a changed dataset and a comparison", async ({ page, request }) => {
@@ -302,7 +338,7 @@ test("the Analytics view shows what the routes answer, through a saved view, a c
       await expect(page.getByTestId(`compare-change-${index}`)).toHaveText(delta === 0 ? "0" : `−${Math.abs(delta)}`);
     }
 
-    expect(compared.overlap).toMatchObject({ shared: { assets: 2 }, only_baseline: { assets: 1 }, only_proposed: { assets: 0 } });
+    expect(compared.overlap).toMatchObject({ shared: { assets: 3 }, only_baseline: { assets: 1 }, only_proposed: { assets: 0 } });
     for (const [part, { assets: count }] of Object.entries(compared.overlap)) {
       await expect(page.getByTestId(`compare-overlap-${part}`)).toHaveAccessibleName(new RegExp(`: ${assetsText(count)}$`));
     }
@@ -312,5 +348,73 @@ test("the Analytics view shows what the routes answer, through a saved view, a c
     await expectGallery(page, request, bucketOf(compared.baseline.buckets, "crate").selection.token, [first, third]);
     await page.getByTestId(`compare-proposed-${crate}`).getByTestId("compare-press-proposed").click();
     await expectGallery(page, request, bucketOf(compared.proposed.buckets, "crate").selection.token, [first]);
+  });
+});
+
+test("a correction made from an Analytics selection moves the dataset's chart and leaves the release's", async ({ page, request }) => {
+  test.slow();
+  const { project, dataset, release, assets } = await seed(request);
+  const second = assets[1];
+  const original: Counts = { crate: [4, 3], barrel: [2, 2], cone: [1, 1] };
+  let correction = "";
+
+  await test.step("send the cone bar's selection to correction", async () => {
+    await page.goto("./");
+    await openProject(page, PROJECT, "dataset");
+    await page.getByTestId("dataset-view-analytics").click();
+    const all = await labelCounts(request, dataset);
+    expect(countsOf(all)).toEqual(original);
+    await expectBars(page, all);
+    await bar(page, "cone").click();
+    await expectGallery(page, request, bucketOf(all, "cone").selection.token, [second]);
+
+    await page.getByTestId("correct-selection").click();
+    correction = await page.getByTestId("correct-selection-name").inputValue();
+    await page.getByTestId("correct-selection-submit").click();
+    await expect(page.getByTestId("correct-selection-done")).toBeVisible();
+    await page.getByTestId("correct-selection-done").click();
+  });
+
+  await test.step("relabel the cone as a barrel, then complete and promote the correction", async () => {
+    await openBatch(page, PROJECT, correction, { correction: true, draft: true });
+    await page.getByTestId("approve-batch").click();
+    await expect(page.getByTestId("approve-start")).toBeChecked();
+    await page.getByTestId("approve-submit").click();
+    await expect(page.getByTestId("batch-sheet").getByTestId("batch-phase")).toHaveText("Labeling");
+
+    const batches = await get<{ items: { id: string; name: string }[] }>(request, `/projects/${project}/batches`);
+    const batch = batches.items.find((one) => one.name === correction)?.id;
+    const [{ id: job }] = (await get<{ items: { id: string }[] }>(request, `/batches/${batch}/jobs`)).items;
+    const stored = await get<{ items: { id: string; label_class: string; geometry: object }[] }>(
+      request,
+      `/jobs/${job}/assets/${second}/annotations`,
+    );
+    const cone = stored.items.find((one) => one.label_class === "cone");
+    await json(
+      await request.patch(`/jobs/${job}/annotations`, {
+        headers: headers(),
+        data: [{ id: cone?.id, label_class: "barrel", geometry: cone?.geometry, attributes: {}, provenance: "human" }],
+      }),
+      "PATCH annotations",
+    );
+
+    await page.getByTestId(`complete-${correction}`).click();
+    await page.getByTestId("complete-add").setChecked(true);
+    await page.getByTestId("complete-submit").click();
+    await expect(page.getByTestId("batch-sheet").getByTestId("batch-phase")).toHaveText("In dataset");
+  });
+
+  await test.step("the dataset's chart shows the corrected counts and v1's chart the original ones", async () => {
+    await putAwayPanel(page);
+    await openProject(page, PROJECT, "dataset");
+    await page.getByTestId("dataset-view-analytics").click();
+    const corrected = await labelCounts(request, dataset);
+    expect(countsOf(corrected)).toEqual({ crate: [4, 3], barrel: [3, 3] });
+    await expectBars(page, corrected);
+
+    await page.getByTestId("version-v1").click();
+    const released = await labelCounts(request, release, undefined, "releases");
+    expect(countsOf(released)).toEqual(original);
+    await expectBars(page, released);
   });
 });
