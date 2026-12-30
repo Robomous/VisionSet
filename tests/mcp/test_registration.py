@@ -155,6 +155,7 @@ SHIPPED = {
     "verify_release",
     "get_split_report",
     "preview_split",
+    "list_split_preview_members",
     "get_quality_report",
     "check_export",
     "assess_recipe",

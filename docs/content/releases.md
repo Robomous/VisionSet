@@ -511,6 +511,7 @@ report.train.groups  # distinct group labels in the fold; 0 for a recipe that do
 report.train.annotations  # {"car": 41, "sign": 17}, every class of the release, zeros included
 report.train.requested, report.train.actual  # the recipe's fraction, and the share of assets got
 report.warnings  # [SplitWarning(code="empty_fold", message=...), ...]
+report.balance  # labels, assets and prevalence per class and fold, and how even they are
 ```
 
 The report is computed from the same units as `assignment`, over the frozen manifest, so the two
@@ -540,6 +541,43 @@ each `empty_fold` names a fold, which is the evidence the [quality report](quali
 `empty_fold` with no `too_few_units` beside it is a fraction too small for the number of units.
 `fold.groups` counts the labels a fold holds, so a validation fold of one scene reads `groups == 1`
 however many frames that scene has.
+
+#### Class balance per fold
+
+`report.balance` says which classes each fold supports, by the rules of
+[statistical definitions](statistical-definitions.md). `classes` has one row per class, declared or
+only labelled (`declared: false`), with a cell per fold: `annotations`, the distinct `assets` that
+hold the class, and `prevalence`, those assets over the fold's eligible assets. `train`, `val` and
+`test` describe each fold's assets and its imbalance:
+
+| Field | Meaning |
+| --- | --- |
+| `labeled` | Assets with at least one label |
+| `negatives` | Unlabelled assets the publish's consent does not name. Usually settled as empty, but see the limits below |
+| `unreviewed` | Unlabelled assets with unreviewed work the publish consented to. Neither positive nor negative, so they are in no prevalence |
+| `eligible`, `reason` | `labeled` plus `negatives`, and why it is zero when it is |
+| `annotation_imbalance`, `asset_imbalance` | Largest support over the smallest among the declared classes: `ratio`, `present_ratio` over the classes that have support, the `absent` classes, and a `reason` for a null |
+
+Three situations that all look like "nothing here" read differently:
+
+| Situation | Reads as |
+| --- | --- |
+| A class is absent from a fold | A prevalence of 0, the class in `absent`, no `ratio`, and `present_ratio` over the rest |
+| The fold holds no asset | A null prevalence, `absent` empty, and the reason *the fold holds no asset* |
+| Every asset's review is unknown | A null prevalence, `absent` empty, and the reason *no asset in the fold has a label or a known review* |
+
+Balance is evidence, not a verdict: nothing refuses a publish on it, and there is no threshold for
+too uneven. What is known of a review comes from the manifest alone, which sets these limits:
+
+- An unlabelled asset is `unreviewed` only when the publish recorded consent for it. A release
+  published before manifest version 14 recorded none, so every unlabelled asset of it counts as a
+  negative.
+- An asset that lost its labels in a correction which then skipped it, or whose correction batch was
+  deleted, counts as a negative although nobody judged it empty.
+- An unlabelled asset touched in an open correction counts as `unreviewed` even if an earlier batch
+  settled it empty.
+- The counts can therefore differ from the live `reviewed_negatives`
+  [metric](analytics.md), which reads the batches as they are now.
 
 **What this does not guarantee.** Only exact duplicates and declared groups are kept together.
 Near-duplicates (a re-encoded or resized copy, a burst of similar frames) have different bytes and
@@ -591,10 +629,12 @@ split-preview` shows the fold coverage after sources that share frames have been
 release exists.
 
 ```python
-preview = releases.preview_split(dataset.id, SplitRecipe(train=0.6, val=0.2, test=0.2, seed=3))
+preview = releases.preview_split(dataset.id, SplitRecipe(train=0.6, val=0.2, test=0.2, seed=2))
 preview.asset_count, preview.annotation_count, preview.schema_version
 preview.unreviewed_asset_count  # non-zero only with allow_unreviewed=True
-preview.report  # the SplitReport, warnings included
+preview.report  # the SplitReport, balance and warnings included
+preview.evidence_revision  # a digest of what it was read from
+preview.token  # opens the members through PreviewScopeService.split_members; None, with token_reason, for a recipe too long to carry
 ```
 
 The preview is **provisional**. Promoting a batch, editing a label or publishing a schema version
@@ -609,11 +649,11 @@ At a terminal, try candidates, read each report, then publish the one you chose:
 ```bash
 visionset release split-preview --project road-signs --split 0.6,0.2,0.2 --seed 1
 visionset release split-preview --project road-signs --split 0.6,0.2,0.2 --seed 4
-visionset release split-preview --project road-signs --split 0.6,0.2,0.2 --seed 3
+visionset release split-preview --project road-signs --split 0.6,0.2,0.2 --seed 2
 ```
 
 The first two cut this 20-image dataset with a `class_missing_from_fold` warning. Seed 1 leaves `car`
-out of `val` and `test`:
+out of `val` and `test`. Each cell of the second table is labels, assets and prevalence:
 
 ```text
 Preview, not a release: 20 asset(s), 19 annotation(s), schema version 1. Nothing was stored.
@@ -625,35 +665,87 @@ test   4       4      20.0%      20.0%
 CLASS  TRAIN  VAL  TEST
 car    4      0    0
 sign   7      4    4
+
+Labels/assets/prevalence:
+CLASS  DECLARED  TRAIN      VAL         TEST
+car    yes       4/4/33.3%  0/0/0.0%    0/0/0.0%
+sign   yes       7/7/58.3%  4/4/100.0%  4/4/100.0%
+
+FOLD   LABELED  NEGATIVE  UNREVIEWED  LABEL IMBALANCE              ASSET IMBALANCE              ABSENT CLASSES
+train  11       1         0           1.75                         1.75                         none
+val    4        0         0           - (1.00 without the absent)  - (1.00 without the absent)  car
+test   4        0         0           - (1.00 without the absent)  - (1.00 without the absent)  car
+Imbalance unavailable in val: a declared class has no label in the fold
+Imbalance unavailable in test: a declared class has no label in the fold
 Warning: 'car' is labelled in 4 units but absent from the val, test fold(s); only train hold it [class_missing_from_fold]
+
+evidence revision: 64f67515…
+token: eyJwcmV2aWV3…
 ```
 
-Seed 4 leaves it out of `val`. Seed 3 reaches every fold with every class and no warning:
+A `-` is a value that could not be measured, with the reason on stderr; it is never a zero. Seed 4
+leaves `car` out of `test`. Seed 2 reaches every fold with every class and no warning, in the same
+proportion in `val` and `test`:
 
 ```text
-Preview, not a release: 20 asset(s), 19 annotation(s), schema version 1. Nothing was stored.
-FOLD   ASSETS  UNITS  REQUESTED  ACTUAL
-train  12      12     60.0%      60.0%
-val    4       4      20.0%      20.0%
-test   4       4      20.0%      20.0%
-
-CLASS  TRAIN  VAL  TEST
-car    2      1    1
-sign   10     2    3
+Labels/assets/prevalence:
+CLASS  DECLARED  TRAIN      VAL        TEST
+car    yes       2/2/16.7%  1/1/25.0%  1/1/25.0%
+sign   yes       9/9/75.0%  3/3/75.0%  3/3/75.0%
 ```
 
 `release list` is still empty after all three. Publish exactly one release with the options you
 chose, and confirm the stored cut is the one you read:
 
 ```bash
-visionset release publish --tag v1.0 --project road-signs --split 0.6,0.2,0.2 --seed 3
+visionset release publish --tag v1.0 --project road-signs --split 0.6,0.2,0.2 --seed 2
 visionset release split-report v1.0 --project road-signs
 ```
 
-`split-report` prints the same folds and class counts as the seed 3 preview, as long as the dataset
-did not change in between. `--json` prints the `SplitPreview` document, the report under `report`.
-MCP offers it as `preview_split`; REST and the browser do not, see
+`split-report` prints the same folds, class counts and balance as the seed 2 preview, as long as the
+dataset did not change in between. `--json` prints the `SplitPreview` document, the report under
+`report`. REST offers it as `POST /datasets/{id}/split-preview` with the body
+`{ "split": …, "allow_unreviewed"? }`, and MCP as `preview_split`; the browser does not, see
 [surfaces.md](surfaces.md#intended-limits).
+
+#### The members behind a cell
+
+The preview's token names the exact assets, annotations or sequence occurrences of a fold, a class or
+both. A cell's `annotations` and `assets` are the totals of the two units. With the token of the
+seed 2 preview, the `2/2` of `car` in `train` is:
+
+```bash
+visionset release split-preview-members TOKEN --project road-signs \
+  --unit annotation --fold train --class car
+```
+
+```text
+ANNOTATION                            ASSET                                 CLASS  FOLD
+07b39a5b-4ca3-4a17-86b3-19bacb9e5122  7969efe2-34b9-4a52-9f83-c8f77f63afa4  car    train
+bbd1a680-c08b-4374-a893-4290c67745cf  b6c261a5-ae99-4136-b895-e172b6f0cc84  car    train
+```
+
+The same read is `GET /datasets/{id}/split-preview/{token}/members`, MCP
+`list_split_preview_members` and, from Python, `split_members` of the experimental
+[`PreviewScopeService`](analytics.md#previewing-other-populations). **Every page builds the snapshot
+again**, so its cost follows the size of the dataset and not of the page: on a large dataset, ask for
+the largest `limit`, 200. Once anything the
+preview read has changed, the token is refused with `ANALYTICS_SELECTION_STALE`: preview again. A
+token of another dataset, or of anything but a split preview, is `ANALYTICS_TOKEN_INVALID`.
+
+After the publish, a cell resolves through [analytics](analytics.md), which reads the frozen release:
+
+```bash
+visionset analytics query --project road-signs --release v1.0 \
+  --metric class_counts --class car --split train --json   # selection.token is the cell
+visionset analytics occurrences TOKEN
+```
+
+```text
+ASSET                                 OCCURRENCE
+7969efe2-34b9-4a52-9f83-c8f77f63afa4  -
+b6c261a5-ae99-4136-b895-e172b6f0cc84  -
+```
 
 ## Measured cost
 
@@ -2334,7 +2426,7 @@ they are opposites and a surface re-deriving either would eventually pick the wr
 
 **`release publish --split` warns on stderr** (not under `--json`, whose clients call `split-report`) when the cut it stored has a [warning](#what-the-cut-came-to),
 and still publishes; `release split-report TAG` prints each fold's assets, units, groups (grouped recipes only), requested and actual share
-and its annotations per class, then the warnings, and `--json` gives the REST body. A release without a
+and its annotations per class, then the [balance](#class-balance-per-fold) and the warnings, and `--json` gives the REST body. A release without a
 recipe is exit 1 with `NO_SPLIT_RECIPE`.
 
 **`release verify` exits 1 when the answer is no.** Nothing refused - the check ran and found
@@ -2420,6 +2512,8 @@ The [API](api.md) is this service, one route per method, plus the format listing
 
 ```
 POST /datasets/{id}/releases  { "tag": …, "split"? }  → 201 ReleaseOut
+POST /datasets/{id}/split-preview  { "split": …, "allow_unreviewed"? }   → 200 SplitPreviewOut, stores nothing
+GET  /datasets/{id}/split-preview/{token}/members?unit=&fold=&label_class=   → 200 SplitPreviewMemberPage
 GET  /datasets/{id}/releases                          → 200 ReleasePage
 GET  /releases/{id}                                   → 200 ReleaseOut
 GET  /releases/{id}/manifest                          → 200 application/json, raw

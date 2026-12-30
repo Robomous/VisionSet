@@ -255,6 +255,7 @@ from visionset.server import (
     review_queue_models,
     signal_models,
     similarity_models,
+    split_models,
 )
 from visionset.wire import analytics as wire_analytics
 from visionset.wire import ingest_profile as wire_profile
@@ -1018,6 +1019,30 @@ INGEST_BATCH_PROFILE = domain.IngestBatchProfile(
     ),
 )
 
+SPLIT_PREVIEW = domain.SplitPreview(
+    dataset_id=DATASET.id,
+    project_id=PROJECT.id,
+    schema_version=3,
+    asset_count=10,
+    annotation_count=8,
+    unreviewed_asset_count=1,
+    report=SPLIT_REPORT,
+    evidence_revision="ab" * 32,
+    token="body.digest",
+)
+SPLIT_MEMBER_PAGES = tuple(
+    domain.PreviewMemberPage(unit=member.unit, items=(member,), total=7)
+    for member in (
+        domain.AssetMember(asset_id=ASSET.id, fold="train"),
+        domain.OccurrenceMember(
+            occurrence_id=DATASET.id, asset_id=ASSET.id, source_id=PROJECT.id, position=0
+        ),
+        domain.AnnotationMember(
+            annotation_id=DATASET.id, asset_id=ASSET.id, label_class="car", fold="test"
+        ),
+    )
+)
+
 PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     (
         "ingest_attempt_profile",
@@ -1223,7 +1248,16 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         wire.release_verification(VERIFICATION),
         models.ReleaseVerificationOut,
     ),
-    ("split_report", wire.split_report(SPLIT_REPORT), models.SplitReportOut),
+    ("split_report", wire.split_report(SPLIT_REPORT), split_models.SplitReportOut),
+    ("split_preview", wire.split_preview(SPLIT_PREVIEW), split_models.SplitPreviewOut),
+    *(
+        (
+            f"split_preview_members_{page.unit}",
+            wire.split_preview_member_page(page),
+            split_models.SplitPreviewMemberPage,
+        )
+        for page in SPLIT_MEMBER_PAGES
+    ),
     ("quality_report", wire.quality_report(QUALITY_REPORT), models.QualityReportOut),
     (
         "image_signal_report",
@@ -1994,6 +2028,10 @@ SHAPES: dict[str, Any] = {
     "split_recipe": shapes.SplitRecipe,
     "release_verification": shapes.ReleaseVerification,
     "split_report": shapes.SplitReport,
+    "split_preview": shapes.SplitPreview,
+    "split_preview_members_asset": shapes.SplitPreviewMemberPage,
+    "split_preview_members_occurrence": shapes.SplitPreviewMemberPage,
+    "split_preview_members_annotation": shapes.SplitPreviewMemberPage,
     "quality_report": shapes.QualityReport,
     "image_signal_report": shapes.ImageSignalReport,
     "suspect_annotation_report": shapes.SuspectAnnotationReport,
@@ -2085,3 +2123,12 @@ def test_a_batch_profile_agrees_value_for_value_with_the_rest_model() -> None:
     published = ingest_profile_models.IngestBatchProfileOut.of(INGEST_BATCH_PROFILE)
 
     assert published.model_dump(mode="json") == wire_profile.batch_profile(INGEST_BATCH_PROFILE)
+
+
+def test_a_split_preview_and_its_members_agree_value_for_value_with_the_rest_models() -> None:
+    published = split_models.SplitPreviewOut.of(SPLIT_PREVIEW)
+
+    assert published.model_dump(mode="json") == wire.split_preview(SPLIT_PREVIEW)
+    for page in SPLIT_MEMBER_PAGES:
+        served = split_models.SplitPreviewMemberPage.of(page)
+        assert served.model_dump(mode="json") == wire.split_preview_member_page(page)

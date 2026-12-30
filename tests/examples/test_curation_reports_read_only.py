@@ -1,7 +1,8 @@
 """Curation reports and analytics read the workspace and write nothing, on every surface.
 
 The reports are the dataset quality report, the release quality report (also for an export
-format), image signals, suspect annotations and a release's split report. The analytics are a
+format), image signals, suspect annotations, a release's split report, and a split preview with
+its members. The analytics are a
 query per metric family (composition, curation quality, split leakage, label verification and
 the review queue) over a dataset or a release, and the drill-down of a selection token. No
 other report is claimed here. The SDK, REST, the CLI and MCP each call every one of them over a
@@ -42,6 +43,8 @@ from visionset.kernel.domain import (
     BboxGeometry,
     DomainEvent,
     ImageSignalThresholds,
+    PreviewUnit,
+    SplitRecipe,
     SuspectPrediction,
     SuspectPredictions,
     SuspicionThresholds,
@@ -54,9 +57,11 @@ from visionset.kernel.services import (
     TokenService,
     WorkspaceService,
 )
+from visionset.kernel.services.preview_scope_service import PreviewScopeService
 
 PROJECT = "road-signs"
 TAG = "v1.0"
+SPLIT = SplitRecipe(train=0.5, val=0.25, test=0.25)
 
 ANALYTICS: list[tuple[AnalyticsScopeKind, AnalyticsMetric, AnalyticsMode]] = [
     (AnalyticsScopeKind.DATASET, AnalyticsMetric.CLASS_COUNTS, AnalyticsMode.READ),
@@ -164,6 +169,12 @@ def test_the_sdk_reports_write_nothing(released: tuple[Path, Any]) -> None:
             ),
             ReleaseService(workspace).split_report(summary.release.id),
         ]
+        preview = ReleaseService(workspace).preview_split(summary.dataset_id, SPLIT)
+        assert preview.token is not None
+        members = PreviewScopeService(workspace).split_members(
+            summary.dataset_id, preview.token, PreviewUnit.ASSET
+        )
+        assert members.total == preview.asset_count
         analytics = AnalyticsService(workspace)
         answers = [
             analytics.query(
@@ -211,6 +222,11 @@ def test_the_rest_reports_write_nothing_and_queue_nothing(released: tuple[Path, 
             client.post(f"{scopes[kind]}/analytics/query", json={"metric": metric, "mode": mode})
             for kind, metric, mode in ANALYTICS
         ]
+        cut = client.post(
+            f"/datasets/{dataset}/split-preview", json={"split": SPLIT.model_dump(mode="json")}
+        )
+        members = f"/datasets/{dataset}/split-preview/{cut.json()['token']}/members"
+        answers += [cut, client.get(members)]
         token = queried[0].json()["selection"]["token"]
         answers += [*queried, client.get(f"/analytics/selections/{token}/occurrences")]
         after = snapshot(root)
@@ -266,6 +282,11 @@ def test_the_cli_reports_write_nothing(
         for kind, metric, mode in ANALYTICS
     ]
     drilled = cli_payload(root, "analytics", "occurrences", queried[0]["selection"]["token"])
+    fractions = f"{SPLIT.train},{SPLIT.val},{SPLIT.test}"
+    cut = cli_payload(root, "release", "split-preview", "-p", PROJECT, "--split", fractions)
+    reports.append(
+        cli_payload(root, "release", "split-preview-members", cut["token"], "-p", PROJECT)
+    )
 
     assert all(reports) and drilled["items"]
     assert [one["status"] for one in queried] == ["available"] * len(ANALYTICS)
@@ -303,6 +324,10 @@ def test_the_mcp_reports_write_nothing(
     ]
     drilled = mcp_payload(
         call("list_selection_occurrences", token=queried[0]["selection"]["token"])
+    )
+    cut = mcp_payload(call("preview_split", project=PROJECT, split=SPLIT.model_dump(mode="json")))
+    reports.append(
+        mcp_payload(call("list_split_preview_members", project=PROJECT, token=cut["token"]))
     )
 
     assert all(reports) and drilled["items"]

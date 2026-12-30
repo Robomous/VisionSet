@@ -86,6 +86,7 @@ from visionset.kernel.domain import (
     Annotation,
     AnnotationJob,
     AnnotationJobState,
+    AnnotationMember,
     AnnotationSchema,
     AnnotationSummary,
     Asset,
@@ -114,6 +115,7 @@ from visionset.kernel.domain import (
     DatasetStats,
     DepthAttachment,
     DepthLoss,
+    DerivedSampleMember,
     DownloadSize,
     DraftAttribute,
     DraftKeypointSpec,
@@ -134,6 +136,7 @@ from visionset.kernel.domain import (
     ExportPreprocessing,
     ExportResult,
     ExportTarget,
+    FileEntryMember,
     FrameOccurrence,
     Geometry,
     ImageMeasurementRun,
@@ -163,6 +166,7 @@ from visionset.kernel.domain import (
     ObbGeometry,
     ObservedFrame,
     ObservedLabel,
+    OccurrenceMember,
     PlanKey,
     PointCloudMetadata,
     PolygonGeometry,
@@ -174,6 +178,8 @@ from visionset.kernel.domain import (
     PreprocessingPreview,
     PreprocessingRecipe,
     PreviewLoss,
+    PreviewMember,
+    PreviewMemberPage,
     Project,
     ProjectDigest,
     ProjectPreview,
@@ -205,7 +211,11 @@ from visionset.kernel.domain import (
     Source,
     SourceOverlap,
     SplitAssignment,
+    SplitBalance,
+    SplitClassCell,
+    SplitFoldPopulation,
     SplitFoldReport,
+    SplitImbalance,
     SplitLeakageFinding,
     SplitLeakageReport,
     SplitLeakageSubject,
@@ -1519,6 +1529,82 @@ def split_preview(value: SplitPreview) -> shapes.SplitPreview:
         "annotation_count": value.annotation_count,
         "unreviewed_asset_count": value.unreviewed_asset_count,
         "report": split_report(value.report),
+        "evidence_revision": value.evidence_revision,
+        "token": value.token,
+        "token_reason": value.token_reason,
+    }
+
+
+def split_preview_member(value: PreviewMember) -> shapes.SplitPreviewMember:
+    """One member of a split preview; the ids its unit does not have are null."""
+    if isinstance(value, FileEntryMember | DerivedSampleMember):
+        raise TypeError(f"a split preview has no {value.unit} member")
+    annotation = value if isinstance(value, AnnotationMember) else None
+    occurrence = value if isinstance(value, OccurrenceMember) else None
+    return {
+        "asset_id": str(value.asset_id),
+        "fold": value.fold,
+        "annotation_id": None if annotation is None else str(annotation.annotation_id),
+        "label_class": None if annotation is None else annotation.label_class,
+        "occurrence_id": None if occurrence is None else str(occurrence.occurrence_id),
+        "source_id": None if occurrence is None else str(occurrence.source_id),
+        "position": None if occurrence is None else occurrence.position,
+    }
+
+
+def split_preview_member_page(value: PreviewMemberPage) -> shapes.SplitPreviewMemberPage:
+    """One page of a split preview's members; ``total`` counts them all."""
+    return {
+        "unit": value.unit.value,
+        "items": [split_preview_member(one) for one in value.items],
+        "total": value.total,
+    }
+
+
+def split_balance(value: SplitBalance) -> shapes.SplitBalance:
+    """The support of every declared or labelled class in each fold."""
+
+    def cell(one: SplitClassCell) -> shapes.SplitClassCell:
+        return {
+            "annotations": one.annotations,
+            "assets": one.assets,
+            "prevalence": one.prevalence,
+        }
+
+    def imbalance(one: SplitImbalance) -> shapes.SplitImbalance:
+        return {
+            "ratio": one.ratio,
+            "present_ratio": one.present_ratio,
+            "absent": list(one.absent),
+            "reason": one.reason,
+        }
+
+    def population(one: SplitFoldPopulation) -> shapes.SplitFoldPopulation:
+        return {
+            "assets": one.assets,
+            "labeled": one.labeled,
+            "negatives": one.negatives,
+            "unreviewed": one.unreviewed,
+            "eligible": one.eligible,
+            "reason": one.reason,
+            "annotation_imbalance": imbalance(one.annotation_imbalance),
+            "asset_imbalance": imbalance(one.asset_imbalance),
+        }
+
+    return {
+        "classes": [
+            {
+                "name": one.name,
+                "declared": one.declared,
+                "train": cell(one.train),
+                "val": cell(one.val),
+                "test": cell(one.test),
+            }
+            for one in value.classes
+        ],
+        "train": population(value.train),
+        "val": population(value.val),
+        "test": population(value.test),
     }
 
 
@@ -1548,6 +1634,7 @@ def split_report(value: SplitReport) -> shapes.SplitReport:
         "bridged_labels": value.bridged_labels,
         "unlabelled_assets": value.unlabelled_assets,
         "warnings": [warning(one) for one in value.warnings],
+        "balance": split_balance(value.balance),
     }
 
 

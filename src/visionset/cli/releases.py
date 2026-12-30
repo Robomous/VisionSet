@@ -2,7 +2,7 @@
 """``visionset release`` — freezing a dataset, and proving it is still frozen.
 
 Commands: ``publish``, ``list``, ``verify``, ``quality``, ``split-report``, ``split-preview``,
-``split-leakage``.
+``split-preview-members``, ``split-leakage``.
 A release is the
 one truly immutable artifact here, so there is no ``edit`` and no ``delete`` — the fix for
 a wrong release is another release under another tag.
@@ -50,17 +50,26 @@ from visionset.formats import registry
 from visionset.inference import workspace_embedder
 from visionset.kernel import NoSplitRecipe, VisionSetError
 from visionset.kernel.domain import (
+    ANALYTICS_DEFAULT_LIMIT,
     NEAR_DUPLICATE_DEFAULT_CANDIDATES,
     NEAR_DUPLICATE_DEFAULT_LIMIT,
     NEAR_DUPLICATE_DEFAULT_THRESHOLD,
     AnalyticsScopeKind,
     AnalyticsScopeRef,
+    PreviewMemberPage,
+    PreviewUnit,
     SharedSequenceStatus,
+    SplitBalance,
+    SplitClassCell,
+    SplitFold,
+    SplitFoldPopulation,
     SplitGrouping,
+    SplitImbalance,
     SplitLeakageEvidence,
     SplitLeakageQuery,
     SplitLeakageReport,
     SplitLeakageSequence,
+    SplitPreviewUnit,
     SplitRecipe,
     SplitReport,
     SplitWarning,
@@ -71,6 +80,8 @@ from visionset.kernel.services import (
     QualityService,
     ReleaseService,
 )
+from visionset.kernel.services.preview_scope_service import PreviewScopeService
+from visionset.wire import analytics as wire_analytics
 
 release_app = typer.Typer(help="Publish and verify releases.", no_args_is_help=True)
 
@@ -517,6 +528,10 @@ def release_split_report(
     bytes), so the actual share of assets can differ from the requested one;
     warnings say where. A release published without a recipe is refused with
     `NO_SPLIT_RECIPE`.
+
+    The balance tables give, per class and fold, labels/assets/prevalence, then what
+    is known of each fold's assets and the imbalance of its declared classes. `-` is
+    unavailable, never 0; stderr says why.
     """
     with opened_workspace(workspace) as service:
         release = ReleaseService(service).resolve(project, tag)
@@ -554,8 +569,70 @@ def _print_split_report(report: SplitReport) -> None:
                 for label in classes
             ],
         )
+    _print_split_balance(report.balance)
     for warning in report.warnings:
         note(f"Warning: {warning.message} [{warning.code}]")
+
+
+def _print_split_balance(balance: SplitBalance) -> None:
+    folds = {"train": balance.train, "val": balance.val, "test": balance.test}
+    if balance.classes:
+        typer.echo("")
+        typer.echo("Labels/assets/prevalence:")
+        table(
+            ("CLASS", "DECLARED", *(name.upper() for name in _FOLDS)),
+            [
+                (
+                    one.name,
+                    "yes" if one.declared else "no",
+                    *(_cell(cell) for cell in (one.train, one.val, one.test)),
+                )
+                for one in balance.classes
+            ],
+        )
+    typer.echo("")
+    table(
+        (
+            *("FOLD", "LABELED", "NEGATIVE", "UNREVIEWED"),
+            *("LABEL IMBALANCE", "ASSET IMBALANCE", "ABSENT CLASSES"),
+        ),
+        [
+            (
+                name,
+                str(fold.labeled),
+                str(fold.negatives),
+                str(fold.unreviewed),
+                _ratio(fold.annotation_imbalance),
+                _ratio(fold.asset_imbalance),
+                _absent(fold),
+            )
+            for name, fold in folds.items()
+        ],
+    )
+    for name, fold in folds.items():
+        reason = fold.reason or fold.asset_imbalance.reason
+        if reason is not None:
+            what = "Prevalence and imbalance" if fold.reason else "Imbalance"
+            note(f"{what} unavailable in {name}: {reason}")
+
+
+def _cell(cell: SplitClassCell) -> str:
+    prevalence = "-" if cell.prevalence is None else f"{cell.prevalence:.1%}"
+    return f"{cell.annotations}/{cell.assets}/{prevalence}"
+
+
+def _ratio(imbalance: SplitImbalance) -> str:
+    if imbalance.ratio is not None:
+        return f"{imbalance.ratio:.2f}"
+    if imbalance.present_ratio is not None:
+        return f"- ({imbalance.present_ratio:.2f} without the absent)"
+    return "-"
+
+
+def _absent(fold: SplitFoldPopulation) -> str:
+    if fold.reason is not None:
+        return "-"
+    return ", ".join(fold.asset_imbalance.absent) or "none"
 
 
 @release_app.command("split-leakage")
@@ -723,6 +800,9 @@ def release_split_preview(
     version before the publish can change it. It is refused for whatever `release publish`
     would refuse about the dataset, with the same codes; a clean preview does not check
     that the tag is free. Warnings are advice and never refuse anything.
+
+    The token on the last line lists the members behind any count, through
+    `release split-preview-members`, until the dataset changes.
     """
     recipe = _split_of(split, seed, group_by, block_size)
     if recipe is None:
@@ -747,3 +827,73 @@ def release_split_preview(
             f"publishing would record it."
         )
     _print_split_report(preview.report)
+    typer.echo("")
+    typer.echo(f"evidence revision: {preview.evidence_revision}")
+    typer.echo(f"token: {preview.token or f'- ({preview.token_reason})'}")
+
+
+@release_app.command("split-preview-members")
+def release_split_preview_members(
+    token: Annotated[str, typer.Argument(help="The token `release split-preview` gave.")],
+    project: ProjectOption,
+    unit: Annotated[
+        SplitPreviewUnit, typer.Option("--unit", help="What to list.")
+    ] = PreviewUnit.ASSET,
+    fold: Annotated[SplitFold | None, typer.Option("--fold", help="Keep one fold.")] = None,
+    label_class: Annotated[
+        str | None,
+        typer.Option("--class", help="Keep one class's annotations, or the assets carrying it."),
+    ] = None,
+    limit: Annotated[
+        int, typer.Option("--limit", help="How many to return: 1 to 200.")
+    ] = ANALYTICS_DEFAULT_LIMIT,
+    offset: Annotated[int, typer.Option("--offset", help="How many to skip.")] = 0,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """List the assets, occurrences or annotations behind a split preview's counts, by page.
+
+    With --fold and --class, exactly the members of one cell of the balance table. A token
+    whose dataset changed since is refused as stale: preview again. Occurrences have no
+    class, so --class refuses them. Each page reads the whole dataset again, whatever its
+    size, so use --limit 200 on a large one.
+    """
+    try:
+        window = wire_analytics.PreviewMemberWindow(
+            limit=limit, offset=offset, label_class=label_class
+        )
+    except ValidationError as exc:
+        raise refused_input(validation_summary(exc)) from exc
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        dataset = ProjectService(service).get_dataset(resolved.id)
+        page = PreviewScopeService(service).split_members(
+            dataset.id,
+            token,
+            unit,
+            fold=fold,
+            label_class=window.label_class,
+            limit=window.limit,
+            offset=window.offset,
+        )
+    if json_out:
+        document(wire.split_preview_member_page(page))
+        return
+    _print_members(page, offset)
+
+
+def _print_members(page: PreviewMemberPage, offset: int) -> None:
+    columns = {
+        PreviewUnit.ANNOTATION: ("annotation_id", "asset_id", "label_class"),
+        PreviewUnit.OCCURRENCE: ("occurrence_id", "asset_id", "source_id", "position"),
+    }.get(page.unit, ("asset_id",))
+    rows = [wire.split_preview_member(one) for one in page.items]
+    table(
+        [*(name.removesuffix("_id").replace("label_", "").upper() for name in columns), "FOLD"],
+        [[*(str(dict(row)[name]) for name in columns), row["fold"] or "-"] for row in rows],
+    )
+    shown = len(rows)
+    if not shown:
+        note(f"No members at offset {offset}; there are {page.total}.")
+    elif offset + shown < page.total:
+        note(f"Showing {shown} of {page.total}; --offset {offset + shown} for the next page.")

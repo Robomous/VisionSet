@@ -24,8 +24,10 @@ from visionset.kernel.domain import (
     ManifestAnnotation,
     ManifestAsset,
     SplitAssignment,
+    SplitClassCell,
     SplitGrouping,
     SplitRecipe,
+    UnreviewedConsent,
     assign_split,
     canonical_bytes,
     manifest_version_for,
@@ -407,6 +409,28 @@ def test_a_class_a_fold_lacks_is_listed_with_a_zero() -> None:
     report = split_report(SplitRecipe(train=0.8, val=0.1, test=0.1), assets)
     zeros = [n for n in ("train", "val", "test") if getattr(report, n).annotations["car"] == 0]
     assert len(zeros) == 2
+
+
+def test_the_report_balances_the_declared_classes_over_what_consent_leaves_known() -> None:
+    assets = [_labelled("both", "sign", "sign", "car"), _labelled("one", "sign"), *_loose(2)]
+    unknown = assets[2].asset_id
+    report = split_report(
+        SplitRecipe(train=1.0, val=0.0, test=0.0),
+        assets,
+        declared=[LabelClass(name=name, geometries=(GeometryType.BBOX,)) for name in ("sign", "x")],
+        consent=UnreviewedConsent(asset_ids=(unknown,)),
+    )
+
+    cells = {one.name: (one.declared, one.train) for one in report.balance.classes}
+    assert cells == {
+        "car": (False, SplitClassCell(annotations=1, assets=1, prevalence=1 / 3)),
+        "sign": (True, SplitClassCell(annotations=3, assets=2, prevalence=2 / 3)),
+        "x": (True, SplitClassCell(annotations=0, assets=0, prevalence=0.0)),
+    }
+    train = report.balance.train
+    assert (train.labeled, train.negatives, train.unreviewed) == (2, 1, 1)
+    assert train.asset_imbalance.absent == ("x",)
+    assert report.balance.val.reason == report.balance.test.reason == "the fold holds no asset"
 
 
 def test_a_clean_cut_raises_no_warning() -> None:

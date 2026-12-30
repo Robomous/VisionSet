@@ -74,6 +74,7 @@ from visionset.kernel.domain.geometry import Geometry, VertexVisibility
 from visionset.kernel.domain.media import PointCloudMetadata
 from visionset.kernel.domain.names import UNENCODABLE_TEXT
 from visionset.kernel.domain.schema import AttributeValue, GeometryType, LabelClass
+from visionset.kernel.domain.split_balance import SplitBalance, SplitMember, split_balance
 from visionset.kernel.errors import InvalidClassSelection, UnserializableManifest
 
 #: The format of the manifest document itself — independent of ``FORMAT_VERSION``
@@ -1226,6 +1227,8 @@ class SplitReport(BaseModel):
     * ``blocks_bridged`` - identical bytes joined blocks into shared units.
     * ``sequence_boundaries`` - how many pairs of neighbouring positions sit in
       different folds; every such pair is at a block boundary.
+
+    ``balance`` is the support of every declared and every labelled class in each fold.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -1239,6 +1242,7 @@ class SplitReport(BaseModel):
     bridged_labels: int = Field(ge=0)
     unlabelled_assets: int = Field(ge=0)
     warnings: tuple[SplitWarning, ...] = ()
+    balance: SplitBalance
 
 
 class SplitPreview(BaseModel):
@@ -1247,6 +1251,8 @@ class SplitPreview(BaseModel):
     Provisional: it describes the dataset when it was read and is not a release,
     so it carries no release id, tag, manifest hash or time. ``report`` is the
     same :class:`SplitReport` a release published under the recipe would give.
+    ``token`` names the members the report counted: it and ``evidence_revision``
+    are the ones a split preview scope of the same request opens with.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -1258,6 +1264,10 @@ class SplitPreview(BaseModel):
     annotation_count: int = Field(ge=0)
     unreviewed_asset_count: int = Field(ge=0)
     report: SplitReport
+    evidence_revision: str = Field(min_length=1)
+    #: ``None`` when the request is too large for a token; ``token_reason`` then says so.
+    token: str | None = None
+    token_reason: str | None = None
 
 
 class _SplitUnit(NamedTuple):
@@ -1388,12 +1398,18 @@ def split_report(
     recipe: SplitRecipe,
     assets: Sequence[ManifestAsset],
     sources: Sequence[ManifestSource] = (),
+    *,
+    declared: Sequence[LabelClass] = (),
+    consent: UnreviewedConsent | None = None,
 ) -> SplitReport:
     """Describe the cut ``recipe`` makes over ``assets``: per fold, and what to watch for.
 
     Computed from the same units :func:`assign_split` cuts, so the report and the
     folds cannot disagree. Warnings never change the cut; they say where the
     requested fractions or the fold contents are not what a reader would assume.
+
+    ``declared`` and ``consent`` are the manifest's own: the classes the balance
+    answers for, and the unlabelled assets it may not call negatives.
     """
     units, train, val = _cut(recipe, assets, sources)
     diagnostics = split_diagnostics(recipe, assets, sources)
@@ -1511,6 +1527,18 @@ def split_report(
         bridged_labels=diagnostics.bridged_labels,
         unlabelled_assets=diagnostics.unlabelled_assets,
         warnings=tuple(warnings),
+        balance=split_balance(
+            *(
+                [
+                    SplitMember(one.asset_id, tuple(each.label_class for each in one.annotations))
+                    for unit in chosen[name]
+                    for one in unit.members
+                ]
+                for name in ("train", "val", "test")
+            ),
+            declared=[one.name for one in declared],
+            unreviewed=() if consent is None else consent.asset_ids,
+        ),
         **folds,
     )
 

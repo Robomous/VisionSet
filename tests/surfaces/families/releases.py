@@ -38,7 +38,16 @@ from visionset import wire
 from visionset.cli.main import app
 from visionset.formats import registry
 from visionset.jobs.settings import export_budget
-from visionset.kernel.domain import RecipeSpec, SplitRecipe
+from visionset.kernel.domain import (
+    ANALYTICS_MAX_TOKEN_LENGTH,
+    BatchScopeRequest,
+    PreviewTokenPayload,
+    RecipeSpec,
+    SplitRecipe,
+    SplitScopeRequest,
+    preview_token,
+    read_preview_token,
+)
 from visionset.kernel.ports import Exporter, resolve_target
 from visionset.kernel.services import (
     IngestService,
@@ -46,6 +55,7 @@ from visionset.kernel.services import (
     ReleaseService,
     WorkspaceService,
 )
+from visionset.kernel.services.preview_scope_service import PreviewScopeService
 from visionset.preprocessing import registry as preprocessing_registry
 
 GHOST = "ghost"
@@ -305,7 +315,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "promoted",
         "release_split_preview_read",
         {"split": _recipe_of()},
-        NO_REST,
+        ALL,
         expected={"releases_stored": 0},
     ),
     Scenario(
@@ -313,7 +323,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "promoted",
         "release_split_preview_read",
         {"split": _recipe_of(seed=7)},
-        NO_REST,
+        ALL,
         expected={"releases_stored": 0},
     ),
     Scenario(
@@ -321,14 +331,14 @@ SCENARIOS: tuple[Scenario, ...] = (
         "promoted",
         "release_split_preview_read",
         {"split": _recipe_of(group_by="group_label")},
-        NO_REST,
+        ALL,
     ),
     Scenario(
         "release-split-preview-refuses-unreviewed-work",
         "messy",
         "release_split_preview_read",
         {"split": _recipe_of()},
-        NO_REST,
+        ALL,
         refusal="RELEASE_HAS_UNREVIEWED_WORK",
     ),
     Scenario(
@@ -336,7 +346,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "messy",
         "release_split_preview_read",
         {"split": _recipe_of(), "allow_unreviewed": True},
-        NO_REST,
+        ALL,
         expected={"releases_stored": 1},
     ),
     Scenario(
@@ -344,7 +354,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "schema",
         "release_split_preview_read",
         {"split": _recipe_of()},
-        NO_REST,
+        ALL,
         refusal="EMPTY_RELEASE",
     ),
     Scenario(
@@ -352,8 +362,44 @@ SCENARIOS: tuple[Scenario, ...] = (
         "promoted",
         "release_split_preview_read",
         {"split": {"train": 0.5, "val": 0.5, "test": 0.5}},
-        ("sdk", "cli"),
+        NO_MCP,
         refusal="VALIDATION_ERROR",
+    ),
+    *(
+        Scenario(
+            f"release-split-members-{name}",
+            "promoted",
+            "release_split_members_read",
+            arguments,
+            ALL,
+            refusal=refusal,
+            expected=expected,
+        )
+        for name, arguments, refusal, expected in (
+            ("assets", {}, None, {"unit": "asset", "total": 3}),
+            (
+                "of-a-cell",
+                {"unit": "annotation", "fold": "train", "label_class": "sign"},
+                None,
+                {"unit": "annotation", "total": 1},
+            ),
+            ("paged", {"limit": 1, "offset": 1}, None, {"total": 3}),
+            ("of-an-absent-class", {"label_class": "lane"}, None, {"total": 0, "items": []}),
+            ("occurrences-of-stills", {"unit": "occurrence"}, None, {"total": 0}),
+            (
+                "occurrences-by-class",
+                {"unit": "occurrence", "label_class": "sign"},
+                "ANALYTICS_SCOPE_UNSUPPORTED",
+                {},
+            ),
+            ("stale", {"token": "stale"}, "ANALYTICS_SELECTION_STALE", {}),
+            ("altered", {"token": "altered"}, "ANALYTICS_TOKEN_INVALID", {}),
+            ("too-long", {"token": "long"}, "ANALYTICS_TOKEN_INVALID", {}),
+            ("of-a-batch", {"token": "batch"}, "ANALYTICS_TOKEN_INVALID", {}),
+            ("of-another-dataset", {"token": "other"}, "ANALYTICS_TOKEN_INVALID", {}),
+            ("zero-limit", {"limit": 0}, "VALIDATION_ERROR", {}),
+            ("blank-class", {"label_class": ""}, "VALIDATION_ERROR", {}),
+        )
     ),
     Scenario(
         "recipe-assess-by-target",
@@ -537,6 +583,22 @@ class SdkVerbs:
 
         return self._try(act)
 
+    def release_split_members_read(self, *, token: str = "split", **filters: Any) -> Outcome:
+        named = _members_token(self.world, token)
+        filters = {"unit": "asset", **filters}
+
+        def act(ws: WorkspaceService) -> Outcome:
+            assert self.world.dataset_id is not None
+            try:
+                page = PreviewScopeService(ws).split_members(
+                    self.world.dataset_id, named, **filters
+                )
+            except ValidationError:
+                return refused("VALIDATION_ERROR", None)
+            return ok(**shape(wire.split_preview_member_page(page), self.names))
+
+        return self._try(act)
+
     def recipe_assess_read(
         self,
         *,
@@ -579,12 +641,57 @@ def _assignment(folds: dict[str, Any], names: dict[str, str]) -> Outcome:
     return ok(assignment={fold: sorted(shaped[fold]) for fold in FOLDS})
 
 
+def _without_locations(outcome: Outcome) -> Outcome:
+    """A refused request without FastAPI's per-field ``errors``, which only REST can give."""
+    if outcome.get("refused", {}).get("code") == "VALIDATION_ERROR":
+        return refused("VALIDATION_ERROR", None)
+    return outcome
+
+
 def _preview_fields(document: Any, world: World, names: dict[str, str]) -> Outcome:
-    """A preview, and how many releases the dataset holds afterwards, read back from the kernel."""
+    """A preview, and how many releases the dataset holds afterwards, read back from the kernel.
+
+    The token and the revision digest ids every run draws afresh, so they are judged here.
+    """
     assert world.dataset_id is not None
+    document = dict(document)
+    named = read_preview_token(document.pop("token"))
+    assert named is not None and isinstance(named.request, SplitScopeRequest)
+    assert named.request.dataset_id == world.dataset_id
+    assert named.revision == document.pop("evidence_revision")
     with WorkspaceService.open(world.root) as workspace:
         stored = len(ReleaseService(workspace).list(world.dataset_id))
     return ok(preview=shape(document, names), releases_stored=stored)
+
+
+def _members_token(world: World, kind: str) -> str:
+    """A token for the members scenarios: a split preview's, or one that must be refused."""
+    assert world.project_id is not None and world.dataset_id is not None
+    assert world.batch_id is not None
+    if kind == "long":
+        return "a" * (ANALYTICS_MAX_TOKEN_LENGTH + 1)
+    recipe = SplitRecipe.model_validate(_recipe_of())
+    with WorkspaceService.open(world.root) as workspace:
+        if kind == "batch":
+            scope = PreviewScopeService(workspace).open(
+                world.project_id, BatchScopeRequest(batch_id=world.batch_id)
+            )
+            assert scope.token is not None
+            return scope.token
+        preview = ReleaseService(workspace).preview_split(world.dataset_id, recipe)
+    assert preview.token is not None
+    if kind == "other":
+        request = SplitScopeRequest(dataset_id=uuid4(), recipe=recipe)
+        return preview_token(
+            PreviewTokenPayload(revision=preview.evidence_revision, request=request)
+        )
+    if kind == "altered":
+        return preview.token[:-1] + ("0" if preview.token[-1] != "0" else "1")
+    if kind == "stale":
+        add_lane_label(world)
+    else:
+        assert kind == "split", kind
+    return preview.token
 
 
 class RestVerbs:
@@ -620,6 +727,26 @@ class RestVerbs:
 
     def release_split_report_read(self, *, tag: str) -> Outcome:
         return self._rlread(f"/releases/{release_id(self.world, tag)}/split-report", "report")
+
+    def release_split_preview_read(
+        self, *, split: dict[str, Any], allow_unreviewed: bool = False
+    ) -> Outcome:
+        response = self.client.post(
+            f"/datasets/{self.world.dataset_id}/split-preview",
+            json={"split": split, "allow_unreviewed": allow_unreviewed},
+        )
+        if response.status_code == 200:
+            return _preview_fields(response.json(), self.world, self.names)
+        return _without_locations(self._answer(response, 200))
+
+    def release_split_members_read(self, *, token: str = "split", **filters: Any) -> Outcome:
+        named = _members_token(self.world, token)
+        response = self.client.get(
+            f"/datasets/{self.world.dataset_id}/split-preview/{named}/members", params=filters
+        )
+        return _without_locations(
+            self._fold(self._answer(response, 200), lambda body: ok(**shape(body, self.names)))
+        )
 
     def recipe_assess_read(
         self,
@@ -710,6 +837,17 @@ class CliVerbs:
         return self._fold(
             code, body, lambda document: _preview_fields(document, self.world, self.names)
         )
+
+    def release_split_members_read(self, *, token: str = "split", **filters: Any) -> Outcome:
+        named = _members_token(self.world, token)
+        flags = [
+            f"--{'class' if name == 'label_class' else name}={value}"
+            for name, value in filters.items()
+        ]
+        code, body = self._run(
+            "release", "split-preview-members", named, "--project", PROJECT, *flags
+        )
+        return self._fold(code, body, lambda document: ok(**shape(document, self.names)))
 
     def recipe_assess_read(
         self,
@@ -824,6 +962,15 @@ class McpVerbs:
             project=PROJECT,
             split=split,
             allow_unreviewed=allow_unreviewed,
+        )
+
+    def release_split_members_read(self, *, token: str = "split", **filters: Any) -> Outcome:
+        return self._fold(
+            "list_split_preview_members",
+            lambda body: ok(**shape(body, self.names)),
+            project=PROJECT,
+            token=_members_token(self.world, token),
+            **filters,
         )
 
     def recipe_assess_read(

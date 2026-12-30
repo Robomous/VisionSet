@@ -32,7 +32,6 @@ from visionset.kernel.domain import (
     AssetProgress,
     AssetReview,
     Geometry,
-    OccurrenceRef,
     annotation_revision,
     decode_token,
     encode_token,
@@ -257,25 +256,6 @@ def occurrences_by_asset(uow: UnitOfWork, asset_ids: Collection[UUID]) -> dict[U
     for occurrence in uow.occurrences_showing(list(asset_ids)):
         found.setdefault(occurrence.asset_id, []).append(occurrence.id)
     return found
-
-
-def placed_occurrences(
-    uow: UnitOfWork, project_id: UUID, asset_ids: Collection[UUID]
-) -> list[OccurrenceRef]:
-    """Every occurrence of ``asset_ids``, by source in registration order, then position."""
-    sources = sorted(uow.sources.list(project_id), key=lambda one: (one.registered_at, str(one.id)))
-    rank = {source.id: place for place, source in enumerate(sources)}
-    shown = uow.occurrences_showing(list(asset_ids))
-    shown_here = [one for one in shown if one.source_id in rank]
-    return [
-        OccurrenceRef(
-            asset_id=one.asset_id,
-            occurrence_id=one.id,
-            source_id=one.source_id,
-            position=one.position,
-        )
-        for one in sorted(shown_here, key=lambda one: (rank[one.source_id], one.position))
-    ]
 
 
 def project_evidence(

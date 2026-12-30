@@ -1066,6 +1066,50 @@ class SplitWarning(TypedDict):
 
 
 @closed
+class SplitClassCell(TypedDict):
+    annotations: int
+    assets: int
+    prevalence: float | None
+
+
+@closed
+class SplitClassBalance(TypedDict):
+    name: str
+    declared: bool
+    train: SplitClassCell
+    val: SplitClassCell
+    test: SplitClassCell
+
+
+@closed
+class SplitImbalance(TypedDict):
+    ratio: float | None
+    present_ratio: float | None
+    absent: list[str]
+    reason: str | None
+
+
+@closed
+class SplitFoldPopulation(TypedDict):
+    assets: int
+    labeled: int
+    negatives: int
+    unreviewed: int
+    eligible: int
+    reason: str | None
+    annotation_imbalance: SplitImbalance
+    asset_imbalance: SplitImbalance
+
+
+@closed
+class SplitBalance(TypedDict):
+    classes: list[SplitClassBalance]
+    train: SplitFoldPopulation
+    val: SplitFoldPopulation
+    test: SplitFoldPopulation
+
+
+@closed
 class SplitReport(TypedDict):
     recipe: SplitRecipe
     assets: int
@@ -1076,6 +1120,7 @@ class SplitReport(TypedDict):
     bridged_labels: int
     unlabelled_assets: int
     warnings: list[SplitWarning]
+    balance: SplitBalance
 
 
 @closed
@@ -1087,6 +1132,27 @@ class SplitPreview(TypedDict):
     annotation_count: int
     unreviewed_asset_count: int
     report: SplitReport
+    evidence_revision: str
+    token: str | None
+    token_reason: str | None
+
+
+@closed
+class SplitPreviewMember(TypedDict):
+    asset_id: str
+    fold: str | None
+    annotation_id: str | None
+    label_class: str | None
+    occurrence_id: str | None
+    source_id: str | None
+    position: int | None
+
+
+@closed
+class SplitPreviewMemberPage(TypedDict):
+    unit: str
+    items: list[SplitPreviewMember]
+    total: int
 
 
 @closed

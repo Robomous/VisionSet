@@ -21,7 +21,8 @@ published field, so a second tool to fetch one row is a round trip for nothing.
 
 ``get_split_report`` is the one split tool for a published release: counts per fold and
 warnings, never a list of ids. ``preview_split`` gives the same report for a cut not yet
-published, and stores nothing.
+published, and stores nothing; ``list_split_preview_members`` pages the ids behind one of
+its counts.
 
 Two candidates are **not offered as such**. ``get_release_manifest`` returns the whole
 frozen document — every asset, every annotation — which for a real dataset is a token
@@ -50,10 +51,13 @@ from visionset.jobs import export as export_job
 from visionset.jobs.inline import Surface, recorded_export
 from visionset.jobs.settings import export_budget
 from visionset.kernel.domain import (
+    ANALYTICS_DEFAULT_LIMIT,
     ClassSelection,
     ExportTarget,
+    PreviewUnit,
     RecipeSpec,
     SplitFold,
+    SplitPreviewUnit,
     SplitRecipe,
 )
 from visionset.kernel.ports import Exporter, resolve_target
@@ -66,11 +70,13 @@ from visionset.kernel.services import (
     ReleaseService,
     replay_report,
 )
-from visionset.mcp._errors import Refusal, refused
+from visionset.kernel.services.preview_scope_service import PreviewScopeService
+from visionset.mcp._errors import Refusal, from_arguments, refused
 from visionset.mcp._resolve import ProjectRef, identifier
 from visionset.mcp._workspace import opened_workspace
 from visionset.preprocessing import registry as preprocessing_registry
 from visionset.wire import shapes
+from visionset.wire.analytics import PreviewMemberWindow
 
 #: Far above any report a budgeted export writes, and a bound on what one call reads.
 _REPORT_MAX_BYTES: Final = 512 * 1024 * 1024
@@ -292,6 +298,11 @@ def get_split_report(project: ProjectRef, tag: TagRef) -> shapes.SplitReport:
     `sequence_boundaries`. The set of codes
     is open; tolerate one you do not know.
 
+    `balance.classes` gives each class's labels, distinct assets and prevalence per fold;
+    `balance.train`, `val` and `test` give labeled, negative and unreviewed assets (the last in
+    no prevalence) and the imbalance ratio with the `absent` classes. A null is unavailable,
+    never 0, and has a `reason`.
+
     Near-duplicates and correlated assets nobody gave a group label cannot be
     detected here, so a clean report is not a guarantee of no leakage;
     `find_split_leakage` lists the pairs across folds that may be one sample. Refuses with
@@ -336,7 +347,8 @@ def preview_split(
     The result is provisional: a promoted batch, an edited label or a new schema version
     before the publish can change it. Refuses what `publish_release` refuses about the
     dataset, with the same codes, and does not check that a tag is free. `warnings`
-    are advice and never block anything.
+    are advice and never block anything. `token` lists the members behind any count through
+    `list_split_preview_members`.
     """
     with opened_workspace() as workspace:
         resolved = ProjectService(workspace).resolve(project)
@@ -345,6 +357,45 @@ def preview_split(
             dataset.id, split, allow_unreviewed=allow_unreviewed
         )
     return wire.split_preview(preview)
+
+
+def list_split_preview_members(
+    project: ProjectRef,
+    token: Annotated[str, Field(description="The `token` from `preview_split`.")],
+    unit: Annotated[SplitPreviewUnit, Field(description="What to list.")] = PreviewUnit.ASSET,
+    fold: Annotated[SplitFold | None, Field(description="Keep one fold.")] = None,
+    label_class: Annotated[
+        str | None,
+        Field(description="Keep one class's annotations, or the assets carrying it."),
+    ] = None,
+    limit: Annotated[
+        int, Field(description="How many to return: 1 to 200.")
+    ] = ANALYTICS_DEFAULT_LIMIT,
+    offset: Annotated[int, Field(description="How many to skip.")] = 0,
+) -> shapes.SplitPreviewMemberPage:
+    """List the assets, occurrences or annotations behind a split preview's counts, by page.
+
+    With `fold` and `label_class`, exactly the members of one cell of `balance`; `total` counts
+    them all. The ids a unit does not have are null, and occurrences have no class to keep.
+    `ANALYTICS_SELECTION_STALE` means the dataset changed: preview again. A token that is
+    altered, or not a split preview of this project, is `ANALYTICS_TOKEN_INVALID`. Reads only.
+    Each page reads the whole dataset again, so ask for `limit` 200.
+    """
+    with from_arguments():
+        window = PreviewMemberWindow(limit=limit, offset=offset, label_class=label_class)
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        dataset = ProjectService(workspace).get_dataset(resolved.id)
+        page = PreviewScopeService(workspace).split_members(
+            dataset.id,
+            token,
+            unit,
+            fold=fold,
+            label_class=window.label_class,
+            limit=window.limit,
+            offset=window.offset,
+        )
+    return wire.split_preview_member_page(page)
 
 
 TargetRef = Annotated[

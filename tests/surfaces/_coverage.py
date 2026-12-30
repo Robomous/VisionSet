@@ -110,11 +110,6 @@ LIMITS: Final[dict[str, Limit]] = {
         "No split-leakage report over REST or in the browser.",
         "the browser has no consumer for it, and a route would grow the published API for none",
     ),
-    "split-preview-not-rest": Limit(
-        "surfaces.md",
-        "No split preview over REST or in the browser.",
-        "the browser has no consumer for it, and a route would grow the published API for none",
-    ),
     "import-over-rest": Limit(
         "surfaces.md",
         "No dataset import over REST or in the browser.",
@@ -680,7 +675,12 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _o("release split-preview"),
         _o("preview_split"),
         _v("release_split_preview_read"),
-        rest=_no("split-preview-not-rest"),
+    ),
+    "list_split_preview_members": Operation(
+        _o("release split-preview-members"),
+        _o("list_split_preview_members"),
+        _v("release_split_members_read"),
+        sdk=_o("PreviewScopeService.split_members"),
     ),
     "release_split_leakage": Operation(
         _o("release split-leakage"),
