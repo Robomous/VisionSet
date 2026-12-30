@@ -281,6 +281,9 @@ thousand nine hundred. The name and the reason are kept apart so a report render
 than as a list of sentences, and `IngestFailureKind` exists so it can be **grouped** - real data
 loss must not be buried under ordinary operator noise.
 
+A file whose name is not valid UTF-8 is `unsupported` even when its image is good, because no asset
+can record that name. Rename it and ingest again.
+
 The report is on the row as well as in the return value, written as the run goes rather than at
 the end: a report that only appeared once the run finished would be invisible for exactly as
 long as it is interesting.

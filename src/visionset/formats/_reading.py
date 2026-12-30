@@ -206,7 +206,10 @@ def measure(path: Path | BinaryIO) -> tuple[int, int] | None:
     try:
         with Image.open(path) as image:
             width, height = image.size
-            orientation = image.getexif().get(_ORIENTATION_TAG)
+            try:
+                orientation = image.getexif().get(_ORIENTATION_TAG)
+            except Exception:  # Ingest keeps a picture whose EXIF cannot be read, unturned.
+                orientation = None
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         return None
     if orientation in _TRANSPOSED:

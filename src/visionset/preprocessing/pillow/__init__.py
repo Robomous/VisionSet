@@ -32,7 +32,7 @@ from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageOps
 from PIL.JpegImagePlugin import get_sampling
 
 from visionset import __version__
-from visionset.kernel.adapters.pillow_image_processor import eight_bit
+from visionset.kernel.adapters.pillow_image_processor import eight_bit, upright
 from visionset.kernel.domain import (
     AugmentOp,
     AugmentStep,
@@ -117,8 +117,8 @@ def _decode(data: bytes) -> _Decoded:
         pillow_format = "JPEG" if opened.format == "MPO" else (opened.format or "")
         opened.load()
         sampling = get_sampling(opened) if pillow_format == "JPEG" else -1
-        ImageOps.exif_transpose(opened, in_place=True)
-        image = opened if opened.mode in _KEPT_MODES else _converted(opened)
+        turned = upright(opened)
+        image = turned if turned.mode in _KEPT_MODES else _converted(turned)
         image = image.copy() if image is opened else image
     return _Decoded(image=image, pillow_format=pillow_format, jpeg_sampling=sampling)
 

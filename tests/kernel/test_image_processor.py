@@ -31,9 +31,11 @@ import io
 import struct
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageOps
+from PIL.PngImagePlugin import PngImageFile
 from tests.fixtures.media import (
     DEFAULT_IMAGE_SIZE,
     TRUNCATIONS,
@@ -42,7 +44,10 @@ from tests.fixtures.media import (
     write_exif_rotated_image,
     write_image,
     write_image_in_unsupported_format,
+    write_jpeg_with_a_mistyped_exif_tag,
     write_multi_picture_jpeg,
+    write_png_with_a_short_ihdr,
+    write_ppm_with_a_bad_header,
     write_truncated_image,
     write_unsupported_file,
 )
@@ -52,6 +57,8 @@ from visionset.kernel.adapters.pillow_image_processor import (
     _FORMAT_BY_PILLOW_NAME,
     _THUMBNAIL_ENCODER,
     _THUMBNAIL_PILLOW_NAME,
+    exif_orientation,
+    upright,
 )
 from visionset.kernel.domain import DecodedStill, ImageFormat, ImageMetadata
 from visionset.kernel.errors import CorruptMedia, MediaError, UnsupportedMedia
@@ -237,6 +244,39 @@ def test_every_truncation_shape_is_refused(tmp_path: Path, suffix: str) -> None:
             assert isinstance(caught.value, CorruptMedia), at
 
 
+@pytest.mark.parametrize("write", [write_png_with_a_short_ihdr, write_ppm_with_a_bad_header])
+def test_a_decoder_error_of_any_type_is_a_corrupt_file(
+    tmp_path: Path, write: Callable[[Path], Path]
+) -> None:
+    path = write(tmp_path / "broken.img")
+
+    for call in (_probe, _thumbnail, _stills):
+        with pytest.raises(CorruptMedia, match="header is damaged") as caught:
+            call(path)
+        assert caught.value.name == str(path)
+
+
+@pytest.mark.parametrize("error", [TypeError("t"), AttributeError("a"), struct.error("s")])
+def test_an_undocumented_error_from_the_pixel_decoder_is_a_corrupt_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    path = write_image(tmp_path / "a.png")
+    monkeypatch.setattr(PngImageFile, "load", Mock(side_effect=error))
+
+    with pytest.raises(CorruptMedia, match="image data is damaged"):
+        _stills(path)
+
+
+def test_running_out_of_memory_is_not_blamed_on_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = write_image(tmp_path / "a.png")
+    monkeypatch.setattr(PngImageFile, "load", Mock(side_effect=MemoryError))
+
+    with pytest.raises(MemoryError):
+        _stills(path)
+
+
 # --- orientation --------------------------------------------------------------
 
 
@@ -255,6 +295,30 @@ def test_a_png_orientation_tag_is_honoured_too(tmp_path: Path) -> None:
     metadata = _probe(write_image(tmp_path / "rotated.png", orientation=6))
 
     assert (metadata.width, metadata.height) == (24, 32)
+
+
+def test_a_mistyped_exif_tag_does_not_lose_the_picture_or_its_turn(tmp_path: Path) -> None:
+    broken = write_jpeg_with_a_mistyped_exif_tag(tmp_path / "broken.jpg")
+    with Image.open(broken) as image, pytest.raises(struct.error):
+        ImageOps.exif_transpose(image)
+
+    metadata = _probe(broken)
+
+    assert (metadata.width, metadata.height) == (24, 32)
+    with Image.open(broken) as image:
+        turned = upright(image)
+        expected = image.transpose(Image.Transpose.ROTATE_270)
+        assert turned.tobytes() == expected.tobytes()
+        assert exif_orientation(turned) == 1
+
+
+def test_exif_that_cannot_be_read_turns_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "garbage.jpg"
+    Image.new("RGB", DEFAULT_IMAGE_SIZE).save(path, exif=b"Exif\0\0not a tiff header")
+
+    metadata = _probe(path)
+
+    assert (metadata.width, metadata.height) == DEFAULT_IMAGE_SIZE
 
 
 # --- thumbnails ---------------------------------------------------------------

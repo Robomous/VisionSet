@@ -31,6 +31,9 @@ from tests.fixtures.media import (
     write_exif_rotated_image,
     write_image,
     write_images,
+    write_jpeg_with_a_mistyped_exif_tag,
+    write_png_with_a_short_ihdr,
+    write_ppm_with_a_bad_header,
     write_truncated_image,
     write_unsupported_file,
 )
@@ -1769,6 +1772,48 @@ def test_a_refused_file_whose_name_is_not_utf8_is_reported_readably(tmp_path: Pa
 
     assert [failure.name for failure in result.failures] == [r"bad\udcff.txt"]
     assert len(result.assets) == 1
+    fixture.close()
+
+
+def test_one_malformed_image_does_not_fail_the_run(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    write_image(fixture.stills / "a.png", seed=1)
+    write_png_with_a_short_ihdr(fixture.stills / "b.png")
+    write_ppm_with_a_bad_header(fixture.stills / "c.ppm")
+    write_jpeg_with_a_mistyped_exif_tag(fixture.stills / "d.jpg")
+    write_image(fixture.stills / "e.png", seed=2)
+    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
+
+    for _ in range(2):
+        result = fixture.ingest.ingest(source.id)
+
+        assert [(one.name, one.kind) for one in result.failures] == [
+            ("b.png", IngestFailureKind.CORRUPT),
+            ("c.ppm", IngestFailureKind.CORRUPT),
+        ]
+        assert [Path(asset.uri).name for asset in result.assets] == ["a.png", "d.jpg", "e.png"]
+        assert fixture.ingest.get(result.job_id).state is IngestState.COMPLETED
+    fixture.close()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux allows such a file name")
+def test_a_good_image_whose_name_is_not_utf8_is_reported_and_leaves_no_blob(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path)
+    write_image(fixture.stills / "a.png", seed=1)
+    bad = fixture.stills / os.fsdecode(b"bad\xff.png")
+    write_image(bad, seed=2)
+    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
+
+    result = fixture.ingest.ingest(source.id)
+
+    (failure,) = result.failures
+    assert (failure.name, failure.kind) == (r"bad\udcff.png", IngestFailureKind.UNSUPPORTED)
+    assert "rename the file" in failure.reason
+    assert len(result.assets) == 1
+    digest = hashlib.sha256(bad.read_bytes()).hexdigest()
+    assert not fixture.workspace.blob_store.exists(digest)
     fixture.close()
 
 

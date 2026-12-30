@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import io
+from pathlib import Path
 
 import pytest
 from PIL import Image, ImageStat
 from tests.fixtures.augmentation_goldens import source_image
+from tests.fixtures.media import write_jpeg_with_a_mistyped_exif_tag
 
 from visionset.kernel.domain import (
     PIXEL_VALUE_OPS,
@@ -217,3 +219,11 @@ def test_fog_blends_every_pixel_toward_the_grey_haze_by_its_density(mode: str) -
         pixel = out.getpixel((x, 0))
         assert (pixel if mode == "L" else pixel[0]) == pytest.approx(expected, abs=1)
     assert fogged() == first
+
+
+def test_a_mistyped_exif_tag_still_gives_an_upright_variant(tmp_path: Path) -> None:
+    content = write_jpeg_with_a_mistyped_exif_tag(tmp_path / "a.jpg").read_bytes()
+
+    out = AUGMENT.apply(AugmentStep(op=AugmentOp.GRAYSCALE), content, seed=SHOWCASE_SEED, variant=1)
+
+    assert _open(out).size == (24, 32)
