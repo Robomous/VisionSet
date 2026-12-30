@@ -788,11 +788,69 @@ def test_a_split_preview_stores_nothing_and_needs_no_free_tag(
         "annotation_count",
         "unreviewed_asset_count",
         "report",
+        "evidence_revision",
+        "token",
+        "token_reason",
     }
     assert (preview["asset_count"], preview["annotation_count"]) == (4, 4)
     assert preview["unreviewed_asset_count"] == 0
     assert preview["report"]["recipe"]["seed"] == 3
     assert not {"id", "tag", "manifest_hash"} & set(preview)
+
+
+def test_a_preview_answers_the_published_report_and_pages_the_members_of_a_cell(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = promoted(monkeypatch, tmp_path, count=2, lane=True)
+    whole = {"train": 0.5, "val": 0.5, "test": 0.0}
+    preview = payload(call("preview_split", project=named, split=whole))
+    payload(call("publish_release", project=named, tag="v1.0", split=whole))
+    assert payload(call("get_split_report", project=named, tag="v1.0")) == preview["report"]
+
+    lane, sign = preview["report"]["balance"]["classes"]
+    assert (lane["name"], sign["name"]) == ("lane", "sign")
+    assert {fold: sign[fold] for fold in ("train", "val", "test")} == {
+        "train": {"annotations": 1, "assets": 1, "prevalence": 1.0},
+        "val": {"annotations": 1, "assets": 1, "prevalence": 1.0},
+        "test": {"annotations": 0, "assets": 0, "prevalence": None},
+    }
+    assert sorted(lane[fold]["assets"] for fold in ("train", "val")) == [0, 1]
+    without = "train" if lane["train"]["assets"] == 0 else "val"
+    assert lane[without]["prevalence"] == 0.0
+    assert preview["report"]["balance"][without]["asset_imbalance"] == {
+        "ratio": None,
+        "present_ratio": 1.0,
+        "absent": ["lane"],
+        "reason": "a declared class has no label in the fold",
+    }
+
+    def members(**arguments: Any) -> Any:
+        return call(
+            "list_split_preview_members", project=named, token=preview["token"], **arguments
+        )
+
+    page = payload(members(unit="annotation", label_class="lane"))
+    assert (page["unit"], page["total"]) == ("annotation", 1)
+    (member,) = page["items"]
+    assert member["fold"] != without and member["label_class"] == "lane"
+    assert member["position"] is None
+    assert payload(members(fold=without, label_class="lane"))["total"] == 0
+    assert payload(members(limit=1))["total"] == 2
+    refusal = error(members(limit=0))
+    assert refusal["code"] == "VALIDATION_ERROR"
+
+    batch = payload(call("list_batches", project=named))["items"][0]["id"]
+    correction = payload(call("create_correction_batch", batch_id=batch, name="fixes"))["id"]
+    (job,) = payload(call("approve_batch", batch_id=correction, start=True))["jobs"]
+    payload(
+        call(
+            "set_asset_progress",
+            job_id=job["id"],
+            asset_id=member["asset_id"],
+            progress="skipped",
+        )
+    )
+    assert error(members())["code"] == "ANALYTICS_SELECTION_STALE"
 
 
 def test_a_split_preview_refuses_invalid_recipes(

@@ -23,25 +23,33 @@ Handlers are ``def``, not ``async def``, for the reason ``projects.py`` gives.
 
 from __future__ import annotations
 
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import Response, status
+from fastapi import Query, Response, status
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
 from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
+    ANALYTICS_DEFAULT_LIMIT,
+    ANALYTICS_MAX_LIMIT,
     DatasetActor,
     ImageSignalThresholds,
+    PreviewUnit,
     ReviewQueueParameters,
+    SplitFold,
+    SplitPreviewUnit,
     SuspectPredictions,
     SuspicionThresholds,
     UncertaintyMethod,
 )
+from visionset.kernel.domain.names import NAME_MAX_LENGTH
 from visionset.kernel.services import (
     AnalyticsRefreshService,
     DatasetService,
     ImageMeasurementService,
+    PreviewScopeService,
     ProjectService,
     QualityService,
     ReleaseService,
@@ -71,6 +79,11 @@ from visionset.server.signal_models import (
     ImageMeasurementStatusOut,
     ImageSignalReportOut,
     SuspectAnnotationReportOut,
+)
+from visionset.server.split_models import (
+    SplitPreviewBody,
+    SplitPreviewMemberPage,
+    SplitPreviewOut,
 )
 
 project_router = protected_router(prefix="/projects/{project_id}/dataset", tags=["datasets"])
@@ -424,3 +437,63 @@ def list_dataset_changes(workspace: WorkspaceDep, dataset_id: UUID) -> DatasetCh
     return DatasetChangePage(
         items=[DatasetChangeOut.of(change) for change in found], total=len(found)
     )
+
+
+@router.post("/{dataset_id}/split-preview", responses=documented(404, 409))
+def preview_release_split(
+    workspace: WorkspaceDep, dataset_id: UUID, body: SplitPreviewBody
+) -> SplitPreviewOut:
+    """Say what a split would cut if the dataset were published now. Read-only: nothing is stored.
+
+    `report` is what `GET /releases/{release_id}/split-report` would answer for a release
+    published with this `split`. Provisional: a promotion, a label edit or a new schema version
+    can change it. `token` pages the members behind each count.
+
+    Refused as publishing is: 404 `DATASET_NOT_FOUND` or `SCHEMA_NOT_FOUND`; 409 `EMPTY_RELEASE`,
+    `RELEASE_HAS_DELETED_LABELS`, `RELEASE_HAS_UNREVIEWED_WORK` unless `allow_unreviewed`,
+    `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA`, `SEQUENCE_SPLIT_REFUSED`, `CALIBRATION_MISSING` or
+    `UNSERIALIZABLE_MANIFEST`; 422 `CALIBRATION_RESOLUTION_MISMATCH`. No tag is checked.
+    """
+    preview = ReleaseService(workspace).preview_split(
+        dataset_id, body.split.to_domain(), allow_unreviewed=body.allow_unreviewed
+    )
+    return SplitPreviewOut.of(preview)
+
+
+@router.get("/{dataset_id}/split-preview/{token}/members", responses=documented(404, 409))
+def list_split_preview_members(
+    workspace: WorkspaceDep,
+    dataset_id: UUID,
+    token: str,
+    unit: Annotated[SplitPreviewUnit, Query(description="What to list.")] = PreviewUnit.ASSET,
+    fold: Annotated[SplitFold | None, Query(description="Keep one fold.")] = None,
+    label_class: Annotated[
+        str | None,
+        Query(
+            min_length=1,
+            max_length=NAME_MAX_LENGTH,
+            description="Keep one class's annotations, or the assets carrying it.",
+        ),
+    ] = None,
+    limit: Annotated[
+        int, Query(ge=1, le=ANALYTICS_MAX_LIMIT, description="How many members to return.")
+    ] = ANALYTICS_DEFAULT_LIMIT,
+    offset: OffsetQuery = 0,
+) -> SplitPreviewMemberPage:
+    """The members behind a split preview's counts, a page at a time. Read-only.
+
+    With `fold` and `label_class`, exactly the assets or annotations of one cell of `balance`.
+    404 `DATASET_NOT_FOUND`. 409 `ANALYTICS_SELECTION_STALE` once the dataset changed: preview
+    again. 422 `ANALYTICS_TOKEN_INVALID` for a token that is malformed, altered or not a split
+    preview of this dataset, and `ANALYTICS_SCOPE_UNSUPPORTED` for occurrences by class.
+    """
+    page = PreviewScopeService(workspace).split_members(
+        dataset_id,
+        token,
+        unit,
+        fold=fold,
+        label_class=label_class,
+        limit=limit,
+        offset=offset,
+    )
+    return SplitPreviewMemberPage.of(page)

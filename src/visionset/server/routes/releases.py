@@ -64,8 +64,8 @@ from visionset.server.models import (
     ReleasePage,
     ReleaseVerificationOut,
     SplitAssignmentOut,
-    SplitReportOut,
 )
+from visionset.server.split_models import SplitReportOut
 
 project_router = protected_router(prefix="/datasets/{dataset_id}/releases", tags=["releases"])
 router = protected_router(prefix="/releases", tags=["releases"])
@@ -356,6 +356,10 @@ def get_release_split_report(workspace: WorkspaceDep, release_id: UUID) -> Split
     `warnings` are stable `code`s with a message and never refuse anything; the
     codes are listed in the releases guide. The vocabulary is open, so a client
     must tolerate a code it does not know.
+
+    `balance` gives, per class and fold, the labels, the distinct assets and the
+    prevalence, and per fold what is known of its assets and the imbalance ratios
+    over the declared classes. A null is unavailable, never 0, and has a `reason`.
 
     Computed from the frozen manifest, over the same units as `assignment`.
     Near-duplicates, and correlated assets nobody declared a group for, are not

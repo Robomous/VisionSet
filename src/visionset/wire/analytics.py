@@ -16,6 +16,7 @@ from typing_extensions import TypedDict
 
 from visionset.kernel import domain
 from visionset.kernel.domain import ANALYTICS_MAX_LIMIT
+from visionset.kernel.domain.names import NAME_MAX_LENGTH
 from visionset.wire._moment import moment
 from visionset.wire.shapes import Batch, EmbeddingModelIdentity
 
@@ -186,6 +187,12 @@ class SelectionWindow(BaseModel):
 
     limit: int = Field(ge=1, le=ANALYTICS_MAX_LIMIT)
     offset: int = Field(ge=0)
+
+
+class PreviewMemberWindow(SelectionWindow):
+    """A page of a preview's members, and the class it keeps, judged for the same reason."""
+
+    label_class: str | None = Field(default=None, min_length=1, max_length=NAME_MAX_LENGTH)
 
 
 @closed

@@ -373,6 +373,100 @@ def test_a_split_report_carries_its_warnings_as_code_and_message(
     assert body["unlabelled_assets"] == 3
 
 
+def test_a_preview_answers_the_published_report_and_an_empty_folds_prevalence_is_null(
+    client: TestClient, dataset: str
+) -> None:
+    response = client.post(f"/datasets/{dataset}/split-preview", json={"split": RECIPE})
+
+    assert response.status_code == 200
+    preview = response.json()
+    assert preview["dataset_id"] == dataset
+    assert (preview["asset_count"], preview["annotation_count"]) == (3, 3)
+    assert (preview["unreviewed_asset_count"], preview["token_reason"]) == (0, None)
+    balance = preview["report"]["balance"]
+    assert balance["classes"] == [
+        {
+            "name": "lane",
+            "declared": True,
+            "train": {"annotations": 0, "assets": 0, "prevalence": 0.0},
+            "val": {"annotations": 0, "assets": 0, "prevalence": 0.0},
+            "test": {"annotations": 0, "assets": 0, "prevalence": None},
+        },
+        {
+            "name": "sign",
+            "declared": True,
+            "train": {"annotations": 2, "assets": 2, "prevalence": 1.0},
+            "val": {"annotations": 1, "assets": 1, "prevalence": 1.0},
+            "test": {"annotations": 0, "assets": 0, "prevalence": None},
+        },
+    ]
+    empty = {
+        "ratio": None,
+        "present_ratio": None,
+        "absent": [],
+        "reason": "the fold holds no asset",
+    }
+    assert balance["test"] == {
+        "assets": 0,
+        "labeled": 0,
+        "negatives": 0,
+        "unreviewed": 0,
+        "eligible": 0,
+        "reason": "the fold holds no asset",
+        "annotation_imbalance": empty,
+        "asset_imbalance": empty,
+    }
+    assert client.get(f"/datasets/{dataset}/releases").json()["total"] == 0
+
+    published = client.post(
+        f"/datasets/{dataset}/releases", json={"tag": "v1", "split": RECIPE}
+    ).json()
+    report = client.get(f"/releases/{published['id']}/split-report").json()
+    assert report == preview["report"]
+
+
+def test_the_members_of_a_previewed_cell_are_the_ones_it_counted_until_the_dataset_changes(
+    client: TestClient, dataset: str
+) -> None:
+    def preview() -> dict[str, Any]:
+        body: dict[str, Any] = client.post(
+            f"/datasets/{dataset}/split-preview", json={"split": RECIPE}
+        ).json()
+        return body
+
+    route = f"/datasets/{dataset}/split-preview/{preview()['token']}/members"
+    totals = {
+        (unit, fold): client.get(
+            route, params={"unit": unit, "fold": fold, "label_class": "sign"}
+        ).json()["total"]
+        for unit in ("asset", "annotation")
+        for fold in ("train", "val", "test")
+    }
+    assert totals == {
+        ("asset", "train"): 2,
+        ("asset", "val"): 1,
+        ("asset", "test"): 0,
+        ("annotation", "train"): 2,
+        ("annotation", "val"): 1,
+        ("annotation", "test"): 0,
+    }
+    absent = client.get(route, params={"unit": "asset", "label_class": "lane"}).json()
+    assert (absent["total"], absent["items"]) == (0, [])
+    first = client.get(route, params={"unit": "annotation", "limit": 1}).json()
+    assert (first["unit"], first["total"], len(first["items"])) == ("annotation", 3, 1)
+    assert first["items"][0]["label_class"] == "sign"
+    assert first["items"][0]["occurrence_id"] is None
+    refused = client.get(route, params={"unit": "file_entry"})
+    assert (refused.status_code, refused.json()["code"]) == (422, "VALIDATION_ERROR")
+
+    client.delete(f"/datasets/{dataset}/assets/{first['items'][0]['asset_id']}")
+
+    stale = client.get(route)
+    assert (stale.status_code, stale.json()["code"]) == (409, "ANALYTICS_SELECTION_STALE")
+    unknown = client.get(f"/datasets/{uuid4()}/split-preview/x/members")
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "DATASET_NOT_FOUND")
+
+
 # --- export -------------------------------------------------------------------
 
 

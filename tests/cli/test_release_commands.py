@@ -6,6 +6,7 @@ import json
 import re
 from io import BytesIO
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from click.testing import Result
@@ -16,9 +17,12 @@ from tests.cli._flow import (
     promoted_project,
     published_release,
     run,
+    started_batch,
     workspace,
 )
+from tests.fixtures.samples import SPLIT_REPORT
 
+from visionset.cli.releases import _print_split_balance
 from visionset.kernel import WorkspaceCorrupt
 from visionset.kernel.domain import (
     Annotation,
@@ -27,6 +31,10 @@ from visionset.kernel.domain import (
     BboxGeometry,
     GeometryType,
     LabelClass,
+    SplitBalance,
+    SplitClassCell,
+    SplitFoldPopulation,
+    SplitImbalance,
 )
 from visionset.kernel.services import (
     WORKSPACE_ENV_VAR,
@@ -439,3 +447,130 @@ def test_split_preview_stores_nothing_and_matches_the_published_split_report(
     assert previewed["report"] == payload(root, "release", "split-report", "cut", "-p", name)
     ok(root, "release", "split-preview", "-p", name, "--split", "0.5,0.25,0.25")
     assert payload(root, "release", "list", "-p", name)["total"] == 1
+
+
+def test_the_balance_tables_tell_an_empty_fold_an_absent_class_and_an_unknown_review_apart(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    reason = "the fold holds no asset"
+    unmeasured = SplitImbalance(reason=reason)
+    unknown = "no asset in the fold has a label or a known review"
+    balance = SPLIT_REPORT.balance
+    cells = {
+        "train": balance.classes[0].train,
+        "val": balance.classes[0].val,
+        "test": SplitClassCell(annotations=0, assets=0),
+    }
+    empty = SplitFoldPopulation(
+        assets=0,
+        labeled=0,
+        negatives=0,
+        unreviewed=0,
+        eligible=0,
+        reason=reason,
+        annotation_imbalance=unmeasured,
+        asset_imbalance=unmeasured,
+    )
+    unreviewed = empty.model_copy(update={"assets": 2, "unreviewed": 2, "reason": unknown})
+    skewed = balance.val.model_copy(
+        update={
+            "asset_imbalance": SplitImbalance(
+                present_ratio=2.5, absent=("car",), reason="a declared class has no label"
+            )
+        }
+    )
+
+    def printed(test: SplitFoldPopulation) -> tuple[list[str], str]:
+        _print_split_balance(
+            SplitBalance(
+                classes=(
+                    balance.classes[0].model_copy(update=cells),
+                    balance.classes[1].model_copy(update={"test": cells["test"]}),
+                ),
+                train=balance.train,
+                val=skewed,
+                test=test,
+            )
+        )
+        said = capsys.readouterr()
+        return [re.sub(r"  +", " | ", line) for line in said.out.splitlines()], said.err
+
+    lines, notes = printed(empty)
+    assert lines == [
+        "",
+        "Labels/assets/prevalence:",
+        "CLASS | DECLARED | TRAIN | VAL | TEST",
+        "car | yes | 4/3/50.0% | 0/0/0.0% | 0/0/-",
+        "sign | no | 2/2/33.3% | 1/1/50.0% | 0/0/-",
+        "",
+        "FOLD | LABELED | NEGATIVE | UNREVIEWED"
+        " | LABEL IMBALANCE | ASSET IMBALANCE | ABSENT CLASSES",
+        "train | 5 | 1 | 1 | 1.00 | 1.00 | none",
+        "val | 1 | 1 | 0 | - | - (2.50 without the absent) | car",
+        "test | 0 | 0 | 0 | - | - | -",
+    ]
+    assert notes.splitlines() == [
+        "Imbalance unavailable in val: a declared class has no label",
+        "Prevalence and imbalance unavailable in test: the fold holds no asset",
+    ]
+
+    lines, notes = printed(unreviewed)
+    assert lines[-1] == "test | 0 | 0 | 2 | - | - | -"
+    assert notes.splitlines()[-1].endswith(unknown)
+
+
+def _labeled_project(root: Path, tmp_path: Path) -> str:
+    """A dataset of six assets, each with one ``sign`` box."""
+    name, batch = started_batch(root, tmp_path)
+    with WorkspaceService.open(root) as service:
+        batches, jobs = BatchService(service), JobService(service)
+        (job,) = batches.jobs(UUID(batch))
+        jobs.start(job.id)
+        AnnotationService(service).add(
+            job.id,
+            [
+                Annotation(
+                    asset_id=asset.id,
+                    label_class="sign",
+                    schema_version=1,
+                    geometry=BboxGeometry(x=1, y=2, width=3, height=4),
+                    provenance="human",
+                )
+                for asset in batches.assets(UUID(batch))
+            ],
+        )
+        jobs.complete(job.id)
+        batches.complete(UUID(batch))
+        DatasetService(service).promote(UUID(batch))
+    return name
+
+
+def test_split_preview_members_lists_a_cell_and_refuses_a_stale_token(
+    root: Path, tmp_path: Path
+) -> None:
+    name = _labeled_project(root, tmp_path)
+    preview = ("release", "split-preview", "-p", name, "--split", "0.5,0.25,0.25")
+    previewed = payload(root, *preview)
+    token = previewed["token"]
+    assert f"token: {token}" in ok(root, *preview).splitlines()
+    (row,) = previewed["report"]["balance"]["classes"]
+    assert (row["name"], row["declared"]) == ("sign", True)
+    members = ("release", "split-preview-members", token, "-p", name)
+
+    for fold in ("train", "val", "test"):
+        for unit, counted in (("asset", "assets"), ("annotation", "annotations")):
+            page = payload(root, *members, "--unit", unit, "--fold", fold, "--class", "sign")
+            assert (page["unit"], page["total"]) == (unit, row[fold][counted])
+            assert {one["fold"] for one in page["items"]} <= {fold}
+    assert sum(row[fold]["annotations"] for fold in ("train", "val", "test")) == 6
+
+    listed = ok(root, *members, "--unit", "annotation").splitlines()
+    assert listed[0].split() == ["ANNOTATION", "ASSET", "CLASS", "FOLD"]
+    assert len(listed) == 7
+    assert "Showing 1 of 6; --offset 1" in run(root, *members, "--limit", "1").stderr
+
+    asset = payload(root, *members)["items"][0]["asset_id"]
+    ok(root, "dataset", "remove-asset", asset, "-p", name)
+    stale = run(root, *members)
+    assert stale.exit_code == 1, stale.output
+    assert "changed since this preview was made" in stale.stderr
