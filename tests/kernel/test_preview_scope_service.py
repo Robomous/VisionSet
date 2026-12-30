@@ -29,10 +29,13 @@ from visionset.kernel import (
 )
 from visionset.kernel.domain import (
     ANALYTICS_MAX_TOKEN_LENGTH,
+    AnalyticsFilters,
     AnalyticsMetric,
     AnalyticsQuery,
     AnalyticsScopeKind,
     AnalyticsScopeRef,
+    AnnotationMember,
+    AssetMember,
     AssetProgress,
     AugmentOp,
     AugmentStep,
@@ -52,6 +55,7 @@ from visionset.kernel.domain import (
     PreviewScopeRequest,
     PreviewUnit,
     RecipeSpec,
+    SplitFold,
     SplitGrouping,
     SplitRecipe,
     SplitScopeRequest,
@@ -65,7 +69,7 @@ from visionset.kernel.services import (
     IngestService,
     SourceService,
 )
-from visionset.kernel.services import preview_scope_service as module
+from visionset.kernel.services import _preview_evidence as module
 from visionset.kernel.services.preview_scope_service import PreviewScopeService
 from visionset.preprocessing import registry as preprocessing_registry
 
@@ -276,6 +280,146 @@ def test_a_proposed_split_is_the_split_its_release_gets(world: World) -> None:
     assert scope.evidence_revision != str(release_id)
 
 
+def _mixed_labels(world: World) -> None:
+    """sign sign lane | sign | sign | sign | lane | empty | empty | empty, all settled."""
+    fixture, job = world.fixture, world.fixture.working()
+    first, second, third, fourth, fifth, *empty = world.assets
+    written = [(first, "sign"), (first, "sign"), (first, "lane"), (second, "sign")]
+    written += [(third, "sign"), (fourth, "sign"), (fifth, "lane")]
+    fixture.annotations.add(job.id, [_valid(asset_id, name) for asset_id, name in written])
+    for asset_id in empty:
+        fixture.jobs.mark(job.id, asset_id, AssetProgress.ANNOTATED)
+    fixture.close_out(job)
+
+
+FOLDS: tuple[SplitFold, ...] = ("train", "val", "test")
+
+
+def test_every_cell_of_a_split_preview_pages_the_members_it_counted(world: World) -> None:
+    _mixed_labels(world)
+    world.occur(*world.assets, world.assets[0])
+    preview = world.fixture.releases.preview_split(world.fixture.dataset_id, SPLIT)
+    scope = world.open(world.split())
+    assert (preview.evidence_revision, preview.token, preview.token_reason) == (
+        scope.evidence_revision,
+        scope.token,
+        None,
+    )
+    assert preview.token is not None
+
+    totals: Counter[tuple[str, str]] = Counter()
+    for row in preview.report.balance.classes:
+        for fold in FOLDS:
+            assets, labels = (
+                world.previews.members(
+                    world.project_id, preview.token, unit, fold=fold, label_class=row.name
+                )
+                for unit in (PreviewUnit.ASSET, PreviewUnit.ANNOTATION)
+            )
+            cell = getattr(row, fold)
+            assert (assets.total, labels.total) == (cell.assets, cell.annotations)
+            held = [one for one in labels.items if isinstance(one, AnnotationMember)]
+            assert {(one.fold, one.label_class) for one in held} <= {(fold, row.name)}
+            assert len({one.asset_id for one in held}) == assets.total
+            assert {one.asset_id for one in assets.items if isinstance(one, AssetMember)} == {
+                one.asset_id for one in held
+            }
+            totals[row.name, "assets"] += assets.total
+            totals[row.name, "labels"] += labels.total
+    assert {key: count for key, count in totals.items() if count} == {
+        ("sign", "assets"): 4,
+        ("sign", "labels"): 5,
+        ("lane", "assets"): 2,
+        ("lane", "labels"): 2,
+    }
+
+    for fold, count in zip(FOLDS, (4, 2, 2), strict=True):
+        page = world.previews.members(
+            world.project_id, preview.token, PreviewUnit.ASSET, fold=fold, limit=1, offset=1
+        )
+        assert (page.total, len(page.items)) == (count, 1)
+
+
+def test_a_cell_of_a_published_release_is_an_analytics_selection(world: World) -> None:
+    _mixed_labels(world)
+    release_id = world.release()
+    scope = world.open(world.split())
+    assert scope.token is not None
+    analytics = AnalyticsService(world.fixture.workspace)
+    populated = 0
+    for row in world.fixture.releases.split_report(release_id).balance.classes:
+        for fold in FOLDS:
+            if not getattr(row, fold).assets:
+                continue
+            populated += 1
+            result = analytics.query(
+                AnalyticsQuery(
+                    scope=AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=release_id),
+                    metric=AnalyticsMetric.CLASS_COUNTS,
+                    filters=AnalyticsFilters(classes=(row.name,), splits=(fold,)),
+                )
+            )
+            assert result.selection is not None
+            _, selected = analytics.selected_assets(result.selection.token)
+            page = world.previews.members(
+                world.project_id, scope.token, PreviewUnit.ASSET, fold=fold, label_class=row.name
+            )
+            assert len(selected) == getattr(row, fold).assets
+            assert selected == {one.asset_id for one in page.items if isinstance(one, AssetMember)}
+    assert populated >= 2
+
+
+def test_a_filter_its_scope_cannot_answer_is_refused_and_not_an_empty_page(world: World) -> None:
+    _mixed_labels(world)
+    batch = world.open(BatchScopeRequest(batch_id=world.fixture.batch_id))
+    split = world.open(world.split())
+    unsplit = world.open(
+        ExportScopeRequest(release_id=world.release(split=None), format_name="coco")
+    )
+    cut = world.open(ExportScopeRequest(release_id=world.release("v2"), format_name="coco"))
+    with world.fixture.workspace.unit_of_work() as uow:
+        (run,) = uow.ingest_jobs.list(uow.sources.list(world.project_id)[0].id)
+    ingest = world.open(IngestScopeRequest(job_id=run.id))
+
+    def page(scope: PreviewScope, unit: PreviewUnit, **filters: Any) -> int:
+        assert scope.token is not None
+        return world.previews.members(world.project_id, scope.token, unit, **filters).total
+
+    refusals: list[tuple[PreviewScope, PreviewUnit, dict[str, str]]] = [
+        (batch, PreviewUnit.ASSET, {"fold": "train"}),
+        (unsplit, PreviewUnit.ASSET, {"fold": "train"}),
+        (ingest, PreviewUnit.FILE_ENTRY, {"fold": "train"}),
+        (ingest, PreviewUnit.FILE_ENTRY, {"label_class": "sign"}),
+        (split, PreviewUnit.OCCURRENCE, {"label_class": "sign"}),
+        (cut, PreviewUnit.DERIVED_SAMPLE, {"label_class": "sign"}),
+    ]
+    for scope, unit, filters in refusals:
+        with pytest.raises(AnalyticsScopeUnsupported, match="to filter by"):
+            page(scope, unit, **filters)
+    for filters in ({"fold": "holdout"}, {"label_class": ""}):
+        with pytest.raises(ValidationError):
+            page(split, PreviewUnit.ASSET, **filters)
+
+    for scope in (batch, split, unsplit, cut):
+        assert page(scope, PreviewUnit.ASSET, label_class="sign") == 4
+        assert page(scope, PreviewUnit.ANNOTATION, label_class="sign") == 5
+        assert page(scope, PreviewUnit.ASSET, label_class="nothing-names-this") == 0
+    assert page(cut, PreviewUnit.DERIVED_SAMPLE, fold="train") == 4
+
+
+def _new_batch(world: World) -> None:
+    folder = world.tmp_path / "more"
+    folder.mkdir()
+    write_image(folder / "new.png", seed=99)
+    source = SourceService(world.fixture.workspace).register_images(world.project_id, folder)
+    run = IngestService(world.fixture.workspace).ingest(source.id, batch_name="second")
+    assert run.batch_id is not None and run.created == 1
+    job = world.fixture.working(run.batch_id)
+    (added,) = world.fixture.batches.assets(run.batch_id)
+    world.fixture.annotations.add(job.id, [_valid(added.id, "sign")])
+    world.fixture.close_out(job, run.batch_id)
+
+
 def _new_schema(world: World) -> None:
     current = world.fixture.schemas.get_active(world.project_id).classes
     added = LabelClass(name="unused", geometries=(GeometryType.BBOX,))
@@ -300,13 +444,15 @@ def _unreviewed_work(world: World) -> None:
 
 @pytest.mark.parametrize(
     "change",
-    [World.edit_a_label, _new_schema, _new_group, _unreviewed_work],
+    [World.edit_a_label, _new_batch, _new_schema, _new_group, _unreviewed_work],
     ids=lambda f: f.__name__,
 )
 def test_a_split_token_is_refused_once_its_evidence_moves(world: World, change: Any) -> None:
     world.promote()
     grouped = SPLIT.model_copy(update={"group_by": SplitGrouping.GROUP_LABEL})
     scope = world.open(world.split(grouped))
+    preview = world.fixture.releases.preview_split(world.fixture.dataset_id, grouped)
+    assert preview.token == scope.token
     assert not world.is_stale(scope)
     change(world)
     assert world.is_stale(scope)
@@ -563,10 +709,15 @@ def test_no_read_changes_the_workspace(world: World) -> None:
         return dump(root), files
 
     before = state()
+    world.fixture.releases.preview_split(world.fixture.dataset_id, SPLIT)
     for request in requests.values():
         scope = world.open(request)
         assert scope.token is not None
         for one in scope.units:
             if one.available:
                 world.previews.members(world.project_id, scope.token, one.unit)
+        if isinstance(request, SplitScopeRequest):
+            world.previews.members(
+                world.project_id, scope.token, PreviewUnit.ASSET, fold="train", label_class="sign"
+            )
     assert state() == before

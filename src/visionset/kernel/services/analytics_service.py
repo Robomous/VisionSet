@@ -106,6 +106,7 @@ from visionset.kernel.services._analytics_geometry import (
 )
 from visionset.kernel.services._analytics_scores import measure as measure_curation
 from visionset.kernel.services._analytics_similarity import Judged
+from visionset.kernel.services._preview_evidence import placed_occurrences
 from visionset.kernel.services._scope_evidence import (
     NO_SPLITS,
     Evidence,
@@ -115,7 +116,6 @@ from visionset.kernel.services._scope_evidence import (
     Window,
     check_cursor,
     needs_folds,
-    placed_occurrences,
     read_cursor,
     refuse_reserved,
 )

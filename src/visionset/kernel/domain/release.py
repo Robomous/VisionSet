@@ -1251,6 +1251,8 @@ class SplitPreview(BaseModel):
     Provisional: it describes the dataset when it was read and is not a release,
     so it carries no release id, tag, manifest hash or time. ``report`` is the
     same :class:`SplitReport` a release published under the recipe would give.
+    ``token`` names the members the report counted: it and ``evidence_revision``
+    are the ones a split preview scope of the same request opens with.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -1262,6 +1264,10 @@ class SplitPreview(BaseModel):
     annotation_count: int = Field(ge=0)
     unreviewed_asset_count: int = Field(ge=0)
     report: SplitReport
+    evidence_revision: str = Field(min_length=1)
+    #: ``None`` when the request is too large for a token; ``token_reason`` then says so.
+    token: str | None = None
+    token_reason: str | None = None
 
 
 class _SplitUnit(NamedTuple):

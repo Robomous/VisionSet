@@ -133,6 +133,7 @@ from visionset.kernel.domain import (
     SplitPreview,
     SplitRecipe,
     SplitReport,
+    SplitScopeRequest,
     StepSkipReason,
     Track,
     TransformedView,
@@ -224,6 +225,11 @@ from visionset.kernel.ports import (
     supported_modalities_of,
 )
 from visionset.kernel.services._label_blocks import labels_of
+from visionset.kernel.services._preview_evidence import (
+    minted,
+    placed_occurrences,
+    split_revision,
+)
 from visionset.kernel.services._release_manifest import (
     manifest_subject,
     parse_manifest,
@@ -424,6 +430,9 @@ class ReleaseService:
         The answer is provisional. It describes the dataset at the moment of the
         read; promoting a batch, editing a label or publishing a schema version
         before the real publish can change it. A published release never moves.
+        ``token`` pages the members behind each count through
+        :class:`~visionset.kernel.services.preview_scope_service.PreviewScopeService`,
+        and is refused once any of that happened.
 
         Refuses what :meth:`publish` refuses about the dataset, for the same
         reasons, and ``allow_unreviewed`` consents exactly as it does: a clean
@@ -441,6 +450,14 @@ class ReleaseService:
             manifest, consent = prepared_manifest(
                 uow, self._schemas, dataset, split, allow_unreviewed=allow_unreviewed
             )
+            placed = placed_occurrences(
+                uow, dataset.project_id, {asset.asset_id for asset in manifest.assets}
+            )
+        request = SplitScopeRequest(
+            dataset_id=dataset.id, recipe=split, allow_unreviewed=allow_unreviewed
+        )
+        revision = split_revision(request, manifest, placed)
+        token, token_reason = minted(revision, request)
         return SplitPreview(
             dataset_id=dataset.id,
             project_id=dataset.project_id,
@@ -449,6 +466,9 @@ class ReleaseService:
             annotation_count=manifest.annotation_count,
             unreviewed_asset_count=0 if consent is None else len(consent.asset_ids),
             report=_report_of(split, manifest),
+            evidence_revision=revision,
+            token=token,
+            token_reason=token_reason,
         )
 
     # --- reading -----------------------------------------------------------

@@ -13,8 +13,6 @@ pre-processing drivers, as :class:`ReleaseService` is passed them per call.
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -23,11 +21,10 @@ from uuid import UUID
 
 from visionset.kernel.domain import (
     ANALYTICS_DEFAULT_LIMIT,
-    ANALYTICS_MAX_TOKEN_LENGTH,
     DEFAULT_EXPORT_BUDGET,
     KEYFRAME_WITHHOLDINGS,
     PROMOTABLE_PROGRESS,
-    SPLIT_ASSIGNMENT_VERSION,
+    AnalyticsFilters,
     AnnotationMember,
     AssetMember,
     AssetProgress,
@@ -47,7 +44,6 @@ from visionset.kernel.domain import (
     PreviewScope,
     PreviewScopeKind,
     PreviewScopeRequest,
-    PreviewTokenPayload,
     PreviewUnit,
     PreviewUnitCount,
     SplitAssignment,
@@ -55,8 +51,6 @@ from visionset.kernel.domain import (
     SplitScopeRequest,
     annotation_revision,
     assign_split,
-    canonical_bytes,
-    preview_token,
     read_preview_token,
 )
 from visionset.kernel.errors import (
@@ -82,7 +76,14 @@ from visionset.kernel.errors import (
 )
 from visionset.kernel.ports import Exporter, PreprocessingDriver
 from visionset.kernel.services._label_blocks import labels_of
-from visionset.kernel.services._scope_evidence import Window, placed_occurrences
+from visionset.kernel.services._preview_evidence import (
+    minted,
+    occurrence_lines,
+    placed_occurrences,
+    revision_of,
+    split_revision,
+)
+from visionset.kernel.services._scope_evidence import Window
 from visionset.kernel.services.batch_service import BatchService, jobs_of
 from visionset.kernel.services.dataset_service import DatasetService
 from visionset.kernel.services.ingest_service import IngestService
@@ -93,9 +94,6 @@ from visionset.kernel.services.release_service import (
 )
 from visionset.kernel.services.schema_service import SchemaService
 from visionset.kernel.services.workspace_service import WorkspaceService
-
-#: Part of every revision. Raise it when equal evidence would be counted or paged differently.
-_DERIVATION_VERSION: Final = 1
 
 _ONLY_INGEST: Final = "only an ingest attempt reads file entries"
 _ONLY_EXPORT: Final = "only an export derives samples"
@@ -145,6 +143,7 @@ class _Evidence:
     schema_version: int | None
     units: Mapping[PreviewUnit, _Listed | _Unavailable]
     notes: tuple[str, ...] = ()
+    has_folds: bool = False
 
 
 class PreviewScopeService:
@@ -189,17 +188,7 @@ class PreviewScopeService:
             WorkspaceCorrupt: the stored evidence is unreadable.
         """
         found = self._read(project_id, request)
-        token: str | None = preview_token(
-            PreviewTokenPayload(revision=found.revision, request=request)
-        )
-        reason = None
-        if token is not None and len(token) > ANALYTICS_MAX_TOKEN_LENGTH:
-            token = None
-            reason = (
-                f"the request is too large for a token of {ANALYTICS_MAX_TOKEN_LENGTH} "
-                "characters, so its members cannot be paged; shorten the class selection or the "
-                "recipe"
-            )
+        token, reason = minted(found.revision, request)
         return PreviewScope(
             request=request,
             project_id=project_id,
@@ -218,6 +207,8 @@ class PreviewScopeService:
         token: str,
         unit: PreviewUnit,
         *,
+        fold: SplitFold | None = None,
+        label_class: str | None = None,
         limit: int = ANALYTICS_DEFAULT_LIMIT,
         offset: int = 0,
     ) -> PreviewMemberPage:
@@ -227,15 +218,24 @@ class PreviewScopeService:
         project named here. Members keep the scope's own order: a batch's, or a manifest's, then
         annotations by id, occurrences by source and position, and variants ascending.
 
+        ``fold`` keeps the members of one fold, and ``label_class`` the annotations of one class
+        or the assets carrying at least one; ``total`` counts what they keep. A class nothing
+        carries, declared or not, keeps nothing, as an analytics filter does.
+
         Raises:
             AnalyticsTokenInvalid: the token is malformed, too long, altered, or not a preview's.
             AnalyticsSelectionStale: what the preview read, or what it was judged by, moved.
-            AnalyticsScopeUnsupported: the unit is unavailable in this scope.
+            AnalyticsScopeUnsupported: the unit is unavailable in this scope, the scope has no
+                folds to filter by, or the unit has no class to filter by.
             IngestJobNotFound, BatchNotFound, DatasetNotFound, ReleaseNotFound,
             ExportFormatNotFound, ExportTargetNotFound, InvalidClassSelection, WorkspaceCorrupt:
                 as :meth:`open`.
         """
         window = Window(limit=limit, offset=offset)
+        filters = AnalyticsFilters(
+            splits=() if fold is None else (fold,),
+            classes=() if label_class is None else (label_class,),
+        )
         unit = PreviewUnit(unit)
         payload = read_preview_token(token)
         if payload is None:
@@ -256,10 +256,11 @@ class PreviewScopeService:
             raise AnalyticsScopeUnsupported(
                 f"the {kind} preview cannot list {unit} members: {listed.reason}"
             )
+        members = _kept(kind, unit, found, listed.members, filters)
         return PreviewMemberPage(
             unit=unit,
-            items=tuple(listed.members[window.offset : window.offset + window.limit]),
-            total=len(listed.members),
+            items=tuple(members[window.offset : window.offset + window.limit]),
+            total=len(members),
         )
 
     def _read(self, project_id: UUID, request: PreviewScopeRequest) -> _Evidence:
@@ -295,7 +296,7 @@ class PreviewScopeService:
                     else None
                 ),
             )
-        revision = _revision(
+        revision = revision_of(
             PreviewScopeKind.INGEST,
             {
                 "job": str(job.id),
@@ -376,7 +377,7 @@ class PreviewScopeService:
                     ]
                 )
             placed = placed_occurrences(uow, project_id, set(batch.asset_ids))
-        revision = _revision(
+        revision = revision_of(
             PreviewScopeKind.BATCH,
             {
                 "batch": str(batch.id),
@@ -385,7 +386,7 @@ class PreviewScopeService:
                 if pinned is None
                 else [pinned.version, [one.model_dump(mode="json") for one in pinned.classes]],
                 "members": lines,
-                "occurrences": _occurrence_lines(placed),
+                "occurrences": occurrence_lines(placed),
             },
         )
         notes = ["labels are every label on the batch's assets, whichever batch wrote them"]
@@ -421,18 +422,8 @@ class PreviewScopeService:
                 uow, project_id, {asset.asset_id for asset in manifest.assets}
             )
         folds = _folds(assign_split(request.recipe, manifest.assets, manifest.sources))
-        revision = _revision(
-            PreviewScopeKind.SPLIT,
-            {
-                "dataset": str(dataset.id),
-                "allow_unreviewed": request.allow_unreviewed,
-                "assignment": SPLIT_ASSIGNMENT_VERSION,
-                "manifest": hashlib.sha256(canonical_bytes(manifest)).hexdigest(),
-                "occurrences": _occurrence_lines(placed),
-            },
-        )
         return _Evidence(
-            revision,
+            split_revision(request, manifest, placed),
             manifest.schema_version,
             {
                 PreviewUnit.FILE_ENTRY: _Unavailable(_ONLY_INGEST),
@@ -460,6 +451,7 @@ class PreviewScopeService:
             notes=()
             if consent is None
             else (f"{len(consent.asset_ids)} asset(s) hold unreviewed work, consented to",),
+            has_folds=True,
         )
 
     def _export(self, project_id: UUID, request: ExportScopeRequest) -> _Evidence:
@@ -497,7 +489,7 @@ class PreviewScopeService:
             for one in asset.annotations
             if one.id in plan.written
         ]
-        revision = _revision(
+        revision = revision_of(
             PreviewScopeKind.EXPORT,
             {
                 "identity": plan.identity,
@@ -506,7 +498,7 @@ class PreviewScopeService:
                 "folds": sorted([str(asset_id), fold] for asset_id, fold in folds.items()),
                 "labels": [str(one.annotation_id) for one in labels],
                 "assets": [str(asset.asset_id) for asset in plan.manifest.assets],
-                "occurrences": _occurrence_lines(placed),
+                "occurrences": occurrence_lines(placed),
             },
         )
         units: dict[PreviewUnit, _Listed | _Unavailable] = {
@@ -539,7 +531,13 @@ class PreviewScopeService:
                 ),
             }
         notes = (_NEEDS_CONSENT,) if plan.consent_required else ()
-        return _Evidence(revision, release.schema_version, units, notes=notes)
+        return _Evidence(
+            revision,
+            release.schema_version,
+            units,
+            notes=notes,
+            has_folds=plan.assignment is not None,
+        )
 
     def _addressed(self, request: ExportScopeRequest) -> tuple[Exporter, ExportTarget | None]:
         exporter = self._exporters.get(request.format_name)
@@ -567,6 +565,39 @@ def _counted(unit: PreviewUnit, found: _Listed | _Unavailable) -> PreviewUnitCou
     return PreviewUnitCount(
         unit=unit, count=len(found.members), unlisted=found.unlisted, reason=found.reason
     )
+
+
+def _kept(
+    kind: PreviewScopeKind,
+    unit: PreviewUnit,
+    found: _Evidence,
+    members: Sequence[PreviewMember],
+    filters: AnalyticsFilters,
+) -> Sequence[PreviewMember]:
+    if filters.splits:
+        if not found.has_folds:
+            raise AnalyticsScopeUnsupported(f"the {kind} preview has no split folds to filter by")
+        members = [
+            one
+            for one in members
+            if not isinstance(one, FileEntryMember) and one.fold in filters.splits
+        ]
+    if filters.classes:
+        if unit not in (PreviewUnit.ASSET, PreviewUnit.ANNOTATION):
+            raise AnalyticsScopeUnsupported(f"{unit} members have no class to filter by")
+        labels = found.units[PreviewUnit.ANNOTATION]
+        carrying = {
+            one.asset_id
+            for one in (() if isinstance(labels, _Unavailable) else labels.members)
+            if isinstance(one, AnnotationMember) and one.label_class in filters.classes
+        }
+        members = [
+            one
+            for one in members
+            if (isinstance(one, AnnotationMember) and one.label_class in filters.classes)
+            or (isinstance(one, AssetMember) and one.asset_id in carrying)
+        ]
+    return members
 
 
 def _batch_asset(asset_id: UUID, progress: AssetProgress | None) -> AssetMember:
@@ -602,17 +633,3 @@ def _occurrences(
         for one in placed
         if one.occurrence_id is not None and one.source_id is not None and one.position is not None
     ]
-
-
-def _occurrence_lines(placed: Iterable[OccurrenceRef]) -> list[list[str | int | None]]:
-    return [
-        [str(one.occurrence_id), str(one.asset_id), str(one.source_id), one.position]
-        for one in placed
-    ]
-
-
-def _revision(kind: PreviewScopeKind, document: dict[str, Any]) -> str:
-    whole = {"scope": kind, "derivation": _DERIVATION_VERSION, **document}
-    return hashlib.sha256(
-        json.dumps(whole, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
