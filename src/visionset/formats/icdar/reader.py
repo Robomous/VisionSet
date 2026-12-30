@@ -167,7 +167,7 @@ def _label(fields: list[str], size: tuple[int, int] | None, losses: Losses) -> I
     coordinates = [float(value) for value in values if value is not None]
     points = list(zip(coordinates[::2], coordinates[1::2], strict=True))
     geometry = PolygonGeometry(points=points)
-    if shoelace(points) == 0.0 or extent_of(geometry) is None:
+    if shoelace(points) <= 0.0 or extent_of(geometry) is None:
         losses[(ImportLossKind.LABEL, WORD, "its four corners enclose no area")] += 1
         return None
     width, height = size if size is not None else (None, None)
