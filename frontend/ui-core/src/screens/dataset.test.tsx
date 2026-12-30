@@ -413,6 +413,15 @@ const RECIPES = [
   },
 ];
 
+/** A split report's class table for folds of these sizes, over a schema that declares no class. */
+function balanceOf(train: number, val: number, test: number): Record<string, unknown> {
+  const fold = (assets: number): Record<string, unknown> => {
+    const uneven = { ratio: null, present_ratio: null, absent: [], reason: "no class" };
+    return { assets, labeled: 0, negatives: assets, unreviewed: 0, eligible: assets, reason: assets === 0 ? "no asset" : null, annotation_imbalance: uneven, asset_imbalance: uneven };
+  };
+  return { classes: [], train: fold(train), val: fold(val), test: fold(test) };
+}
+
 describe("the dataset view", () => {
   it("reports annotations and assets per class, because the two are different questions", async () => {
     baseline();
@@ -2339,7 +2348,7 @@ describe("the line of versions", () => {
     on("GET", /\/releases$/, { status: 200, body: { items: [{ ...RELEASE_ROW, split }], total: 1 } });
     on("GET", /\/split-report$/, {
       status: 200,
-      body: { assets: 12, bridged_labels: 0, merged_by_content: 0, recipe: split, train: fold(8), val: fold(3), test: fold(1), unlabelled_assets: 0, warnings: [] },
+      body: { assets: 12, balance: balanceOf(8, 3, 1), bridged_labels: 0, merged_by_content: 0, recipe: split, train: fold(8), val: fold(3), test: fold(1), unlabelled_assets: 0, warnings: [] },
     });
     baseline();
     renderWithData(<DatasetScreen projectId={PROJECT} />);
@@ -2376,7 +2385,7 @@ describe("the line of versions", () => {
     on("GET", /\/releases$/, { status: 200, body: { items: [{ ...RELEASE_ROW, split }], total: 1 } });
     on("GET", /\/split-report$/, {
       status,
-      body: { assets, bridged_labels: 0, merged_by_content: 0, recipe: split, train: fold(train!), val: fold(val!), test: fold(test!), unlabelled_assets: 0, warnings: [] },
+      body: { assets, balance: balanceOf(train!, val!, test!), bridged_labels: 0, merged_by_content: 0, recipe: split, train: fold(train!), val: fold(val!), test: fold(test!), unlabelled_assets: 0, warnings: [] },
     });
     baseline();
     renderWithData(<DatasetScreen projectId={PROJECT} />);

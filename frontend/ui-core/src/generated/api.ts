@@ -1459,6 +1459,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{dataset_id}/split-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Release Split
+         * @description Say what a split would cut if the dataset were published now. Read-only: nothing is stored.
+         *
+         *     `report` is what `GET /releases/{release_id}/split-report` would answer for a release
+         *     published with this `split`. Provisional: a promotion, a label edit or a new schema version
+         *     can change it. `token` pages the members behind each count.
+         *
+         *     Refused as publishing is: 404 `DATASET_NOT_FOUND` or `SCHEMA_NOT_FOUND`; 409 `EMPTY_RELEASE`,
+         *     `RELEASE_HAS_DELETED_LABELS`, `RELEASE_HAS_UNREVIEWED_WORK` unless `allow_unreviewed`,
+         *     `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA`, `SEQUENCE_SPLIT_REFUSED`, `CALIBRATION_MISSING` or
+         *     `UNSERIALIZABLE_MANIFEST`; 422 `CALIBRATION_RESOLUTION_MISMATCH`. No tag is checked.
+         */
+        post: operations["preview_release_split"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{dataset_id}/split-preview/{token}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Split Preview Members
+         * @description The members behind a split preview's counts, a page at a time. Read-only.
+         *
+         *     With `fold` and `label_class`, exactly the assets or annotations of one cell of `balance`.
+         *     404 `DATASET_NOT_FOUND`. 409 `ANALYTICS_SELECTION_STALE` once the dataset changed: preview
+         *     again. 422 `ANALYTICS_TOKEN_INVALID` for a token that is malformed, altered or not a split
+         *     preview of this dataset, and `ANALYTICS_SCOPE_UNSUPPORTED` for occurrences by class.
+         */
+        get: operations["list_split_preview_members"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/{dataset_id}/stats": {
         parameters: {
             query?: never;
@@ -5435,6 +5489,10 @@ export interface paths {
          *     `warnings` are stable `code`s with a message and never refuse anything; the
          *     codes are listed in the releases guide. The vocabulary is open, so a client
          *     must tolerate a code it does not know.
+         *
+         *     `balance` gives, per class and fold, the labels, the distinct assets and the
+         *     prevalence, and per fold what is known of its assets and the imbalance ratios
+         *     over the declared classes. A null is unavailable, never 0, and has a `reason`.
          *
          *     Computed from the frozen manifest, over the same units as `assignment`.
          *     Near-duplicates, and correlated assets nobody declared a group for, are not
@@ -13785,6 +13843,62 @@ export interface components {
             val: string[];
         };
         /**
+         * SplitBalanceOut
+         * @description The support of every declared or labelled class in each fold, by name.
+         */
+        SplitBalanceOut: {
+            /** Classes */
+            classes: components["schemas"]["SplitClassBalanceOut"][];
+            test: components["schemas"]["SplitFoldPopulationOut"];
+            train: components["schemas"]["SplitFoldPopulationOut"];
+            val: components["schemas"]["SplitFoldPopulationOut"];
+        };
+        /**
+         * SplitClassBalanceOut
+         * @description One class across the folds. `declared` false is a label the schema does not name.
+         */
+        SplitClassBalanceOut: {
+            /** Declared */
+            declared: boolean;
+            /** Name */
+            name: string;
+            test: components["schemas"]["SplitClassCellOut"];
+            train: components["schemas"]["SplitClassCellOut"];
+            val: components["schemas"]["SplitClassCellOut"];
+        };
+        /**
+         * SplitClassCellOut
+         * @description `prevalence` is `assets` over the fold's `eligible`; null when that is 0, never 0.
+         */
+        SplitClassCellOut: {
+            /** Annotations */
+            annotations: number;
+            /** Assets */
+            assets: number;
+            /** Prevalence */
+            prevalence: number | null;
+        };
+        /**
+         * SplitFoldPopulationOut
+         * @description A fold's assets. `unreviewed` ones are neither positive nor negative, so not `eligible`.
+         */
+        SplitFoldPopulationOut: {
+            annotation_imbalance: components["schemas"]["SplitImbalanceOut"];
+            asset_imbalance: components["schemas"]["SplitImbalanceOut"];
+            /** Assets */
+            assets: number;
+            /** Eligible */
+            eligible: number;
+            /** Labeled */
+            labeled: number;
+            /** Negatives */
+            negatives: number;
+            /** Reason */
+            reason: string | null;
+            /** Unreviewed */
+            unreviewed: number;
+        };
+        /**
          * SplitFoldReportOut
          * @description One fold of a cut: how much it holds, and what is labelled in it.
          */
@@ -13810,6 +13924,103 @@ export interface components {
          * @enum {string}
          */
         SplitGrouping: "group_label" | "sequence";
+        /**
+         * SplitImbalanceOut
+         * @description Largest support over smallest. `ratio` is null once a declared class is `absent`.
+         */
+        SplitImbalanceOut: {
+            /** Absent */
+            absent: string[];
+            /** Present Ratio */
+            present_ratio: number | null;
+            /** Ratio */
+            ratio: number | null;
+            /** Reason */
+            reason: string | null;
+        };
+        /**
+         * SplitPreviewBody
+         * @description The cut to try, as `POST /datasets/{dataset_id}/releases` takes it.
+         */
+        SplitPreviewBody: {
+            /**
+             * Allow Unreviewed
+             * @default false
+             */
+            allow_unreviewed: boolean;
+            split: components["schemas"]["SplitRecipeBody"];
+        };
+        /**
+         * SplitPreviewMemberOut
+         * @description One member; the ids its unit does not have are null.
+         */
+        SplitPreviewMemberOut: {
+            /** Annotation Id */
+            annotation_id?: string | null;
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Fold */
+            fold: ("train" | "val" | "test") | null;
+            /** Label Class */
+            label_class?: string | null;
+            /** Occurrence Id */
+            occurrence_id?: string | null;
+            /** Position */
+            position?: number | null;
+            /** Source Id */
+            source_id?: string | null;
+        };
+        /**
+         * SplitPreviewMemberPage
+         * @description One page of the members of `unit`; `total` counts them all.
+         */
+        SplitPreviewMemberPage: {
+            /** Items */
+            items: components["schemas"]["SplitPreviewMemberOut"][];
+            /** Total */
+            total: number;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "asset" | "occurrence" | "annotation";
+        };
+        /**
+         * SplitPreviewOut
+         * @description What publishing now would cut: provisional, and not a release.
+         *
+         *     `token` names the members counted; null when the request is too large, `token_reason` says so.
+         */
+        SplitPreviewOut: {
+            /** Annotation Count */
+            annotation_count: number;
+            /** Asset Count */
+            asset_count: number;
+            /**
+             * Dataset Id
+             * Format: uuid
+             */
+            dataset_id: string;
+            /** Evidence Revision */
+            evidence_revision: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            report: components["schemas"]["SplitReportOut"];
+            /** Schema Version */
+            schema_version: number;
+            /** Token */
+            token: string | null;
+            /** Token Reason */
+            token_reason: string | null;
+            /** Unreviewed Asset Count */
+            unreviewed_asset_count: number;
+        };
         /**
          * SplitRecipeBody
          * @description Train/val/test fractions and the seed that makes the cut reproducible.
@@ -13843,6 +14054,7 @@ export interface components {
         SplitReportOut: {
             /** Assets */
             assets: number;
+            balance: components["schemas"]["SplitBalanceOut"];
             /** Bridged Labels */
             bridged_labels: number;
             /** Merged By Content */
@@ -18558,6 +18770,174 @@ export interface operations {
             };
             /** @description No such resource */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    preview_release_split: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SplitPreviewBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SplitPreviewOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_split_preview_members: {
+        parameters: {
+            query?: {
+                /** @description What to list. */
+                unit?: "asset" | "occurrence" | "annotation";
+                /** @description Keep one fold. */
+                fold?: ("train" | "val" | "test") | null;
+                /** @description Keep one class's annotations, or the assets carrying it. */
+                label_class?: string | null;
+                /** @description How many members to return. */
+                limit?: number;
+                /** @description How many items to skip. Counts from the start of the collection. */
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                dataset_id: string;
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SplitPreviewMemberPage"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

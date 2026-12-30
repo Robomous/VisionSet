@@ -1122,6 +1122,27 @@ export const checkSourcePage: Check<Schemas["SourcePage"]> =
 export const checkSplitAssignmentOut: Check<Schemas["SplitAssignmentOut"]> =
   /*#__PURE__*/ object({ "test": [true, arrayOf(isString)], "train": [true, arrayOf(isString)], "val": [true, arrayOf(isString)] } as const);
 
+export const checkSplitPreviewMemberOut: Check<Schemas["SplitPreviewMemberOut"]> =
+  /*#__PURE__*/ object({ "annotation_id": [false, either([isString, isNull] as const)], "asset_id": [true, isString], "fold": [true, either([oneOf(["train", "val", "test"] as const), isNull] as const)], "label_class": [false, either([isString, isNull] as const)], "occurrence_id": [false, either([isString, isNull] as const)], "position": [false, either([isInteger, isNull] as const)], "source_id": [false, either([isString, isNull] as const)] } as const);
+
+export const checkSplitPreviewMemberPage: Check<Schemas["SplitPreviewMemberPage"]> =
+  /*#__PURE__*/ object({ "items": [true, arrayOf(checkSplitPreviewMemberOut)], "total": [true, isInteger], "unit": [true, oneOf(["asset", "occurrence", "annotation"] as const)] } as const);
+
+export const checkSplitClassCellOut: Check<Schemas["SplitClassCellOut"]> =
+  /*#__PURE__*/ object({ "annotations": [true, isInteger], "assets": [true, isInteger], "prevalence": [true, either([isNumber, isNull] as const)] } as const);
+
+export const checkSplitClassBalanceOut: Check<Schemas["SplitClassBalanceOut"]> =
+  /*#__PURE__*/ object({ "declared": [true, isBoolean], "name": [true, isString], "test": [true, checkSplitClassCellOut], "train": [true, checkSplitClassCellOut], "val": [true, checkSplitClassCellOut] } as const);
+
+export const checkSplitImbalanceOut: Check<Schemas["SplitImbalanceOut"]> =
+  /*#__PURE__*/ object({ "absent": [true, arrayOf(isString)], "present_ratio": [true, either([isNumber, isNull] as const)], "ratio": [true, either([isNumber, isNull] as const)], "reason": [true, either([isString, isNull] as const)] } as const);
+
+export const checkSplitFoldPopulationOut: Check<Schemas["SplitFoldPopulationOut"]> =
+  /*#__PURE__*/ object({ "annotation_imbalance": [true, checkSplitImbalanceOut], "asset_imbalance": [true, checkSplitImbalanceOut], "assets": [true, isInteger], "eligible": [true, isInteger], "labeled": [true, isInteger], "negatives": [true, isInteger], "reason": [true, either([isString, isNull] as const)], "unreviewed": [true, isInteger] } as const);
+
+export const checkSplitBalanceOut: Check<Schemas["SplitBalanceOut"]> =
+  /*#__PURE__*/ object({ "classes": [true, arrayOf(checkSplitClassBalanceOut)], "test": [true, checkSplitFoldPopulationOut], "train": [true, checkSplitFoldPopulationOut], "val": [true, checkSplitFoldPopulationOut] } as const);
+
 export const checkSplitFoldReportOut: Check<Schemas["SplitFoldReportOut"]> =
   /*#__PURE__*/ object({ "actual": [true, isNumber], "annotations": [true, mapOf(isInteger)], "assets": [true, isInteger], "groups": [true, isInteger], "requested": [true, isNumber], "units": [true, isInteger] } as const);
 
@@ -1129,7 +1150,10 @@ export const checkSplitWarningOut: Check<Schemas["SplitWarningOut"]> =
   /*#__PURE__*/ object({ "code": [true, isString], "message": [true, isString] } as const);
 
 export const checkSplitReportOut: Check<Schemas["SplitReportOut"]> =
-  /*#__PURE__*/ object({ "assets": [true, isInteger], "bridged_labels": [true, isInteger], "merged_by_content": [true, isInteger], "recipe": [true, checkSplitRecipeBody], "test": [true, checkSplitFoldReportOut], "train": [true, checkSplitFoldReportOut], "unlabelled_assets": [true, isInteger], "val": [true, checkSplitFoldReportOut], "warnings": [true, arrayOf(checkSplitWarningOut)] } as const);
+  /*#__PURE__*/ object({ "assets": [true, isInteger], "balance": [true, checkSplitBalanceOut], "bridged_labels": [true, isInteger], "merged_by_content": [true, isInteger], "recipe": [true, checkSplitRecipeBody], "test": [true, checkSplitFoldReportOut], "train": [true, checkSplitFoldReportOut], "unlabelled_assets": [true, isInteger], "val": [true, checkSplitFoldReportOut], "warnings": [true, arrayOf(checkSplitWarningOut)] } as const);
+
+export const checkSplitPreviewOut: Check<Schemas["SplitPreviewOut"]> =
+  /*#__PURE__*/ object({ "annotation_count": [true, isInteger], "asset_count": [true, isInteger], "dataset_id": [true, isString], "evidence_revision": [true, isString], "project_id": [true, isString], "report": [true, checkSplitReportOut], "schema_version": [true, isInteger], "token": [true, either([isString, isNull] as const)], "token_reason": [true, either([isString, isNull] as const)], "unreviewed_asset_count": [true, isInteger] } as const);
 
 export const checkAppliedParameters: Check<Schemas["AppliedParameters"]> =
   /*#__PURE__*/ object({ "tolerance": [true, isNumber] } as const);
@@ -1358,6 +1382,7 @@ export const checkListReleases = checkReleasePage;
 export const checkListSchemaVersions = checkSchemaVersionPage;
 export const checkListSelectionOccurrences = checkOccurrenceRefPage;
 export const checkListSources = checkSourcePage;
+export const checkListSplitPreviewMembers = checkSplitPreviewMemberPage;
 export const checkListTracks = checkTrackPage;
 export const checkMergeTracks = checkTrackOut;
 export const checkNextPendingAssets = checkAssetPage;
@@ -1367,6 +1392,7 @@ export const checkPreLabelJob = checkBackgroundJobOut;
 export const checkPreLabelPlan = checkPreLabelPlanOut;
 export const checkPreLabelProjectBatches = checkPreLabelFanOutOut;
 export const checkPreviewPreprocessing = checkPreprocessingPreviewOut;
+export const checkPreviewReleaseSplit = checkSplitPreviewOut;
 export const checkPreviewSchemaChange = checkSchemaChangePreviewOut;
 export const checkPromoteBatch = checkAssetPage;
 export const checkProposeAnnotations = checkProposalSetOut;

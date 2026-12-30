@@ -18524,6 +18524,151 @@
         "title": "SplitAssignmentOut",
         "type": "object"
       },
+      "SplitBalanceOut": {
+        "description": "The support of every declared or labelled class in each fold, by name.",
+        "properties": {
+          "classes": {
+            "items": {
+              "$ref": "#/components/schemas/SplitClassBalanceOut"
+            },
+            "title": "Classes",
+            "type": "array"
+          },
+          "test": {
+            "$ref": "#/components/schemas/SplitFoldPopulationOut"
+          },
+          "train": {
+            "$ref": "#/components/schemas/SplitFoldPopulationOut"
+          },
+          "val": {
+            "$ref": "#/components/schemas/SplitFoldPopulationOut"
+          }
+        },
+        "required": [
+          "classes",
+          "train",
+          "val",
+          "test"
+        ],
+        "title": "SplitBalanceOut",
+        "type": "object"
+      },
+      "SplitClassBalanceOut": {
+        "description": "One class across the folds. `declared` false is a label the schema does not name.",
+        "properties": {
+          "declared": {
+            "title": "Declared",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "test": {
+            "$ref": "#/components/schemas/SplitClassCellOut"
+          },
+          "train": {
+            "$ref": "#/components/schemas/SplitClassCellOut"
+          },
+          "val": {
+            "$ref": "#/components/schemas/SplitClassCellOut"
+          }
+        },
+        "required": [
+          "name",
+          "declared",
+          "train",
+          "val",
+          "test"
+        ],
+        "title": "SplitClassBalanceOut",
+        "type": "object"
+      },
+      "SplitClassCellOut": {
+        "description": "`prevalence` is `assets` over the fold's `eligible`; null when that is 0, never 0.",
+        "properties": {
+          "annotations": {
+            "title": "Annotations",
+            "type": "integer"
+          },
+          "assets": {
+            "title": "Assets",
+            "type": "integer"
+          },
+          "prevalence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prevalence"
+          }
+        },
+        "required": [
+          "annotations",
+          "assets",
+          "prevalence"
+        ],
+        "title": "SplitClassCellOut",
+        "type": "object"
+      },
+      "SplitFoldPopulationOut": {
+        "description": "A fold's assets. `unreviewed` ones are neither positive nor negative, so not `eligible`.",
+        "properties": {
+          "annotation_imbalance": {
+            "$ref": "#/components/schemas/SplitImbalanceOut"
+          },
+          "asset_imbalance": {
+            "$ref": "#/components/schemas/SplitImbalanceOut"
+          },
+          "assets": {
+            "title": "Assets",
+            "type": "integer"
+          },
+          "eligible": {
+            "title": "Eligible",
+            "type": "integer"
+          },
+          "labeled": {
+            "title": "Labeled",
+            "type": "integer"
+          },
+          "negatives": {
+            "title": "Negatives",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "unreviewed": {
+            "title": "Unreviewed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assets",
+          "labeled",
+          "negatives",
+          "unreviewed",
+          "eligible",
+          "reason",
+          "annotation_imbalance",
+          "asset_imbalance"
+        ],
+        "title": "SplitFoldPopulationOut",
+        "type": "object"
+      },
       "SplitFoldReportOut": {
         "description": "One fold of a cut: how much it holds, and what is labelled in it.",
         "properties": {
@@ -18574,6 +18719,274 @@
         ],
         "title": "SplitGrouping",
         "type": "string"
+      },
+      "SplitImbalanceOut": {
+        "description": "Largest support over smallest. `ratio` is null once a declared class is `absent`.",
+        "properties": {
+          "absent": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Absent",
+            "type": "array"
+          },
+          "present_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Present Ratio"
+          },
+          "ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratio"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "ratio",
+          "present_ratio",
+          "absent",
+          "reason"
+        ],
+        "title": "SplitImbalanceOut",
+        "type": "object"
+      },
+      "SplitPreviewBody": {
+        "additionalProperties": false,
+        "description": "The cut to try, as `POST /datasets/{dataset_id}/releases` takes it.",
+        "properties": {
+          "allow_unreviewed": {
+            "default": false,
+            "title": "Allow Unreviewed",
+            "type": "boolean"
+          },
+          "split": {
+            "$ref": "#/components/schemas/SplitRecipeBody"
+          }
+        },
+        "required": [
+          "split"
+        ],
+        "title": "SplitPreviewBody",
+        "type": "object"
+      },
+      "SplitPreviewMemberOut": {
+        "description": "One member; the ids its unit does not have are null.",
+        "properties": {
+          "annotation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annotation Id"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "fold": {
+            "anyOf": [
+              {
+                "enum": [
+                  "train",
+                  "val",
+                  "test"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fold"
+          },
+          "label_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Class"
+          },
+          "occurrence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Id"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          }
+        },
+        "required": [
+          "asset_id",
+          "fold"
+        ],
+        "title": "SplitPreviewMemberOut",
+        "type": "object"
+      },
+      "SplitPreviewMemberPage": {
+        "description": "One page of the members of `unit`; `total` counts them all.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SplitPreviewMemberOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unit": {
+            "enum": [
+              "asset",
+              "occurrence",
+              "annotation"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "unit"
+        ],
+        "title": "SplitPreviewMemberPage",
+        "type": "object"
+      },
+      "SplitPreviewOut": {
+        "description": "What publishing now would cut: provisional, and not a release.\n\n`token` names the members counted; null when the request is too large, `token_reason` says so.",
+        "properties": {
+          "annotation_count": {
+            "title": "Annotation Count",
+            "type": "integer"
+          },
+          "asset_count": {
+            "title": "Asset Count",
+            "type": "integer"
+          },
+          "dataset_id": {
+            "format": "uuid",
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "evidence_revision": {
+            "title": "Evidence Revision",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "report": {
+            "$ref": "#/components/schemas/SplitReportOut"
+          },
+          "schema_version": {
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "token_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Reason"
+          },
+          "unreviewed_asset_count": {
+            "title": "Unreviewed Asset Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dataset_id",
+          "project_id",
+          "schema_version",
+          "asset_count",
+          "annotation_count",
+          "unreviewed_asset_count",
+          "report",
+          "evidence_revision",
+          "token",
+          "token_reason"
+        ],
+        "title": "SplitPreviewOut",
+        "type": "object"
       },
       "SplitRecipeBody": {
         "additionalProperties": false,
@@ -18634,6 +19047,9 @@
             "title": "Assets",
             "type": "integer"
           },
+          "balance": {
+            "$ref": "#/components/schemas/SplitBalanceOut"
+          },
           "bridged_labels": {
             "title": "Bridged Labels",
             "type": "integer"
@@ -18675,7 +19091,8 @@
           "merged_by_content",
           "bridged_labels",
           "unlabelled_assets",
-          "warnings"
+          "warnings",
+          "balance"
         ],
         "title": "SplitReportOut",
         "type": "object"
@@ -26901,6 +27318,310 @@
           }
         ],
         "summary": "Dataset Review Queue",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/split-preview": {
+      "post": {
+        "description": "Say what a split would cut if the dataset were published now. Read-only: nothing is stored.\n\n`report` is what `GET /releases/{release_id}/split-report` would answer for a release\npublished with this `split`. Provisional: a promotion, a label edit or a new schema version\ncan change it. `token` pages the members behind each count.\n\nRefused as publishing is: 404 `DATASET_NOT_FOUND` or `SCHEMA_NOT_FOUND`; 409 `EMPTY_RELEASE`,\n`RELEASE_HAS_DELETED_LABELS`, `RELEASE_HAS_UNREVIEWED_WORK` unless `allow_unreviewed`,\n`RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA`, `SEQUENCE_SPLIT_REFUSED`, `CALIBRATION_MISSING` or\n`UNSERIALIZABLE_MANIFEST`; 422 `CALIBRATION_RESOLUTION_MISMATCH`. No tag is checked.",
+        "operationId": "preview_release_split",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitPreviewBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Release Split",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/split-preview/{token}/members": {
+      "get": {
+        "description": "The members behind a split preview's counts, a page at a time. Read-only.\n\nWith `fold` and `label_class`, exactly the assets or annotations of one cell of `balance`.\n404 `DATASET_NOT_FOUND`. 409 `ANALYTICS_SELECTION_STALE` once the dataset changed: preview\nagain. 422 `ANALYTICS_TOKEN_INVALID` for a token that is malformed, altered or not a split\npreview of this dataset, and `ANALYTICS_SCOPE_UNSUPPORTED` for occurrences by class.",
+        "operationId": "list_split_preview_members",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What to list.",
+            "in": "query",
+            "name": "unit",
+            "required": false,
+            "schema": {
+              "default": "asset",
+              "description": "What to list.",
+              "enum": [
+                "asset",
+                "occurrence",
+                "annotation"
+              ],
+              "title": "Unit",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Keep one fold.",
+            "in": "query",
+            "name": "fold",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "train",
+                    "val",
+                    "test"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keep one fold.",
+              "title": "Fold"
+            }
+          },
+          {
+            "description": "Keep one class's annotations, or the assets carrying it.",
+            "in": "query",
+            "name": "label_class",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keep one class's annotations, or the assets carrying it.",
+              "title": "Label Class"
+            }
+          },
+          {
+            "description": "How many members to return.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "How many members to return.",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many items to skip. Counts from the start of the collection.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "How many items to skip. Counts from the start of the collection.",
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitPreviewMemberPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Split Preview Members",
         "tags": [
           "datasets"
         ]
@@ -40461,7 +41182,7 @@
     },
     "/releases/{release_id}/split-report": {
       "get": {
-        "description": "Say what the release's split recipe cut, per fold, without listing any asset.\n\nEach of `train`, `val` and `test` reports its `assets`, its `units` (the\ngroups and duplicate sets the recipe cut, which the requested fractions\napply to), its `groups` (distinct group labels or sequence blocks, zero without grouping), its\n`annotations` per class name and the `requested` and `actual` fraction of\nassets. `actual` differs from `requested` whenever units are unequal in size.\n\n`warnings` are stable `code`s with a message and never refuse anything; the\ncodes are listed in the releases guide. The vocabulary is open, so a client\nmust tolerate a code it does not know.\n\nComputed from the frozen manifest, over the same units as `assignment`.\nNear-duplicates, and correlated assets nobody declared a group for, are not\ndetected.\n\nA release published without a recipe is 404 `NO_SPLIT_RECIPE`; an unknown\nrelease is 404 `RELEASE_NOT_FOUND`.",
+        "description": "Say what the release's split recipe cut, per fold, without listing any asset.\n\nEach of `train`, `val` and `test` reports its `assets`, its `units` (the\ngroups and duplicate sets the recipe cut, which the requested fractions\napply to), its `groups` (distinct group labels or sequence blocks, zero without grouping), its\n`annotations` per class name and the `requested` and `actual` fraction of\nassets. `actual` differs from `requested` whenever units are unequal in size.\n\n`warnings` are stable `code`s with a message and never refuse anything; the\ncodes are listed in the releases guide. The vocabulary is open, so a client\nmust tolerate a code it does not know.\n\n`balance` gives, per class and fold, the labels, the distinct assets and the\nprevalence, and per fold what is known of its assets and the imbalance ratios\nover the declared classes. A null is unavailable, never 0, and has a `reason`.\n\nComputed from the frozen manifest, over the same units as `assignment`.\nNear-duplicates, and correlated assets nobody declared a group for, are not\ndetected.\n\nA release published without a recipe is 404 `NO_SPLIT_RECIPE`; an unknown\nrelease is 404 `RELEASE_NOT_FOUND`.",
         "operationId": "get_release_split_report",
         "parameters": [
           {
