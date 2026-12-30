@@ -341,6 +341,18 @@ def test_a_refused_rename_applies_no_description(tmp_path: Path) -> None:
     workspace.close()
 
 
+def test_a_description_utf8_cannot_encode_is_refused_and_writes_nothing(tmp_path: Path) -> None:
+    workspace, projects = _service(tmp_path)
+    kept = projects.create("signs", "street furniture")
+    with pytest.raises(InvalidName, match="description"):
+        projects.create("lanes", "x\ud800")
+    with pytest.raises(InvalidName, match="description"):
+        projects.update(kept.id, name="lanes", description="x\ud800")
+    assert projects.list() == [kept]
+    assert projects.get_dataset(kept.id).name == "signs"
+    workspace.close()
+
+
 # --- delete: confirmation -----------------------------------------------------
 
 
