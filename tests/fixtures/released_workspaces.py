@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 FIXTURES = Path(__file__).parent / "workspaces"
+SPLIT_FIXTURES = FIXTURES / "split"
 
 IMAGE_SIZE = (16, 12)
 
@@ -68,6 +69,7 @@ class ReleasedWorkspace:
 
     tag: str
     expected: dict[str, Any]
+    folder: Path = FIXTURES
 
     @property
     def format_version(self) -> int:
@@ -75,7 +77,7 @@ class ReleasedWorkspace:
 
     @property
     def dump(self) -> Path:
-        return FIXTURES / f"{self.tag}.sql"
+        return self.folder / f"{self.tag}.sql"
 
     def blobs(self) -> dict[str, bytes]:
         """Every blob the workspace stored, keyed by digest, drawn again."""
@@ -139,8 +141,19 @@ def drift(root: Path) -> Path:
     return root
 
 
-def released_workspaces() -> list[ReleasedWorkspace]:
+def _written_in(folder: Path) -> list[ReleasedWorkspace]:
     return [
-        ReleasedWorkspace(path.name.removesuffix(".json"), json.loads(path.read_text("utf-8")))
-        for path in sorted(FIXTURES.glob("*.json"))
+        ReleasedWorkspace(
+            path.name.removesuffix(".json"), json.loads(path.read_text("utf-8")), folder
+        )
+        for path in sorted(folder.glob("*.json"))
     ]
+
+
+def released_workspaces() -> list[ReleasedWorkspace]:
+    return _written_in(FIXTURES)
+
+
+def split_workspaces() -> list[ReleasedWorkspace]:
+    """The larger workspaces whose releases are split; ``releases`` records each asset's fold."""
+    return _written_in(SPLIT_FIXTURES)

@@ -33,8 +33,9 @@ from tests.fixtures.released_workspaces import (
     png,
     released_workspaces,
     sha256,
+    split_workspaces,
 )
-from tests.kernel.test_workspace_activation import FAULTS
+from tests.kernel.test_workspace_activation import FAULTS, _failing_statement
 
 from visionset.cli.main import app
 from visionset.kernel import (
@@ -162,10 +163,14 @@ def _read_back(root: Path) -> dict[str, object]:
         }
 
 
-def _expected(fixture: ReleasedWorkspace) -> dict[str, object]:
+def _expected(fixture: ReleasedWorkspace) -> dict[str, Any]:
     return {
-        key: fixture.expected[key]
-        for key in ("project", "assets", "dataset_assets", "annotations", "releases")
+        key: fixture.expected[key] for key in ("project", "assets", "dataset_assets", "annotations")
+    } | {
+        "releases": [
+            {"tag": release["tag"], "manifest_hash": release["manifest_hash"]}
+            for release in fixture.expected["releases"]
+        ]
     }
 
 
@@ -444,13 +449,42 @@ def test_the_cli_names_the_refusal_of_a_damaged_beta(materialize: Materialize) -
 
 # --- the cutover matrix: a populated workspace through the upgrade, a restore and a failure ----
 
-CUTOVER = [pytest.param(FIXTURES[tag], id=tag) for tag in ("v0.1.0", "v0.2.0")]
+BEFORE_ALEMBIC = [pytest.param(FIXTURES[tag], id=tag) for tag in ("v0.1.0", "v0.2.0")]
+#: Behind by the revisions that analytics reads: 46 to 50.
+MANAGED = pytest.param({one.tag: one for one in split_workspaces()}["v0.3.1"], id="v0.3.1")
+CUTOVER = [*BEFORE_ALEMBIC, MANAGED]
+#: The Alembic revision each release stamped; one not named here stamped none.
+RELEASED_REVISIONS = {"v0.3.0": "b7d20c4e81fa", "v0.3.1": "b7d20c4e81fa"}
 HEAD_MARKERS = ([(HEAD,)], [(1, HEAD_FORMAT)])
-UPGRADE_FAULTS = [*sorted(FAULTS), "the backup"]
+#: Each fails just before its statement, once every earlier revision has written.
+REVISION_FAULTS = {
+    "the evidence marks": "CREATE TABLE dataset_evidence_mark",
+    "the ingest inputs": "CREATE TABLE ingest_input",
+    "the deleted batches' record": "CREATE TABLE worked_in_deleted_batch",
+    "the last revision write": f"UPDATE alembic_version SET version_num='{HEAD}'",
+}
+MANAGED_FAULTS = [
+    *REVISION_FAULTS,
+    "the format_version write",
+    "the schema check in the transaction",
+    "the backup",
+]
+INTERRUPTED = [
+    *(
+        pytest.param(*fixture.values, fault, id=f"{fixture.id}-{fault}")
+        for fixture in BEFORE_ALEMBIC
+        for fault in [*sorted(FAULTS), "the backup"]
+    ),
+    *(pytest.param(*MANAGED.values, fault, id=f"v0.3.1-{fault}") for fault in MANAGED_FAULTS),
+]
 
 
 @contextmanager
 def _injected(fault: str, monkeypatch: pytest.MonkeyPatch, db: Path) -> Iterator[type[Exception]]:
+    if fault in REVISION_FAULTS:
+        with _failing_statement(monkeypatch, REVISION_FAULTS[fault]) as raised:
+            yield raised
+        return
     if fault != "the backup":
         with FAULTS[fault](monkeypatch, db) as raised:
             yield raised
@@ -469,8 +503,22 @@ def _reference_constraints(tmp_path: Path) -> dict[str, object]:
     return state.constraints(root)
 
 
+def _released_markers(fixture: ReleasedWorkspace) -> state.Markers:
+    revision = RELEASED_REVISIONS.get(fixture.tag)
+    return None if revision is None else [(revision,)], [(1, fixture.format_version)]
+
+
+def _rows(root: Path, within: dict[str, list[str]] | None = None) -> dict[str, Any]:
+    """Every row but the two markers', which ``state.markers`` reads."""
+    return {
+        table: rows
+        for table, rows in state.rows(root, within).items()
+        if table != "alembic_version"
+    }
+
+
 def _assert_untouched(root: Path, fixture: ReleasedWorkspace, before: dict[str, Any]) -> None:
-    assert state.markers(root) == (None, [(1, fixture.format_version)])
+    assert state.markers(root) == _released_markers(fixture)
     assert state.dump(root) == before["dump"]
     assert state.blob_hashes(root) == before["blobs"]
     assert state.constraints(root) == before["constraints"]
@@ -481,7 +529,7 @@ def _snapshot(root: Path) -> dict[str, Any]:
         "constraints": state.constraints(root),
         "dump": state.dump(root),
         "blobs": state.blob_hashes(root),
-        "rows": state.rows(root),
+        "rows": _rows(root),
         "columns": state.columns(root),
     }
 
@@ -502,16 +550,16 @@ def test_a_released_workspace_upgrades_with_content_blobs_constraints_and_marker
 ) -> None:
     root = materialize(fixture)
     before = _snapshot(root)
-    assert state.markers(root) == (None, [(1, fixture.format_version)])
+    assert state.markers(root) == _released_markers(fixture)
 
     with WorkspaceService.open(root) as workspace:
         assert workspace.format_version == HEAD_FORMAT
 
     _assert_upgraded_intact(root, fixture, before, _reference_constraints(tmp_path))
-    assert state.rows(root, before["columns"]) == before["rows"], (
+    assert _rows(root, before["columns"]) == before["rows"], (
         "the upgrade altered a row it was not meant to touch"
     )
-    owned = state.rows(root, {"dataset": ["id"], "dataset_evidence_mark": ["dataset_id"]})
+    owned = _rows(root, {"dataset": ["id"], "dataset_evidence_mark": ["dataset_id"]})
     assert owned["dataset_evidence_mark"] == owned["dataset"] != []
 
 
@@ -520,7 +568,7 @@ def test_the_published_release_still_verifies_after_the_upgrade(
     fixture: ReleasedWorkspace, materialize: Materialize
 ) -> None:
     root = materialize(fixture)
-    assert state.markers(root) == (None, [(1, fixture.format_version)])
+    assert state.markers(root) == _released_markers(fixture)
     WorkspaceService.open(root).close()
     assert state.markers(root) == HEAD_MARKERS
 
@@ -557,7 +605,7 @@ def test_a_second_open_does_no_work(
     fixture: ReleasedWorkspace, materialize: Materialize, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = materialize(fixture)
-    assert state.markers(root) == (None, [(1, fixture.format_version)])
+    assert state.markers(root) == _released_markers(fixture)
     WorkspaceService.open(root).close()
     assert state.markers(root) == HEAD_MARKERS
     upgraded = state.dump(root)
@@ -596,7 +644,7 @@ def test_a_write_after_the_upgrade_survives_a_reopen_beside_the_released_content
 ) -> None:
     root = materialize(fixture)
     before = _snapshot(root)
-    assert state.markers(root) == (None, [(1, fixture.format_version)])
+    assert state.markers(root) == _released_markers(fixture)
     WorkspaceService.open(root).close()
     assert state.markers(root) == HEAD_MARKERS
     backups = _backups(root)
@@ -638,16 +686,15 @@ def test_the_pre_upgrade_backup_restores_the_released_workspace_and_upgrades_aga
     assert summary.format_version == fixture.format_version
     assert summary.migrates_on_open is True
     _assert_untouched(restored, fixture, before)
-    assert state.rows(restored) == before["rows"]
+    assert _rows(restored) == before["rows"]
 
     with WorkspaceService.open(restored) as workspace:
         assert workspace.format_version == HEAD_FORMAT
     _assert_upgraded_intact(restored, fixture, before, _reference_constraints(tmp_path))
-    assert state.rows(restored, before["columns"]) == before["rows"]
+    assert _rows(restored, before["columns"]) == before["rows"]
 
 
-@pytest.mark.parametrize("fault", UPGRADE_FAULTS)
-@pytest.mark.parametrize("fixture", CUTOVER)
+@pytest.mark.parametrize(("fixture", "fault"), INTERRUPTED)
 def test_an_interrupted_upgrade_leaves_the_released_workspace_whole_and_a_retry_completes(
     fixture: ReleasedWorkspace,
     fault: str,
@@ -667,12 +714,12 @@ def test_an_interrupted_upgrade_leaves_the_released_workspace_whole_and_a_retry_
     monkeypatch.undo()
 
     _assert_untouched(root, fixture, before)
-    assert state.rows(root) == before["rows"]
+    assert _rows(root) == before["rows"]
 
     with WorkspaceService.open(root) as workspace:
         assert workspace.format_version == HEAD_FORMAT
     _assert_upgraded_intact(root, fixture, before, reference)
-    assert state.rows(root, before["columns"]) == before["rows"]
+    assert _rows(root, before["columns"]) == before["rows"]
     settled = state.dump(root)
     taken = len(_backups(root))
     WorkspaceService.open(root).close()

@@ -1,4 +1,4 @@
-# Workspaces written by the published betas
+# Workspaces written by published releases
 
 One pair per tag, read by `tests/kernel/test_workspace_upgrade.py` through
 `tests/fixtures/released_workspaces.py`:
@@ -45,6 +45,29 @@ an unresolvable `.invalid` URL, no credential), so its dump covers that table; t
 file does not read it back. `test_every_published_tag_has_a_fixture` compares `git tag` with the
 fixtures, so a new release needs its pair here before the suite passes in a checkout that has
 tags.
+
+## The split fixtures
+
+`split/` holds larger workspaces written by `v0.0.1-beta.1`, `v0.1.0` and `v0.3.1`, in the same two
+files per tag, read by `split_workspaces()`. They are for what the small ones cannot show: folds,
+and history an older version did or did not record. Each `releases` entry also has `folds`, the fold
+of each asset by content hash. That tag's own `ReleaseService.assignment` said it; never fill it in
+from a later build.
+
+They were made as above, on Python 3.13 and under `/dev/shm/fixture/`, with these contents:
+
+- Images are seeds 1 to 14. Batch `work` was filled from five folders: `clip-1` (1, 2, 3), `clip-2`
+  (4, 5), `clip-3` (6, 7, 8), `clip-4` (9, 10) and `loose` (11, 12). Batch `later` was filled from
+  `later` (13, 14). From v0.1.0 each `clip-*` folder was ingested with its name as `group_label`.
+- The schema has two bbox classes, `sign` and `light`, each with the boolean `occluded`. Every
+  labeled image has one `sign`; seeds 1, 3 and 9 also have a `light`.
+- Seed 8 was `skipped`, so it is no dataset member. Seeds 5 and 14 were marked `annotated` with no
+  label. Both batches were completed and promoted, which gives 13 members.
+- Release `by-asset` is split 0.5 / 0.25 / 0.25 with seed 17. From v0.1.0, release `by-group` has the
+  same fractions with seed 5 and `group_by="group_label"`.
+- After publishing, beta.1 deleted batch `later`, so nothing records who judged seeds 13 and 14.
+  Later tags refuse to delete a completed batch. There, a correction batch `fix` over seed 12
+  deleted its label, marked it `skipped` and was completed.
 
 Never regenerate a fixture to make a failing test pass: the point of each one is that a
 released build wrote it.
