@@ -101,7 +101,12 @@ from visionset.kernel.domain import (
     SchemaPublication,
     Source,
     SourceKind,
+    SplitBalance,
+    SplitClassBalance,
+    SplitClassCell,
+    SplitFoldPopulation,
     SplitFoldReport,
+    SplitImbalance,
     SplitRecipe,
     SplitReport,
     SplitWarning,
@@ -814,6 +819,55 @@ SPLIT_REPORT = SplitReport(
     warnings=(
         SplitWarning(code="labels_bridged", message="identical bytes joined 2 group labels"),
         SplitWarning(code="a_code_a_later_build_adds", message="open vocabulary"),
+    ),
+    balance=SplitBalance(
+        classes=(
+            SplitClassBalance(
+                name="car",
+                declared=True,
+                train=SplitClassCell(annotations=4, assets=3, prevalence=0.5),
+                val=SplitClassCell(annotations=0, assets=0, prevalence=0.0),
+                test=SplitClassCell(annotations=1, assets=1, prevalence=1.0),
+            ),
+            SplitClassBalance(
+                name="sign",
+                declared=False,
+                train=SplitClassCell(annotations=2, assets=2, prevalence=1 / 3),
+                val=SplitClassCell(annotations=1, assets=1, prevalence=0.5),
+                test=SplitClassCell(annotations=0, assets=0, prevalence=0.0),
+            ),
+        ),
+        train=SplitFoldPopulation(
+            assets=7,
+            labeled=5,
+            negatives=1,
+            unreviewed=1,
+            eligible=6,
+            annotation_imbalance=SplitImbalance(ratio=1.0, present_ratio=1.0),
+            asset_imbalance=SplitImbalance(ratio=1.0, present_ratio=1.0),
+        ),
+        val=SplitFoldPopulation(
+            assets=2,
+            labeled=1,
+            negatives=1,
+            unreviewed=0,
+            eligible=2,
+            annotation_imbalance=SplitImbalance(
+                absent=("car",), reason="no declared class has a label in the fold"
+            ),
+            asset_imbalance=SplitImbalance(
+                absent=("car",), reason="no declared class has a label in the fold"
+            ),
+        ),
+        test=SplitFoldPopulation(
+            assets=1,
+            labeled=1,
+            negatives=0,
+            unreviewed=0,
+            eligible=1,
+            annotation_imbalance=SplitImbalance(ratio=1.0, present_ratio=1.0),
+            asset_imbalance=SplitImbalance(ratio=1.0, present_ratio=1.0),
+        ),
     ),
 )
 

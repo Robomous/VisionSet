@@ -448,7 +448,7 @@ class ReleaseService:
             asset_count=len(manifest.assets),
             annotation_count=manifest.annotation_count,
             unreviewed_asset_count=0 if consent is None else len(consent.asset_ids),
-            report=split_report(split, manifest.assets, manifest.sources),
+            report=_report_of(split, manifest),
         )
 
     # --- reading -----------------------------------------------------------
@@ -611,7 +611,7 @@ class ReleaseService:
         """
         release = self.get(release_id)
         manifest = self._read_manifest(release)
-        return split_report(_recipe_of(release, manifest), manifest.assets, manifest.sources)
+        return _report_of(_recipe_of(release, manifest), manifest)
 
     # --- handing the snapshot to a format plugin ---------------------------
 
@@ -1849,6 +1849,16 @@ def _recipe_of(release: Release, manifest: Manifest) -> SplitRecipe:
             f"undivided set; publish another release with a recipe to cut it"
         )
     return recipe
+
+
+def _report_of(recipe: SplitRecipe, manifest: Manifest) -> SplitReport:
+    return split_report(
+        recipe,
+        manifest.assets,
+        manifest.sources,
+        declared=manifest.classes,
+        consent=manifest.unreviewed_consent,
+    )
 
 
 def _split_of(release: Release, manifest: Manifest) -> SplitAssignment | None:

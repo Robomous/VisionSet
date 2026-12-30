@@ -39,6 +39,7 @@ from visionset.kernel import (
     SequenceSplitRefused,
 )
 from visionset.kernel.domain import (
+    AssetProgress,
     DomainEvent,
     GeometryType,
     LabelClass,
@@ -50,6 +51,7 @@ from visionset.kernel.domain import (
 from visionset.kernel.services import release_service as rs
 
 CAR = LabelClass(name="car", geometries=(GeometryType.BBOX,))
+BUS = LabelClass(name="bus", geometries=(GeometryType.BBOX,))
 WIDE = SplitRecipe(train=0.8, val=0.1, test=0.1, seed=2)
 
 
@@ -360,6 +362,68 @@ def test_the_preview_counts_what_the_frozen_assignment_assigns(tmp_path: Path) -
             label: sum(1 for a in members for x in a.annotations if x.label_class == label)
             for label in fold.annotations
         }
+    fixture.close()
+
+
+def _balanced(tmp_path: Path) -> Fixture:
+    """Five promoted assets: sign sign car | sign | sign | reviewed empty | reviewed empty."""
+    fixture = Fixture(tmp_path)
+    fixture.schemas.create_version(fixture.project.id, [SIGN, CAR, BUS])
+    batch = fixture.batches.create(fixture.project.id, "first", fixture.asset_ids)
+    fixture.batches.approve(batch.id)
+    (job,) = fixture.batches.jobs(batch.id)
+    fixture.batches.start(batch.id)
+    fixture.jobs.start(job.id)
+    first, second, third, *empty = fixture.asset_ids
+    car = _box(first).model_copy(update={"label_class": "car"})
+    fixture.annotations.add(job.id, [_box(first), _box(first), car, _box(second), _box(third)])
+    for asset_id in empty:
+        fixture.jobs.mark(job.id, asset_id, AssetProgress.ANNOTATED)
+    fixture.jobs.complete(job.id)
+    fixture.batches.complete(batch.id)
+    fixture.datasets.promote(batch.id)
+    return fixture
+
+
+def test_the_balance_counts_reviewed_negatives_and_consented_work_apart(tmp_path: Path) -> None:
+    fixture = _balanced(tmp_path)
+    dataset_id = fixture.dataset_id
+    whole = SplitRecipe(train=1.0, val=0.0, test=0.0)
+
+    settled = fixture.releases.preview_split(dataset_id, whole).report.balance
+    assert (settled.train.labeled, settled.train.negatives, settled.train.unreviewed) == (3, 2, 0)
+    assert [
+        (one.name, one.declared, one.train.annotations, one.train.assets, one.train.prevalence)
+        for one in settled.classes
+    ] == [("bus", True, 0, 0, 0.0), ("car", True, 1, 1, 1 / 5), ("sign", True, 4, 3, 3 / 5)]
+    assert settled.train.annotation_imbalance.present_ratio == 4.0
+    assert settled.train.asset_imbalance.present_ratio == 3.0
+    assert settled.train.asset_imbalance.absent == ("bus",)
+
+    (first_batch,) = fixture.batches.list(fixture.project.id)
+    empty = fixture.asset_ids[-1]
+    correction = fixture.batches.create_correction(first_batch.id, "again", [empty])
+    fixture.batches.approve(correction.id)
+    (job,) = fixture.batches.jobs(correction.id)
+    fixture.batches.start(correction.id)
+    fixture.jobs.start(job.id)
+    fixture.jobs.mark(job.id, empty, AssetProgress.SKIPPED)
+
+    preview = fixture.releases.preview_split(dataset_id, whole, allow_unreviewed=True)
+    release = fixture.releases.publish(dataset_id, "v1", split=whole, allow_unreviewed=True)
+    reopened = preview.report.balance
+    assert (reopened.train.negatives, reopened.train.unreviewed, reopened.train.eligible) == (
+        1,
+        1,
+        4,
+    )
+    assert [one.train.prevalence for one in reopened.classes] == [0.0, 1 / 4, 3 / 4]
+    assert fixture.releases.split_report(release.id) == preview.report
+
+    fixture.jobs.complete(job.id)
+    fixture.batches.complete(correction.id)
+    fixture.datasets.promote(correction.id)
+    assert fixture.releases.split_report(release.id) == preview.report, "a release never moves"
     fixture.close()
 
 
