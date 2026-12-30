@@ -27,6 +27,7 @@ import { AnnotationPage } from "./AnnotationPage";
 import { TooltipProvider } from "@robomous/ui-core";
 import { TONE_BORDER, TONE_FILL } from "../screens/batchState";
 import { renderWithData } from "../testing/dataHarness";
+import { keyboardFocus } from "../testing/keyboardFocus";
 import { deleteRow, openRowMenu } from "../testing/rowMenu";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { assetActions, batchActions, jobActions } from "../testing/wire.fixtures.js";
@@ -1090,7 +1091,7 @@ describe("the job's review, where Finish job lives", () => {
 
     const finish = screen.getByTestId("finish-job") as HTMLButtonElement;
     expect(finish.getAttribute("aria-disabled")).toBe("true");
-    finish.focus();
+    keyboardFocus(finish);
     expect(document.activeElement).toBe(finish);
     expect((await screen.findByTestId("finish-withheld")).textContent).toMatch(/before this job can finish/i);
 

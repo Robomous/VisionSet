@@ -25,6 +25,7 @@ import { batchRows, classRows } from "./overviewRows";
 import type { Batch, BatchJobsRead, Job, LabelClassBody } from "./queries";
 import { KPI_CARD_HEIGHT, KPI_GRID } from "../patterns/project/KpiCards";
 import { harnessQueryClient, renderWithData } from "../testing/dataHarness";
+import { keyboardFocus } from "../testing/keyboardFocus";
 import { withOffers } from "../testing/offers";
 import type { Connection } from "../data/inferenceQueries";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
@@ -1740,7 +1741,7 @@ describe("the batches panel", () => {
       expect(complete.getAttribute("aria-disabled")).toBe("true");
       expect(complete.getAttribute("aria-label")).toBe("Complete batch");
       // The count is the tooltip's reason, reached by keyboard: the withheld button stays focusable.
-      complete.focus();
+      keyboardFocus(complete);
       expect((await screen.findAllByText(/^2 .+ still to annotate or skip$/)).length).toBeGreaterThan(0);
       await userEvent.click(complete);
       expect(screen.queryByTestId("complete-confirm")).toBeNull();

@@ -43,6 +43,7 @@ import { ConnectionRow, ModelsScreen } from "./ModelsScreen";
 import { CONNECTION_POLL_MS, type Connection } from "../data/inferenceQueries";
 import { PageStatusOutlet, PageStatusProvider } from "../patterns/PageStatus";
 import { renderWithData } from "../testing/dataHarness";
+import { keyboardFocus } from "../testing/keyboardFocus";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 
 // Spelled here rather than read from a module: the catalog is the server's
@@ -938,7 +939,7 @@ it("asks for the download size when a sheet opens, and only below Ready", async 
   const download = button(fresh, "download-weights");
   expect(within(fresh).getByRole("button", { name: "Download weights" })).toBe(download);
   // And the button's own tooltip repeats it with the promise that nothing is fetched until asked.
-  act(() => download.focus());
+  keyboardFocus(download);
   expect((await screen.findByRole("tooltip")).textContent).toContain("1.2 GB to download. Nothing is fetched until you ask.");
   // Back to the sheet, so the tooltip is put away and Escape closes the sheet rather than it.
   act(() => fresh.focus());
@@ -1469,7 +1470,7 @@ async function selectOption(testId: string, option: string | RegExp): Promise<vo
  * one that reopens it after the pointer has been elsewhere.
  */
 async function infoCard(testId: string): Promise<HTMLElement> {
-  act(() => screen.getByTestId(testId).focus());
+  keyboardFocus(screen.getByTestId(testId));
   return screen.findByTestId(`${testId}-card`);
 }
 
@@ -2342,9 +2343,9 @@ it("names the two checks by what each one proves", async () => {
   expect(screen.getByRole("button", { name: "Check for missing files" })).toBe(screen.getByTestId("action-verify-weights"));
   expect(screen.getByRole("button", { name: "Check files are undamaged" })).toBe(screen.getByTestId("action-check-integrity"));
   // And each tooltip says what its own check proves: the explanation moved off the page and into the hint.
-  act(() => (screen.getByTestId("action-verify-weights") as HTMLElement).focus());
+  keyboardFocus(screen.getByTestId("action-verify-weights"));
   expect((await screen.findByRole("tooltip")).textContent).toContain("Re-reads the file list and fetches anything absent.");
-  act(() => (screen.getByTestId("action-check-integrity") as HTMLElement).focus());
+  keyboardFocus(screen.getByTestId("action-check-integrity"));
   await waitFor(() => expect(screen.getByRole("tooltip").textContent).toContain("Reads every byte against its published digest. Removes nothing."));
 });
 
@@ -2591,7 +2592,7 @@ it("withdraws the download while a check is reading the same files", async () =>
   expect(check.getAttribute("aria-busy")).toBe("true");
   expect(nameOf(check)).toBe("Reading every file…");
   expect(nameOf(verify)).toBe("Check for missing files");
-  act(() => verify.focus());
+  keyboardFocus(verify);
   expect((await screen.findByRole("tooltip")).textContent).toContain("Waits for the run in flight: both read the same files.");
   // And the sheet says what is holding them, and that leaving does not stop it.
   const strip = screen.getByTestId("model-strip");
@@ -2657,7 +2658,7 @@ it("shows the check in the State cell in place of the badge, and takes the downl
   expect(withheld(download)).toBe(true);
   expect(nameOf(download)).toBe("Download weights");
   // Withheld, never absent: the tooltip says what holds it.
-  act(() => download.focus());
+  keyboardFocus(download);
   expect((await screen.findByRole("tooltip")).textContent).toContain("Waits for the run in flight: both read the same files.");
   // The strip says which run it is.
   expect(within(within(sheet).getByTestId("model-strip")).getByTestId("integrity-progress").textContent).toContain("Reading every file");

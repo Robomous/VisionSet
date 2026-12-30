@@ -22,6 +22,7 @@ import { SCAN_UNTRACKABLE_REASON, TRACK_INVALID_ANNOTATION_PROSE } from "./Track
 import { REFUSAL_PROSE } from "../data/refusals";
 import { encodeMask } from "@visionset/annotator";
 import { renderWithData } from "../testing/dataHarness";
+import { keyboardFocus } from "../testing/keyboardFocus";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { assetActions, assetWithheld, batchActions, jobActions } from "../testing/wire.fixtures.js";
 import { deleteRow, openClassMenu } from "../testing/rowMenu";
@@ -1138,7 +1139,7 @@ describe("writing", () => {
     const add = screen.getByTestId("track-observe");
     const reason = add.getAttribute("data-reason");
     expect(reason).not.toBeNull();
-    act(() => add.focus());
+    keyboardFocus(add);
     await waitFor(() => expect(document.getElementById(add.getAttribute("aria-describedby") ?? "")?.textContent).toContain(reason));
   });
 
