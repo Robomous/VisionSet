@@ -722,15 +722,15 @@ its revision files are checked against the manifest and its schema against `_tab
 
 ### Verifying released workspaces and recovery
 
-The v0.1.0, v0.2.0 and v0.3.0 fixtures are populated workspaces: assets, annotations, a published
+The v0.1.0, v0.2.0 and v0.3.1 fixtures are populated workspaces: assets, annotations, a published
 release and its blobs. Each is upgraded to the head and judged by what is left on disk, read with
 the standard library: both version markers (the Alembic stamp and `format_version`), every row the
 upgrade was not meant to change, every blob's hash, and the schema's constraints (DDL, foreign
 keys and indexes) against a workspace `init` created.
 
 ```sh
-# the kernel matrix: upgrade, fresh creation, repeated open, write, restore, interrupted upgrade
-uv run pytest tests/kernel/test_workspace_upgrade.py tests/kernel/test_workspace_activation.py -q
+# the kernel matrix: upgrade, fresh creation, repeated open, write, restore, interrupted upgrade, folds and history
+uv run pytest tests/kernel/test_workspace_upgrade.py tests/kernel/test_workspace_upgrade_history.py tests/kernel/test_workspace_activation.py -q
 
 # the installed wheel: the same invariants through the packaged interpreter, opt-in
 bash scripts/build_dist.sh && VISIONSET_REQUIRE_WHEEL=1 uv run pytest tests/packaging/test_installed_released_workspaces.py -q

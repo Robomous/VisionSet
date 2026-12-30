@@ -110,8 +110,18 @@ A workspace carries two markers, and the upgrade writes both in its one transact
 upgraded. The upgrade is drawn in [persistence.md](persistence.md#the-upgrade-start-to-finish).
 Only SQLite is supported as the database.
 
-Workspaces written by 0.0.1b1 to 0.0.1b6, by 0.1.0, by 0.2.0 and by 0.3.0 are tested to upgrade, from fixtures rebuilt from each tag (`tests/kernel/test_workspace_upgrade.py`). The stamp in a backup's name and
-manifest says which build wrote it:
+Workspaces written by 0.0.1b1 to 0.0.1b6, by 0.1.0, by 0.2.0, by 0.3.0 and by 0.3.1 are tested to
+upgrade, from fixtures rebuilt from each tag (`tests/kernel/test_workspace_upgrade.py`). Every
+release in them keeps its manifest hash. Splits are tested with workspaces from 0.0.1b1, 0.1.0 and
+0.3.1 (`tests/kernel/test_workspace_upgrade_history.py`): each asset stays in the fold that version
+gave it.
+
+What an older version never recorded reads as unknown, not as zero. An ingest from before
+format 49 says that its items were not recorded, and an image without labels counts as reviewed only
+when the workspace records that somebody settled it
+([the rule and its limits](datasets.md#a-member-emptied-and-never-settled)).
+
+The stamp in a backup's name and manifest says which build wrote it:
 
 | Written by | `format_version` |
 | --- | --- |
