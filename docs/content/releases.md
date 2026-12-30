@@ -553,7 +553,7 @@ hold the class, and `prevalence`, those assets over the fold's eligible assets. 
 | Field | Meaning |
 | --- | --- |
 | `labeled` | Assets with at least one label |
-| `negatives` | Unlabelled assets settled as empty |
+| `negatives` | Unlabelled assets the publish's consent does not name. Usually settled as empty, but see the limits below |
 | `unreviewed` | Unlabelled assets with unreviewed work the publish consented to. Neither positive nor negative, so they are in no prevalence |
 | `eligible`, `reason` | `labeled` plus `negatives`, and why it is zero when it is |
 | `annotation_imbalance`, `asset_imbalance` | Largest support over the smallest among the declared classes: `ratio`, `present_ratio` over the classes that have support, the `absent` classes, and a `reason` for a null |
@@ -567,11 +567,13 @@ Three situations that all look like "nothing here" read differently:
 | Every asset's review is unknown | A null prevalence, `absent` empty, and the reason *no asset in the fold has a label or a known review* |
 
 Balance is evidence, not a verdict: nothing refuses a publish on it, and there is no threshold for
-too uneven. What is known of a review comes from the manifest alone, which sets three limits:
+too uneven. What is known of a review comes from the manifest alone, which sets these limits:
 
 - An unlabelled asset is `unreviewed` only when the publish recorded consent for it. A release
   published before manifest version 14 recorded none, so every unlabelled asset of it counts as a
   negative.
+- An asset that lost its labels in a correction which then skipped it, or whose correction batch was
+  deleted, counts as a negative although nobody judged it empty.
 - An unlabelled asset touched in an open correction counts as `unreviewed` even if an earlier batch
   settled it empty.
 - The counts can therefore differ from the live `reviewed_negatives`
@@ -632,7 +634,7 @@ preview.asset_count, preview.annotation_count, preview.schema_version
 preview.unreviewed_asset_count  # non-zero only with allow_unreviewed=True
 preview.report  # the SplitReport, balance and warnings included
 preview.evidence_revision  # a digest of what it was read from
-preview.token  # opens the members; None, with token_reason, for a recipe too long to carry
+preview.token  # opens the members through PreviewScopeService.split_members; None, with token_reason, for a recipe too long to carry
 ```
 
 The preview is **provisional**. Promoting a batch, editing a label or publishing a schema version
@@ -709,7 +711,8 @@ dataset did not change in between. `--json` prints the `SplitPreview` document, 
 #### The members behind a cell
 
 The preview's token names the exact assets, annotations or sequence occurrences of a fold, a class or
-both. A cell's `annotations` and `assets` are the totals of the two units:
+both. A cell's `annotations` and `assets` are the totals of the two units. With the token of the
+seed 2 preview, the `2/2` of `car` in `train` is:
 
 ```bash
 visionset release split-preview-members TOKEN --project road-signs \
@@ -718,14 +721,15 @@ visionset release split-preview-members TOKEN --project road-signs \
 
 ```text
 ANNOTATION                            ASSET                                 CLASS  FOLD
-156854a9-2462-457e-ad62-7099c49510d9  e4f996e4-4428-49e3-a939-122071fe2eef  car    train
 07b39a5b-4ca3-4a17-86b3-19bacb9e5122  7969efe2-34b9-4a52-9f83-c8f77f63afa4  car    train
 bbd1a680-c08b-4374-a893-4290c67745cf  b6c261a5-ae99-4136-b895-e172b6f0cc84  car    train
-07f08e67-ad6a-4636-89df-60e9abc70258  ab6774fc-d084-4799-9921-c3d1209794eb  car    train
 ```
 
-The same read is `PreviewScopeService.split_members`, `GET
-/datasets/{id}/split-preview/{token}/members` and MCP `list_split_preview_members`. Once anything the
+The same read is `GET /datasets/{id}/split-preview/{token}/members`, MCP
+`list_split_preview_members` and, from Python, `split_members` of the experimental
+[`PreviewScopeService`](analytics.md#previewing-other-populations). **Every page builds the snapshot
+again**, so its cost follows the size of the dataset and not of the page: on a large dataset, ask for
+the largest `limit`, 200. Once anything the
 preview read has changed, the token is refused with `ANALYTICS_SELECTION_STALE`: preview again. A
 token of another dataset, or of anything but a split preview, is `ANALYTICS_TOKEN_INVALID`.
 
@@ -735,6 +739,12 @@ After the publish, a cell resolves through [analytics](analytics.md), which read
 visionset analytics query --project road-signs --release v1.0 \
   --metric class_counts --class car --split train --json   # selection.token is the cell
 visionset analytics occurrences TOKEN
+```
+
+```text
+ASSET                                 OCCURRENCE
+7969efe2-34b9-4a52-9f83-c8f77f63afa4  -
+b6c261a5-ae99-4136-b895-e172b6f0cc84  -
 ```
 
 ## Measured cost
