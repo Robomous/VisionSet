@@ -45,7 +45,9 @@ A release takes the trunk as it is when `publish` runs. Publishing is refused wi
 asset, unless the caller consents (`allow_unreviewed`, CLI `--allow-unreviewed`); the rule, the
 remedy and what consent does are in [what a release sees of the trunk](datasets.md#what-a-release-sees-of-the-trunk).
 With consent, labels an open batch has saved but nobody has reviewed are included; the manifest
-names those members in `unreviewed_consent` (manifest version 14). A member that had labels when an
+names those members in `unreviewed_consent` (manifest version 14). A member that lost its labels in
+a batch which then skipped it, or was deleted, needs the same consent
+([a member emptied and never settled](datasets.md#a-member-emptied-and-never-settled)). A member that had labels when an
 open batch began and has none now is never included that way: publishing refuses with 409
 `RELEASE_HAS_DELETED_LABELS` whatever the consent, because an empty label list would read as a
 reviewed negative ([a member emptied under open work](datasets.md#a-member-emptied-under-open-work)).
@@ -237,8 +239,8 @@ of the recipe, so the API and the UI show that copy; `verify` is the check that 
 
 Version 14 changes no bytes of a release that needed no consent: `unreviewed_consent` is
 **omitted** then, including when `allow_unreviewed` was passed and nothing blocked. A publish whose
-consent lifted the [open-batch guard](datasets.md#what-a-release-sees-of-the-trunk) is written as
-version 14 with `unreviewed_consent.asset_ids`, every member asset an open batch had worked, sorted
+consent lifted the [guard](datasets.md#what-a-release-sees-of-the-trunk) is written as
+version 14 with `unreviewed_consent.asset_ids`, every member asset with unreviewed work, sorted
 by id and not capped as the refusal's list is, and a build that predates it refuses the manifest.
 The row caches the count as `unreviewed_asset_count`, and `verify` reports a row that disagrees with
 the document at any version, since a document that cannot record consent records none. An earlier
@@ -573,7 +575,9 @@ too uneven. What is known of a review comes from the manifest alone, which sets 
   published before manifest version 14 recorded none, so every unlabelled asset of it counts as a
   negative.
 - An asset that lost its labels in a correction which then skipped it, or whose correction batch was
-  deleted, counts as a negative although nobody judged it empty.
+  deleted, needs consent now and counts as `unreviewed`. In a release published before workspace
+  format 50 it counts as a negative although nobody judged it empty, and the manifest cannot tell
+  it apart.
 - An unlabelled asset touched in an open correction counts as `unreviewed` even if an earlier batch
   settled it empty.
 - The counts can therefore differ from the live `reviewed_negatives`

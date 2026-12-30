@@ -546,7 +546,9 @@ An asset has one review state, the rule of the
 - `labeled`: at least one of its labels is verified;
 - `reviewed_empty`: it has no label, and a job settled it as `annotated` or `accepted`. When an
   asset sits in several jobs, any one of them settling it is enough; a skipped asset is not
-  settled;
+  settled. An asset whose labels were deleted counts only once a completed batch leaves it
+  `annotated`, or a later one settles it; until then it is `unreviewed`
+  ([the rule](datasets.md#a-member-emptied-and-never-settled));
 - `unreviewed`: neither, including an asset whose only labels are unreviewed.
 
 `label_verification` puts each class (or each provenance: `human`, `model`, `import`) in two

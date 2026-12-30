@@ -693,10 +693,11 @@ shape beside *Model*, recipes that could not be read beside *Recipe*, assets tha
 dataset since a release beside its wall's title. What blocks — a refusal, a consent, a failed
 download — stays a sentence under its row.
 
-**Publishing asks for consent when open work has not been reviewed.** *Publish* in the project
+**Publishing asks for consent when work has not been reviewed.** *Publish* in the project
 bar opens a dialog for the tag and an optional split. If an open batch holds saved work nobody has
-finished on assets the dataset holds, the refusal (`RELEASE_HAS_UNREVIEWED_WORK`) is answered in
-the same dialog: it says how many assets in how many open batches, lists the batches the refusal
+finished on assets the dataset holds, or a batch
+[emptied one and never settled it](datasets.md#a-member-emptied-and-never-settled), the refusal
+(`RELEASE_HAS_UNREVIEWED_WORK`) is answered in the same dialog: it says how many assets in how many batches, lists the batches the refusal
 names, and offers one tick, *Publish anyway, freezing that work as it stands*. The button reads
 *Publish anyway* and stays disabled until the tick is made; only then is the request sent again
 with `allow_unreviewed: true`. The consent is spent by that request and never remembered, and no

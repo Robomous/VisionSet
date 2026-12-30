@@ -216,6 +216,12 @@ carry Alembic read. Opening a workspace upgrades it forward, in place, after a v
   A `CHECK` gives each row exactly one owner, whose deletion takes the row; deleting the asset only
   clears `asset_id`. It backfills nothing: which items an earlier run read was never recorded, so such
   a run is reported as unknown.
+  `c9d2e61b7f35` (format 50) adds `emptied_in_deleted_batch`, one row per asset a batch had
+  [emptied](datasets.md#a-member-emptied-and-never-settled) when it was deleted, with the batch's id
+  and name and when the asset was last worked there. `batch_id` is no foreign key, since that batch
+  is gone; deleting the asset takes the row. It backfills nothing. It also widens the evidence
+  triggers to what that rule reads: this table, when a job row was touched, and a batch being
+  completed.
 
 Alembic is a library inside the persistence adapter. There is no `alembic.ini` and no `env.py`,
 and no VisionSet surface exposes or documents an Alembic command. SQLite is the only supported
