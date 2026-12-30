@@ -30,6 +30,7 @@ from tests.surfaces._coverage import (
 )
 from tests.surfaces._editor_fixture import route_of
 from tests.surfaces._sdk_coverage import SDK_BINDINGS, Binding, Implements, Role, SdkOnly
+from tests.surfaces.families import analytics
 from tests.surfaces.test_surface_coverage import read_doc, scenario_runs
 
 
@@ -112,6 +113,20 @@ def test_verified_on_a_surface_no_scenario_runs_fails(live: check.Live) -> None:
     runs["batch_create"] = frozenset({"sdk", "rest", "cli"})
     out = check.violations(live, check.ScenarioRuns(runs), read_doc=read_doc)
     assert out == ["create_batch: declared verified but no scenario runs it on mcp"]
+
+
+def test_an_analytics_scenario_that_skips_a_surface_fails() -> None:
+    (one, *_) = [s for s in analytics.SCENARIOS if s.name == "analytics-class-counts"]
+    assert check.scenario_gaps([one]) == []
+    assert check.scenario_gaps([replace(one, surfaces=("sdk", "rest", "cli"))]) == [
+        "scenario 'analytics-class-counts' skips mcp, which offers its operation"
+    ]
+
+
+def test_an_analytics_difference_naming_an_unknown_limit_fails(live: check.Live) -> None:
+    missing = {k: v for k, v in LIMITS.items() if k != "analytics-judged-by-the-sdk"}
+    out = check.violations(live, scenario_runs(), limits=missing, read_doc=read_doc)
+    assert out == ["analytics: unknown limit 'analytics-judged-by-the-sdk'"]
 
 
 def test_calling_an_unscenarioed_operation_verified_fails(live: check.Live) -> None:

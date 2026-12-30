@@ -1,0 +1,2792 @@
+{
+  "cases": [
+    {
+      "world": "mixed",
+      "catalogue": "dataset",
+      "answer": {
+        "items": [
+          {
+            "name": "class_counts",
+            "unit": "annotations",
+            "group_by": ["class", "geometry_kind", "split"],
+            "available": true,
+            "reason": null
+          },
+          {
+            "name": "geometry_distribution",
+            "unit": "annotations",
+            "group_by": ["relative_box_area", "width", "height", "aspect_ratio", "mask_area", "geometry_anomaly"],
+            "available": true,
+            "reason": null
+          },
+          {
+            "name": "comparison",
+            "unit": "annotations",
+            "group_by": [],
+            "available": false,
+            "reason": "not computed by this build yet"
+          },
+          {
+            "name": "class_distribution",
+            "unit": "annotations",
+            "group_by": ["class"],
+            "available": true,
+            "reason": null
+          },
+          {"name": "split_breakdown", "unit": "annotations", "group_by": ["split"], "available": true, "reason": null},
+          {
+            "name": "image_dimensions",
+            "unit": "assets",
+            "group_by": ["width", "height", "aspect_ratio"],
+            "available": true,
+            "reason": null
+          },
+          {"name": "object_count_histogram", "unit": "assets", "group_by": [], "available": true, "reason": null},
+          {"name": "spatial_distribution", "unit": "annotations", "group_by": [], "available": true, "reason": null},
+          {"name": "review_status_breakdown", "unit": "assets", "group_by": [], "available": true, "reason": null},
+          {"name": "reviewed_negatives", "unit": "assets", "group_by": [], "available": true, "reason": null},
+          {"name": "quality_issue_counts", "unit": "issues", "group_by": ["issue"], "available": true, "reason": null},
+          {"name": "split_leakage", "unit": "groups", "group_by": ["split_pair"], "available": true, "reason": null},
+          {"name": "diversity", "unit": "groups", "group_by": ["similarity"], "available": true, "reason": null},
+          {
+            "name": "label_verification",
+            "unit": "labels",
+            "group_by": ["class", "provenance"],
+            "available": true,
+            "reason": null
+          },
+          {
+            "name": "confidence_distribution",
+            "unit": "model labels by reported confidence, not a calibrated probability",
+            "group_by": [],
+            "available": true,
+            "reason": null
+          },
+          {"name": "review_queue", "unit": "review priority", "group_by": [], "available": true, "reason": null},
+          {
+            "name": "image_quality_distribution",
+            "unit": "images",
+            "group_by": ["sharpness", "brightness", "contrast", "clipped_fraction", "short_edge"],
+            "available": true,
+            "reason": null
+          },
+          {
+            "name": "embedding_score_distribution",
+            "unit": "assets",
+            "group_by": ["uniqueness", "representativeness", "outlier_score"],
+            "available": true,
+            "reason": null
+          },
+          {
+            "name": "disagreement",
+            "unit": "annotations",
+            "group_by": [],
+            "available": false,
+            "reason": "needs predictions supplied by an explicit evaluation (job and predictions); none are stored"
+          },
+          {
+            "name": "class_confusion",
+            "unit": "annotations",
+            "group_by": [],
+            "available": false,
+            "reason": "needs predictions supplied by an explicit evaluation (job and predictions); none are stored"
+          },
+          {
+            "name": "precision_recall",
+            "unit": "ratio",
+            "group_by": [],
+            "available": false,
+            "reason": "needs predictions supplied by an explicit evaluation (job and predictions); none are stored"
+          }
+        ],
+        "total": 21
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "class_counts", "group_by": "class"},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 10},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [
+          {"key": "lane", "value": 4, "selection": [0, 1]},
+          {"key": "scene", "value": 1, "selection": [0]},
+          {"key": "sign", "value": 5, "selection": [0, 1, 2]}
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "class_counts", "group_by": "class"},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [{"key": "sign", "value": 3, "selection": [0, 1, 2]}],
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "class_counts", "group_by": "geometry_kind"},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 10},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [
+          {"key": "bbox", "value": 5, "selection": [0, 1, 2]},
+          {"key": "classification_tag", "value": 1, "selection": [0]},
+          {"key": "mask", "value": 1, "selection": [0]},
+          {"key": "polygon", "value": 3, "selection": [0, 1]}
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "class_counts", "group_by": "geometry_kind"},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [{"key": "bbox", "value": 3, "selection": [0, 1, 2]}],
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "class_counts", "group_by": "split"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "annotations",
+        "denominator": null,
+        "coverage": null,
+        "reason": "the scope has no split folds; query a release published with a split recipe",
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "class_counts", "group_by": "split"},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [{"key": "test", "value": 1, "selection": [1]}, {"key": "train", "value": 2, "selection": [0, 2]}],
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "geometry_distribution", "group_by": "relative_box_area", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 7},
+        "coverage": {"total": 10, "measured": 7, "missing": 3, "stale": 0},
+        "reason": "2 bbox annotation(s) on an asset with no recorded width and height; 1 classification_tag annotation(s) with no image-plane extent",
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 4, "selection": [0, 1]}, {"key": "1", "value": 3, "selection": [0]}],
+        "histogram": {"edges": [0.015625, 0.059896, 0.104167], "counts": [4, 3]},
+        "quantiles": [
+          {
+            "annotations": 7,
+            "missing": 3,
+            "assets": 2,
+            "p5": 0.016406,
+            "p25": 0.022135,
+            "p50": 0.026042,
+            "p75": 0.088542,
+            "p95": 0.104167
+          },
+          {
+            "label_class": "lane",
+            "annotations": 4,
+            "missing": 0,
+            "assets": 2,
+            "p5": 0.016016,
+            "p25": 0.017578,
+            "p50": 0.022135,
+            "p75": 0.03776,
+            "p95": 0.065885
+          },
+          {
+            "label_class": "sign",
+            "annotations": 3,
+            "missing": 2,
+            "assets": 2,
+            "p5": 0.033854,
+            "p25": 0.065104,
+            "p50": 0.104167,
+            "p75": 0.104167,
+            "p95": 0.104167
+          },
+          {"label_class": "scene", "annotations": 0, "missing": 1, "assets": 0}
+        ],
+        "selection": [0, 1],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "geometry_distribution", "group_by": "relative_box_area", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 3, "selection": [0, 1, 2]}, {"key": "1", "value": 0, "selection": []}],
+        "histogram": {"edges": [0.104167, 0.604167, 1.104167], "counts": [3, 0]},
+        "quantiles": [
+          {
+            "annotations": 3,
+            "missing": 0,
+            "assets": 3,
+            "p5": 0.104167,
+            "p25": 0.104167,
+            "p50": 0.104167,
+            "p75": 0.104167,
+            "p95": 0.104167
+          },
+          {
+            "split": "train",
+            "annotations": 2,
+            "missing": 0,
+            "assets": 2,
+            "p5": 0.104167,
+            "p25": 0.104167,
+            "p50": 0.104167,
+            "p75": 0.104167,
+            "p95": 0.104167
+          },
+          {"split": "val", "annotations": 0, "missing": 0, "assets": 0},
+          {
+            "split": "test",
+            "annotations": 1,
+            "missing": 0,
+            "assets": 1,
+            "p5": 0.104167,
+            "p25": 0.104167,
+            "p50": 0.104167,
+            "p75": 0.104167,
+            "p95": 0.104167
+          },
+          {
+            "label_class": "sign",
+            "annotations": 3,
+            "missing": 0,
+            "assets": 3,
+            "p5": 0.104167,
+            "p25": 0.104167,
+            "p50": 0.104167,
+            "p75": 0.104167,
+            "p95": 0.104167
+          },
+          {
+            "label_class": "sign",
+            "split": "train",
+            "annotations": 2,
+            "missing": 0,
+            "assets": 2,
+            "p5": 0.104167,
+            "p25": 0.104167,
+            "p50": 0.104167,
+            "p75": 0.104167,
+            "p95": 0.104167
+          },
+          {"label_class": "sign", "split": "val", "annotations": 0, "missing": 0, "assets": 0},
+          {
+            "label_class": "sign",
+            "split": "test",
+            "annotations": 1,
+            "missing": 0,
+            "assets": 1,
+            "p5": 0.104167,
+            "p25": 0.104167,
+            "p50": 0.104167,
+            "p75": 0.104167,
+            "p95": 0.104167
+          }
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "geometry_distribution", "group_by": "width", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 9},
+        "coverage": {"total": 10, "measured": 9, "missing": 1, "stale": 0},
+        "reason": "1 classification_tag annotation(s) with no image-plane extent",
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 1, "selection": [0]}, {"key": "1", "value": 8, "selection": [0, 1, 2]}],
+        "histogram": {"edges": [4.0, 7.0, 10.0], "counts": [1, 8]},
+        "quantiles": [
+          {"annotations": 9, "missing": 1, "assets": 3, "p5": 5.6, "p25": 8.0, "p50": 10.0, "p75": 10.0, "p95": 10.0},
+          {
+            "label_class": "sign",
+            "annotations": 5,
+            "missing": 0,
+            "assets": 3,
+            "p5": 10.0,
+            "p25": 10.0,
+            "p50": 10.0,
+            "p75": 10.0,
+            "p95": 10.0
+          },
+          {
+            "label_class": "lane",
+            "annotations": 4,
+            "missing": 0,
+            "assets": 2,
+            "p5": 4.6,
+            "p25": 7.0,
+            "p50": 8.0,
+            "p75": 8.5,
+            "p95": 9.7
+          },
+          {"label_class": "scene", "annotations": 0, "missing": 1, "assets": 0}
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "geometry_distribution", "group_by": "width", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 3, "selection": [0, 1, 2]}, {"key": "1", "value": 0, "selection": []}],
+        "histogram": {"edges": [10.0, 10.5, 11.0], "counts": [3, 0]},
+        "quantiles": [
+          {"annotations": 3, "missing": 0, "assets": 3, "p5": 10.0, "p25": 10.0, "p50": 10.0, "p75": 10.0, "p95": 10.0},
+          {
+            "split": "train",
+            "annotations": 2,
+            "missing": 0,
+            "assets": 2,
+            "p5": 10.0,
+            "p25": 10.0,
+            "p50": 10.0,
+            "p75": 10.0,
+            "p95": 10.0
+          },
+          {"split": "val", "annotations": 0, "missing": 0, "assets": 0},
+          {
+            "split": "test",
+            "annotations": 1,
+            "missing": 0,
+            "assets": 1,
+            "p5": 10.0,
+            "p25": 10.0,
+            "p50": 10.0,
+            "p75": 10.0,
+            "p95": 10.0
+          },
+          {
+            "label_class": "sign",
+            "annotations": 3,
+            "missing": 0,
+            "assets": 3,
+            "p5": 10.0,
+            "p25": 10.0,
+            "p50": 10.0,
+            "p75": 10.0,
+            "p95": 10.0
+          },
+          {
+            "label_class": "sign",
+            "split": "train",
+            "annotations": 2,
+            "missing": 0,
+            "assets": 2,
+            "p5": 10.0,
+            "p25": 10.0,
+            "p50": 10.0,
+            "p75": 10.0,
+            "p95": 10.0
+          },
+          {"label_class": "sign", "split": "val", "annotations": 0, "missing": 0, "assets": 0},
+          {
+            "label_class": "sign",
+            "split": "test",
+            "annotations": 1,
+            "missing": 0,
+            "assets": 1,
+            "p5": 10.0,
+            "p25": 10.0,
+            "p50": 10.0,
+            "p75": 10.0,
+            "p95": 10.0
+          }
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "geometry_distribution", "group_by": "height", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 9},
+        "coverage": {"total": 10, "measured": 9, "missing": 1, "stale": 0},
+        "reason": "1 classification_tag annotation(s) with no image-plane extent",
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 1, "selection": [0]}, {"key": "1", "value": 8, "selection": [0, 1, 2]}],
+        "histogram": {"edges": [3.0, 5.5, 8.0], "counts": [1, 8]},
+        "quantiles": [
+          {"annotations": 9, "missing": 1, "assets": 3, "p5": 4.6, "p25": 7.0, "p50": 8.0, "p75": 8.0, "p95": 8.0},
+          {
+            "label_class": "sign",
+            "annotations": 5,
+            "missing": 0,
+            "assets": 3,
+            "p5": 8.0,
+            "p25": 8.0,
+            "p50": 8.0,
+            "p75": 8.0,
+            "p95": 8.0
+          },
+          {
+            "label_class": "lane",
+            "annotations": 4,
+            "missing": 0,
+            "assets": 2,
+            "p5": 3.6,
+            "p25": 6.0,
+            "p50": 7.0,
+            "p75": 7.25,
+            "p95": 7.85
+          },
+          {"label_class": "scene", "annotations": 0, "missing": 1, "assets": 0}
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "geometry_distribution", "group_by": "height", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 3, "selection": [0, 1, 2]}, {"key": "1", "value": 0, "selection": []}],
+        "histogram": {"edges": [8.0, 8.5, 9.0], "counts": [3, 0]},
+        "quantiles": [
+          {"annotations": 3, "missing": 0, "assets": 3, "p5": 8.0, "p25": 8.0, "p50": 8.0, "p75": 8.0, "p95": 8.0},
+          {
+            "split": "train",
+            "annotations": 2,
+            "missing": 0,
+            "assets": 2,
+            "p5": 8.0,
+            "p25": 8.0,
+            "p50": 8.0,
+            "p75": 8.0,
+            "p95": 8.0
+          },
+          {"split": "val", "annotations": 0, "missing": 0, "assets": 0},
+          {
+            "split": "test",
+            "annotations": 1,
+            "missing": 0,
+            "assets": 1,
+            "p5": 8.0,
+            "p25": 8.0,
+            "p50": 8.0,
+            "p75": 8.0,
+            "p95": 8.0
+          },
+          {
+            "label_class": "sign",
+            "annotations": 3,
+            "missing": 0,
+            "assets": 3,
+            "p5": 8.0,
+            "p25": 8.0,
+            "p50": 8.0,
+            "p75": 8.0,
+            "p95": 8.0
+          },
+          {
+            "label_class": "sign",
+            "split": "train",
+            "annotations": 2,
+            "missing": 0,
+            "assets": 2,
+            "p5": 8.0,
+            "p25": 8.0,
+            "p50": 8.0,
+            "p75": 8.0,
+            "p95": 8.0
+          },
+          {"label_class": "sign", "split": "val", "annotations": 0, "missing": 0, "assets": 0},
+          {
+            "label_class": "sign",
+            "split": "test",
+            "annotations": 1,
+            "missing": 0,
+            "assets": 1,
+            "p5": 8.0,
+            "p25": 8.0,
+            "p50": 8.0,
+            "p75": 8.0,
+            "p95": 8.0
+          }
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "geometry_distribution", "group_by": "aspect_ratio", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 9},
+        "coverage": {"total": 10, "measured": 9, "missing": 1, "stale": 0},
+        "reason": "1 classification_tag annotation(s) with no image-plane extent",
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 2, "selection": [0, 1]}, {"key": "1", "value": 7, "selection": [0, 1, 2]}],
+        "histogram": {"edges": [1.142857, 1.238095, 1.333333], "counts": [2, 7]},
+        "quantiles": [
+          {
+            "annotations": 9,
+            "missing": 1,
+            "assets": 3,
+            "p5": 1.142857,
+            "p25": 1.25,
+            "p50": 1.25,
+            "p75": 1.25,
+            "p95": 1.3
+          },
+          {
+            "label_class": "sign",
+            "annotations": 5,
+            "missing": 0,
+            "assets": 3,
+            "p5": 1.25,
+            "p25": 1.25,
+            "p50": 1.25,
+            "p75": 1.25,
+            "p95": 1.25
+          },
+          {
+            "label_class": "lane",
+            "annotations": 4,
+            "missing": 0,
+            "assets": 2,
+            "p5": 1.142857,
+            "p25": 1.142857,
+            "p50": 1.196429,
+            "p75": 1.270833,
+            "p95": 1.320833
+          },
+          {"label_class": "scene", "annotations": 0, "missing": 1, "assets": 0}
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "geometry_distribution", "group_by": "aspect_ratio", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 3, "selection": [0, 1, 2]}, {"key": "1", "value": 0, "selection": []}],
+        "histogram": {"edges": [1.25, 1.75, 2.25], "counts": [3, 0]},
+        "quantiles": [
+          {"annotations": 3, "missing": 0, "assets": 3, "p5": 1.25, "p25": 1.25, "p50": 1.25, "p75": 1.25, "p95": 1.25},
+          {
+            "split": "train",
+            "annotations": 2,
+            "missing": 0,
+            "assets": 2,
+            "p5": 1.25,
+            "p25": 1.25,
+            "p50": 1.25,
+            "p75": 1.25,
+            "p95": 1.25
+          },
+          {"split": "val", "annotations": 0, "missing": 0, "assets": 0},
+          {
+            "split": "test",
+            "annotations": 1,
+            "missing": 0,
+            "assets": 1,
+            "p5": 1.25,
+            "p25": 1.25,
+            "p50": 1.25,
+            "p75": 1.25,
+            "p95": 1.25
+          },
+          {
+            "label_class": "sign",
+            "annotations": 3,
+            "missing": 0,
+            "assets": 3,
+            "p5": 1.25,
+            "p25": 1.25,
+            "p50": 1.25,
+            "p75": 1.25,
+            "p95": 1.25
+          },
+          {
+            "label_class": "sign",
+            "split": "train",
+            "annotations": 2,
+            "missing": 0,
+            "assets": 2,
+            "p5": 1.25,
+            "p25": 1.25,
+            "p50": 1.25,
+            "p75": 1.25,
+            "p95": 1.25
+          },
+          {"label_class": "sign", "split": "val", "annotations": 0, "missing": 0, "assets": 0},
+          {
+            "label_class": "sign",
+            "split": "test",
+            "annotations": 1,
+            "missing": 0,
+            "assets": 1,
+            "p5": 1.25,
+            "p25": 1.25,
+            "p50": 1.25,
+            "p75": 1.25,
+            "p95": 1.25
+          }
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "geometry_distribution", "group_by": "mask_area", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 1},
+        "coverage": {"total": 1, "measured": 1, "missing": 0, "stale": 0},
+        "reason": "5 bbox annotation(s) that are not masks; 1 classification_tag annotation(s) that are not masks; 3 polygon annotation(s) that are not masks",
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 1, "selection": [0]}, {"key": "1", "value": 0, "selection": []}],
+        "histogram": {"edges": [12.0, 12.5, 13.0], "counts": [1, 0]},
+        "quantiles": [
+          {"annotations": 1, "missing": 0, "assets": 1, "p5": 12.0, "p25": 12.0, "p50": 12.0, "p75": 12.0, "p95": 12.0},
+          {
+            "label_class": "lane",
+            "annotations": 1,
+            "missing": 0,
+            "assets": 1,
+            "p5": 12.0,
+            "p25": 12.0,
+            "p50": 12.0,
+            "p75": 12.0,
+            "p95": 12.0
+          }
+        ],
+        "selection": [0],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "geometry_distribution", "group_by": "mask_area", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 0},
+        "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+        "reason": "3 bbox annotation(s) that are not masks",
+        "provenance": {"version": 1},
+        "quantiles": [
+          {"annotations": 0, "missing": 0, "assets": 0},
+          {"split": "train", "annotations": 0, "missing": 0, "assets": 0},
+          {"split": "val", "annotations": 0, "missing": 0, "assets": 0},
+          {"split": "test", "annotations": 0, "missing": 0, "assets": 0}
+        ],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "geometry_distribution", "group_by": "geometry_anomaly"},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 7},
+        "coverage": {"total": 10, "measured": 7, "missing": 3, "stale": 0},
+        "reason": "2 bbox annotation(s) on an asset with no recorded width and height; 1 classification_tag annotation(s) with no image-plane extent",
+        "provenance": {"version": 1, "thresholds": {"min_relative_area": 0.001, "max_aspect_ratio": 10.0, "frame_tolerance_px": 0.01}},
+        "buckets": [
+          {"key": "tiny", "value": 0, "selection": []},
+          {"key": "extreme_aspect_ratio", "value": 0, "selection": []},
+          {"key": "zero_side", "value": 0, "selection": []},
+          {"key": "outside_image", "value": 1, "selection": [0]}
+        ],
+        "selection": [0],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "geometry_distribution", "group_by": "geometry_anomaly"},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1, "thresholds": {"min_relative_area": 0.001, "max_aspect_ratio": 10.0, "frame_tolerance_px": 0.01}},
+        "buckets": [
+          {"key": "tiny", "value": 0, "selection": []},
+          {"key": "extreme_aspect_ratio", "value": 0, "selection": []},
+          {"key": "zero_side", "value": 0, "selection": []},
+          {"key": "outside_image", "value": 0, "selection": []}
+        ],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "comparison"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "annotations",
+        "denominator": null,
+        "coverage": null,
+        "reason": "not computed by this build yet",
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "comparison"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "annotations",
+        "denominator": null,
+        "coverage": null,
+        "reason": "not computed by this build yet",
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "class_distribution", "group_by": "class"},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 10},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "denominators": [{"name": "annotations", "value": 10}, {"name": "assets", "value": 3}],
+        "provenance": {"version": 1},
+        "buckets": [
+          {"key": "lane", "value": 4, "per_asset": 1.333333, "selection": [0, 1]},
+          {"key": "scene", "value": 1, "per_asset": 0.333333, "selection": [0]},
+          {"key": "sign", "value": 5, "per_asset": 1.666667, "selection": [0, 1, 2]}
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "class_distribution", "group_by": "class"},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "denominators": [{"name": "annotations", "value": 3}, {"name": "assets", "value": 3}],
+        "provenance": {"version": 1},
+        "buckets": [{"key": "sign", "value": 3, "per_asset": 1.0, "selection": [0, 1, 2]}],
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "split_breakdown", "group_by": "split"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "annotations",
+        "denominator": null,
+        "coverage": null,
+        "reason": "the scope has no split folds; query a release published with a split recipe",
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "split_breakdown", "group_by": "split"},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "denominators": [{"name": "annotations", "value": 3}, {"name": "assets", "value": 3}],
+        "provenance": {"version": 1},
+        "buckets": [
+          {"key": "train", "value": 2, "per_asset": 1.0, "selection": [0, 2]},
+          {"key": "val", "value": 0, "selection": []},
+          {"key": "test", "value": 1, "per_asset": 1.0, "selection": [1]}
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "image_dimensions", "group_by": "width", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 2},
+        "coverage": {"total": 3, "measured": 2, "missing": 1, "stale": 0},
+        "reason": "1 image(s) with no recorded width and height",
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 1, "selection": [0]}, {"key": "1", "value": 1, "selection": [1]}],
+        "histogram": {"edges": [32.0, 48.0, 64.0], "counts": [1, 1]},
+        "selection": [0, 1],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "image_dimensions", "group_by": "width", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 3, "selection": [0, 1, 2]}, {"key": "1", "value": 0, "selection": []}],
+        "histogram": {"edges": [32.0, 32.5, 33.0], "counts": [3, 0]},
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "image_dimensions", "group_by": "height", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 2},
+        "coverage": {"total": 3, "measured": 2, "missing": 1, "stale": 0},
+        "reason": "1 image(s) with no recorded width and height",
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 1, "selection": [0]}, {"key": "1", "value": 1, "selection": [1]}],
+        "histogram": {"edges": [24.0, 36.0, 48.0], "counts": [1, 1]},
+        "selection": [0, 1],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "image_dimensions", "group_by": "height", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 3, "selection": [0, 1, 2]}, {"key": "1", "value": 0, "selection": []}],
+        "histogram": {"edges": [24.0, 24.5, 25.0], "counts": [3, 0]},
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "image_dimensions", "group_by": "aspect_ratio", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 2},
+        "coverage": {"total": 3, "measured": 2, "missing": 1, "stale": 0},
+        "reason": "1 image(s) with no recorded width and height",
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 2, "selection": [0, 1]}, {"key": "1", "value": 0, "selection": []}],
+        "histogram": {"edges": [1.333333, 1.833333, 2.333333], "counts": [2, 0]},
+        "selection": [0, 1],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "image_dimensions", "group_by": "aspect_ratio", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 3, "selection": [0, 1, 2]}, {"key": "1", "value": 0, "selection": []}],
+        "histogram": {"edges": [1.333333, 1.833333, 2.333333], "counts": [3, 0]},
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "object_count_histogram"},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [
+          {"key": "2", "value": 1, "selection": [2]},
+          {"key": "3", "value": 1, "selection": [1]},
+          {"key": "5", "value": 1, "selection": [0]}
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "object_count_histogram"},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [{"key": "1", "value": 3, "selection": [0, 1, 2]}],
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "spatial_distribution", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 6},
+        "coverage": {"total": 10, "measured": 6, "missing": 4, "stale": 0},
+        "reason": "1 annotation(s) centred outside the image; 2 annotation(s) on an asset with no recorded width and height; 1 classification_tag annotation(s) with no image-plane extent",
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0,0", "value": 5, "selection": [0, 1]}, {"key": "1,1", "value": 1, "selection": [1]}],
+        "selection": [0, 1],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "spatial_distribution", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0,0", "value": 3, "selection": [0, 1, 2]}],
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "review_status_breakdown"},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [
+          {"key": "labeled", "value": 3, "selection": [0, 1, 2]},
+          {"key": "reviewed_empty", "value": 0, "selection": []},
+          {"key": "unreviewed", "value": 0, "selection": []}
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "review_status_breakdown"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "assets",
+        "denominator": null,
+        "coverage": null,
+        "reason": "a release does not record who judged its labels; query the dataset for review state",
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "reviewed_negatives"},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets without labels", "value": 0},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "denominators": [{"name": "assets without labels", "value": 0}, {"name": "assets", "value": 3}],
+        "provenance": {"version": 1},
+        "buckets": [
+          {"key": "reviewed_empty", "value": 0, "selection": []},
+          {"key": "unreviewed_empty", "value": 0, "selection": []}
+        ],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "reviewed_negatives"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "assets",
+        "denominator": null,
+        "coverage": null,
+        "reason": "a release does not record who judged its labels; query the dataset for review state",
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "quality_issue_counts", "group_by": "issue", "mode": "compute"},
+      "answer": {
+        "status": "available",
+        "unit": "issues",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {
+          "version": 2,
+          "thresholds": {
+            "min_short_edge": 64.0,
+            "max_aspect_ratio": 4.0,
+            "min_sharpness": 25.0,
+            "min_brightness": 40.0,
+            "max_brightness": 215.0,
+            "max_clipped_fraction": 0.25,
+            "min_contrast": 10.0
+          }
+        },
+        "buckets": [
+          {"key": "IMAGE_BLURRY", "value": 1, "selection": [0]},
+          {"key": "IMAGE_TOO_SMALL", "value": 3, "selection": [0, 1, 2]}
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "quality_issue_counts", "group_by": "issue", "mode": "compute"},
+      "answer": {
+        "status": "available",
+        "unit": "issues",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {
+          "version": 2,
+          "thresholds": {
+            "min_short_edge": 64.0,
+            "max_aspect_ratio": 4.0,
+            "min_sharpness": 25.0,
+            "min_brightness": 40.0,
+            "max_brightness": 215.0,
+            "max_clipped_fraction": 0.25,
+            "min_contrast": 10.0
+          }
+        },
+        "buckets": [
+          {"key": "IMAGE_BLURRY", "value": 1, "selection": [0]},
+          {"key": "IMAGE_TOO_SMALL", "value": 3, "selection": [0, 1, 2]}
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "split_leakage", "group_by": "split_pair", "embedding_model": "curated"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "groups",
+        "denominator": null,
+        "coverage": null,
+        "reason": "the scope has no split folds; query a release published with a split recipe",
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "split_leakage", "group_by": "split_pair", "embedding_model": "curated"},
+      "answer": {
+        "status": "available",
+        "unit": "groups",
+        "denominator": {"name": "groups", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1, "thresholds": {"min_cosine": 0.95}, "embedding_model": "curated"},
+        "buckets": [{"key": "similar:train:test", "value": 1, "selection": [0, 1]}],
+        "selection": [0, 1],
+        "evidence": "<release>+<vectors>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "diversity", "group_by": "similarity", "embedding_model": "curated"},
+      "answer": {
+        "status": "available",
+        "unit": "groups",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1, "thresholds": {"min_cosine": 0.95}, "embedding_model": "curated"},
+        "buckets": [{"key": "near_duplicate", "value": 1, "selection": [0, 1]}, {"key": "singleton", "value": 1, "selection": [2]}],
+        "selection": [0, 1, 2],
+        "evidence": "<revision>+<vectors>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "diversity", "group_by": "similarity", "embedding_model": "curated"},
+      "answer": {
+        "status": "available",
+        "unit": "groups",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1, "thresholds": {"min_cosine": 0.95}, "embedding_model": "curated"},
+        "buckets": [{"key": "near_duplicate", "value": 1, "selection": [0, 1]}, {"key": "singleton", "value": 1, "selection": [2]}],
+        "selection": [0, 1, 2],
+        "evidence": "<release>+<vectors>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "label_verification", "group_by": "class"},
+      "answer": {
+        "status": "available",
+        "unit": "labels",
+        "denominator": {"name": "labels", "value": 10},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [
+          {"key": "lane", "value": 1, "selection": [1], "facet": "unreviewed"},
+          {"key": "lane", "value": 3, "selection": [0, 1], "facet": "verified"},
+          {"key": "scene", "value": 1, "selection": [0], "facet": "verified"},
+          {"key": "sign", "value": 2, "selection": [0, 2], "facet": "unreviewed"},
+          {"key": "sign", "value": 3, "selection": [0, 1, 2], "facet": "verified"}
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "label_verification", "group_by": "class"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "labels",
+        "denominator": null,
+        "coverage": null,
+        "reason": "a release does not record who judged its labels; query the dataset for review state",
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "label_verification", "group_by": "provenance"},
+      "answer": {
+        "status": "available",
+        "unit": "labels",
+        "denominator": {"name": "labels", "value": 10},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [
+          {"key": "human", "value": 6, "selection": [0, 1], "facet": "verified"},
+          {"key": "import", "value": 1, "selection": [2], "facet": "verified"},
+          {"key": "model", "value": 3, "selection": [0, 1, 2], "facet": "unreviewed"}
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "label_verification", "group_by": "provenance"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "labels",
+        "denominator": null,
+        "coverage": null,
+        "reason": "a release does not record who judged its labels; query the dataset for review state",
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "confidence_distribution", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "model labels by reported confidence, not a calibrated probability",
+        "denominator": {"name": "scored model labels", "value": 2},
+        "coverage": {"total": 3, "measured": 2, "missing": 1, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 1, "selection": [0]}, {"key": "1", "value": 1, "selection": [1]}],
+        "histogram": {"edges": [0.0, 0.5, 1.0], "counts": [1, 1]},
+        "selection": [0, 1],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "confidence_distribution", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "model labels by reported confidence, not a calibrated probability",
+        "denominator": {"name": "scored model labels", "value": 0},
+        "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 0, "selection": []}, {"key": "1", "value": 0, "selection": []}],
+        "histogram": {"edges": [0.0, 0.5, 1.0], "counts": [0, 0]},
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "review_queue"},
+      "answer": {
+        "status": "available",
+        "unit": "review priority",
+        "denominator": {"name": "queued labels", "value": 5},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [
+          {"key": "<label-unscored>", "value": 3.0, "selection": [2], "facet": "duplicate"},
+          {"key": "<label-imported>", "value": 3.0, "selection": [2], "facet": "duplicate"},
+          {"key": "<label-low>", "value": 1.7, "selection": [0], "facet": "low_confidence"},
+          {"key": "<label-unscored>", "value": 1.0, "selection": [2], "facet": "unreviewed_model"},
+          {"key": "<label-lane-model>", "value": 0.2, "selection": [1], "facet": "unreviewed_model"}
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "review_queue"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "review priority",
+        "denominator": null,
+        "coverage": null,
+        "reason": "a release does not record who judged its labels; query the dataset for review state",
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "image_quality_distribution", "group_by": "sharpness", "mode": "compute", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "images",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {
+          "version": 2,
+          "thresholds": {
+            "min_short_edge": 64.0,
+            "max_aspect_ratio": 4.0,
+            "min_sharpness": 25.0,
+            "min_brightness": 40.0,
+            "max_brightness": 215.0,
+            "max_clipped_fraction": 0.25,
+            "min_contrast": 10.0
+          }
+        },
+        "buckets": [{"key": "0", "value": 2, "selection": [0, 1]}, {"key": "1", "value": 1, "selection": [2]}],
+        "histogram": {"edges": [2.1465, 198.12015, 394.0938], "counts": [2, 1]},
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "image_quality_distribution", "group_by": "sharpness", "mode": "compute", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "images",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {
+          "version": 2,
+          "thresholds": {
+            "min_short_edge": 64.0,
+            "max_aspect_ratio": 4.0,
+            "min_sharpness": 25.0,
+            "min_brightness": 40.0,
+            "max_brightness": 215.0,
+            "max_clipped_fraction": 0.25,
+            "min_contrast": 10.0
+          }
+        },
+        "buckets": [{"key": "0", "value": 2, "selection": [0, 1]}, {"key": "1", "value": 1, "selection": [2]}],
+        "histogram": {"edges": [2.1465, 198.12015, 394.0938], "counts": [2, 1]},
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "image_quality_distribution", "group_by": "brightness", "mode": "compute", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "images",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {
+          "version": 2,
+          "thresholds": {
+            "min_short_edge": 64.0,
+            "max_aspect_ratio": 4.0,
+            "min_sharpness": 25.0,
+            "min_brightness": 40.0,
+            "max_brightness": 215.0,
+            "max_clipped_fraction": 0.25,
+            "min_contrast": 10.0
+          }
+        },
+        "buckets": [{"key": "0", "value": 1, "selection": [0]}, {"key": "1", "value": 2, "selection": [1, 2]}],
+        "histogram": {"edges": [94.1589, 116.83855, 139.5182], "counts": [1, 2]},
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "image_quality_distribution", "group_by": "brightness", "mode": "compute", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "images",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {
+          "version": 2,
+          "thresholds": {
+            "min_short_edge": 64.0,
+            "max_aspect_ratio": 4.0,
+            "min_sharpness": 25.0,
+            "min_brightness": 40.0,
+            "max_brightness": 215.0,
+            "max_clipped_fraction": 0.25,
+            "min_contrast": 10.0
+          }
+        },
+        "buckets": [{"key": "0", "value": 1, "selection": [0]}, {"key": "1", "value": 2, "selection": [1, 2]}],
+        "histogram": {"edges": [94.1589, 116.83855, 139.5182], "counts": [1, 2]},
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "image_quality_distribution", "group_by": "contrast", "mode": "compute", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "images",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {
+          "version": 2,
+          "thresholds": {
+            "min_short_edge": 64.0,
+            "max_aspect_ratio": 4.0,
+            "min_sharpness": 25.0,
+            "min_brightness": 40.0,
+            "max_brightness": 215.0,
+            "max_clipped_fraction": 0.25,
+            "min_contrast": 10.0
+          }
+        },
+        "buckets": [{"key": "0", "value": 1, "selection": [2]}, {"key": "1", "value": 2, "selection": [0, 1]}],
+        "histogram": {"edges": [40.2498, 40.3943, 40.5388], "counts": [1, 2]},
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "image_quality_distribution", "group_by": "contrast", "mode": "compute", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "images",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {
+          "version": 2,
+          "thresholds": {
+            "min_short_edge": 64.0,
+            "max_aspect_ratio": 4.0,
+            "min_sharpness": 25.0,
+            "min_brightness": 40.0,
+            "max_brightness": 215.0,
+            "max_clipped_fraction": 0.25,
+            "min_contrast": 10.0
+          }
+        },
+        "buckets": [{"key": "0", "value": 1, "selection": [2]}, {"key": "1", "value": 2, "selection": [0, 1]}],
+        "histogram": {"edges": [40.2498, 40.3943, 40.5388], "counts": [1, 2]},
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "image_quality_distribution", "group_by": "clipped_fraction", "mode": "compute", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "images",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {
+          "version": 2,
+          "thresholds": {
+            "min_short_edge": 64.0,
+            "max_aspect_ratio": 4.0,
+            "min_sharpness": 25.0,
+            "min_brightness": 40.0,
+            "max_brightness": 215.0,
+            "max_clipped_fraction": 0.25,
+            "min_contrast": 10.0
+          }
+        },
+        "buckets": [{"key": "0", "value": 2, "selection": [1, 2]}, {"key": "1", "value": 1, "selection": [0]}],
+        "histogram": {"edges": [0.0, 0.00065, 0.0013], "counts": [2, 1]},
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "image_quality_distribution", "group_by": "clipped_fraction", "mode": "compute", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "images",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {
+          "version": 2,
+          "thresholds": {
+            "min_short_edge": 64.0,
+            "max_aspect_ratio": 4.0,
+            "min_sharpness": 25.0,
+            "min_brightness": 40.0,
+            "max_brightness": 215.0,
+            "max_clipped_fraction": 0.25,
+            "min_contrast": 10.0
+          }
+        },
+        "buckets": [{"key": "0", "value": 2, "selection": [1, 2]}, {"key": "1", "value": 1, "selection": [0]}],
+        "histogram": {"edges": [0.0, 0.00065, 0.0013], "counts": [2, 1]},
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "image_quality_distribution", "group_by": "short_edge", "mode": "compute", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "images",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {
+          "version": 2,
+          "thresholds": {
+            "min_short_edge": 64.0,
+            "max_aspect_ratio": 4.0,
+            "min_sharpness": 25.0,
+            "min_brightness": 40.0,
+            "max_brightness": 215.0,
+            "max_clipped_fraction": 0.25,
+            "min_contrast": 10.0
+          }
+        },
+        "buckets": [{"key": "0", "value": 3, "selection": [0, 1, 2]}, {"key": "1", "value": 0, "selection": []}],
+        "histogram": {"edges": [24.0, 24.5, 25.0], "counts": [3, 0]},
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "image_quality_distribution", "group_by": "short_edge", "mode": "compute", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "images",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "provenance": {
+          "version": 2,
+          "thresholds": {
+            "min_short_edge": 64.0,
+            "max_aspect_ratio": 4.0,
+            "min_sharpness": 25.0,
+            "min_brightness": 40.0,
+            "max_brightness": 215.0,
+            "max_clipped_fraction": 0.25,
+            "min_contrast": 10.0
+          }
+        },
+        "buckets": [{"key": "0", "value": 3, "selection": [0, 1, 2]}, {"key": "1", "value": 0, "selection": []}],
+        "histogram": {"edges": [24.0, 24.5, 25.0], "counts": [3, 0]},
+        "selection": [0, 1, 2],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "embedding_score_distribution", "group_by": "uniqueness", "embedding_model": "curated", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 0},
+        "coverage": {"total": 3, "measured": 0, "missing": 0, "stale": 0},
+        "reason": "3 comparable vector(s) cannot be judged with k=5 and min_group_size=5: at least 6 are needed, so nothing is scored",
+        "provenance": {
+          "version": 1,
+          "thresholds": {"k": 5.0, "min_group_size": 5.0, "coverage_radius": 0.3, "seed": 0.0},
+          "embedding_model": "curated"
+        },
+        "evidence": "<revision>+<vectors>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "embedding_score_distribution", "group_by": "uniqueness", "embedding_model": "curated", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 0},
+        "coverage": {"total": 3, "measured": 0, "missing": 0, "stale": 0},
+        "reason": "3 comparable vector(s) cannot be judged with k=5 and min_group_size=5: at least 6 are needed, so nothing is scored",
+        "provenance": {
+          "version": 1,
+          "thresholds": {"k": 5.0, "min_group_size": 5.0, "coverage_radius": 0.3, "seed": 0.0},
+          "embedding_model": "curated"
+        },
+        "evidence": "<release>+<vectors>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {
+        "metric": "embedding_score_distribution",
+        "group_by": "representativeness",
+        "embedding_model": "curated",
+        "bins": 2
+      },
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 0},
+        "coverage": {"total": 3, "measured": 0, "missing": 0, "stale": 0},
+        "reason": "3 comparable vector(s) cannot be judged with k=5 and min_group_size=5: at least 6 are needed, so nothing is scored",
+        "provenance": {
+          "version": 1,
+          "thresholds": {"k": 5.0, "min_group_size": 5.0, "coverage_radius": 0.3, "seed": 0.0},
+          "embedding_model": "curated"
+        },
+        "evidence": "<revision>+<vectors>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {
+        "metric": "embedding_score_distribution",
+        "group_by": "representativeness",
+        "embedding_model": "curated",
+        "bins": 2
+      },
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 0},
+        "coverage": {"total": 3, "measured": 0, "missing": 0, "stale": 0},
+        "reason": "3 comparable vector(s) cannot be judged with k=5 and min_group_size=5: at least 6 are needed, so nothing is scored",
+        "provenance": {
+          "version": 1,
+          "thresholds": {"k": 5.0, "min_group_size": 5.0, "coverage_radius": 0.3, "seed": 0.0},
+          "embedding_model": "curated"
+        },
+        "evidence": "<release>+<vectors>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "embedding_score_distribution", "group_by": "outlier_score", "embedding_model": "curated", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 0},
+        "coverage": {"total": 3, "measured": 0, "missing": 0, "stale": 0},
+        "reason": "3 comparable vector(s) cannot be judged with k=5: at least 6 are needed, so nothing is scored",
+        "provenance": {"version": 1, "thresholds": {"k": 5.0, "max_lof": 1.5, "max_knn_distance": 0.5}, "embedding_model": "curated"},
+        "evidence": "<revision>+<vectors>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "embedding_score_distribution", "group_by": "outlier_score", "embedding_model": "curated", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 0},
+        "coverage": {"total": 3, "measured": 0, "missing": 0, "stale": 0},
+        "reason": "3 comparable vector(s) cannot be judged with k=5: at least 6 are needed, so nothing is scored",
+        "provenance": {"version": 1, "thresholds": {"k": 5.0, "max_lof": 1.5, "max_knn_distance": 0.5}, "embedding_model": "curated"},
+        "evidence": "<release>+<vectors>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "disagreement"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "annotations",
+        "denominator": null,
+        "coverage": null,
+        "reason": "needs predictions supplied by an explicit evaluation (job and predictions); none are stored",
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "disagreement"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "annotations",
+        "denominator": null,
+        "coverage": null,
+        "reason": "needs predictions supplied by an explicit evaluation (job and predictions); none are stored",
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "class_confusion"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "annotations",
+        "denominator": null,
+        "coverage": null,
+        "reason": "needs predictions supplied by an explicit evaluation (job and predictions); none are stored",
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "class_confusion"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "annotations",
+        "denominator": null,
+        "coverage": null,
+        "reason": "needs predictions supplied by an explicit evaluation (job and predictions); none are stored",
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "precision_recall"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "ratio",
+        "denominator": null,
+        "coverage": null,
+        "reason": "needs predictions supplied by an explicit evaluation (job and predictions); none are stored",
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "precision_recall"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "ratio",
+        "denominator": null,
+        "coverage": null,
+        "reason": "needs predictions supplied by an explicit evaluation (job and predictions); none are stored",
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "class_counts", "limit": 1},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 10},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "group_by": "class",
+        "provenance": {"version": 1},
+        "buckets": [{"key": "lane", "value": 4, "selection": [0, 1]}],
+        "next_cursor": {"after": "lane", "params": "<params>", "revision": "<revision>"},
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "class_counts", "limit": 1, "cursor": "cursor"},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 10},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "group_by": "class",
+        "provenance": {"version": 1},
+        "buckets": [{"key": "scene", "value": 1, "selection": [0]}],
+        "next_cursor": {"after": "scene", "params": "<params>", "revision": "<revision>"},
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "class_counts", "classes": ["sign"], "geometry_kinds": ["bbox"]},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 5},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "group_by": "class",
+        "provenance": {"version": 1},
+        "buckets": [{"key": "sign", "value": 5, "selection": [0, 1, 2]}],
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "release",
+      "query": {"metric": "class_counts", "splits": ["test"]},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 1},
+        "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+        "group_by": "class",
+        "provenance": {"version": 1},
+        "buckets": [{"key": "sign", "value": 1, "selection": [1]}],
+        "selection": [1],
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "split_leakage"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "groups",
+        "denominator": null,
+        "coverage": null,
+        "reason": "the scope has no split folds; query a release published with a split recipe",
+        "group_by": "split_pair",
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "diversity"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "groups",
+        "denominator": null,
+        "coverage": null,
+        "reason": "diversity compares stored embedding vectors; name the embedding model whose vectors to compare",
+        "group_by": "similarity",
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "quality_issue_counts"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "issues",
+        "denominator": null,
+        "coverage": null,
+        "reason": "3 of 3 images have no kept measurement; query with mode=compute to decode them now, or measure the dataset's images first. An image that does not decode, or has left the dataset, never gets one",
+        "group_by": "issue",
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "scope": "dataset",
+      "query": {"metric": "image_quality_distribution"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "images",
+        "denominator": null,
+        "coverage": null,
+        "reason": "3 of 3 images have no kept measurement; query with mode=compute to decode them now, or measure the dataset's images first. An image that does not decode, or has left the dataset, never gets one",
+        "group_by": "sharpness",
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "mixed",
+      "baseline": {"scope": "release"},
+      "proposed": {"scope": "dataset"},
+      "compare": {"metric": "class_counts"},
+      "answer": {
+        "compatible": true,
+        "incompatibilities": [],
+        "deltas": [
+          {"key": "lane", "facet": null, "baseline": null, "proposed": 4, "delta": null},
+          {"key": "scene", "facet": null, "baseline": null, "proposed": 1, "delta": null},
+          {"key": "sign", "facet": null, "baseline": 3, "proposed": 5, "delta": 2}
+        ],
+        "overlap": {"shared": [0, 1, 2], "only_baseline": [], "only_proposed": []},
+        "baseline": {
+          "status": "available",
+          "unit": "annotations",
+          "denominator": {"name": "annotations", "value": 3},
+          "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+          "group_by": "class",
+          "provenance": {"version": 1},
+          "buckets": [{"key": "sign", "value": 3, "selection": [0, 1, 2]}],
+          "selection": [0, 1, 2],
+          "evidence": "<release>"
+        },
+        "proposed": {
+          "status": "available",
+          "unit": "annotations",
+          "denominator": {"name": "annotations", "value": 10},
+          "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+          "group_by": "class",
+          "provenance": {"version": 1},
+          "buckets": [
+            {"key": "lane", "value": 4, "selection": [0, 1]},
+            {"key": "scene", "value": 1, "selection": [0]},
+            {"key": "sign", "value": 5, "selection": [0, 1, 2]}
+          ],
+          "selection": [0, 1, 2],
+          "evidence": "<revision>"
+        }
+      }
+    },
+    {
+      "world": "mixed",
+      "baseline": {"scope": "dataset"},
+      "proposed": {"selection": "lane"},
+      "compare": {"metric": "label_verification"},
+      "answer": {
+        "compatible": true,
+        "incompatibilities": [],
+        "deltas": [
+          {"key": "lane", "facet": "unreviewed", "baseline": 1, "proposed": 1, "delta": 0},
+          {"key": "lane", "facet": "verified", "baseline": 3, "proposed": 3, "delta": 0},
+          {"key": "scene", "facet": "verified", "baseline": 1, "proposed": 1, "delta": 0},
+          {"key": "sign", "facet": "unreviewed", "baseline": 2, "proposed": 1, "delta": -1},
+          {"key": "sign", "facet": "verified", "baseline": 3, "proposed": 2, "delta": -1}
+        ],
+        "overlap": {"shared": [0, 1], "only_baseline": [2], "only_proposed": []},
+        "baseline": {
+          "status": "available",
+          "unit": "labels",
+          "denominator": {"name": "labels", "value": 10},
+          "coverage": {"total": 3, "measured": 3, "missing": 0, "stale": 0},
+          "group_by": "class",
+          "provenance": {"version": 1},
+          "buckets": [
+            {"key": "lane", "value": 1, "selection": [1], "facet": "unreviewed"},
+            {"key": "lane", "value": 3, "selection": [0, 1], "facet": "verified"},
+            {"key": "scene", "value": 1, "selection": [0], "facet": "verified"},
+            {"key": "sign", "value": 2, "selection": [0, 2], "facet": "unreviewed"},
+            {"key": "sign", "value": 3, "selection": [0, 1, 2], "facet": "verified"}
+          ],
+          "selection": [0, 1, 2],
+          "evidence": "<revision>"
+        },
+        "proposed": {
+          "status": "available",
+          "unit": "labels",
+          "denominator": {"name": "labels", "value": 8},
+          "coverage": {"total": 2, "measured": 2, "missing": 0, "stale": 0},
+          "group_by": "class",
+          "provenance": {"version": 1},
+          "buckets": [
+            {"key": "lane", "value": 1, "selection": [1], "facet": "unreviewed"},
+            {"key": "lane", "value": 3, "selection": [0, 1], "facet": "verified"},
+            {"key": "scene", "value": 1, "selection": [0], "facet": "verified"},
+            {"key": "sign", "value": 1, "selection": [0], "facet": "unreviewed"},
+            {"key": "sign", "value": 2, "selection": [0, 1], "facet": "verified"}
+          ],
+          "selection": [0, 1],
+          "evidence": "<revision>"
+        }
+      }
+    },
+    {
+      "world": "mixed",
+      "occurrences": "selection",
+      "answer": {
+        "items": [
+          {"asset_id": "<asset-0>", "occurrence_id": null, "source_id": null, "position": null},
+          {"asset_id": "<asset-1>", "occurrence_id": null, "source_id": null, "position": null},
+          {"asset_id": "<asset-2>", "occurrence_id": null, "source_id": null, "position": null}
+        ],
+        "total": 3,
+        "assets": 3
+      }
+    },
+    {
+      "world": "scored",
+      "scope": "dataset",
+      "query": {"metric": "embedding_score_distribution", "group_by": "uniqueness", "embedding_model": "curated", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 6},
+        "coverage": {"total": 6, "measured": 6, "missing": 0, "stale": 0},
+        "provenance": {
+          "version": 1,
+          "thresholds": {"k": 5.0, "min_group_size": 5.0, "coverage_radius": 0.3, "seed": 0.0},
+          "embedding_model": "curated"
+        },
+        "buckets": [{"key": "0", "value": 5, "selection": [0, 1, 2, 3, 4]}, {"key": "1", "value": 1, "selection": [5]}],
+        "histogram": {"edges": [0.2, 0.6, 1.0], "counts": [5, 1]},
+        "selection": [0, 1, 2, 3, 4, 5],
+        "evidence": "<revision>+<vectors>"
+      }
+    },
+    {
+      "world": "scored",
+      "scope": "dataset",
+      "query": {
+        "metric": "embedding_score_distribution",
+        "group_by": "representativeness",
+        "embedding_model": "curated",
+        "bins": 2
+      },
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 6},
+        "coverage": {"total": 6, "measured": 6, "missing": 0, "stale": 0},
+        "provenance": {
+          "version": 1,
+          "thresholds": {"k": 5.0, "min_group_size": 5.0, "coverage_radius": 0.3, "seed": 0.0},
+          "embedding_model": "curated"
+        },
+        "buckets": [{"key": "0", "value": 1, "selection": [5]}, {"key": "1", "value": 5, "selection": [0, 1, 2, 3, 4]}],
+        "histogram": {"edges": [0.5, 0.75, 1.0], "counts": [1, 5]},
+        "selection": [0, 1, 2, 3, 4, 5],
+        "evidence": "<revision>+<vectors>"
+      }
+    },
+    {
+      "world": "scored",
+      "scope": "dataset",
+      "query": {"metric": "embedding_score_distribution", "group_by": "outlier_score", "embedding_model": "curated", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 6},
+        "coverage": {"total": 6, "measured": 6, "missing": 0, "stale": 0},
+        "provenance": {"version": 1, "thresholds": {"k": 5.0, "max_lof": 1.5, "max_knn_distance": 0.5}, "embedding_model": "curated"},
+        "buckets": [{"key": "0", "value": 6, "selection": [0, 1, 2, 3, 4, 5]}, {"key": "1", "value": 0, "selection": []}],
+        "histogram": {"edges": [1.0, 1.5, 2.0], "counts": [6, 0]},
+        "selection": [0, 1, 2, 3, 4, 5],
+        "evidence": "<revision>+<vectors>"
+      }
+    },
+    {
+      "world": "scored",
+      "scope": "release",
+      "query": {"metric": "embedding_score_distribution", "group_by": "uniqueness", "embedding_model": "curated", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 6},
+        "coverage": {"total": 6, "measured": 6, "missing": 0, "stale": 0},
+        "provenance": {
+          "version": 1,
+          "thresholds": {"k": 5.0, "min_group_size": 5.0, "coverage_radius": 0.3, "seed": 0.0},
+          "embedding_model": "curated"
+        },
+        "buckets": [{"key": "0", "value": 5, "selection": [0, 1, 2, 3, 4]}, {"key": "1", "value": 1, "selection": [5]}],
+        "histogram": {"edges": [0.2, 0.6, 1.0], "counts": [5, 1]},
+        "selection": [0, 1, 2, 3, 4, 5],
+        "evidence": "<release>+<vectors>"
+      }
+    },
+    {
+      "world": "scored",
+      "scope": "dataset",
+      "query": {"metric": "diversity", "embedding_model": "curated"},
+      "answer": {
+        "status": "available",
+        "unit": "groups",
+        "denominator": {"name": "assets", "value": 6},
+        "coverage": {"total": 6, "measured": 6, "missing": 0, "stale": 0},
+        "group_by": "similarity",
+        "provenance": {"version": 1, "thresholds": {"min_cosine": 0.95}, "embedding_model": "curated"},
+        "buckets": [
+          {"key": "near_duplicate", "value": 1, "selection": [0, 1, 2, 3, 4]},
+          {"key": "singleton", "value": 1, "selection": [5]}
+        ],
+        "selection": [0, 1, 2, 3, 4, 5],
+        "evidence": "<revision>+<vectors>"
+      }
+    },
+    {
+      "world": "scored",
+      "scope": "dataset",
+      "query": {"metric": "review_status_breakdown"},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 6},
+        "coverage": {"total": 6, "measured": 6, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [
+          {"key": "labeled", "value": 5, "selection": [0, 1, 2, 3, 4]},
+          {"key": "reviewed_empty", "value": 1, "selection": [5]},
+          {"key": "unreviewed", "value": 0, "selection": []}
+        ],
+        "selection": [0, 1, 2, 3, 4, 5],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "scored",
+      "scope": "dataset",
+      "query": {"metric": "reviewed_negatives"},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets without labels", "value": 1},
+        "coverage": {"total": 6, "measured": 6, "missing": 0, "stale": 0},
+        "denominators": [{"name": "assets without labels", "value": 1}, {"name": "assets", "value": 6}],
+        "provenance": {"version": 1},
+        "buckets": [
+          {"key": "reviewed_empty", "value": 1, "selection": [5]},
+          {"key": "unreviewed_empty", "value": 0, "selection": []}
+        ],
+        "selection": [5],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "scored",
+      "scope": "dataset",
+      "query": {"metric": "object_count_histogram"},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 6},
+        "coverage": {"total": 6, "measured": 6, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 1, "selection": [5]}, {"key": "1", "value": 5, "selection": [0, 1, 2, 3, 4]}],
+        "selection": [0, 1, 2, 3, 4, 5],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "scored",
+      "scope": "release",
+      "query": {"metric": "class_counts", "group_by": "split"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "annotations",
+        "denominator": null,
+        "coverage": null,
+        "reason": "the scope has no split folds; query a release published with a split recipe",
+        "evidence": "<release>"
+      }
+    },
+    {
+      "world": "empty",
+      "scope": "dataset",
+      "query": {"metric": "class_counts"},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 0},
+        "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+        "group_by": "class",
+        "provenance": {"version": 1},
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "empty",
+      "scope": "dataset",
+      "query": {"metric": "geometry_distribution", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 0},
+        "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+        "group_by": "relative_box_area",
+        "provenance": {"version": 1},
+        "quantiles": [{"annotations": 0, "missing": 0, "assets": 0}],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "empty",
+      "scope": "dataset",
+      "query": {"metric": "class_distribution"},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 0},
+        "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+        "group_by": "class",
+        "denominators": [{"name": "annotations", "value": 0}, {"name": "assets", "value": 0}],
+        "provenance": {"version": 1},
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "empty",
+      "scope": "dataset",
+      "query": {"metric": "split_breakdown"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "annotations",
+        "denominator": null,
+        "coverage": null,
+        "reason": "the scope has no split folds; query a release published with a split recipe",
+        "group_by": "split",
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "empty",
+      "scope": "dataset",
+      "query": {"metric": "image_dimensions", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 0},
+        "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+        "group_by": "width",
+        "provenance": {"version": 1},
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "empty",
+      "scope": "dataset",
+      "query": {"metric": "object_count_histogram"},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 0},
+        "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "empty",
+      "scope": "dataset",
+      "query": {"metric": "spatial_distribution", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 0},
+        "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "empty",
+      "scope": "dataset",
+      "query": {"metric": "review_status_breakdown"},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 0},
+        "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [
+          {"key": "labeled", "value": 0, "selection": []},
+          {"key": "reviewed_empty", "value": 0, "selection": []},
+          {"key": "unreviewed", "value": 0, "selection": []}
+        ],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "empty",
+      "scope": "dataset",
+      "query": {"metric": "reviewed_negatives"},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets without labels", "value": 0},
+        "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+        "denominators": [{"name": "assets without labels", "value": 0}, {"name": "assets", "value": 0}],
+        "provenance": {"version": 1},
+        "buckets": [
+          {"key": "reviewed_empty", "value": 0, "selection": []},
+          {"key": "unreviewed_empty", "value": 0, "selection": []}
+        ],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "empty",
+      "scope": "dataset",
+      "query": {"metric": "quality_issue_counts", "mode": "compute"},
+      "answer": {
+        "status": "available",
+        "unit": "issues",
+        "denominator": {"name": "assets", "value": 0},
+        "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+        "group_by": "issue",
+        "provenance": {
+          "version": 2,
+          "thresholds": {
+            "min_short_edge": 64.0,
+            "max_aspect_ratio": 4.0,
+            "min_sharpness": 25.0,
+            "min_brightness": 40.0,
+            "max_brightness": 215.0,
+            "max_clipped_fraction": 0.25,
+            "min_contrast": 10.0
+          }
+        },
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "empty",
+      "scope": "dataset",
+      "query": {"metric": "split_leakage", "embedding_model": "curated"},
+      "answer": {
+        "status": "unavailable",
+        "unit": "groups",
+        "denominator": null,
+        "coverage": null,
+        "reason": "the scope has no split folds; query a release published with a split recipe",
+        "group_by": "split_pair",
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "empty",
+      "scope": "dataset",
+      "query": {"metric": "diversity", "embedding_model": "curated"},
+      "answer": {
+        "status": "available",
+        "unit": "groups",
+        "denominator": {"name": "assets", "value": 0},
+        "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+        "group_by": "similarity",
+        "provenance": {"version": 1, "thresholds": {"min_cosine": 0.95}, "embedding_model": "curated"},
+        "evidence": "<revision>+<vectors>"
+      }
+    },
+    {
+      "world": "empty",
+      "scope": "dataset",
+      "query": {"metric": "label_verification"},
+      "answer": {
+        "status": "available",
+        "unit": "labels",
+        "denominator": {"name": "labels", "value": 0},
+        "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+        "group_by": "class",
+        "provenance": {"version": 1},
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "empty",
+      "scope": "dataset",
+      "query": {"metric": "confidence_distribution", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "model labels by reported confidence, not a calibrated probability",
+        "denominator": {"name": "scored model labels", "value": 0},
+        "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 0, "selection": []}, {"key": "1", "value": 0, "selection": []}],
+        "histogram": {"edges": [0.0, 0.5, 1.0], "counts": [0, 0]},
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "empty",
+      "scope": "dataset",
+      "query": {"metric": "review_queue"},
+      "answer": {
+        "status": "available",
+        "unit": "review priority",
+        "denominator": {"name": "queued labels", "value": 0},
+        "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+        "provenance": {"version": 1},
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "empty",
+      "scope": "dataset",
+      "query": {"metric": "image_quality_distribution", "mode": "compute", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "images",
+        "denominator": {"name": "assets", "value": 0},
+        "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+        "group_by": "sharpness",
+        "provenance": {
+          "version": 2,
+          "thresholds": {
+            "min_short_edge": 64.0,
+            "max_aspect_ratio": 4.0,
+            "min_sharpness": 25.0,
+            "min_brightness": 40.0,
+            "max_brightness": 215.0,
+            "max_clipped_fraction": 0.25,
+            "min_contrast": 10.0
+          }
+        },
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "empty",
+      "scope": "dataset",
+      "query": {"metric": "embedding_score_distribution", "embedding_model": "curated", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 0},
+        "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+        "reason": "0 comparable vector(s) cannot be judged with k=5 and min_group_size=5: at least 6 are needed, so nothing is scored",
+        "group_by": "uniqueness",
+        "provenance": {
+          "version": 1,
+          "thresholds": {"k": 5.0, "min_group_size": 5.0, "coverage_radius": 0.3, "seed": 0.0},
+          "embedding_model": "curated"
+        },
+        "evidence": "<revision>+<vectors>"
+      }
+    },
+    {
+      "world": "empty",
+      "baseline": {"scope": "dataset"},
+      "proposed": {"scope": "dataset"},
+      "compare": {"metric": "class_counts"},
+      "answer": {
+        "compatible": true,
+        "incompatibilities": [],
+        "deltas": [],
+        "overlap": {"shared": [], "only_baseline": [], "only_proposed": []},
+        "baseline": {
+          "status": "available",
+          "unit": "annotations",
+          "denominator": {"name": "annotations", "value": 0},
+          "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+          "group_by": "class",
+          "provenance": {"version": 1},
+          "evidence": "<revision>"
+        },
+        "proposed": {
+          "status": "available",
+          "unit": "annotations",
+          "denominator": {"name": "annotations", "value": 0},
+          "coverage": {"total": 0, "measured": 0, "missing": 0, "stale": 0},
+          "group_by": "class",
+          "provenance": {"version": 1},
+          "evidence": "<revision>"
+        }
+      }
+    },
+    {
+      "world": "partial",
+      "scope": "dataset",
+      "query": {"metric": "image_dimensions", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 2},
+        "coverage": {"total": 3, "measured": 2, "missing": 1, "stale": 0},
+        "reason": "1 image(s) with no recorded width and height",
+        "group_by": "width",
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 1, "selection": [0]}, {"key": "1", "value": 1, "selection": [1]}],
+        "histogram": {"edges": [32.0, 48.0, 64.0], "counts": [1, 1]},
+        "selection": [0, 1],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "partial",
+      "scope": "dataset",
+      "query": {"metric": "geometry_distribution", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 2},
+        "coverage": {"total": 3, "measured": 2, "missing": 1, "stale": 0},
+        "reason": "1 classification_tag annotation(s) with no image-plane extent",
+        "group_by": "relative_box_area",
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0", "value": 1, "selection": [1]}, {"key": "1", "value": 1, "selection": [0]}],
+        "histogram": {"edges": [0.026042, 0.065104, 0.104167], "counts": [1, 1]},
+        "quantiles": [
+          {
+            "annotations": 2,
+            "missing": 1,
+            "assets": 2,
+            "p5": 0.029948,
+            "p25": 0.045573,
+            "p50": 0.065104,
+            "p75": 0.084635,
+            "p95": 0.10026
+          },
+          {
+            "label_class": "sign",
+            "annotations": 2,
+            "missing": 0,
+            "assets": 2,
+            "p5": 0.029948,
+            "p25": 0.045573,
+            "p50": 0.065104,
+            "p75": 0.084635,
+            "p95": 0.10026
+          },
+          {"label_class": "scene", "annotations": 0, "missing": 1, "assets": 0}
+        ],
+        "selection": [0, 1],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "partial",
+      "scope": "dataset",
+      "query": {"metric": "spatial_distribution", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "annotations",
+        "denominator": {"name": "annotations", "value": 2},
+        "coverage": {"total": 3, "measured": 2, "missing": 1, "stale": 0},
+        "reason": "1 classification_tag annotation(s) with no image-plane extent",
+        "provenance": {"version": 1},
+        "buckets": [{"key": "0,0", "value": 2, "selection": [0, 1]}],
+        "selection": [0, 1],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "partial",
+      "scope": "dataset",
+      "query": {"metric": "quality_issue_counts", "mode": "compute"},
+      "answer": {
+        "status": "available",
+        "unit": "issues",
+        "denominator": {"name": "assets", "value": 3},
+        "coverage": {"total": 3, "measured": 2, "missing": 1, "stale": 0},
+        "reason": "1 image(s) whose media is missing",
+        "group_by": "issue",
+        "provenance": {
+          "version": 2,
+          "thresholds": {
+            "min_short_edge": 64.0,
+            "max_aspect_ratio": 4.0,
+            "min_sharpness": 25.0,
+            "min_brightness": 40.0,
+            "max_brightness": 215.0,
+            "max_clipped_fraction": 0.25,
+            "min_contrast": 10.0
+          }
+        },
+        "buckets": [
+          {"key": "IMAGE_BLURRY", "value": 1, "selection": [0]},
+          {"key": "IMAGE_TOO_SMALL", "value": 2, "selection": [0, 2]},
+          {"key": "IMAGE_UNMEASURABLE", "value": 1, "selection": [1]}
+        ],
+        "selection": [0, 1, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "partial",
+      "scope": "dataset",
+      "query": {"metric": "image_quality_distribution", "mode": "compute", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "images",
+        "denominator": {"name": "assets", "value": 2},
+        "coverage": {"total": 3, "measured": 2, "missing": 1, "stale": 0},
+        "reason": "1 image(s) whose media is missing",
+        "group_by": "sharpness",
+        "provenance": {
+          "version": 2,
+          "thresholds": {
+            "min_short_edge": 64.0,
+            "max_aspect_ratio": 4.0,
+            "min_sharpness": 25.0,
+            "min_brightness": 40.0,
+            "max_brightness": 215.0,
+            "max_clipped_fraction": 0.25,
+            "min_contrast": 10.0
+          }
+        },
+        "buckets": [{"key": "0", "value": 1, "selection": [0]}, {"key": "1", "value": 1, "selection": [2]}],
+        "histogram": {"edges": [2.1465, 198.12015, 394.0938], "counts": [1, 1]},
+        "selection": [0, 2],
+        "evidence": "<revision>"
+      }
+    },
+    {
+      "world": "partial",
+      "scope": "dataset",
+      "query": {"metric": "diversity", "embedding_model": "curated"},
+      "answer": {
+        "status": "available",
+        "unit": "groups",
+        "denominator": {"name": "assets", "value": 1},
+        "coverage": {"total": 3, "measured": 1, "missing": 1, "stale": 1},
+        "group_by": "similarity",
+        "provenance": {"version": 1, "thresholds": {"min_cosine": 0.95}, "embedding_model": "curated"},
+        "buckets": [{"key": "singleton", "value": 1, "selection": [0]}],
+        "selection": [0],
+        "evidence": "<revision>+<vectors>"
+      }
+    },
+    {
+      "world": "partial",
+      "scope": "dataset",
+      "query": {"metric": "embedding_score_distribution", "embedding_model": "curated", "bins": 2},
+      "answer": {
+        "status": "available",
+        "unit": "assets",
+        "denominator": {"name": "assets", "value": 0},
+        "coverage": {"total": 3, "measured": 0, "missing": 1, "stale": 1},
+        "reason": "1 comparable vector(s) cannot be judged with k=5 and min_group_size=5: at least 6 are needed, so nothing is scored",
+        "group_by": "uniqueness",
+        "provenance": {
+          "version": 1,
+          "thresholds": {"k": 5.0, "min_group_size": 5.0, "coverage_radius": 0.3, "seed": 0.0},
+          "embedding_model": "curated"
+        },
+        "evidence": "<revision>+<vectors>"
+      }
+    },
+    {
+      "world": "partial",
+      "scope": "release",
+      "query": {"metric": "split_leakage", "embedding_model": "curated"},
+      "answer": {
+        "status": "available",
+        "unit": "groups",
+        "denominator": {"name": "groups", "value": 3},
+        "coverage": {"total": 3, "measured": 1, "missing": 1, "stale": 1},
+        "group_by": "split_pair",
+        "provenance": {"version": 1, "thresholds": {"min_cosine": 0.95}, "embedding_model": "curated"},
+        "evidence": "<release>+<vectors>"
+      }
+    },
+    {
+      "world": "partial",
+      "baseline": {"scope": "release"},
+      "proposed": {"scope": "dataset"},
+      "compare": {"metric": "diversity", "embedding_model": "curated"},
+      "answer": {
+        "compatible": false,
+        "incompatibilities": [{"field": "coverage", "baseline": "1/3", "proposed": "1/3"}],
+        "deltas": [{"key": "singleton", "facet": null, "baseline": 1, "proposed": 1, "delta": null}],
+        "overlap": {"shared": [0, 1, 2], "only_baseline": [], "only_proposed": []},
+        "baseline": {
+          "status": "available",
+          "unit": "groups",
+          "denominator": {"name": "assets", "value": 1},
+          "coverage": {"total": 3, "measured": 1, "missing": 1, "stale": 1},
+          "group_by": "similarity",
+          "provenance": {"version": 1, "thresholds": {"min_cosine": 0.95}, "embedding_model": "curated"},
+          "buckets": [{"key": "singleton", "value": 1, "selection": [0]}],
+          "selection": [0],
+          "evidence": "<release>+<vectors>"
+        },
+        "proposed": {
+          "status": "available",
+          "unit": "groups",
+          "denominator": {"name": "assets", "value": 1},
+          "coverage": {"total": 3, "measured": 1, "missing": 1, "stale": 1},
+          "group_by": "similarity",
+          "provenance": {"version": 1, "thresholds": {"min_cosine": 0.95}, "embedding_model": "curated"},
+          "buckets": [{"key": "singleton", "value": 1, "selection": [0]}],
+          "selection": [0],
+          "evidence": "<revision>+<vectors>"
+        }
+      }
+    },
+    {
+      "world": "moved",
+      "occurrences": "selection",
+      "answer": {"refused": "ANALYTICS_SELECTION_STALE"}
+    },
+    {
+      "world": "moved",
+      "occurrences": "vectors-selection",
+      "answer": {"refused": "ANALYTICS_SELECTION_STALE"}
+    },
+    {
+      "world": "moved",
+      "occurrences": "release-selection",
+      "answer": {
+        "items": [
+          {"asset_id": "<asset-0>", "occurrence_id": null, "source_id": null, "position": null},
+          {"asset_id": "<asset-1>", "occurrence_id": null, "source_id": null, "position": null},
+          {"asset_id": "<asset-2>", "occurrence_id": null, "source_id": null, "position": null}
+        ],
+        "total": 3,
+        "assets": 3
+      }
+    },
+    {
+      "world": "moved",
+      "scope": "dataset",
+      "query": {"metric": "class_counts", "limit": 1, "cursor": "cursor"},
+      "answer": {"refused": "ANALYTICS_SELECTION_STALE"}
+    },
+    {
+      "world": "moved",
+      "scope": "dataset",
+      "query": {"metric": "diversity", "embedding_model": "curated", "limit": 1, "cursor": "vectors-cursor"},
+      "answer": {"refused": "ANALYTICS_SELECTION_STALE"}
+    },
+    {
+      "world": "moved",
+      "baseline": {"scope": "dataset"},
+      "proposed": {"selection": "selection"},
+      "compare": {"metric": "class_counts"},
+      "answer": {"refused": "ANALYTICS_SELECTION_STALE"}
+    }
+  ]
+}

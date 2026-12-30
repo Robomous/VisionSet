@@ -22,7 +22,7 @@ from pydantic import ValidationError
 from tests.cli._flow import run as cli_run
 from tests.fixtures.media import write_image
 from tests.mcp._flow import call as mcp_call
-from tests.surfaces._scenario import ALL, Scenario
+from tests.surfaces._scenario import ALL, NO_REST, Scenario
 from tests.surfaces._surfaces import PROJECT, Outcome, _envelope, ok, plain, refused
 from tests.surfaces._world import TAG, World
 from tests.surfaces.families._read import shape
@@ -42,6 +42,7 @@ from visionset.kernel.domain import (
     Annotation,
     BboxGeometry,
     ClassificationGeometry,
+    EmbeddingModel,
     EmbeddingRequest,
     EmbeddingResult,
     EmbeddingSubject,
@@ -89,13 +90,14 @@ def _polygon(asset_id: Any, label_class: str = "lane") -> Annotation:
     )
 
 
-def _box(asset_id: Any) -> Annotation:
+def box(asset_id: Any, **fields: Any) -> Annotation:
     return Annotation(
         asset_id=asset_id,
         label_class="sign",
         schema_version=1,
         geometry=BboxGeometry(x=1.0, y=2.0, width=10.0, height=8.0),
         provenance="human",
+        **fields,
     )
 
 
@@ -135,6 +137,11 @@ def composed(world: World) -> None:
     lane at 64x48; the third, whose size is no longer recorded, nothing. The release is untouched.
     """
     seeded(world)
+    mix(world)
+
+
+def mix(world: World) -> None:
+    """What `composed` changes on the trunk."""
     with WorkspaceService.open(world.root) as workspace, workspace.unit_of_work() as uow:
         for asset_id, size in zip(world.assets[1:], ((64, 48), (None, None)), strict=True):
             asset = uow.assets.get(asset_id)
@@ -180,18 +187,21 @@ def seeded_with_vectors(world: World) -> None:
         with workspace.unit_of_work() as uow:
             for asset_id in world.assets[:2]:
                 uow.annotations.add(_polygon(asset_id))
-            hashes = {asset_id: uow.assets.get(asset_id).content_hash for asset_id in world.assets}
         model = workspace_embedder(workspace).model
-        chosen = {near: [1.0, 0.0, 0.0, 0.0], near_too: [0.99, 0.05, 0.0, 0.0]}
-        by_key = {
-            asset_embedding_key(hashes[asset_id], model): chosen.get(asset_id, [0.0, 1.0, 0.0, 0.0])
-            for asset_id in world.assets
-        }
+    chosen = {near: [1.0, 0.0, 0.0, 0.0], near_too: [0.99, 0.05, 0.0, 0.0]}
+    embed_chosen(world, {one: chosen.get(one, [0.0, 1.0, 0.0, 0.0]) for one in world.assets}, model)
+
+
+def embed_chosen(world: World, vectors: dict[UUID, list[float]], model: EmbeddingModel) -> None:
+    """Store each asset its vector under ``model``."""
+    with WorkspaceService.open(world.root) as workspace:
+        with workspace.unit_of_work() as uow:
+            hashes = {asset_id: uow.assets.get(asset_id).content_hash for asset_id in vectors}
         EmbeddingService(workspace).embed(
             world.project_id,
-            [EmbeddingSubject.of_asset(asset_id) for asset_id in world.assets],
+            [EmbeddingSubject.of_asset(asset_id) for asset_id in vectors],
             model,
-            _Chosen(by_key),
+            _Chosen({asset_embedding_key(hashes[one], model): v for one, v in vectors.items()}),
         )
 
 
@@ -262,7 +272,7 @@ def seeded_with_another_dataset(world: World) -> None:
         batches.start(run.batch_id)
         jobs = JobService(workspace)
         jobs.start(job.id)
-        AnnotationService(workspace).add(job.id, [_box(asset), _polygon(asset)])
+        AnnotationService(workspace).add(job.id, [box(asset), _polygon(asset)])
         jobs.complete(job.id)
         batches.complete(run.batch_id)
         DatasetService(workspace).promote(run.batch_id)
@@ -390,6 +400,12 @@ def _retargeted(token: str, dataset_id: Any, *, resigned: bool) -> str:
     return f"{encode_token(document).partition('.')[0]}.{token.rpartition('.')[2]}"
 
 
+def _release_catalogue(self: Any) -> Outcome:
+    """A verb of the surfaces that offer it: REST has no such route."""
+    answer = self._a_metrics("release")
+    return ok(page=self._scrub(answer["body"])) if "body" in answer else _validation(answer)
+
+
 class _Analytics:
     """The scenario logic; each driver supplies `_a_metrics`, `_a_query` and `_a_occurrences`.
 
@@ -420,8 +436,8 @@ class _Analytics:
             return _result(self, answer["body"])
         return _validation(answer)
 
-    def analytics_metrics(self: Any, scope: str = "dataset") -> Outcome:
-        answer = self._a_metrics(scope)
+    def analytics_metrics(self: Any) -> Outcome:
+        answer = self._a_metrics("dataset")
         if "body" in answer:
             return ok(page=self._scrub(answer["body"]))
         return _validation(answer)
@@ -603,6 +619,8 @@ class SdkVerbs(_Analytics):
             )
         )
 
+    analytics_metrics_release = _release_catalogue
+
     def _a_query(self: Any, scope: str, knobs: dict[str, Any]) -> Outcome:
         def guarded(workspace: WorkspaceService) -> Outcome:
             body = _body(knobs)
@@ -781,6 +799,8 @@ class CliVerbs(_Analytics):
     def _a_metrics(self: Any, scope: str) -> Outcome:
         return self._an_cli("metrics", *_scope_flags(scope))
 
+    analytics_metrics_release = _release_catalogue
+
     def _a_query(self: Any, scope: str, knobs: dict[str, Any]) -> Outcome:
         argv = ["query", *_scope_flags(scope), "--metric", knobs["metric"]]
         argv += [f"--class={one}" for one in knobs.get("classes", [])]
@@ -863,6 +883,8 @@ class McpVerbs(_Analytics):
 
     def _a_metrics(self: Any, scope: str) -> Outcome:
         return self._an_mcp("list_analytics_metrics", **_mcp_scope(scope))
+
+    analytics_metrics_release = _release_catalogue
 
     def _a_query(self: Any, scope: str, knobs: dict[str, Any]) -> Outcome:
         arguments = _mcp_arguments(knobs)
@@ -1269,9 +1291,9 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         "analytics-catalogue-of-a-release",
         "promoted",
-        "analytics_metrics",
-        {"scope": "release"},
-        ("cli", "mcp"),
+        "analytics_metrics_release",
+        {},
+        NO_REST,
         prepare=seeded,
     ),
     _query("analytics-class-counts", expected=_SEEDED_COUNTS),

@@ -49,7 +49,7 @@ metric prints its reason and exits 0. `analytics metrics` also takes `--release`
 
 The MCP tools are `list_analytics_metrics`, `query_analytics`, `compare_analytics`,
 `list_selection_occurrences`, `get_selection_correction_plan` and `create_selection_corrections`.
-A refusal is the usual `{"error": {"code", "message", "retry_with", "hint"}}` result with
+A refusal is the usual `{"error": {"code", "message", "retry_with", "hint", "index", "detail"}}` result with
 `isError` false.
 
 Bounds and refusals are the ones below on every surface. Two kinds of bad value are refused at
@@ -110,7 +110,7 @@ from matching at once.
 | `limit` | Buckets per page | 1 to 200, default 50 |
 | `cursor` | The previous page's `next_cursor` | |
 | `mode` | `read` uses stored evidence only; `compute` may derive from stored evidence | Default `read` |
-| `embedding_model` | Whose stored vectors `diversity`, `embedding_score_distribution` and `split_leakage` compare: `curated`, the model [embedding evidence](quality.md#embedding-evidence) judges (`--model` on the CLI). Any other metric ignores it, and answers as if it were omitted | Omitted, no vector is read |
+| `embedding_model` | Whose stored vectors `diversity`, `embedding_score_distribution` and `split_leakage` compare: `curated`, the model [embedding evidence](quality.md#embedding-evidence) judges (`--model` on the CLI). The SDK takes the model's identity, not `curated`. Any other metric ignores it, and answers as if it were omitted | Omitted, no vector is read |
 | `geometry_thresholds` | `min_relative_area` and `max_aspect_ratio`, what [`geometry_anomaly`](#object-geometry) flags. Any other metric or grouping ignores them | `min_relative_area`, default 0.001, from 0 to 1; `max_aspect_ratio`, default 10, from 1 to 1000 |
 
 Neither mode runs inference or writes anything. A value out of bounds is 422 `VALIDATION_ERROR`.

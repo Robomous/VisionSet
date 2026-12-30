@@ -476,8 +476,8 @@ default, or destructive-only, fails.
 
 An operation offered on two or more surfaces is `Verified` (named scenario verbs in
 `test_cross_surface_parity.py` run it on every offering surface, the SDK included) or `Pending`,
-owned by an issue. Offering is not parity: a `Pending` operation is not compared, and most
-operations are `Pending`. A new public SDK method, REST route, command or tool with no row or
+owned by an issue. Offering is not parity: a `Pending` operation is not compared. No operation is
+`Pending` today. A new public SDK method, REST route, command or tool with no row or
 binding, a row or binding whose target vanished, a limit whose sentence left the docs, and a
 `Verified` operation that no scenario runs on one of its surfaces each fail a test, and
 `tests/surfaces/test_surface_coverage_enforcement.py` proves each one does. A change that closes a
@@ -493,6 +493,18 @@ editor test replays against exchanges the application recorded (`tests/fixtures/
 held current by `tests/server/test_wire_fixtures.py`), or names a limit or a reason. The editor
 cannot offer an operation REST does not, and a hook in the two modules the gate reads
 (`_coverage.EDITOR_SOURCES`) that sends a sequence route no row names fails.
+
+Analytics is held to two more checks. `tests/fixtures/analytics_golden.json` is a reviewed list of
+questions and the answers the SDK must give, over small worlds with complete, empty, partial and
+moved evidence. `test_analytics_golden.py` compares the SDK with it, then the other surfaces with
+the SDK, down to what a selection token resolves to. Every metric and grouping the kernel's
+catalogue names needs a case for a dataset and for a release. After a deliberate change, rewrite
+the answers with `uv run python -m tests.surfaces._analytics_golden` and review the diff; the
+command refuses to run in CI. `test_analytics_contract.py` compares the parameters, defaults,
+bounds and answer fields each surface publishes for the query, comparison and occurrence
+operations, and how each refuses a bad value. An intended difference is an `ANALYTICS_*` entry in
+`_coverage.py` tied to a sentence of these pages, and no analytics scenario may skip a surface that
+offers its operation.
 
 The support tiers are checked too. `tests/surfaces/test_support_tiers.py` joins the two tables of
 this page on the commands their CLI cells name and fails when they disagree about a surface, when

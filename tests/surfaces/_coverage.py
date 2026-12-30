@@ -110,6 +110,31 @@ LIMITS: Final[dict[str, Limit]] = {
         "No split-leakage report over REST or in the browser.",
         "the browser has no consumer for it, and a route would grow the published API for none",
     ),
+    "release-catalogue-not-rest": Limit(
+        "analytics.md",
+        "REST has no catalogue route for a release.",
+        "the catalogue is the same for every scope, so the dataset's route already answers it",
+    ),
+    "analytics-judged-by-the-sdk": Limit(
+        "analytics.md",
+        "Everything else is judged by the SDK",
+        "one judge gives one refusal, so the CLI and MCP name these bounds only in their help",
+    ),
+    "analytics-refused-before-the-call": Limit(
+        "analytics.md",
+        "exit 2 (`USAGE_ERROR` under `--json`), and by the MCP argument schema (`isError` true)",
+        "a closed vocabulary is each client library's own to refuse, as for any other argument",
+    ),
+    "analytics-sdk-names-a-model": Limit(
+        "analytics.md",
+        "The SDK takes the model's identity, not `curated`.",
+        "which model is curated is the inference package's to say, and the kernel imports none",
+    ),
+    "analytics-compare-project-not-rest": Limit(
+        "analytics.md",
+        "REST takes no project; its sides need only share one.",
+        "a REST side names its scope by id, and the CLI and MCP resolve a tag inside a project",
+    ),
     "import-over-rest": Limit(
         "surfaces.md",
         "No dataset import over REST or in the browser.",
@@ -562,6 +587,12 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "list_analytics_metrics": Operation(
         _o("analytics metrics"), _o("list_analytics_metrics"), _v("analytics_metrics")
     ),
+    "list_release_analytics_metrics": Operation(
+        _o("analytics metrics"),
+        _o("list_analytics_metrics"),
+        _v("analytics_metrics_release"),
+        rest=_no("release-catalogue-not-rest"),
+    ),
     "query_dataset_analytics": Operation(
         _o("analytics query"), _o("query_analytics"), _v("analytics_query")
     ),
@@ -940,3 +971,64 @@ EDITOR_SEQUENCE: Final[dict[str, Stance]] = {
 }
 """The browser editor's column of each sequence row: the hook that sends the row's REST request,
 replayed against `tests/fixtures/wire_sequences.json`, or a limit or a reason."""
+
+
+_JUDGED_BY_SDK: Final[dict[str, tuple[str, ...]]] = {
+    "group_by": ("choices",),
+    "bins": ("minimum", "maximum"),
+    "limit": ("minimum", "maximum"),
+    "offset": ("minimum",),
+    "min_relative_area": ("minimum", "maximum"),
+    "max_aspect_ratio": ("minimum", "maximum"),
+    "classes": ("max_items",),
+    "geometry_kinds": ("max_items",),
+    "splits": ("max_items",),
+}
+
+ANALYTICS_UNPUBLISHED: Final[dict[tuple[str, str, str], str]] = {
+    ("embedding_model", "sdk", "choices"): "analytics-sdk-names-a-model",
+    **{
+        (name, surface, aspect): "analytics-judged-by-the-sdk"
+        for name, aspects in _JUDGED_BY_SDK.items()
+        for aspect in aspects
+        for surface in ("cli", "mcp")
+    },
+}
+"""(parameter, surface, constraint) -> the limit that says why the surface does not publish it."""
+
+ANALYTICS_ABSENT: Final[dict[tuple[str, str, str, str], str]] = {
+    ("compare_analytics", "project", "rest", "absent"): "analytics-compare-project-not-rest",
+}
+"""(operation, parameter, surface, "absent") -> the limit that says why it takes no such one."""
+
+ANALYTICS_REFUSALS: Final[dict[str, tuple[str, dict[str, tuple[int | bool, str | None]]]]] = {
+    "published": (
+        "analytics-refused-before-the-call",
+        {"rest": (422, "VALIDATION_ERROR"), "cli": (2, "USAGE_ERROR"), "mcp": (True, None)},
+    ),
+    "judged": (
+        "analytics-judged-by-the-sdk",
+        {"rest": (422, "VALIDATION_ERROR"), "cli": (1, "VALIDATION_ERROR")}
+        | {"mcp": (False, "VALIDATION_ERROR")},
+    ),
+}
+"""How a bad value is refused where the surface publishes the constraint, and where the SDK judges
+it: the HTTP status, exit code or ``isError``, and the code, which an MCP argument error lacks."""
+
+_BY_SCENARIO: Final = "it takes no metric or knob; its scenarios compare whole answers"
+ANALYTICS_ELSEWHERE: Final[dict[str, str]] = {
+    "list_analytics_metrics": "it takes only a scope; `ANSWERS` compares its fields",
+    "get_vector_comparison": _BY_SCENARIO,
+    "launch_vector_comparison": _BY_SCENARIO,
+    "get_selection_correction_plan": _BY_SCENARIO,
+    "create_selection_corrections": _BY_SCENARIO,
+}
+"""Analytics operations whose request the contract test does not read, and why."""
+
+ANALYTICS_LIMITS: Final = frozenset(
+    (
+        *ANALYTICS_UNPUBLISHED.values(),
+        *ANALYTICS_ABSENT.values(),
+        *(limit for limit, _ in ANALYTICS_REFUSALS.values()),
+    )
+)
