@@ -133,6 +133,7 @@ The stamp in a backup's name and manifest says which build wrote it:
 | 0.1.0 | 31 |
 | 0.2.0 | 37 |
 | 0.3.0, 0.3.1 | 45 |
+| 0.4.0 | 50 |
 
 ### From 0.1.0
 
@@ -182,8 +183,28 @@ The baseline revision is format 41 and changes no table. The revisions above it,
 - **45** adds a record of the labels a pre-labeled frame held when proposals were accepted on it, so
   undoing the acceptance can return the frame to review; nothing is backfilled.
 
-Both name the backup `pre-migration-v37-to-v45-...`.
+Both name the backup `pre-migration-v37-to-v45-...`. 0.4.0 goes on to format 50, through the revisions
+under [From 0.3.0 or 0.3.1](#from-030-or-031), and names it `pre-migration-v37-to-v50-...`.
 To go back, restore it and install 0.2.0 as below.
+
+### From 0.3.0 or 0.3.1
+
+Stop the server, install 0.4.0, and open the workspace once. Both versions write format 45. After the
+rehearsal and the pre-migration backup, named `pre-migration-v45-to-v50-...`, these revisions run:
+
+- **46** adds indexes that make deleting an asset fast; no row changes.
+- **47** rewrites text holding half of a cut character, in label attributes, schemas, schema drafts,
+  ingest reports and capture parameters, as a visible escape such as `\ud800`. The backup keeps the
+  originals.
+- **48** adds a mark that moves whenever a dataset's analytics evidence changes, so stored answers are
+  not reused after it.
+- **49** adds a record of every item an ingest or a video import read. Nothing is backfilled: an earlier
+  run reports its items as not recorded.
+- **50** adds a record of the images worked on in a batch that was then deleted. Nothing is backfilled.
+
+0.3.0 and 0.3.1 refuse the migrated workspace. To go back, restore the backup and install the version
+that wrote it, as below. To move only between 0.3.0 and 0.3.1, see
+[From 0.3.0](#from-030).
 
 ### From 0.3.0
 

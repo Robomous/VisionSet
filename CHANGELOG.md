@@ -14,6 +14,70 @@ file only when a release is prepared; `node scripts/changelog.mjs preview` shows
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-30
+
+0.4.0 is about knowing a dataset before training on it. It profiles incoming images, measures object
+size and shape, compares classes across splits, and finds near-duplicates in up to 10,000 images. Large
+datasets open and page faster. It also fixes image, label and backup defects, listed below.
+
+Upgrading from 0.3.1 migrates the workspace from format 45 to 50 the first time it is opened, after a
+pre-migration backup; stop the server first. 0.3.1 cannot open a migrated workspace, so going back
+means restoring that backup, as [recovery](docs/content/recovery.md#from-030-or-031) describes.
+
+Before upgrading, note three changes. The `yolo` format name is gone: use `ultralytics`. Hosts of
+`@visionset/ui-core` replace the `Table` parts and the `--progress` token. Deleting a batch now also
+deletes its images that no other batch, dataset or release uses. Platform support is unchanged, as the
+[support matrix](docs/content/support-matrix.md) states.
+
+### Added
+
+- Image quality can be measured once and kept, in a job you can cancel and resume (`visionset dataset measure-images`, REST and MCP). Later reports reuse it at any threshold, and only new or changed images are measured. ([#2063](https://github.com/Robomous/VisionSet/issues/2063))
+- Near-duplicate analytics can cover up to 10,000 images. Compare a dataset's or release's stored vectors once (`visionset dataset compare-vectors`, REST and MCP), in a job you can cancel, and `diversity` and `split_leakage` answer exactly over all of them. ([#2064](https://github.com/Robomous/VisionSet/issues/2064))
+- Profile an ingest attempt or a batch before annotation: what was read, reused, repeated or failed, where assets came from, label review state and existing evidence. Available over REST, the CLI and MCP; unrecorded counts are reported as not recorded. ([#2065](https://github.com/Robomous/VisionSet/issues/2065))
+- Object geometry analytics: `geometry_distribution` now answers over a dataset or a release, with histograms of label size and shape, percentiles per class and split, and unusual shapes to review. The browser shows the histograms and the unusual shapes. ([#2066](https://github.com/Robomous/VisionSet/issues/2066))
+- Split reports and previews show labels, assets, prevalence and imbalance per class and fold, telling an absent class from an empty fold or unknown review. Previews are now also available over REST, and REST, the CLI and MCP list the exact members behind a previewed cell. ([#2067](https://github.com/Robomous/VisionSet/issues/2067))
+- `WorkspaceService.derived_results` stores answers that can be computed again in the workspace's new `derived/` folder, up to 512 MiB. Kept image measurements, vector comparisons and analytics answers use it. The folder is safe to delete and left out of backups. ([#2080](https://github.com/Robomous/VisionSet/issues/2080))
+- **Experimental:** `PreviewScopeService` counts the files, assets, frames, labels and images behind an ingest, a batch, a proposed split or an export, and pages the exact members. Its tokens are refused once the evidence changes. Python only; not available over REST, the CLI, MCP or the browser. ([#2081](https://github.com/Robomous/VisionSet/issues/2081))
+- A new analytics workflows page, with a notebook and a CLI script that run offline on generated images: profile a dataset, compare folds, inspect small objects, check your own limits and trace an export. ([#2087](https://github.com/Robomous/VisionSet/issues/2087))
+- A batch can be deleted from its row menu on the project Overview, by the ⋯ button or a right-click, after confirming. ([#2313](https://github.com/Robomous/VisionSet/issues/2313))
+- A batch can be renamed in any state, `completed` included, from its row menu and panel in the browser, `PATCH /batches/{batch_id}`, `visionset batch rename` and the MCP tool `rename_batch`. Nothing else about the batch changes, and published releases are unaffected. ([#2314](https://github.com/Robomous/VisionSet/issues/2314))
+- Default analytics answers for a dataset can now be computed once and reused until the dataset changes. The server refreshes them in the background after a promotion; the CLI has `dataset refresh-analytics` and MCP has `refresh_analytics`. ([#2327](https://github.com/Robomous/VisionSet/issues/2327))
+
+### Changed
+
+- Analytics queries, dataset stats and the quality report read a dataset in blocks instead of image by image, and gallery pages after the first reuse the selection until something in the workspace changes. Large datasets open and page much faster; answers are unchanged. ([#2062](https://github.com/Robomous/VisionSet/issues/2062))
+- `split_leakage` with an embedding model no longer refuses a release with too many vectors. It still reports identical images shared between splits, and says that near-duplicate vectors are not counted. ([#2064](https://github.com/Robomous/VisionSet/issues/2064))
+- Deleting a batch now permanently deletes its images and their labels as well, except images used by another batch, the dataset or a published release. The browser, CLI and API state how many images and labels will be deleted and how many images are kept first. ([#2315](https://github.com/Robomous/VisionSet/issues/2315))
+- Listing the members behind a split preview is much faster after the first page in the server and in Python programs that keep the workspace open, until something is written to the workspace. CLI commands and MCP calls still read the whole dataset on every page. ([#2376](https://github.com/Robomous/VisionSet/issues/2376))
+- **Breaking:** hosts of `@visionset/ui-core` replace the removed `Table` parts with `DataTable`, and the `--progress` token with `--partway`. The interface moves to `@robomous/ui-core` 0.7: menus follow the page's theme, switches, sliders and focus are redrawn, and corners are tighter.
+
+### Removed
+
+- **Breaking:** The `yolo` format name is no longer accepted for export or import; use `ultralytics`. ([#2116](https://github.com/Robomous/VisionSet/issues/2116))
+
+### Fixed
+
+- Pressing Escape right after a confirmation opens now closes only that confirmation. Before, it could occasionally close the panel underneath too, so you lost your place. ([#2023](https://github.com/Robomous/VisionSet/issues/2023))
+- 16-bit greyscale images no longer show up as overexposed or clipped in image signals. They are counted as an unsupported bit depth, apart from missing files and failed decodes. ([#2063](https://github.com/Robomous/VisionSet/issues/2063))
+- Detect all and click-to-outline now mark results that match a label already on the frame. Detect all leaves them out unless you choose them; a clicked outline stays ready to accept. Unsaved edits are saved before the model is asked. ([#2269](https://github.com/Robomous/VisionSet/issues/2269))
+- Ingest now refuses TIFF, PGM and JPEG 2000 files with 16-bit, integer or floating-point greyscale, one reported failure per file, instead of storing blank images that could merge into one asset. A 16-bit greyscale PNG is still kept as it is, and its preview is no longer white. ([#2328](https://github.com/Robomous/VisionSet/issues/2328))
+- Cancelling a video import while it is being committed no longer marks the finished import as aborted. Previously a later import in the project could then delete its source, frame positions and tracks. ([#2329](https://github.com/Robomous/VisionSet/issues/2329))
+- When a save in the annotation editor fails part-way, the next save sends only what is still missing instead of failing again. Undoing a deletion the server already made stores the label again, and the editor no longer reads All saved before it has. ([#2330](https://github.com/Robomous/VisionSet/issues/2330))
+- The annotation editor opens every image of a job in a batch of more than 1,000 images. It used to read only the first 1,000 of the batch, so later ones could not be opened and the job could not be finished. ([#2331](https://github.com/Robomous/VisionSet/issues/2331))
+- Uploading more than 1,000 images or point-cloud scans in one request now registers the source instead of failing with an unexplained error. One request may carry up to 100,000 files, and one over that is refused with a message that names the limit. ([#2332](https://github.com/Robomous/VisionSet/issues/2332))
+- One malformed image, or one file whose name is not valid UTF-8, no longer fails a whole folder ingest. It is reported by name and the other files are read. An image whose EXIF metadata is damaged but whose pixels are good is now ingested. ([#2336](https://github.com/Robomous/VisionSet/issues/2336))
+- Text holding half of a cut character is refused in names, schemas and label attributes instead of being stored behind an internal error, which left labels unreadable and blocked releases. Labels and schemas already stored that way become readable when the workspace is upgraded. ([#2337](https://github.com/Robomous/VisionSet/issues/2337))
+- Polygons with no width or height, and boxes that only touch the image border, are now refused when written. If a release already holds one, the YOLO, Darknet, Pascal VOC and TFRecord exports leave it out and report it as dropped instead of failing or writing a broken box. ([#2338](https://github.com/Robomous/VisionSet/issues/2338))
+- Grounding DINO, RF-DETR and D-FINE boxes now land on the object in photos with an EXIF orientation, the pose pipeline accepts such photos, and HTTP masks for them are checked at the displayed size. Repeat pre-labeling done on such photos with these three detectors. ([#2339](https://github.com/Robomous/VisionSet/issues/2339))
+- `visionset workspace backup` now lists files that the workspace has lost, instead of reporting a clean backup that could not be restored. A missing preview no longer blocks a restore, and `restore --partial` brings back everything else when images or exports are missing. ([#2340](https://github.com/Robomous/VisionSet/issues/2340))
+- A backup that holds damaged images, such as the one taken before an upgrade, can now be restored with `visionset workspace restore --partial`, which leaves them out and lists them. Opening an older workspace now warns when that backup lacks files. ([#2341](https://github.com/Robomous/VisionSet/issues/2341))
+- Exports with a pre-processing recipe and local models no longer turn a 16-bit greyscale PNG almost white; both scale it to 8 bits over its full range, as its preview already did. Export affected releases again and repeat pre-labeling on such images. ([#2346](https://github.com/Robomous/VisionSet/issues/2346))
+- The near-duplicate and split-leakage reports now always find images with identical vectors when the threshold is exactly 1. Rounding could leave such a pair out. ([#2350](https://github.com/Robomous/VisionSet/issues/2350))
+- A video frame that arrives after its import was committed or cancelled is now refused instead of being stored under the finished import. Using an import that was removed for being idle now answers that it was not found, instead of reporting a damaged workspace. ([#2354](https://github.com/Robomous/VisionSet/issues/2354))
+- A project description holding half of a cut character is refused with `INVALID_NAME` instead of an internal error. ([#2363](https://github.com/Robomous/VisionSet/issues/2363))
+- Editing a label that another client deleted no longer blocks every save on that frame. The rest of the frame saves, and the editor asks whether to drop the label or store it again. ([#2365](https://github.com/Robomous/VisionSet/issues/2365))
+- An image whose labels were deleted in a correction that then skipped it, or whose batch was deleted, now counts as unreviewed instead of a reviewed negative. Publishing asks for consent and records it, until a later correction marks the image as annotated or labels it again. ([#2375](https://github.com/Robomous/VisionSet/issues/2375))
+
 ## [0.3.1] — 2026-12-25
 
 0.3.1 is a patch release. It fixes stale or missing state in the browser, adds safeguards against
@@ -762,7 +826,8 @@ them and the numbers say what each one cost.
 | **M6** — the beta | `v0.0.1-beta.1` | 2026-07-31 | Exporters, the wheel, and the thirty-minute flow as a gate, 11 issues |
 | **beta.2** — the correction | `v0.0.1-beta.2` | 2026-07-31 | Five defects a manual pass over the wheel found, each with the guard that would have caught it, 6 issues |
 
-[Unreleased]: https://github.com/Robomous/VisionSet/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/Robomous/VisionSet/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Robomous/VisionSet/releases/tag/v0.4.0
 [0.3.1]: https://github.com/Robomous/VisionSet/releases/tag/v0.3.1
 [0.3.0]: https://github.com/Robomous/VisionSet/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Robomous/VisionSet/releases/tag/v0.2.0
