@@ -215,10 +215,10 @@ export const REFUSAL_PROSE: Record<string, string> = {
   RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA:
     "The active schema no longer describes some annotations in this dataset.",
   RELEASE_HAS_UNREVIEWED_WORK:
-    "An open batch has saved work on assets in this dataset that nobody has reviewed, so a release now would freeze it. Finish the batch, or publish anyway to freeze that work as it stands.",
+    "Some assets in this dataset have work nobody has reviewed, so a release now would freeze it: saved in an open batch, or all their labels deleted in a batch that then skipped them or was deleted. Finish the batch, settle the emptied assets in a correction, or publish anyway to freeze that work as it stands.",
   SEQUENCE_SPLIT_REFUSED: "This dataset cannot be split by sequence this way, so nothing was published.",
   RELEASE_HAS_DELETED_LABELS:
-    "Some assets in this dataset lost all their labels in an open batch, so a release now would ship them as reviewed negatives. Finish the batch to confirm the deletion, label them again, or remove them from the dataset.",
+    "Some assets in this dataset lost all their labels in an open batch, so a release now would ship them as reviewed negatives. Mark them annotated and finish the batch to confirm the deletion, label them again, or remove them from the dataset.",
 
   // Analytics. A selection names the evidence it was measured over; the remedy for
   // the first is always to measure again.
@@ -385,7 +385,7 @@ export function classBlockers(detail: Record<string, unknown> | null): readonly 
   return blockers;
 }
 
-/** One open batch a release would freeze unreviewed work from. */
+/** One batch a release would freeze unreviewed work from; it may since be completed or deleted. */
 export interface UnreviewedBatch {
   readonly batch_id: string;
   readonly batch_name: string;
@@ -405,7 +405,7 @@ function isUnreviewedBatch(value: unknown): value is UnreviewedBatch {
 }
 
 /**
- * The open batches a `RELEASE_HAS_UNREVIEWED_WORK` refusal names, with the
+ * The batches a `RELEASE_HAS_UNREVIEWED_WORK` refusal names, with the
  * uncapped totals, or null when the detail does not carry them. `batches` is
  * capped by the kernel, so the totals — not its length — are the count.
  */

@@ -1362,16 +1362,21 @@ export interface paths {
          *     proposal) is 409 `RELEASE_HAS_UNREVIEWED_WORK`, with the batches (at most 20,
          *     each with at most 20 asset ids) and the exact `batch_total` and `asset_total`
          *     in `detail`. Finish and promote the batch, or send `allow_unreviewed: true` to
-         *     snapshot that work as it stands. Draft, approved, untouched and completed
-         *     batches never block, and finishing a batch lifts the guard even when a model
-         *     proposal was skipped first; those labels stay in the trunk as they stand.
+         *     snapshot that work as it stands. Draft, approved and untouched batches
+         *     never block, and finishing a batch lifts the guard even when a model proposal
+         *     was skipped first; those labels stay in the trunk as they stand.
          *
-         *     Whatever `allow_unreviewed` says, such a batch is 409
+         *     The same 409 covers an asset with no label whose labels were deleted in a batch
+         *     that then skipped it and was completed, or that was deleted: `detail` lists that
+         *     batch by the id and name it had. Mark the asset annotated or label it again in a
+         *     correction and complete it, remove it from the dataset, or consent.
+         *
+         *     Whatever `allow_unreviewed` says, an open batch is 409
          *     `RELEASE_HAS_DELETED_LABELS`, with the same `detail`, when a member carried a
          *     label when its job began and carries none now: the release would ship it as
-         *     a negative nobody reviewed. Finish the batch to confirm the deletion, label
-         *     the asset again, or remove it from the dataset. An asset that began with no
-         *     labels is never refused this way.
+         *     a negative nobody reviewed. Mark the asset annotated and finish
+         *     the batch to confirm the deletion, label the asset again, or remove it from the
+         *     dataset. An asset that began with no labels is never refused this way.
          *
          *     The active schema must also describe every annotation the release would
          *     freeze, or publishing is 409 `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA`, with
@@ -12702,7 +12707,7 @@ export interface components {
             tag: string;
             /**
              * Unreviewed Asset Count
-             * @description How many member assets with unreviewed open-batch work this release was published over with `allow_unreviewed`; 0 when no consent was needed. The manifest's `unreviewed_consent.asset_ids` names them.
+             * @description How many member assets with unreviewed work this release was published over with `allow_unreviewed`; 0 when no consent was needed. The manifest's `unreviewed_consent.asset_ids` names them.
              */
             unreviewed_asset_count: number;
             /** Visionset Version */
