@@ -1772,6 +1772,7 @@
         "require_project_name": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}, {"annotation": "UUID | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "exclude"}], "returns": "str"},
         "root": {"kind": "property"},
         "selections": {"kind": "property"},
+        "split_previews": {"kind": "property"},
         "unit_of_work": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}], "returns": "Iterator[UnitOfWork]"},
         "workspace": {"kind": "property"},
         "workspace_id": {"kind": "property"}
