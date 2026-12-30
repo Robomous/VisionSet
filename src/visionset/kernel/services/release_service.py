@@ -761,7 +761,7 @@ class ReleaseService:
         release = self.get(release_id)
         manifest, _ = _selected(self._read_manifest(release), class_selection, recipe)
         return _resolved(
-            _transformable(manifest, exporter, target),
+            _handed(manifest, exporter, target),
             exporter,
             recipe,
             _split_of(release, manifest),
@@ -1054,7 +1054,7 @@ class ReleaseService:
             self._budgeted(),
             chosen=chosen,
         )
-        addressed = (_handed if recipe is None else _transformable)(manifest, exporter, target)
+        addressed = _handed(manifest, exporter, target)
         assignment = _split_of(release, manifest)
         reader = _RecordingReader(manifest, self._workspace.blob_store)
         writes_depth = depth_writing_of(exporter) is not None
@@ -2170,33 +2170,24 @@ def _holds_depth(manifest: Manifest) -> bool:
 def _writes_a_label(manifest: Manifest, exporter: Exporter, target: ExportTarget | None) -> bool:
     """Whether any label reaches the output, as :func:`_compatibility` judges each one.
 
-    A solitary geometry is not written beside any other label the plugin is handed,
-    one the format then leaves out included.
+    A solitary geometry needs no case of its own: it is dropped only beside a
+    label that is written.
     """
     openable = _openable(manifest, exporter)
     untracked = _untracked(openable, exporter)
     textless = _textless(openable, exporter)
     surplus, _ = _single_tagged(openable, exporter, target)
     skipped = _skipped(openable, exporter)
-    solitary: frozenset[GeometryType] = getattr(exporter, "solitary_geometries", frozenset())
-    alone = company = False
-    for asset in openable.assets:
-        for annotation in asset.annotations:
-            geometry = GeometryType(annotation.geometry.type)
-            if (
-                _status_of(geometry, exporter, target) is ClassExportStatus.DROPPED
-                or annotation.id in untracked
-                or annotation.id in textless
-                or annotation.id in surplus
-            ):
-                continue
-            if geometry in solitary:
-                alone = True
-            elif annotation.id in skipped:
-                company = True
-            else:
-                return True
-    return alone and not company
+    return any(
+        _status_of(GeometryType(annotation.geometry.type), exporter, target)
+        is not ClassExportStatus.DROPPED
+        and annotation.id not in untracked
+        and annotation.id not in textless
+        and annotation.id not in surplus
+        and annotation.id not in skipped
+        for asset in openable.assets
+        for annotation in asset.annotations
+    )
 
 
 def _require_consent(
@@ -2270,7 +2261,7 @@ def _transformed(
 ) -> TransformedView:
     """What the recipe makes of the manifest an export would hand the plugin.
 
-    Narrowed by :func:`_transformable` first, so a geometry the export drops never
+    Narrowed by :func:`_handed` first, so a geometry the export drops never
     reaches a step that cannot move it; folds from :func:`_split_of`. A recipe
     reads and writes images, so an export handing the plugin a scan refuses one.
     The recipe is then resolved over what is left and refused by
@@ -2286,7 +2277,7 @@ def _transformed(
             AugmentationTracksUnsupported: from :func:`_refuse_unresolved` and
             ``transform_manifest``.
     """
-    handed = _transformable(manifest, exporter, target)
+    handed = _handed(manifest, exporter, target)
     resolution = _resolved(handed, exporter, recipe, assignment, target, drivers)
     return _transform_handed(handed, exporter, recipe, assignment, resolution, drivers, budgeted)
 
@@ -2501,7 +2492,7 @@ def _assessed(
     each time.
     """
     assignment = _split_of(release, manifest)
-    handed = _transformable(manifest, exporter, target)
+    handed = _handed(manifest, exporter, target)
     resolution = _resolved(handed, exporter, recipe, assignment, target, drivers)
     budgeted = _Budgeted(budgeted.budget, cast(BlobStore, _SizeMemo(budgeted.blobs)))
     balanced = (
@@ -3564,9 +3555,9 @@ def _weighed(
 
     **A label can be left out though its geometry is written.** An exporter may
     name such labels with ``drops_in``, the way a boxes format has no box for a
-    polygon with no height. Each leaves its row for a ``dropped`` row of its own.
-    The plugin is still handed them, so they are company for a solitary geometry,
-    except under a ``recipe``, which runs without them (:func:`_transformable`).
+    polygon with no height. Each leaves its row for a ``dropped`` row of its own,
+    and is not company for a solitary geometry: the plugin never sees it
+    (:func:`_handed`).
 
     **A tags-only export of a solitary tag is a class tree.** An asset with
     no tag written has no directory to land in, and is counted in
@@ -3643,7 +3634,7 @@ def _weighed(
         and annotation.id not in untracked
         and annotation.id not in textless
         and annotation.id not in surplus
-        and (recipe is None or annotation.id not in skipped)
+        and annotation.id not in skipped
         for asset in manifest.assets
         for annotation in asset.annotations
     )
@@ -4171,24 +4162,20 @@ def _handed(manifest: Manifest, exporter: Exporter, target: ExportTarget | None)
     so leaving them in would refuse a resize for a label the export never
     writes. Every other geometry is the plugin's to drop, as it always was.
 
+    A label the format leaves out (``drops_in``) is never handed over either: a
+    recipe that pads or turns could give it an area on the new canvas, and the
+    format would then write what the report calls dropped.
+
     An asset of a modality the format does not open is never handed over: the
     report already counts it dropped, and no plugin is asked to read a scan
     as an image.
     """
     manifest = _openable(manifest, exporter)
     if target is not None:
-        return carried_by_target(manifest, target)
-    written = exporter.supported_geometries | exporter.degraded_geometries
-    return _addressed_to(manifest, (IMPLEMENTED_GEOMETRIES - THREE_D) | written)
-
-
-def _transformable(manifest: Manifest, exporter: Exporter, target: ExportTarget | None) -> Manifest:
-    """:func:`_handed` without the labels the format leaves out: what a recipe runs over.
-
-    A resize that pads, or a turn, could give such a label an area on the new
-    canvas, and the format would then write what the report calls dropped.
-    """
-    handed = _handed(manifest, exporter, target)
+        handed = carried_by_target(manifest, target)
+    else:
+        written = exporter.supported_geometries | exporter.degraded_geometries
+        handed = _addressed_to(manifest, (IMPLEMENTED_GEOMETRIES - THREE_D) | written)
     skipped = _skipped(handed, exporter)
     if not skipped:
         return handed

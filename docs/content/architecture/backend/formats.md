@@ -146,7 +146,7 @@ boolean attribute whole and reads it back says so with `keeps_text_attributes` (
 not written. `refusal_in` lets a format give the check the sentence its export would raise, and
 `reduces_in` names the labels it writes reduced though it supports their geometry. `drops_in` names
 the labels it leaves out though it writes their geometry, such as a polygon with no height in a
-boxes format: the report counts them dropped, and a pre-processing recipe runs without them.
+boxes format: the report counts them dropped, and neither a recipe nor the export is handed them.
 
 Three formats ship. Two are the shapes depth ground truth is exchanged in: a lossless float
 raster, and KITTI depth completion's 16-bit PNG, the encoding most depth benchmarks and loaders

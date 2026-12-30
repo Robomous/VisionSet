@@ -805,8 +805,8 @@ required. Only the accounting became true.
 were refused can hold a polygon with no width or no height, or a box that only touches its picture's
 border. `ultralytics`, `yolov5-yaml`, `darknet`, `voc` and `tfrecord` leave out each label they
 would otherwise write whose bounding box covers no area of its picture, and the report counts them
-on a `dropped` row of their own, so the export asks consent. A pre-processing recipe runs without
-them. An export left with no label to write is refused.
+on a `dropped` row of their own, so the export asks consent. An export
+left with no label to write is refused.
 
 The guard that comes with it is the part worth keeping: `tests/formats/test_report_agreement.py`
 exports the same release through **every installed format** and counts the annotations in the
@@ -1259,8 +1259,8 @@ trainer's tasks:
 - `detect` otherwise - `class cx cy w h` per box, clamped into the image.
 
 A box or polygon whose bounding box covers no area of its picture is
-[dropped](#dropped-is-not-degraded-and-one-word-for-both-was-a-lie) from any of these layouts. It
-still counts towards the task.
+[dropped](#dropped-is-not-degraded-and-one-word-for-both-was-a-lie) from any of these layouts, and
+does not count towards the task.
 
 `supported_geometries` is `{bbox, polygon, classification_tag, keypoints}` and `degraded_geometries` is
 empty, so a rotated box is dropped: the oriented-box layout ultralytics reads is

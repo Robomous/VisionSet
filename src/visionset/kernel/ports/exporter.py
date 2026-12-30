@@ -214,7 +214,8 @@ class Exporter(Protocol):
     # reduced though their geometry is supported, which the report counts degraded.
     # ``drops_in(manifest: Manifest) -> Collection[UUID]`` names labels left out
     # though their geometry is written, such as a polygon with no height in a boxes
-    # format, which the report counts dropped. A recipe never sees them.
+    # format, which the report counts dropped. An export is handed the
+    # manifest without them.
 
     #: Which models a person can train on this format's output.
     #:

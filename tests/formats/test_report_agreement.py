@@ -1042,16 +1042,29 @@ def test_a_label_with_no_box_is_left_out_and_reported_dropped(
     assert report.excluded_annotations == sum(dropped.values())
 
 
-def test_a_tag_beside_only_a_flat_polygon_leaves_ultralytics_no_label_to_write(
+def test_a_tag_beside_only_a_flat_polygon_is_still_written_as_a_class_tree(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The flat polygon still makes the export a segment one, which has no place for a tag."""
     fixture = Fixture(tmp_path)
     _label_as_before_the_refusal(fixture, {0: [_polygon(FLAT), _tag()]}, monkeypatch)
     release_id = fixture.publish()
-    report = _export(fixture, release_id, _installed()["ultralytics"], tmp_path / "out")
+    dest = tmp_path / "out"
+    report = _export(fixture, release_id, _installed()["ultralytics"], dest)
     fixture.close()
 
-    assert report.excluded_annotations == 2
+    assert report.excluded_annotations == 1
+    assert not (dest / "data.yaml").exists()
+    assert len(list(dest.glob("*/*/*.png"))) == 1
+
+
+def test_an_export_of_only_a_flat_polygon_is_refused_saying_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = Fixture(tmp_path)
+    _label_as_before_the_refusal(fixture, {0: [_polygon(FLAT)]}, monkeypatch)
+    release_id = fixture.publish()
+    report = fixture.releases.check_export(release_id, _installed()["voc"])
+    fixture.close()
+
     assert report.refusal is not None
     assert "1 of them have no width or no height" in report.refusal
