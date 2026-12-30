@@ -191,6 +191,24 @@ REFUSALS: Final[list[tuple[str, str, dict[str, Any], str]]] = [
         "KEYPOINT_COUNT_MISMATCH",
     ),
     (
+        "polygon-with-no-height",
+        "lane",
+        {"geometry": {"type": "polygon", "points": [[5.0, 5.0], [9.0, 5.0], [20.0, 5.0]]}},
+        "INVALID_ANNOTATION",
+    ),
+    (
+        "polygon-with-no-width",
+        "lane",
+        {"geometry": {"type": "polygon", "points": [[5.0, 5.0], [5.0, 9.0], [5.0, 20.0]]}},
+        "INVALID_ANNOTATION",
+    ),
+    (
+        "box-that-only-touches-the-border",
+        "sign",
+        {"geometry": {"type": "bbox", "x": 32.0, "y": 3.0, "width": 4.0, "height": 8.0}},
+        "ANNOTATION_GEOMETRY_OUT_OF_BOUNDS",
+    ),
+    (
         "zero-area-box",
         "sign",
         {"geometry": {"type": "bbox", "x": 2.0, "y": 3.0, "width": 0.0, "height": 8.0}},

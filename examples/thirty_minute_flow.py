@@ -188,7 +188,7 @@ def _box(asset_id: UUID, index: int) -> Annotation:
         schema_version=1,
         geometry=BboxGeometry(
             x=10.0 + (index % 7) * 8,
-            y=12.0 + (index % 5) * 9,
+            y=12.0 + (index % 5) * 8,
             width=48.0,
             height=36.0,
         ),

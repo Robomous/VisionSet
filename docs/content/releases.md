@@ -801,6 +801,13 @@ sits beside it. `compatible` is false for either, so **the `allow_lossy` gate di
 polygon flattened to a box has lost its shape, and the consent it always required is still
 required. Only the accounting became true.
 
+**One label can be dropped although its geometry is written.** A release made before such labels
+were refused can hold a polygon with no width or no height, or a box that only touches its picture's
+border. `ultralytics`, `yolov5-yaml`, `darknet`, `voc` and `tfrecord` leave out each label they
+would otherwise write whose bounding box covers no area of its picture, and the report counts them
+on a `dropped` row of their own, so the export asks consent. An export
+left with no label to write is refused.
+
 The guard that comes with it is the part worth keeping: `tests/formats/test_report_agreement.py`
 exports the same release through **every installed format** and counts the annotations in the
 written label files, XML documents and COCO JSON. It asserts `excluded_annotations` equals what
@@ -1251,6 +1258,10 @@ trainer's tasks:
   no `data.yaml`;
 - `detect` otherwise - `class cx cy w h` per box, clamped into the image.
 
+A box or polygon whose bounding box covers no area of its picture is
+[dropped](#dropped-is-not-degraded-and-one-word-for-both-was-a-lie) from any of these layouts, and
+does not count towards the task.
+
 `supported_geometries` is `{bbox, polygon, classification_tag, keypoints}` and `degraded_geometries` is
 empty, so a rotated box is dropped: the oriented-box layout ultralytics reads is
 [`yolo-obb`](#yolo-obb), a format of its own. A tag beside a located label has no layout to land in and is not written, so the format
@@ -1678,7 +1689,8 @@ every consumer that assumes the devkit, and off by one is the error nobody notic
 Boxes are also **rounded outwards** - `floor` on the near edge, `ceil` on the far one - so the
 integer box covers every pixel the float box touches. Rounding to nearest would shrink a box by up
 to a pixel on each side, which matters most for the small objects a detector is already worst at.
-They are clamped into the image for the reason YOLO's are, and a box whose extent rounds away
+They are clamped into the image for the reason YOLO's are, a label whose bounding box covers no
+area of the image is dropped and reported, and a box whose extent rounds away
 still gets `xmax >= xmin`, because an inverted box gives a reader a negative area rather than an
 error.
 
@@ -1823,7 +1835,8 @@ ids; `0` is the background the API reserves. Each record's features are:
 | `image/object/class/label` | int64 | per box, the class's label-map id |
 | `image/object/difficult`, `truncated`, `is_crowd` | int64 | per box, `1` or `0`, only when a box of the picture carries a boolean attribute of that name |
 
-A box is clamped into its picture, as the API expects fractions in `[0, 1]`; its far edge is first
+A box that covers no area of its picture is dropped and reported. Any other is clamped into its
+picture, as the API expects fractions in `[0, 1]`; its far edge is first
 rounded to three decimal places of a pixel. The fractions are float32, so the importer rounds each
 corner back to three decimals of a pixel: a box whose corners carry at most three decimals reads
 back exactly on a picture up to 16,384 pixels a side, and any other within half a thousandth of a

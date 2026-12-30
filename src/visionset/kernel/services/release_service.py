@@ -2127,6 +2127,7 @@ def _writing_no_label(
         )
     untracked = len(_untracked(_openable(manifest, exporter), exporter))
     textless = len(_textless(_openable(manifest, exporter), exporter))
+    skipped = len(_skipped(_openable(manifest, exporter), exporter))
     remedy = (
         f"it writes a label only where a track observes it, and no released track observes "
         f"{untracked} of them, so observe them in tracks and publish again, or "
@@ -2138,6 +2139,11 @@ def _writing_no_label(
             f"it writes a label only of a class that designates a transcription, and "
             f"{textless} of them are of a class that designates none, so designate one in "
             "the schema and publish again, or "
+        )
+    if skipped:
+        remedy += (
+            f"{skipped} of them have no width or no height, or cover no area of their "
+            "picture, so redraw them and publish again, or "
         )
     return compatibility.model_copy(
         update={
@@ -2171,12 +2177,14 @@ def _writes_a_label(manifest: Manifest, exporter: Exporter, target: ExportTarget
     untracked = _untracked(openable, exporter)
     textless = _textless(openable, exporter)
     surplus, _ = _single_tagged(openable, exporter, target)
+    skipped = _skipped(openable, exporter)
     return any(
         _status_of(GeometryType(annotation.geometry.type), exporter, target)
         is not ClassExportStatus.DROPPED
         and annotation.id not in untracked
         and annotation.id not in textless
         and annotation.id not in surplus
+        and annotation.id not in skipped
         for asset in openable.assets
         for annotation in asset.annotations
     )
@@ -3545,6 +3553,12 @@ def _weighed(
     track observes leaves its row for a ``dropped`` row of its own, unless the
     crop already drops it.
 
+    **A label can be left out though its geometry is written.** An exporter may
+    name such labels with ``drops_in``, the way a boxes format has no box for a
+    polygon with no height. Each leaves its row for a ``dropped`` row of its own,
+    and is not company for a solitary geometry: the plugin never sees it
+    (:func:`_handed`).
+
     **A tags-only export of a solitary tag is a class tree.** An asset with
     no tag written has no directory to land in, and is counted in
     ``untagged_assets``.
@@ -3605,6 +3619,8 @@ def _weighed(
     untracked_rows: dict[tuple[str, GeometryType], tuple[int, set[UUID]]] = {}
     textless = _textless(manifest, exporter)
     textless_rows: dict[tuple[str, GeometryType], tuple[int, set[UUID]]] = {}
+    skipped = _skipped(manifest, exporter)
+    skipped_rows: dict[tuple[str, GeometryType], tuple[int, set[UUID]]] = {}
     reshaped = _reshaped(manifest, exporter)
     reshaped_rows: dict[tuple[str, GeometryType], tuple[int, set[UUID]]] = {}
     surplus, untagged = _single_tagged(manifest, exporter, target)
@@ -3618,6 +3634,7 @@ def _weighed(
         and annotation.id not in untracked
         and annotation.id not in textless
         and annotation.id not in surplus
+        and annotation.id not in skipped
         for asset in manifest.assets
         for annotation in asset.annotations
     )
@@ -3674,6 +3691,16 @@ def _weighed(
                 key = (annotation.label_class, geometry)
                 count, assets = textless_rows.get(key, (0, set()))
                 textless_rows[key] = (count + 1, assets | {asset.asset_id})
+                per_shape.setdefault(key, (0, set()))
+            elif (
+                annotation.id in skipped
+                and status is not ClassExportStatus.DROPPED
+                and crop is not ClassExportStatus.DROPPED
+            ):
+                status = ClassExportStatus.DROPPED
+                key = (annotation.label_class, geometry)
+                count, assets = skipped_rows.get(key, (0, set()))
+                skipped_rows[key] = (count + 1, assets | {asset.asset_id})
                 per_shape.setdefault(key, (0, set()))
             elif (
                 annotation.id in reshaped
@@ -3771,6 +3798,23 @@ def _weighed(
                     reason=(
                         f"{exporter.format_name} writes a region only of a class that designates "
                         f"a transcription, and drops it here: class {name!r} designates none"
+                    ),
+                ),
+            )
+        skipped_count, skipped_assets = skipped_rows.get((name, geometry), (0, set()))
+        if skipped_count:
+            crop_rows.insert(
+                0,
+                ClassCompatibility(
+                    label_class=name,
+                    geometry=geometry,
+                    status=ClassExportStatus.DROPPED,
+                    annotations=skipped_count,
+                    assets=len(skipped_assets),
+                    reason=(
+                        f"{exporter.format_name} writes a {geometry.value} only where it covers "
+                        f"some of its picture, and drops it here: these {skipped_count} have no "
+                        "width or no height, or cover no area of the picture"
                     ),
                 ),
             )
@@ -3981,6 +4025,12 @@ def _reshaped(manifest: Manifest, exporter: Exporter) -> frozenset[UUID]:
     return frozenset() if reduced is None else frozenset(reduced(manifest))
 
 
+def _skipped(manifest: Manifest, exporter: Exporter) -> frozenset[UUID]:
+    """The labels a format leaves out although it writes their geometry, by its own count."""
+    drops = getattr(exporter, "drops_in", None)
+    return frozenset() if drops is None else frozenset(drops(manifest))
+
+
 def _single_tagged(
     manifest: Manifest, exporter: Exporter, target: ExportTarget | None
 ) -> tuple[frozenset[UUID], set[UUID]]:
@@ -4112,15 +4162,30 @@ def _handed(manifest: Manifest, exporter: Exporter, target: ExportTarget | None)
     so leaving them in would refuse a resize for a label the export never
     writes. Every other geometry is the plugin's to drop, as it always was.
 
+    A label the format leaves out (``drops_in``) is never handed over either: a
+    recipe that pads or turns could give it an area on the new canvas, and the
+    format would then write what the report calls dropped.
+
     An asset of a modality the format does not open is never handed over: the
     report already counts it dropped, and no plugin is asked to read a scan
     as an image.
     """
     manifest = _openable(manifest, exporter)
     if target is not None:
-        return carried_by_target(manifest, target)
-    written = exporter.supported_geometries | exporter.degraded_geometries
-    return _addressed_to(manifest, (IMPLEMENTED_GEOMETRIES - THREE_D) | written)
+        handed = carried_by_target(manifest, target)
+    else:
+        written = exporter.supported_geometries | exporter.degraded_geometries
+        handed = _addressed_to(manifest, (IMPLEMENTED_GEOMETRIES - THREE_D) | written)
+    skipped = _skipped(handed, exporter)
+    if not skipped:
+        return handed
+    assets = tuple(
+        asset.model_copy(
+            update={"annotations": tuple(one for one in asset.annotations if one.id not in skipped)}
+        )
+        for asset in handed.assets
+    )
+    return manifest_within(handed, assets)
 
 
 def carried_by_target(manifest: Manifest, target: ExportTarget) -> Manifest:

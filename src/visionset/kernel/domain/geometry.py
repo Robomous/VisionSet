@@ -325,6 +325,8 @@ class PolygonGeometry(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     type: Literal[GeometryType.POLYGON] = GeometryType.POLYGON
+    # A polygon with no width or no height parses, so that rows and release manifests
+    # already stored stay readable; ``require_geometry_on_asset`` refuses writing one.
     points: list[tuple[float, float]] = Field(min_length=3)
 
 
@@ -668,7 +670,13 @@ class _Frame:
 
 
 def geometry_intersects_asset(geometry: Geometry, *, width: int | None, height: int | None) -> bool:
-    """Whether the geometry lands on the asset's frame; a mask's size must be the frame's."""
+    """Whether the geometry lands on the asset's frame; a mask's size must be the frame's.
+
+    A box must cover some area of the frame, not only touch its border. A polygon with
+    no width or no height covers nothing, so it lands on no frame, measured or not.
+    """
+    if isinstance(geometry, PolygonGeometry) and extent_of(geometry) is None:
+        return False
     if width is None or height is None:
         return True
     frame = _Frame(width=float(width), height=float(height))
@@ -678,7 +686,7 @@ def geometry_intersects_asset(geometry: Geometry, *, width: int | None, height: 
         case MaskGeometry():
             return mask_fits_asset(geometry, width=width, height=height)
         case BboxGeometry():
-            return _bbox_intersects_frame(geometry, frame)
+            return clipped_to_asset(geometry, width=width, height=height) is not None
         case ObbGeometry():
             return _path_intersects_frame(list(obb_corners(geometry)), frame, closed=True)
         case PolylineGeometry():
@@ -704,15 +712,6 @@ def clipped_to_asset(
     if (left, top, right, bottom) == (box.x, box.y, box.x + box.width, box.y + box.height):
         return box
     return BboxGeometry(x=left, y=top, width=right - left, height=bottom - top)
-
-
-def _bbox_intersects_frame(geometry: BboxGeometry, frame: _Frame) -> bool:
-    return (
-        geometry.x <= frame.width
-        and geometry.x + geometry.width >= 0.0
-        and geometry.y <= frame.height
-        and geometry.y + geometry.height >= 0.0
-    )
 
 
 def _path_intersects_frame(

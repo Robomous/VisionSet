@@ -69,6 +69,7 @@ from visionset.kernel.domain import (
     GeometryType,
     Mask,
     PolygonGeometry,
+    extent_of,
 )
 
 Point = tuple[float, float]
@@ -696,9 +697,8 @@ def polygon_at(
     """Step 4 — that contour within ``tolerance`` pixels, or ``None``.
 
     ``None`` covers a contour with nothing in it and one too thin to have three
-    distinct corners: the domain requires three points, and a two-point "polygon"
-    is a line somebody would have to fix by hand rather than a suggestion worth
-    offering.
+    distinct corners, or whose corners all share one row or column: that is a line
+    somebody would have to fix by hand rather than a suggestion worth offering.
 
     Takes a contour rather than a mask, which is what lets the editor call the
     same step on the same input without another forward pass.
@@ -708,7 +708,8 @@ def polygon_at(
     kept = _closed(simplified(points, tolerance=tolerance), tolerance=tolerance)
     if len(kept) < 3:
         return None
-    return PolygonGeometry(points=kept)
+    polygon = PolygonGeometry(points=kept)
+    return None if extent_of(polygon) is None else polygon
 
 
 def _shifted(points: Sequence[Point], *, piece: Piece) -> list[Point]:

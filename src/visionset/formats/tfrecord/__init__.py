@@ -33,7 +33,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
+from uuid import UUID
 
+from visionset.formats._extent import box_on_picture, without_a_box
 from visionset.formats._layout import FOLDS, dimensions_of, folds_of, image_name
 from visionset.formats._targets import self_target
 from visionset.formats.tfrecord._wire import (
@@ -86,6 +88,10 @@ class TfrecordExporter:
     supported_modalities = frozenset({"image"})
 
     targets = self_target(FORMAT_NAME, supported_geometries)
+
+    def drops_in(self, manifest: Manifest) -> frozenset[UUID]:
+        """The labels with no width or height, or covering no area of their picture."""
+        return without_a_box(manifest, self.supported_geometries)
 
     def export(
         self,
@@ -152,7 +158,7 @@ def _features(
                 f"which the release's schema does not declare"
             )
         geometry = annotation.geometry
-        if not isinstance(geometry, BboxGeometry):
+        if not isinstance(geometry, BboxGeometry) or box_on_picture(geometry, asset) is None:
             continue
         boxes.append(_corners(geometry, width, height, asset))
         names.append(annotation.label_class)

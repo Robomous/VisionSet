@@ -134,12 +134,13 @@
  * almost none of them; `tolerances.vertex` is the same distance that decides
  * whether a press means an existing vertex, asked one layer earlier.
  *
- * What this does **not** do is refuse a degenerate polygon. Three collinear points,
- * or a sliver, still stores: the wire format accepts it, `polygonContains` answers
- * honestly about it, and rule 3 already guarantees every vertex is a visible
- * distance from its neighbour. There is no fourth screen-pixel constant here for
- * the reason `tolerance.ts`'s table gives — a number is worth adding when it answers
- * a question nobody else is answering, and this one has no question left.
+ * What this does **not** do is refuse a degenerate polygon. Three points on a slanted
+ * line, or a sliver, still stores; the server refuses only a polygon with no width or
+ * no height, when it is saved. `polygonContains` answers honestly about all of them,
+ * and rule 3 already guarantees every vertex is a visible distance from its neighbour.
+ * There is no fourth screen-pixel constant here for the reason `tolerance.ts`'s table
+ * gives — a number is worth adding when it answers a question nobody else is
+ * answering, and this one has no question left.
  *
  * ## And the one thing v1 structurally could not do
  *

@@ -335,7 +335,11 @@ def test_geometry_intersects_asset_skips_an_unmeasured_frame() -> None:
 def test_geometry_intersects_asset_handles_every_supported_variant() -> None:
     for geometry, expected in (
         (BboxGeometry(x=-10, y=10, width=20, height=20), True),
-        (BboxGeometry(x=100, y=10, width=5, height=20), True),
+        (BboxGeometry(x=100, y=10, width=5, height=20), False),
+        (BboxGeometry(x=-5, y=10, width=5, height=20), False),
+        (BboxGeometry(x=10, y=80, width=5, height=20), False),
+        (BboxGeometry(x=10, y=-20, width=5, height=20), False),
+        (BboxGeometry(x=99.75, y=10, width=5, height=20), True),
         (BboxGeometry(x=101, y=10, width=5, height=20), False),
         (PolylineGeometry(points=[(-10, 40), (110, 40)]), True),
         (PolylineGeometry(points=[(-10, -10), (-5, -5)]), False),
@@ -344,6 +348,21 @@ def test_geometry_intersects_asset_handles_every_supported_variant() -> None:
         (ClassificationGeometry(), True),
     ):
         assert geometry_intersects_asset(geometry, width=100, height=80) is expected, geometry
+
+
+@pytest.mark.parametrize("size", [(100, 80), (None, None)])
+def test_a_polygon_with_no_width_or_no_height_lands_on_no_frame(
+    size: tuple[int | None, int | None],
+) -> None:
+    width, height = size
+    for points, expected in (
+        ([(5, 5), (9, 5), (20, 5)], False),
+        ([(5, 5), (5, 9), (5, 20)], False),
+        ([(5, 5), (9, 9), (20, 20)], True),
+    ):
+        # Parsed from a document, because stored rows and manifests must stay readable.
+        polygon = geometry_adapter.validate_python({"type": "polygon", "points": points})
+        assert geometry_intersects_asset(polygon, width=width, height=height) is expected, points
 
 
 def test_geometry_intersects_asset_accepts_a_polygon_that_encloses_the_frame() -> None:

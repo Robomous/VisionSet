@@ -54,9 +54,14 @@ from visionset.kernel.domain import (
     LabelClass,
     PolygonGeometry,
     PolylineGeometry,
+    RecipeSpec,
+    ResizeStep,
+    ResizeStrategy,
 )
 from visionset.kernel.errors import ExportSourceUnreadable
 from visionset.kernel.ports import Exporter, resolve_target
+from visionset.kernel.services import annotation_service
+from visionset.preprocessing import registry as preprocessing_registry
 
 #: Formats that write no annotations at all, and are therefore outside the
 #: report-versus-output comparison.
@@ -954,3 +959,112 @@ def test_a_scan_format_writes_exactly_the_cuboids_it_reports_supported(
     )
     assert written == supported == Counter({"Car": 1, "Pedestrian": 1})
     assert report.excluded_annotations == 0
+
+
+# --- labels no box can be drawn for -------------------------------------------
+#
+# The write door refuses these now; a release published before it did holds them.
+
+BOXES_FORMATS = ("darknet", "tfrecord", "ultralytics", "voc", "yolov5-yaml")
+
+FLAT = [(5.0, 5.0), (9.0, 5.0), (20.0, 5.0)]
+
+
+def _label_as_before_the_refusal(
+    fixture: Fixture, drawing: dict[int, list[Annotation]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as patched:
+        patched.setattr(annotation_service, "require_geometry_on_asset", lambda *_: None)
+        fixture.label(drawing)
+
+
+def _border_box() -> Annotation:
+    return _box(x=64, y=6, width=8, height=8)
+
+
+@pytest.fixture(scope="module")
+def boxless(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Fixture, UUID]]:
+    fixture = Fixture(tmp_path_factory.mktemp("boxless"))
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        _label_as_before_the_refusal(
+            fixture,
+            {
+                0: [_box(x=8, y=6, width=20, height=22), _border_box(), _polygon(FLAT)],
+                1: [_polygon()],
+            },
+            monkeypatch,
+        )
+    yield fixture, fixture.publish()
+    fixture.close()
+
+
+def _letterboxed() -> RecipeSpec:
+    """A canvas wider than the picture, so the border box lands on its padding."""
+    return RecipeSpec(
+        target=None,
+        steps=(ResizeStep(strategy=ResizeStrategy.LETTERBOX, width=96, height=48),),
+    )
+
+
+@pytest.mark.parametrize("recipe", [None, _letterboxed()], ids=["as-is", "letterboxed"])
+@pytest.mark.parametrize("format_name", BOXES_FORMATS)
+def test_a_label_with_no_box_is_left_out_and_reported_dropped(
+    tmp_path: Path, boxless: tuple[Fixture, UUID], format_name: str, recipe: RecipeSpec | None
+) -> None:
+    fixture, release_id = boxless
+    assert fixture.releases.verify(release_id).ok
+    plugin = _installed()[format_name]
+    dest = tmp_path / "out"
+    report = fixture.releases.export(
+        release_id,
+        plugin,
+        dest,
+        allow_lossy=True,
+        recipe=recipe,
+        drivers=preprocessing_registry.drivers(),
+    ).compatibility
+    checked = fixture.releases.check_export(release_id, plugin, recipe=recipe)
+    assert checked == report
+    assert report.consent_required
+
+    writes_polygons = format_name != "tfrecord"
+    assert COUNTERS[format_name](dest) == (
+        Counter({"sign": 1, "lane": 1}) if writes_polygons else Counter({"sign": 1})
+    )
+    dropped = {
+        row.label_class: row.annotations
+        for row in report.classes
+        if row.status is ClassExportStatus.DROPPED and row.annotations
+    }
+    assert dropped == {"sign": 1, "lane": 1 if writes_polygons else 2}
+    (sign,) = (row for row in report.excluded if row.label_class == "sign")
+    assert sign.reason is not None and "cover no area of the picture" in sign.reason
+    assert report.excluded_annotations == sum(dropped.values())
+
+
+def test_a_tag_beside_only_a_flat_polygon_is_still_written_as_a_class_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = Fixture(tmp_path)
+    _label_as_before_the_refusal(fixture, {0: [_polygon(FLAT), _tag()]}, monkeypatch)
+    release_id = fixture.publish()
+    dest = tmp_path / "out"
+    report = _export(fixture, release_id, _installed()["ultralytics"], dest)
+    fixture.close()
+
+    assert report.excluded_annotations == 1
+    assert not (dest / "data.yaml").exists()
+    assert len(list(dest.glob("*/*/*.png"))) == 1
+
+
+def test_an_export_of_only_a_flat_polygon_is_refused_saying_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = Fixture(tmp_path)
+    _label_as_before_the_refusal(fixture, {0: [_polygon(FLAT)]}, monkeypatch)
+    release_id = fixture.publish()
+    report = fixture.releases.check_export(release_id, _installed()["voc"])
+    fixture.close()
+
+    assert report.refusal is not None
+    assert "1 of them have no width or no height" in report.refusal

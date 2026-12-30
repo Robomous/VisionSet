@@ -73,6 +73,7 @@ from visionset.kernel.services import (
     SchemaService,
     SourceService,
     WorkspaceService,
+    annotation_service,
 )
 from visionset.kernel.services.keyframe_service import KeyframeService
 from visionset.kernel.services.propagation_service import PropagationService
@@ -393,7 +394,7 @@ INVALID_INPUTS = [
 
 
 def test_invalid_inputs_are_refused_before_a_runner_is_built(
-    world: World,
+    world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for case, refusal in INVALID_INPUTS:
         start, end = 1, 4
@@ -413,7 +414,10 @@ def test_invalid_inputs_are_refused_before_a_runner_is_built(
             seeds, end = [world.seed(2)], 9
         elif case == "off_frame":
             touching = BboxGeometry(x=SIZE[0], y=2.0, width=3.0, height=3.0)
-            seeds = [world.seed(1), world.seed(2, touching)]
+            with monkeypatch.context() as patched:
+                # Refused at the write door now; a row stored before that can still be a seed.
+                patched.setattr(annotation_service, "require_geometry_on_asset", lambda *_: None)
+                seeds = [world.seed(1), world.seed(2, touching)]
         else:
             one = world.seed(2)
             seeds = [one.model_copy(update={"annotation_id": uuid4()}) for _ in range(33)]

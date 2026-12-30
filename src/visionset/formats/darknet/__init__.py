@@ -22,7 +22,9 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Final
+from uuid import UUID
 
+from visionset.formats._extent import without_a_box
 from visionset.formats._layout import IMAGES_DIRNAME
 from visionset.formats._yolo_writer import class_names, degraded_detect_rows, write_label_layout
 from visionset.formats.darknet.reader import DATA_FILENAME, NAMES_FILENAME, DarknetImporter
@@ -80,6 +82,10 @@ class DarknetExporter:
     supported_modalities = frozenset({"image"})
 
     targets = TARGETS
+
+    def drops_in(self, manifest: Manifest) -> frozenset[UUID]:
+        """The labels with no width or height, or covering no area of their picture."""
+        return without_a_box(manifest, self.supported_geometries | self.degraded_geometries)
 
     def export(
         self,

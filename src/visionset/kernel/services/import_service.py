@@ -88,12 +88,14 @@ from visionset.kernel.domain import (
     ImportRun,
     LabelClass,
     PointCloudMetadata,
+    PolygonGeometry,
     Project,
     ScanFrame,
     Source,
     Track,
     TrackObservation,
     encode_depth,
+    extent_of,
     geometry_needs_calibration,
     geometry_needs_scan_frame,
     require_calibration,
@@ -135,6 +137,7 @@ from visionset.kernel.services.workspace_service import WorkspaceService
 _Item = TypeVar("_Item", ImportedImage, ImportedScan)
 
 _OUTSIDE = "it lies wholly outside its image"
+_FLAT = "its polygon has no width or no height"
 _STALE = "it is already on its asset with other attribute values; the values are not updated"
 _OTHER_CLASS = "its track id names a track of another class; the label is kept untracked"
 _REPEATED = "its track id repeats within one frame; the label is kept untracked"
@@ -561,7 +564,11 @@ class ImportService:
                 ):
                     inside.append(label)
                 else:
-                    label_losses[(label.class_name, _OUTSIDE)] += 1
+                    flat = (
+                        isinstance(label.geometry, PolygonGeometry)
+                        and extent_of(label.geometry) is None
+                    )
+                    label_losses[(label.class_name, _FLAT if flat else _OUTSIDE)] += 1
             one = image.model_copy(update={"labels": tuple(inside)})
             if original == image.path:
                 kept.append(one)

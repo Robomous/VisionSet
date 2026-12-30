@@ -102,11 +102,13 @@ from visionset.kernel.domain import (
     GeometryType,
     InferenceConnection,
     LabelSource,
+    PolygonGeometry,
     RunFence,
     ServedCapability,
     Source,
     SuggestionSource,
     browser_inference,
+    extent_of,
     geometry_fits_modality,
     geometry_reference,
     progress_after_annotating,
@@ -1023,9 +1025,10 @@ class _AssetReads:
 def require_geometry_on_asset(
     uow: UnitOfWork, annotation: Annotation, reads: _AssetReads | None = None
 ) -> None:
-    """Refuse a spatial annotation wholly outside its measured asset, a 3D one
-    on an image with no calibration that fits it or on a scan whose source
-    declares no frame, and a pixel-space one on a point cloud.
+    """Refuse a spatial annotation wholly outside its measured asset, a polygon
+    with no width or no height, a 3D one on an image with no calibration that
+    fits it or on a scan whose source declares no frame, and a pixel-space one
+    on a point cloud.
 
     Every caller holds the write lock before this runs, so the calibration read
     here cannot be changed before the label commits; ``CalibrationService``'s
@@ -1037,7 +1040,11 @@ def require_geometry_on_asset(
             calibration, or on a scan with no declared frame.
         CalibrationResolutionMismatch: the effective calibration was measured at
             a size other than the asset's.
-        InvalidAnnotation: a pixel-space shape on a point cloud.
+        InvalidAnnotation: a pixel-space shape on a point cloud, or a polygon
+            with no width or no height.
+        AnnotationGeometryOutOfBounds: a shape with no overlap with its asset's
+            frame, a box that only touches the frame's border, or a mask that is
+            not the asset's size.
     """
     if reads is None:
         reads = _AssetReads(uow)
@@ -1065,6 +1072,11 @@ def require_geometry_on_asset(
         raise AnnotationGeometryOutOfBounds(
             f"a {height} by {width} mask cannot label asset {asset.id}, whose pixel frame is "
             f"{asset.height} by {asset.width}; a mask's size is its asset's [height, width]"
+        )
+    if isinstance(annotation.geometry, PolygonGeometry) and extent_of(annotation.geometry) is None:
+        raise InvalidAnnotation(
+            f"a polygon annotation on asset {asset.id} has no width or no height, "
+            "so it covers nothing"
         )
     if not geometry_intersects_asset(annotation.geometry, width=asset.width, height=asset.height):
         raise AnnotationGeometryOutOfBounds(

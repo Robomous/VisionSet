@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Final, assert_never
 
+from visionset.formats._extent import box_on_picture
 from visionset.formats._keypoints import labeled_extent, states
 from visionset.formats._layout import IMAGES_DIRNAME, dimensions_of, folds_of, write_image
 from visionset.kernel.domain import (
@@ -37,7 +38,6 @@ from visionset.kernel.domain import (
     SplitAssignment,
     Task,
     VertexVisibility,
-    obb_enclosing_box,
 )
 from visionset.kernel.errors import ExportSourceUnreadable
 from visionset.kernel.ports import ContentReader
@@ -157,24 +157,29 @@ def detect_rows(
 
     A rotated box contributes the axis-aligned box around it only with
     ``obb_as_box``, which a dialect passes exactly when it declares ``obb`` in
-    ``degraded_geometries``; otherwise it is dropped, as declared.
+    ``degraded_geometries``; otherwise it is dropped, as declared. A shape with no
+    width or height, or covering no area of its picture, has no box and no row.
     """
     width, height = dimensions_of(asset)
     for annotation in asset.annotations:
         index = class_index(asset, annotation, index_of)
-        box = _as_box(annotation, obb_as_box=obb_as_box)
+        box = _as_box(annotation, asset, obb_as_box=obb_as_box)
         if box is None:
             continue
         yield f"{index} {' '.join(_normalized_box(box, width, height))}"
 
 
 def segment_rows(asset: ManifestAsset, index_of: Mapping[str, int]) -> Iterable[str]:
-    """``class x1 y1 … xn yn`` per polygon; a box is written as its four corners."""
+    """``class x1 y1 … xn yn`` per polygon; a box is written as its four corners.
+
+    One with no width or height, or covering no area of its picture, is left out,
+    as :func:`detect_rows` leaves it out.
+    """
     width, height = dimensions_of(asset)
     for annotation in asset.annotations:
         index = class_index(asset, annotation, index_of)
         points = _as_ring(annotation)
-        if points is None:
+        if points is None or box_on_picture(annotation.geometry, asset) is None:
             continue
         yield f"{index} {' '.join(_normalized_points(points, width, height))}"
 
@@ -268,7 +273,9 @@ def degraded_detect_rows(asset: ManifestAsset, index_of: Mapping[str, int]) -> I
     return detect_rows(asset, index_of, obb_as_box=True)
 
 
-def _as_box(annotation: ManifestAnnotation, *, obb_as_box: bool = False) -> BboxGeometry | None:
+def _as_box(
+    annotation: ManifestAnnotation, asset: ManifestAsset, *, obb_as_box: bool = False
+) -> BboxGeometry | None:
     """The box this annotation contributes, or ``None`` if it contributes none.
 
     A polygon becomes its axis-aligned bounding box, reachable only under
@@ -279,16 +286,10 @@ def _as_box(annotation: ManifestAnnotation, *, obb_as_box: bool = False) -> Bbox
     """
     geometry: Geometry = annotation.geometry
     match geometry:
-        case BboxGeometry():
-            return geometry
-        case PolygonGeometry():
-            xs = [x for x, _ in geometry.points]
-            ys = [y for _, y in geometry.points]
-            return BboxGeometry(
-                x=min(xs), y=min(ys), width=max(xs) - min(xs), height=max(ys) - min(ys)
-            )
+        case BboxGeometry() | PolygonGeometry():
+            return box_on_picture(geometry, asset)
         case ObbGeometry():
-            return obb_enclosing_box(geometry) if obb_as_box else None
+            return box_on_picture(geometry, asset) if obb_as_box else None
         case (
             ClassificationGeometry()
             | PolylineGeometry()
