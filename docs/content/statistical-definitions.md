@@ -3,8 +3,8 @@
 This page fixes what a number in a dataset metric means: what is counted, over what, what happens to
 a missing value, and how exact the result is. It is the authority for metrics on object geometry,
 class support and balance, sequence concentration, training-resize survival, and co-occurrence and
-drift. Object geometry is served by the `geometry_distribution` metric. The other metrics on this
-list are being added; for them this page describes rules, not a feature you can query yet.
+drift. Object geometry is served by the `geometry_distribution` metric, and class support
+and balance per fold by the [split report](releases.md#class-balance-per-fold). The others are being added; for them this page describes rules, not a feature you can query yet.
 [Dataset analytics](analytics.md) describes the metrics that exist, and
 [where existing metrics differ](#where-existing-metrics-differ) lists the ones that follow another
 rule.

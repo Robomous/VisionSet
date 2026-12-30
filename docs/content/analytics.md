@@ -742,11 +742,14 @@ its digest or its evidence revision.
 
 An ingest attempt, a batch before promotion, a proposed split and an export are not datasets or
 releases, so no metric runs over them. From Python, `PreviewScopeService` counts what each holds and
-pages the exact members. It is experimental and has no REST, CLI, MCP or browser form.
+pages the exact members. The proposed split also has a REST, CLI and MCP form: a
+[split preview](releases.md#previewing-a-split) returns the token, and its
+[members](releases.md#the-members-behind-a-cell) are paged by unit, fold and class. The other
+three are Python only, and the browser has none.
 
 ```python
 from visionset.kernel.domain import PreviewUnit, SplitRecipe, SplitScopeRequest
-from visionset.kernel.services.preview_scope_service import PreviewScopeService
+from visionset.kernel.services import PreviewScopeService
 
 previews = PreviewScopeService(workspace)
 scope = previews.open(
@@ -768,6 +771,8 @@ page = previews.members(project.id, scope.token, PreviewUnit.ANNOTATION, limit=5
   to a loss.
 - `members` refuses with `ANALYTICS_SELECTION_STALE` once the labels, schema, recipe or anything
   else the preview read has changed. Open it again.
+- `split_members` reads the members of a split preview of one dataset, and refuses any other token
+  with `ANALYTICS_TOKEN_INVALID`.
 - A preview token cannot be sent to correction or resolved as a selection: both answer
   `ANALYTICS_SCOPE_UNSUPPORTED`.
 

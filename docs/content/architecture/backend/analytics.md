@@ -114,8 +114,8 @@ sequenceDiagram
 | Embedding vectors | `EmbeddingService`, when asked | a row and a content-addressed file | the content or the model revision changes; the old vector stays and is judged stale | analytics, quality, saved views |
 | Saved view revision | `CurationViewService`, when asked | SQLite, as a record | never replaced; a read reports `fresh`, `stale` or `missing` | curation views |
 | Release manifest | `ReleaseService.publish` | a content-addressed file, as a record | never | analytics, exports |
-| Preview scope | `PreviewScopeService`, on every call | nowhere | its tokens are refused once what it read, or was judged by, moves | the SDK |
-| Split preview | `ReleaseService.preview_split`, on every call | nowhere | it is provisional and carries no revision; it stores nothing, but holds the workspace's write lock while it reads | the CLI, MCP and SDK |
+| Preview scope | `PreviewScopeService`, on every call | nowhere | its tokens are refused once what it read, or was judged by, moves | the SDK; for a split, also REST, the CLI and MCP |
+| Split preview | `ReleaseService.preview_split`, on every call | nowhere | it is provisional; its token is refused once the evidence moves. It stores nothing, but holds the workspace's write lock while it reads | REST, the CLI, MCP and SDK |
 | Export report | `ReleaseService.export` | the export directory | never; it describes files already written | whoever holds the export |
 
 ## Paging a selection
@@ -342,6 +342,32 @@ A **derived sample** is one image an export hands its format, named by source as
 | `export` | asset, occurrence, annotation, derived sample, with folds when the release has a split | the release and its manifest hash, format, target, class selection, recipe hash, the exporter's class, the geometries and modalities it writes, and its `version` if it has one, the drivers, the VisionSet version, the budget of a recipe, the images and labels that result, occurrences | An export refused whatever the consent answers every unit `unavailable` with the refusal; one that needs consent to a loss is counted as if it were given, and `notes` says so. Occurrences are the project's current ones, as for a release selection, so importing a sequence over the same assets moves them. The images are those handed to the format: a plugin may still leave one out or refuse while writing. Missing or damaged files are not looked for, and the exported bytes have no hash until they are written |
 
 A unit a scope cannot count is unavailable with a reason, never zero.
+
+### From a split recipe to its members
+
+A preview and a publish freeze the same snapshot and cut it with the same assignment, so their
+balance is the same. They differ in how a cell is opened again:
+
+```mermaid
+flowchart TB
+    Recipe["split recipe"] --> Snapshot["manifest snapshot: members, labels, schema, consent"]
+    Snapshot --> Assignment["assignment: one fold per asset"]
+    Assignment --> Balance["report and balance: labels, assets, prevalence per class and fold"]
+    Balance -->|"preview, nothing stored"| Token["token: recipe and evidence revision"]
+    Token --> Check{"same revision now?"}
+    Check -->|"yes"| Members["members of a fold and class"]
+    Check -->|"no"| Stale["ANALYTICS_SELECTION_STALE"]
+    Balance -->|"publish"| Release["release: frozen manifest"]
+    Release --> Report["split report, from the manifest"]
+    Release --> Query["class_counts by split and class"]
+    Query --> Occurrences["occurrences of the selection"]
+```
+
+`split_members` is the entry the other surfaces use. It checks that the token is a split preview of
+the dataset asked about before it reads any member, so no surface has to decode a token. The review
+state behind the balance comes from the snapshot's own consent record, not from the batches, so a
+preview and its release agree
+([limits](../../releases.md#class-balance-per-fold)).
 
 A preview token carries its request and the revision, nothing else. Resolving it reads the scope
 again in the project the caller names, so another project's token is refused as not found, and moved

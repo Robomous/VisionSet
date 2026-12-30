@@ -159,11 +159,13 @@ POST   /analytics/vector-comparison-jobs                  launch; compares every
 POST   /batches/{batch_id}/promote                        the one gate into the trunk
 POST   /datasets/{dataset_id}/releases                    exclude_estimated_depth leaves estimated depth maps out
 GET    /datasets/{dataset_id}/releases
+POST   /datasets/{dataset_id}/split-preview               the split report a publish would give; a read, recipe in the body
+GET    /datasets/{dataset_id}/split-preview/{token}/members  ?unit=&fold=&label_class=, paged; a preview's members
 GET    /releases/{release_id}
 GET    /releases/{release_id}/manifest                    bytes
 GET    /releases/{release_id}/verify
 GET    /releases/{release_id}/assignment
-GET    /releases/{release_id}/split-report                what the recipe cut: per fold, classes, warnings
+GET    /releases/{release_id}/split-report                what the recipe cut: per fold, classes, balance, warnings
 GET    /releases/{release_id}/quality                     ?target=|format=, at most one; the quality report
 GET    /releases/{release_id}/export-compatibility        ?target=|format=, exactly one; &recipe=&include_class=|exclude_class=
 POST   /releases/{release_id}/recipe-assessment           ?target=|format=, exactly one; &include_class=|exclude_class=; a draft spec as the body, read-only
