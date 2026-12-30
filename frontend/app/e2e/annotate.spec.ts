@@ -1783,6 +1783,9 @@ test("a withheld Finish job explains itself on focus, with the count", async ({ 
 
   // Keyboard first: the reason is reachable without a pointer.
   await finish.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(finish).toBeFocused();
   await expect(page.getByTestId("finish-withheld")).toContainText(
     "1 frame still needs a decision — label, confirm or exclude it to finish the job.",
   );

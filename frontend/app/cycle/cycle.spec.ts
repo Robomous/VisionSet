@@ -1352,6 +1352,9 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     await expect(withheld).toBeVisible();
     await expect(withheld).toBeDisabled();
     await withheld.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(withheld).toBeFocused();
     await expect(page.getByRole("tooltip").filter({ hasText: "kept as the record of finished work" }).first()).toBeVisible();
 
     await page.getByTestId("correct-cycle-batch").click();

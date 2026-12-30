@@ -1,3 +1,4 @@
+import { fireEvent } from "@testing-library/react";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -46,7 +47,7 @@ test("Escape pressed the moment a dialog appears closes it and not the sheet und
     });
     find("trigger")!.click();
     await appeared;
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    fireEvent.keyDown(document.body, { key: "Escape" });
 
     await vi.waitFor(() => expect(find("dialog")).toBeNull());
     expect(find("trigger")).not.toBeNull();
