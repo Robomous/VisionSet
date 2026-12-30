@@ -9,11 +9,13 @@ from __future__ import annotations
 import io
 import struct
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
 from PIL import Image
+from tests.fixtures.media import write_jpeg_with_a_mistyped_exif_tag
 from tests.inference.stubs import StubTorch
 
 from visionset.inference import (
@@ -25,7 +27,7 @@ from visionset.inference import (
     transformers_provider,
     upernet_provider,
 )
-from visionset.inference._picture import upright_size
+from visionset.inference._picture import upright_rgb, upright_size
 from visionset.inference.dfine_provider import DFineDetector
 from visionset.inference.owl_provider import OwlDetector
 from visionset.inference.rfdetr_provider import RfDetrDetector, RfDetrSegmenter
@@ -252,3 +254,9 @@ def test_a_turned_picture_reaches_the_pose_and_video_models_as_displayed(orienta
     given = decoded_frame(a_frame(content, size))
     assert (given.size, given.getpixel(red), given.getpixel(blue)) == (size, RED, BLUE)
     assert upright_size(content) == size
+
+
+def test_a_mistyped_exif_tag_still_gives_the_model_the_upright_picture(tmp_path: Path) -> None:
+    content = write_jpeg_with_a_mistyped_exif_tag(tmp_path / "a.jpg").read_bytes()
+
+    assert upright_rgb(content).size == upright_size(content) == (24, 32)

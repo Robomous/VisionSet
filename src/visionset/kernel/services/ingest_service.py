@@ -106,6 +106,7 @@ from visionset.kernel.domain import (
     SourceKind,
     ThumbnailBackfill,
     derived_name,
+    is_encodable,
     normalize_name,
     recorded_inputs,
     report_name,
@@ -803,6 +804,15 @@ class IngestService:
             opened = _open_entry(path, name, resolved_directory)
             if isinstance(opened, IngestFailure):
                 failures.append(opened)
+            elif not is_encodable(path.name):
+                opened.close()
+                failures.append(
+                    IngestFailure(
+                        name=name,
+                        kind=IngestFailureKind.UNSUPPORTED,
+                        reason="its file name is not valid UTF-8; rename the file",
+                    )
+                )
             else:
                 try:
                     with opened:

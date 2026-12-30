@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import io
 from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import BinaryIO, Final
 
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import ExifTags, Image, ImageOps, UnidentifiedImageError
 from pillow_heif import register_heif_opener
 
 from visionset.kernel.domain import DecodedStill, ImageFormat, ImageMetadata
-from visionset.kernel.errors import CorruptMedia, UnsupportedMedia
+from visionset.kernel.errors import CorruptMedia, MediaError, UnsupportedMedia
 from visionset.kernel.ports.image_processor import DEFAULT_THUMBNAIL_MAX_EDGE
 
 register_heif_opener()
@@ -82,6 +83,71 @@ _ALPHA_MODES: Final = frozenset({"RGBA", "LA", "PA"})
 #: How the name of every single-channel mode deeper than 8 bits starts. Pillow's own
 #: conversion clips these at 255 instead of scaling them, so a picture turns white.
 DEEP_MODES: Final = ("I", "F")
+
+_DAMAGED_DATA: Final = "the image data is damaged or truncated"
+
+_TURNS: Final = {
+    2: Image.Transpose.FLIP_LEFT_RIGHT,
+    3: Image.Transpose.ROTATE_180,
+    4: Image.Transpose.FLIP_TOP_BOTTOM,
+    5: Image.Transpose.TRANSPOSE,
+    6: Image.Transpose.ROTATE_270,
+    7: Image.Transpose.TRANSVERSE,
+    8: Image.Transpose.ROTATE_90,
+}
+
+#: Where Pillow keeps an orientation, which must go once the pixels are turned.
+_ORIENTED_METADATA: Final = ("exif", "Raw profile type exif", "XML:com.adobe.xmp", "xmp")
+
+
+@contextmanager
+def _decoding(source: str | None, failed: str) -> Iterator[None]:
+    """Turn whatever a decoder raises over one file's bytes into that file's refusal.
+
+    Every ``Exception`` rather than a list: Pillow's plugins let ``TypeError``,
+    ``struct.error`` and others through, and one missing from a list fails a whole
+    ingest. ``MemoryError`` passes, because it is about the machine and not the file.
+    """
+    try:
+        yield
+    except (MediaError, MemoryError):
+        raise
+    except Image.DecompressionBombError as exc:
+        raise UnsupportedMedia(str(exc), name=source) from exc
+    except Exception as exc:
+        raise CorruptMedia(f"{failed} ({exc or type(exc).__name__})", name=source) from exc
+
+
+def exif_orientation(image: Image.Image) -> int:
+    """The EXIF orientation, 1 to 8; 1 when there is none or the EXIF cannot be read."""
+    try:
+        found = image.getexif().get(ExifTags.Base.Orientation, 1)
+    except MemoryError:
+        raise
+    except Exception:
+        return 1
+    return found if isinstance(found, int) and 1 <= found <= 8 else 1
+
+
+def upright(image: Image.Image) -> Image.Image:
+    """``image`` turned by its EXIF orientation, or itself when nothing turns it.
+
+    Unlike Pillow's ``exif_transpose``, EXIF that cannot be written back does not
+    refuse the picture: the turn is applied and that metadata is dropped.
+    """
+    image.load()
+    orientation = exif_orientation(image)
+    if orientation == 1:
+        return image
+    try:
+        return ImageOps.exif_transpose(image)
+    except MemoryError:
+        raise
+    except Exception:
+        turned = image.transpose(_TURNS[orientation])
+        for key in _ORIENTED_METADATA:
+            turned.info.pop(key, None)
+        return turned
 
 
 def _stream_name(content: BinaryIO, name: str | None) -> str | None:
@@ -273,8 +339,9 @@ class PillowImageProcessor:
         if max_edge < 1:
             raise ValueError(f"max_edge must be at least 1 pixel, got {max_edge}")
 
-        image, _ = self._decode(content, _stream_name(content, name))
-        with image:
+        source = _stream_name(content, name)
+        image, _ = self._decode(content, source)
+        with image, _decoding(source, _DAMAGED_DATA):
             canvas = _fit(image, max_edge)
 
         buffer = io.BytesIO()
@@ -298,19 +365,21 @@ class PillowImageProcessor:
 
         native = _FORMAT_BY_PILLOW_NAME.get(image.format or "")
         if native is not None:
-            self._load(image, source)
+            image = self._load(image, source)
             with image:
                 width, height = image.size
             return iter(
                 [DecodedStill(metadata=ImageMetadata(width=width, height=height, format=native))]
             )
 
-        if getattr(image, "n_frames", 1) > 1:
+        with _decoding(source, _DAMAGED_DATA):
+            frames = int(getattr(image, "n_frames", 1))
+        if frames > 1:
             with image:
-                return iter(self._decomposed(image, source))
+                return iter(self._decomposed(image, source, frames))
 
-        self._load(image, source)
-        with image:
+        image = self._load(image, source)
+        with image, _decoding(source, _DAMAGED_DATA):
             _refuse_deep(image, source)
             flat = _opaque_rgb(image)
         buffer = io.BytesIO()
@@ -326,7 +395,9 @@ class PillowImageProcessor:
             ]
         )
 
-    def _decomposed(self, image: Image.Image, source: str | None) -> list[DecodedStill]:
+    def _decomposed(
+        self, image: Image.Image, source: str | None, frames: int
+    ) -> list[DecodedStill]:
         """One PNG still per frame — a list, not a generator, on purpose.
 
         Every frame is decoded and encoded before the caller sees the first
@@ -336,18 +407,12 @@ class PillowImageProcessor:
         """
         stills: list[DecodedStill] = []
         elapsed_ms = 0.0
-        for index in range(int(getattr(image, "n_frames", 1))):
-            try:
+        for index in range(frames):
+            with _decoding(source, f"the animation is damaged or truncated at frame {index}"):
                 image.seek(index)
                 _refuse_deep(image, source)
                 frame = _opaque_rgb(image)
-            except Image.DecompressionBombError as exc:
-                raise UnsupportedMedia(str(exc), name=source) from exc
-            except (EOFError, OSError, SyntaxError, ValueError) as exc:
-                raise CorruptMedia(
-                    f"the animation is damaged or truncated at frame {index} ({exc})",
-                    name=source,
-                ) from exc
+                duration_ms = float(image.info.get("duration", 0) or 0)
             buffer = io.BytesIO()
             frame.save(buffer, format="PNG")
             stills.append(
@@ -360,7 +425,7 @@ class PillowImageProcessor:
                     frame_timestamp=elapsed_ms / 1000.0,
                 )
             )
-            elapsed_ms += float(image.info.get("duration", 0) or 0)
+            elapsed_ms += duration_ms
         return stills
 
     def _decode(self, content: BinaryIO, source: str | None) -> tuple[Image.Image, ImageFormat]:
@@ -384,8 +449,7 @@ class PillowImageProcessor:
                 f"{found} is not accepted; VisionSet reads {accepted}", name=source
             )
 
-        self._load(image, source)
-        return image, image_format
+        return self._load(image, source), image_format
 
     def _open(self, data: bytes, source: str | None) -> Image.Image:
         if not data:
@@ -393,31 +457,21 @@ class PillowImageProcessor:
             # problem. Unsupported, not corrupt: no header claims a format, and
             # the point-cloud reader refuses an empty scan the same way.
             raise UnsupportedMedia("the file is empty (0 bytes)", name=source)
-        try:
-            return Image.open(io.BytesIO(data))
-        except UnidentifiedImageError as exc:
-            # Before the OSError clause, which this subclasses: the other way
-            # round, every file that is not an image reads as a corrupt one.
-            raise UnsupportedMedia("not a recognizable image", name=source) from exc
-        except Image.DecompressionBombError as exc:
-            # Derives from Exception, not OSError, so it needs its own clause.
-            raise UnsupportedMedia(str(exc), name=source) from exc
-        except OSError as exc:
-            # A JPEG truncated before its start-of-scan marker fails here rather
-            # than at load(): where the cut lands decides which call notices.
-            raise CorruptMedia(
-                f"the image header is damaged or truncated ({exc})", name=source
-            ) from exc
+        # A JPEG truncated before its start-of-scan marker fails here rather than at
+        # load(): where the cut lands decides which call notices.
+        with _decoding(source, "the image header is damaged or truncated"):
+            try:
+                return Image.open(io.BytesIO(data))
+            except UnidentifiedImageError as exc:
+                raise UnsupportedMedia("not a recognizable image", name=source) from exc
 
-    def _load(self, image: Image.Image, source: str | None) -> None:
+    def _load(self, image: Image.Image, source: str | None) -> Image.Image:
+        """The decoded pixels, upright. ``image`` is closed unless it is what comes back."""
+        turned: Image.Image | None = None
         try:
-            image.load()
-            ImageOps.exif_transpose(image, in_place=True)
-        except Image.DecompressionBombError as exc:
-            image.close()
-            raise UnsupportedMedia(str(exc), name=source) from exc
-        except (OSError, SyntaxError, ValueError) as exc:
-            image.close()
-            raise CorruptMedia(
-                f"the image data is damaged or truncated ({exc})", name=source
-            ) from exc
+            with _decoding(source, _DAMAGED_DATA):
+                turned = upright(image)
+        finally:
+            if turned is not image:
+                image.close()
+        return turned

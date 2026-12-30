@@ -14,6 +14,8 @@ so a dedup test can rely on two calls colliding, and a content-addressing test c
 without churn.
 """
 
+import struct
+import zlib
 from pathlib import Path
 
 from PIL import ExifTags, Image, ImageFilter
@@ -220,4 +222,31 @@ def write_multi_picture_jpeg(
     primary = Image.frombytes("RGB", size, _pattern(size, seed))
     secondary = Image.frombytes("RGB", size, _pattern(size, seed + 1))
     primary.save(path, format="MPO", append_images=[secondary], **JPEG_ENCODER_ARGS)
+    return path
+
+
+def write_png_with_a_short_ihdr(path: Path) -> Path:
+    """A PNG whose ``IHDR`` declares 5 bytes of its 13: Pillow raises a bare ``ValueError``."""
+    whole = write_image(path.with_suffix(".png")).read_bytes()
+    chunk = b"IHDR" + whole[16:21]
+    path.with_suffix(".png").unlink()
+    path.write_bytes(
+        whole[:8] + struct.pack(">I", 5) + chunk + struct.pack(">I", zlib.crc32(chunk)) + whole[33:]
+    )
+    return path
+
+
+def write_ppm_with_a_bad_header(path: Path) -> Path:
+    """A PPM whose width is not a number."""
+    path.write_bytes(b"P6\nx 2\n255\n" + bytes(12))
+    return path
+
+
+def write_jpeg_with_a_mistyped_exif_tag(path: Path) -> Path:
+    """Orientation 6 beside an ``ImageWidth`` stored as text, which Pillow cannot write back."""
+    entries = struct.pack("<HHI4s", 0x0100, 2, 2, b"a\0\0\0")
+    entries += struct.pack("<HHII", 0x0112, 3, 1, 6)
+    exif = b"Exif\0\0II*\0\x08\0\0\0" + struct.pack("<H", 2) + entries + bytes(4)
+    image = Image.linear_gradient("L").resize(DEFAULT_IMAGE_SIZE).convert("RGB")
+    image.save(path, "JPEG", exif=exif)
     return path

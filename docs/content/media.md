@@ -112,6 +112,10 @@ Orientations 5 through 8 involve a quarter turn and swap the edges; 1 through 4 
 mirror and 180° and do not. An image with no EXIF at all - which is most images - reports its
 stored dimensions, and that is the ordinary path rather than a fallback.
 
+EXIF that cannot be used never refuses a picture whose pixels decode. When only another tag is
+damaged, the turn is still applied; when the orientation itself cannot be read, the stored
+dimensions stand.
+
 The policy is **format-independent**. PNG carries EXIF in an `eXIf` chunk and is oriented on
 exactly the same terms as JPEG, which is the case a hand-rolled tag-274 reader gets wrong.
 
@@ -176,7 +180,7 @@ failure against the item it was reading, and carry on with the next file.
 | Error | Means | Remedy |
 | --- | --- | --- |
 | `UnsupportedMedia` | an empty (0-byte) file, not an image at all, an image in a format outside `ImageFormat`, a converted image with [greyscale deeper than 8 bits](#greyscale-deeper-than-8-bits), one declaring more pixels than the decoder will take, or - for a staged video frame - a declared width/height that disagrees with what the bytes decode to | filter the input, convert the file, or ask for the format to be accepted |
-| `CorruptMedia` | an accepted format whose bytes will not decode | re-fetch, re-export, or re-materialize the frame |
+| `CorruptMedia` | a recognized image whose bytes will not decode, whatever the decoder raised over them | re-fetch, re-export, or re-materialize the frame |
 
 An **empty file** is refused with the reason `the file is empty (0 bytes)` rather than as an
 unrecognizable image, so the report does not send anyone looking for a format problem. It is

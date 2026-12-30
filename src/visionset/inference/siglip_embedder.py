@@ -45,12 +45,12 @@ from contextlib import contextmanager
 from io import BytesIO
 from typing import Any, Final
 
-from PIL import Image, ImageOps
+from PIL import Image
 
 from visionset.inference import _memory, manifests
 from visionset.inference._extra import imported
 from visionset.inference.siglip_provider import CURATED, SiglipClassifier
-from visionset.kernel.adapters.pillow_image_processor import eight_bit
+from visionset.kernel.adapters.pillow_image_processor import eight_bit, upright
 from visionset.kernel.domain import (
     CPU,
     AdmissionState,
@@ -147,7 +147,7 @@ def _require_admitted(model_id: str, revision: str) -> None:
 
 def _decoded(content: bytes, *, label: str) -> Image.Image:
     try:
-        image = ImageOps.exif_transpose(Image.open(BytesIO(content)))
+        image = upright(Image.open(BytesIO(content)))
         if image.mode in UNRANGED:
             raise UnsupportedMedia(
                 f"it decodes to Pillow mode {image.mode!r}, "
