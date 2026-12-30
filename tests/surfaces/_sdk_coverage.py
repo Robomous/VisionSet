@@ -100,11 +100,6 @@ _SCOPED_DISCOVERY_NO_ADAPTER_YET = (
     "no REST, CLI or MCP surface discovers missing objects within a scope yet (#1901, #1902)"
 )
 
-_PREVIEWS_NO_ADAPTER_YET = (
-    "only a proposed split's members are published (`split_members`); an ingest, batch or export "
-    "preview has no REST, CLI or MCP surface yet (#2069)"
-)
-
 SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
     "AnalyticsService": _service(
         {
@@ -330,10 +325,6 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "update": "update_preprocessing_recipe",
         },
         lookup="for_release usage",
-    ),
-    "PreviewScopeService": _service(
-        {"split_members": "list_split_preview_members"},
-        only={"open": _PREVIEWS_NO_ADAPTER_YET, "members": _PREVIEWS_NO_ADAPTER_YET},
     ),
     "ProjectService": _service(
         {

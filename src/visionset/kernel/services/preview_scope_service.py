@@ -277,6 +277,8 @@ class PreviewScopeService:
     ) -> PreviewMemberPage:
         """:meth:`members`, for a token that must be a split preview of ``dataset_id``.
 
+        Every page builds the manifest again, so its cost follows the dataset and not ``limit``.
+
         Raises:
             DatasetNotFound: no such dataset in this workspace.
             AnalyticsTokenInvalid: the token is malformed, too long or altered, or names another

@@ -76,11 +76,11 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.error_codes import error_code
 from visionset.kernel.services import (
-    PreviewScopeService,
     ProjectService,
     QualityService,
     ReleaseService,
 )
+from visionset.kernel.services.preview_scope_service import PreviewScopeService
 from visionset.wire import analytics as wire_analytics
 
 release_app = typer.Typer(help="Publish and verify releases.", no_args_is_help=True)
@@ -855,7 +855,8 @@ def release_split_preview_members(
 
     With --fold and --class, exactly the members of one cell of the balance table. A token
     whose dataset changed since is refused as stale: preview again. Occurrences have no
-    class, so --class refuses them.
+    class, so --class refuses them. Each page reads the whole dataset again, whatever its
+    size, so use --limit 200 on a large one.
     """
     try:
         window = wire_analytics.PreviewMemberWindow(

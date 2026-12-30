@@ -49,11 +49,11 @@ from visionset.kernel.services import (
     AnalyticsRefreshService,
     DatasetService,
     ImageMeasurementService,
-    PreviewScopeService,
     ProjectService,
     QualityService,
     ReleaseService,
 )
+from visionset.kernel.services.preview_scope_service import PreviewScopeService
 from visionset.server.analytics_models import AnalyticsRefreshStatusOut
 from visionset.server.dependencies import RunnerDep, WorkspaceDep, protected_router
 from visionset.server.errors import documented
@@ -483,6 +483,7 @@ def list_split_preview_members(
     """The members behind a split preview's counts, a page at a time. Read-only.
 
     With `fold` and `label_class`, exactly the assets or annotations of one cell of `balance`.
+    Each page reads the whole dataset again, whatever its `limit`, so ask for large pages.
     404 `DATASET_NOT_FOUND`. 409 `ANALYTICS_SELECTION_STALE` once the dataset changed: preview
     again. 422 `ANALYTICS_TOKEN_INVALID` for a token that is malformed, altered or not a split
     preview of this dataset, and `ANALYTICS_SCOPE_UNSUPPORTED` for occurrences by class.

@@ -65,12 +65,12 @@ from visionset.kernel.services import (
     EXPORT_REPORT_FILENAME,
     IngestService,
     PreprocessingRecipeService,
-    PreviewScopeService,
     ProjectService,
     QualityService,
     ReleaseService,
     replay_report,
 )
+from visionset.kernel.services.preview_scope_service import PreviewScopeService
 from visionset.mcp._errors import Refusal, from_arguments, refused
 from visionset.mcp._resolve import ProjectRef, identifier
 from visionset.mcp._workspace import opened_workspace
@@ -379,6 +379,7 @@ def list_split_preview_members(
     them all. The ids a unit does not have are null, and occurrences have no class to keep.
     `ANALYTICS_SELECTION_STALE` means the dataset changed: preview again. A token that is
     altered, or not a split preview of this project, is `ANALYTICS_TOKEN_INVALID`. Reads only.
+    Each page reads the whole dataset again, so ask for `limit` 200.
     """
     with from_arguments():
         window = PreviewMemberWindow(limit=limit, offset=offset, label_class=label_class)

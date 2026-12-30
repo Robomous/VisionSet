@@ -1415,20 +1415,6 @@
         "usage": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}], "returns": "dict[str, RecipeUsage]"}
       }
     },
-    "PreviewScopeService": {
-      "bases": [
-        "object"
-      ],
-      "constructor": {
-        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}, {"annotation": "Mapping[str, Exporter] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "exporters"}, {"annotation": "Mapping[str, PreprocessingDriver] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "drivers"}, {"annotation": "ExportBudget", "default": "ExportBudget(max_files=100000, max_bytes=68719476736)", "kind": "KEYWORD_ONLY", "name": "export_budget"}],
-        "returns": "None"
-      },
-      "members": {
-        "members": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "token"}, {"annotation": "PreviewUnit", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "unit"}, {"annotation": "SplitFold | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "fold"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "label_class"}, {"annotation": "int", "default": "50", "kind": "KEYWORD_ONLY", "name": "limit"}, {"annotation": "int", "default": "0", "kind": "KEYWORD_ONLY", "name": "offset"}], "returns": "PreviewMemberPage"},
-        "open": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "PreviewScopeRequest", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "request"}], "returns": "PreviewScope"},
-        "split_members": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "token"}, {"annotation": "SplitPreviewUnit", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "unit"}, {"annotation": "SplitFold | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "fold"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "label_class"}, {"annotation": "int", "default": "50", "kind": "KEYWORD_ONLY", "name": "limit"}, {"annotation": "int", "default": "0", "kind": "KEYWORD_ONLY", "name": "offset"}], "returns": "PreviewMemberPage"}
-      }
-    },
     "ProjectService": {
       "bases": [
         "object"

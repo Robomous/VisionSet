@@ -90,7 +90,11 @@ class SplitImbalanceOut(BaseModel):
 
 
 class SplitFoldPopulationOut(BaseModel):
-    """A fold's assets. `unreviewed` ones are neither positive nor negative, so not `eligible`."""
+    """A fold's assets. `unreviewed` ones are neither positive nor negative, so not `eligible`.
+
+    `negatives` are unlabelled and not named by the publish's consent; that is not proof that a
+    person judged them empty.
+    """
 
     assets: int
     labeled: int

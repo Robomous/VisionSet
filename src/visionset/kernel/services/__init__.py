@@ -35,7 +35,6 @@ from visionset.kernel.services.ingest_profile_service import IngestProfileServic
 from visionset.kernel.services.ingest_service import IngestService
 from visionset.kernel.services.job_service import JobService
 from visionset.kernel.services.preprocessing_recipe_service import PreprocessingRecipeService
-from visionset.kernel.services.preview_scope_service import PreviewScopeService
 from visionset.kernel.services.project_service import ProjectService
 from visionset.kernel.services.proposal_service import ProposalAcceptance, ProposalService
 from visionset.kernel.services.quality_service import QualityService
@@ -98,7 +97,6 @@ __all__ = [
     "ProposalAcceptance",
     "ProposalService",
     "PreprocessingRecipeService",
-    "PreviewScopeService",
     "ProjectService",
     "QualityService",
     "ReleaseService",

@@ -51,11 +51,11 @@ from visionset.kernel.domain import (
 from visionset.kernel.ports import Exporter, resolve_target
 from visionset.kernel.services import (
     IngestService,
-    PreviewScopeService,
     ProjectService,
     ReleaseService,
     WorkspaceService,
 )
+from visionset.kernel.services.preview_scope_service import PreviewScopeService
 from visionset.preprocessing import registry as preprocessing_registry
 
 GHOST = "ghost"

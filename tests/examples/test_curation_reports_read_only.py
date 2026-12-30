@@ -52,12 +52,12 @@ from visionset.kernel.domain import (
 from visionset.kernel.domain.layout import DB_FILENAME
 from visionset.kernel.services import (
     AnalyticsService,
-    PreviewScopeService,
     QualityService,
     ReleaseService,
     TokenService,
     WorkspaceService,
 )
+from visionset.kernel.services.preview_scope_service import PreviewScopeService
 
 PROJECT = "road-signs"
 TAG = "v1.0"

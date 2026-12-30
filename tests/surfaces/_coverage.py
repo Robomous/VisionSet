@@ -680,6 +680,7 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _o("release split-preview-members"),
         _o("list_split_preview_members"),
         _v("release_split_members_read"),
+        sdk=_o("PreviewScopeService.split_members"),
     ),
     "release_split_leakage": Operation(
         _o("release split-leakage"),

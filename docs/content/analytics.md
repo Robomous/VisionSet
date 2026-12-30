@@ -742,14 +742,14 @@ its digest or its evidence revision.
 
 An ingest attempt, a batch before promotion, a proposed split and an export are not datasets or
 releases, so no metric runs over them. From Python, `PreviewScopeService` counts what each holds and
-pages the exact members. The proposed split also has a REST, CLI and MCP form: a
+pages the exact members. It is experimental. The proposed split also has a REST, CLI and MCP form: a
 [split preview](releases.md#previewing-a-split) returns the token, and its
 [members](releases.md#the-members-behind-a-cell) are paged by unit, fold and class. The other
 three are Python only, and the browser has none.
 
 ```python
 from visionset.kernel.domain import PreviewUnit, SplitRecipe, SplitScopeRequest
-from visionset.kernel.services import PreviewScopeService
+from visionset.kernel.services.preview_scope_service import PreviewScopeService
 
 previews = PreviewScopeService(workspace)
 scope = previews.open(

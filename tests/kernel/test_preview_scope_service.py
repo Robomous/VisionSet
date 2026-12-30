@@ -67,11 +67,11 @@ from visionset.kernel.services import (
     AnalyticsService,
     CorrectionService,
     IngestService,
-    PreviewScopeService,
     ProjectService,
     SourceService,
 )
 from visionset.kernel.services import _preview_evidence as module
+from visionset.kernel.services.preview_scope_service import PreviewScopeService
 from visionset.preprocessing import registry as preprocessing_registry
 
 SPLIT = SplitRecipe(train=0.5, val=0.25, test=0.25, seed=7)

@@ -1500,6 +1500,7 @@ export interface paths {
          * @description The members behind a split preview's counts, a page at a time. Read-only.
          *
          *     With `fold` and `label_class`, exactly the assets or annotations of one cell of `balance`.
+         *     Each page reads the whole dataset again, whatever its `limit`, so ask for large pages.
          *     404 `DATASET_NOT_FOUND`. 409 `ANALYTICS_SELECTION_STALE` once the dataset changed: preview
          *     again. 422 `ANALYTICS_TOKEN_INVALID` for a token that is malformed, altered or not a split
          *     preview of this dataset, and `ANALYTICS_SCOPE_UNSUPPORTED` for occurrences by class.
@@ -13881,6 +13882,9 @@ export interface components {
         /**
          * SplitFoldPopulationOut
          * @description A fold's assets. `unreviewed` ones are neither positive nor negative, so not `eligible`.
+         *
+         *     `negatives` are unlabelled and not named by the publish's consent; that is not proof that a
+         *     person judged them empty.
          */
         SplitFoldPopulationOut: {
             annotation_imbalance: components["schemas"]["SplitImbalanceOut"];
