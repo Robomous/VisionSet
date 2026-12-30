@@ -14,18 +14,23 @@ bytes under the same filenames land on the same path, so `SourceService`'s own
 origin idempotency answers a repeated upload with the *same* `Source` instead of
 a second one over a second copy.
 
-**Nothing is held in memory whole.** Starlette spools an `UploadFile` to disk past
-1 MiB and hands over a plain synchronous file object, so a ``def`` handler reads
-it here in chunks straight into the staging file. ``upload.read()`` would undo
-that in one line and must not appear in this module.
+**Nothing is held in memory whole.** Every file part of a request lands in one
+spool, which moves to disk past 1 MiB, and each `UploadFile` reads its own stretch
+of it through a plain synchronous file object. A ``def`` handler reads that here
+in chunks straight into the staging file. ``upload.read()`` would undo that in one
+line and must not appear in this module. Starlette's own parser keeps one spool per
+part, so many parts would run out of file descriptors, or out of memory when each
+stays under 1 MiB.
 
 **What the size caps bound.** `CappedUploadRoute` bounds the body itself: a
 declared ``Content-Length`` over `MAX_REQUEST_BYTES` is refused before any of it
 is read, and a body that declares none (chunked) is counted as it arrives and
 refused the moment it passes the cap, so Starlette never spools more than that.
 The count is of the whole body, multipart framing included. `MAX_PART_BYTES`
-and the request budget in `stage` then bound the staged copy part by part. Every
-one of these refusals is `UploadTooLarge`, HTTP 413.
+and the request budget in `stage` then bound the staged copy part by part.
+`MAX_FILES_PER_REQUEST` bounds how many files one request may carry; the one past
+it is refused as soon as its headers are read. Every one of these refusals is
+`UploadTooLarge`, HTTP 413.
 
 Video-import frames do **not** come through here. They are never a source's
 origin — a staged directory would be a second home for bytes the blob store
@@ -49,22 +54,30 @@ left, which no source is ever registered over.
 from __future__ import annotations
 
 import hashlib
+import io
 import logging
+import math
 import os
 import re
 import shutil
 import time
-from collections.abc import Callable, Coroutine, Sequence
+from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any, Final
+from tempfile import SpooledTemporaryFile
+from typing import Any, BinaryIO, Final, cast
 from uuid import uuid4
 
+import anyio
 from fastapi import HTTPException, Request, Response, UploadFile, params
 from fastapi.routing import APIRoute
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
+from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.types import Message, Receive
 
 from visionset.jobs.video_ingest import JOB_TYPE as VIDEO_INGEST_JOB_TYPE
@@ -89,8 +102,13 @@ FALLBACK_NAME: Final = "upload"
 MAX_PART_BYTES: Final = 4 * 1024**3
 #: The most bytes one request's parts may hold together.
 MAX_REQUEST_BYTES: Final = 16 * 1024**3
+#: The most file parts one request may carry.
+MAX_FILES_PER_REQUEST: Final = 100_000
 
 _CHUNK: Final = 1024 * 1024
+
+#: How much of a request's file parts is held in memory before the spool moves to disk.
+_SPOOL_MEMORY_BYTES: Final = 1024 * 1024
 
 #: How long a staging leftover must sit untouched before `sweep_uploads` removes it.
 STALE_AFTER_S: Final = 24 * 60 * 60
@@ -104,12 +122,15 @@ CLIP_GRACE_S: Final = 10 * 60
 
 
 class CappedUploadRoute(APIRoute):
-    """A route whose body is refused past `MAX_REQUEST_BYTES`, declared or not.
+    """A route whose body is refused past `MAX_REQUEST_BYTES` or `MAX_FILES_PER_REQUEST`.
 
     The body is read here, through a counting ``receive``, before FastAPI's own
     handler runs. The handler then finds the parsed form (or body) cached on the
     request. Reading it first is what keeps the refusal a 413: raised from inside
     FastAPI's parse, it would be rewritten into a bare 400.
+
+    The file parts live in a spool this route owns, so they are readable until the
+    handler returns and not after.
     """
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
@@ -121,21 +142,160 @@ class CappedUploadRoute(APIRoute):
             if declared.isascii() and declared.isdigit() and int(declared) > MAX_REQUEST_BYTES:
                 raise _request_too_large()
             bounded = Request(request.scope, _counted(request.receive))
+            spool = _new_spool()
             try:
-                if is_form:
-                    await bounded.form()
-                elif self.body_field is not None:
-                    await bounded.body()
-            except (UploadTooLarge, StarletteHTTPException):
-                raise
-            except Exception as exc:
-                # FastAPI's own answer to a body it cannot parse (fastapi/routing.py):
-                # malformed multipart and a client that disconnected mid-body are
-                # the client's 400, never a 500 with an incident.
-                raise HTTPException(400, "There was an error parsing the body") from exc
-            return await handle(bounded)
+                try:
+                    if is_form:
+                        await _parse_form(bounded, spool)
+                    elif self.body_field is not None:
+                        await bounded.body()
+                except (UploadTooLarge, StarletteHTTPException):
+                    raise
+                except Exception as exc:
+                    # FastAPI's own answer to a body it cannot parse (fastapi/routing.py):
+                    # malformed multipart and a client that disconnected mid-body are
+                    # the client's 400, never a 500 with an incident.
+                    raise HTTPException(400, "There was an error parsing the body") from exc
+                return await handle(bounded)
+            finally:
+                # Shielded so a cancelled request still closes it; in a thread because
+                # freeing a file of many GiB blocks.
+                with anyio.CancelScope(shield=True):
+                    await run_in_threadpool(spool.close)
 
         return capped
+
+
+def _new_spool() -> SpooledTemporaryFile[bytes]:
+    """An empty spool. Safe on the event loop: it opens no file until a write rolls it over."""
+    return SpooledTemporaryFile[bytes](max_size=_SPOOL_MEMORY_BYTES)
+
+
+async def _parse_form(request: Request, spool: SpooledTemporaryFile[bytes]) -> None:
+    """Leave the parsed form cached on ``request``, its file parts in ``spool``."""
+    content_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if content_type != "multipart/form-data":
+        await request.form()
+        return
+    try:
+        # `Request.form` offers no way to name the parser, and answers from this attribute.
+        request._form = await _SharedSpoolParser(request.headers, request.stream(), spool).parse()
+    except MultiPartException as exc:
+        raise HTTPException(400, exc.message) from exc
+
+
+class _SharedSpoolParser(MultiPartParser):
+    """Starlette's parser with every file part in one spool, and the file count capped."""
+
+    def __init__(
+        self,
+        headers: Headers,
+        stream: AsyncGenerator[bytes, None],
+        spool: SpooledTemporaryFile[bytes],
+    ) -> None:
+        super().__init__(headers, stream, max_files=math.inf)
+        self._spool = spool
+        self._files = 0
+
+    def on_headers_finished(self) -> None:
+        super().on_headers_finished()
+        made = self._current_part.file
+        if made is None:
+            return
+        self._files += 1
+        if self._files > MAX_FILES_PER_REQUEST:
+            raise UploadTooLarge(
+                f"the upload is over the {MAX_FILES_PER_REQUEST} files a request may hold"
+            )
+        self._files_to_close_on_error.clear()
+        self._current_part.file = _SpooledUpload(
+            self._spool, filename=made.filename, headers=made.headers
+        )
+
+
+class _SpooledUpload(StarletteUploadFile):
+    """An upload over a slice of the request's spool.
+
+    Starlette hops to a thread for every call on a file it does not know to be in
+    memory. Only a write that touches the disk needs that here.
+    """
+
+    def __init__(
+        self, spool: SpooledTemporaryFile[bytes], *, filename: str | None, headers: Headers
+    ) -> None:
+        super().__init__(
+            cast(BinaryIO, _SpoolSlice(spool)), size=0, filename=filename, headers=headers
+        )
+        self._spool = spool
+
+    async def write(self, data: bytes) -> None:
+        self.size = (self.size or 0) + len(data)
+        if self._spool.tell() + len(data) > _SPOOL_MEMORY_BYTES:
+            await run_in_threadpool(self.file.write, data)
+        else:
+            self.file.write(data)
+
+    async def seek(self, offset: int) -> None:
+        self.file.seek(offset)
+
+    async def close(self) -> None:
+        self.file.close()
+
+
+class _SpoolSlice(io.RawIOBase):
+    """One part's stretch of the request's spool, as a seekable binary file.
+
+    It begins where the spool ends at its first write and can only grow while it
+    is the last slice. Slices share the spool's position, so each read seeks first
+    and two slices must not be read from different threads at once. Closing one
+    leaves the spool open for the others.
+    """
+
+    def __init__(self, spool: SpooledTemporaryFile[bytes]) -> None:
+        self._spool = spool
+        self._start: int | None = None
+        self._size = 0
+        self._position = 0
+
+    def readable(self) -> bool:
+        return True
+
+    def writable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def tell(self) -> int:
+        return self._position
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        base = {io.SEEK_SET: 0, io.SEEK_CUR: self._position, io.SEEK_END: self._size}[whence]
+        if base + offset < 0:
+            raise ValueError(f"negative seek position {base + offset}")
+        self._position = base + offset
+        return self._position
+
+    def readinto(self, buffer: Any) -> int:
+        view = memoryview(buffer).cast("B")
+        wanted = min(len(view), self._size - self._position)
+        if wanted <= 0 or self._start is None:
+            return 0
+        self._spool.seek(self._start + self._position)
+        count = self._spool.readinto(view[:wanted])
+        self._position += count
+        return count
+
+    def write(self, data: Any) -> int:
+        end = self._spool.seek(0, io.SEEK_END)
+        if self._start is None:
+            self._start = end
+        if self._start + self._position != end:
+            raise io.UnsupportedOperation("an upload part can only be appended to")
+        count = self._spool.write(data)
+        self._size += count
+        self._position += count
+        return count
 
 
 def _counted(receive: Receive) -> Receive:

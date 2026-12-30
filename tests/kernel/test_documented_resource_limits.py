@@ -48,7 +48,7 @@ from visionset.kernel.services.video_import_service import (
     MAX_IMPORT_FRAMES,
     MAX_OPEN_IMPORTS,
 )
-from visionset.server.uploads import MAX_PART_BYTES, MAX_REQUEST_BYTES
+from visionset.server.uploads import MAX_FILES_PER_REQUEST, MAX_PART_BYTES, MAX_REQUEST_BYTES
 
 PAGE = REPO / "docs" / "content" / "performance.md"
 
@@ -99,7 +99,11 @@ EXPECTED: dict[str, list[str]] = {
         str(MAX_OPEN_IMPORTS),
     ],
     "Variants per asset": [f"{_VARIANT_BOUNDS[0]} to {_VARIANT_BOUNDS[1]}"],
-    "Upload request": [_gib(MAX_REQUEST_BYTES), f"{_gib(MAX_PART_BYTES)} per part"],
+    "Upload request": [
+        _gib(MAX_REQUEST_BYTES),
+        f"{_gib(MAX_PART_BYTES)} per part",
+        f"{MAX_FILES_PER_REQUEST:,} files",
+    ],
     "Files in one recipe export": [
         f"{DEFAULT_EXPORT_MAX_FILES:,}",
         "VISIONSET_EXPORT_MAX_FILES",

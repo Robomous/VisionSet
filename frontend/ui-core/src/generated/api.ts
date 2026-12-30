@@ -4845,9 +4845,10 @@ export interface paths {
          *     longer than 255 characters is 422 `VALIDATION_ERROR`, a bound the domain
          *     does not have.
          *
-         *     A body over 16 GiB, or a part over 4 GiB, is 413 `UPLOAD_TOO_LARGE`, and
-         *     nothing is staged. A body sent without a `Content-Length` is counted as it
-         *     arrives and refused once it passes the cap, not read to its end first.
+         *     A body over 16 GiB or 100,000 files, or a part over 4 GiB, is 413
+         *     `UPLOAD_TOO_LARGE`, and nothing is staged. A body sent without a
+         *     `Content-Length` is counted as it arrives and refused once it passes the cap,
+         *     not read to its end first.
          */
         post: operations["register_image_source"];
         delete?: never;
@@ -4882,7 +4883,7 @@ export interface paths {
          *     `lidar_rfu`, is 422 `VALIDATION_ERROR`, as is a `name` longer than 255 characters; a blank
          *     `name` is 422 `INVALID_NAME`. An unknown project is 404 `PROJECT_NOT_FOUND`, and
          *     a source deleted while its `frame` was being replaced is 404 `SOURCE_NOT_FOUND`. An
-         *     upload over the size caps is 413 `UPLOAD_TOO_LARGE`, as it is for images.
+         *     upload over the size or file-count caps is 413 `UPLOAD_TOO_LARGE`, as it is for images.
          */
         post: operations["register_point_cloud_source"];
         delete?: never;

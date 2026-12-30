@@ -8,16 +8,20 @@ routing instead. What a route does with the result is `test_sources.py`.
 from __future__ import annotations
 
 import ast
+import asyncio
 import errno
 import hashlib
 import os
 import time
+from collections.abc import AsyncIterator
 from io import BytesIO
 from pathlib import Path
+from tempfile import SpooledTemporaryFile
 from typing import Any
 
 import pytest
 from fastapi import UploadFile
+from starlette.datastructures import Headers
 
 import visionset.server as server_package
 from visionset.kernel import WorkspaceDiskFull, WorkspaceNotWritable
@@ -27,6 +31,7 @@ from visionset.server.dependencies import DispatcherHandle, WorkspaceHandle
 from visionset.server.uploads import (
     FALLBACK_NAME,
     UPLOADS_DIRNAME,
+    _SharedSpoolParser,
     safe_name,
     stage,
     sweep_uploads,
@@ -188,6 +193,49 @@ def test_an_upload_that_dies_partway_leaves_no_staging_directory(tmp_path: Path)
     # and nothing survives: no private directory, and no published one either,
     # because the digest that would have named it was never computed.
     assert not staging_root.exists() or list(staging_root.iterdir()) == []
+
+
+# --- one spool per request ---------------------------------------------------
+
+
+def test_parts_over_the_memory_bound_share_one_file_and_read_back_apart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A spool takes a descriptor when it rolls over, so one rollover is one descriptor."""
+    rollovers: list[object] = []
+    real = SpooledTemporaryFile.rollover
+
+    def counted(self: SpooledTemporaryFile[bytes]) -> None:
+        rollovers.append(self)
+        real(self)
+
+    monkeypatch.setattr(SpooledTemporaryFile, "rollover", counted)
+    contents = [bytes([65 + index]) * (1024 * 1024 + 1 + index) for index in range(4)]
+    body = b"".join(
+        b'--b\r\nContent-Disposition: form-data; name="files"; filename="%d"\r\n\r\n%s\r\n'
+        % (index, content)
+        for index, content in enumerate(contents)
+    )
+
+    async def stream() -> AsyncIterator[bytes]:
+        for start in range(0, len(body), 1_000_000):
+            yield body[start : start + 1_000_000]
+        yield b"--b--\r\n"
+
+    headers = Headers({"content-type": "multipart/form-data; boundary=b"})
+    with SpooledTemporaryFile[bytes](max_size=1024 * 1024) as spool:
+        form = asyncio.run(_SharedSpoolParser(headers, stream(), spool).parse())
+        parts = [value for _, value in form.multi_items() if not isinstance(value, str)]
+        files = [part.file for part in parts]
+
+        assert rollovers == [spool]
+        first, last = files[0], files[3]
+        halves = [first.read(1000), last.read(1000), first.read(), last.read()]
+        assert halves[0] + halves[2] == contents[0]
+        assert halves[1] + halves[3] == contents[3]
+        assert [file.seek(-1, os.SEEK_END) for file in files] == [len(c) - 1 for c in contents]
+        asyncio.run(parts[0].close())
+        assert files[1].read(2) == b"B"
 
 
 # --- nothing is read whole ---------------------------------------------------

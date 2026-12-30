@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from tempfile import SpooledTemporaryFile
 from typing import Any
 from uuid import uuid4
 
@@ -386,7 +387,79 @@ def test_a_declared_length_of_exactly_the_cap_is_accepted_and_one_more_is_413(
     assert response.status_code == expected, response.text
 
 
+# --- the number of files --------------------------------------------------------
+
+
+def text_parts(count: int) -> list[Any]:
+    return [("files", (f"{n}.txt", f"part {n}".encode(), "text/plain")) for n in range(count)]
+
+
+def staged_files(tmp_path: Path) -> dict[str, bytes]:
+    root = tmp_path / "ws" / uploads.UPLOADS_DIRNAME
+    return {path.name: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+
+def test_more_than_a_thousand_files_register_as_one_source(
+    client: TestClient, project: str, tmp_path: Path
+) -> None:
+    response = post_images(client, project, *text_parts(1001))
+
+    assert response.status_code == 201, response.text
+    assert client.get(f"/projects/{project}/sources").json()["total"] == 1
+    assert staged_files(tmp_path) == {f"{n}.txt": f"part {n}".encode() for n in range(1001)}
+
+
+@pytest.mark.parametrize("kind", ["images", "point-clouds"])
+def test_the_file_cap_is_accepted_and_one_more_is_413_with_nothing_staged(
+    client: TestClient, project: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    monkeypatch.setattr(uploads, "MAX_FILES_PER_REQUEST", 3)
+    data = {"frame": "lidar_flu"} if kind == "point-clouds" else {}
+
+    def post(count: int) -> Any:
+        path = f"/projects/{project}/sources/{kind}"
+        return client.post(path, files=text_parts(count), data=data)
+
+    over = post(4)
+    assert over.status_code == 413, over.text
+    assert over.json()["code"] == "UPLOAD_TOO_LARGE"
+    assert "3 files a request may hold" in over.json()["message"]
+    assert staged_files(tmp_path) == {}
+
+    exact = post(3)
+    assert exact.status_code == 201, exact.text
+    assert len(staged_files(tmp_path)) == 3
+
+
+def test_the_spool_is_open_for_the_handler_and_closed_after_every_outcome(
+    client: TestClient, project: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spools: list[SpooledTemporaryFile[bytes]] = []
+
+    class Recorded(SpooledTemporaryFile[bytes]):
+        def __init__(self, max_size: int) -> None:
+            super().__init__(max_size=max_size)
+            spools.append(self)
+
+    monkeypatch.setattr(uploads, "SpooledTemporaryFile", {bytes: Recorded})
+    monkeypatch.setattr(uploads, "MAX_FILES_PER_REQUEST", 2)
+    path = f"/projects/{project}/sources/images"
+
+    assert post_images(client, project, *text_parts(2)).status_code == 201
+    assert post_images(client, project, *text_parts(3)).status_code == 413
+    assert post_chunked(client, path, b"not multipart").status_code == 400
+    assert [spool.closed for spool in spools] == [True, True, True]
+
+
 # --- a body that cannot be read -------------------------------------------------
+
+
+def test_too_many_form_fields_are_still_400(client: TestClient, project: str) -> None:
+    fields = {f"field-{n}": "x" for n in range(1001)}
+    response = client.post(f"/projects/{project}/sources/images", files=text_parts(1), data=fields)
+
+    assert response.status_code == 400, response.text
+    assert "Too many fields" in response.text
 
 
 @pytest.mark.parametrize(

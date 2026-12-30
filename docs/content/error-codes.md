@@ -223,7 +223,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `UNSUPPORTED_PROMPT` | 422 | The provider was asked in a way this model does not answer. |  |  |
 | `UNSUPPORTED_RUNTIME_VERSION` | 500 | The installed inference runtime is a combination VisionSet does not support. |  |  |
 | `UNSUPPORTED_TASK` | 422 | The request names a task this model does not answer, or no model may be asked for. |  |  |
-| `UPLOAD_TOO_LARGE` | 413 | An upload holds more bytes than one part or one request may. |  |  |
+| `UPLOAD_TOO_LARGE` | 413 | An upload holds more bytes or files than one request may, or a part over its cap. |  |  |
 | `VECTOR_COMPARISON_SUPERSEDED` | 409 | The vectors this comparison was started for are no longer the ones to compare. | The scope's vectors changed while they were compared, so nothing was kept. Call `compare_vectors` again. |  |
 | `VIDEO_DECODER_UNAVAILABLE` | 500 | A server-side video ingest needs a system video decoder, and none is usable here. |  |  |
 | `VIDEO_DECODE_FAILED` | 422 | The decoder accepted the clip and then failed while drawing its frames. |  |  |

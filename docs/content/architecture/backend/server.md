@@ -48,7 +48,7 @@ cannot be invented at a call site and the CLI and MCP publish the same one.
 | [`errors.py`](../../../../src/visionset/server/errors.py) | `ERROR_RULES` - every domain error's status, with its code from the kernel |
 | [`dependencies.py`](../../../../src/visionset/server/dependencies.py) | which workspace a request serves, and the bearer-token gate |
 | [`session.py`](../../../../src/visionset/server/session.py) | the cookie the server issues to the page it served |
-| [`uploads.py`](../../../../src/visionset/server/uploads.py) | staging multipart bytes under a digest of the part set, so a path exists for `SourceService` to register, and refusing a part past `MAX_PART_BYTES` or a body past `MAX_REQUEST_BYTES` with a 413 |
+| [`uploads.py`](../../../../src/visionset/server/uploads.py) | staging multipart bytes under a digest of the part set, so a path exists for `SourceService` to register, and refusing a part past `MAX_PART_BYTES` or a body past `MAX_REQUEST_BYTES` or `MAX_FILES_PER_REQUEST` with a 413 |
 
 ## `openapi.json` is a committed artifact
 
