@@ -331,9 +331,9 @@ def _batch_uses(batch_id: UUID, guards: frozenset[OrphanGuard]) -> Any:
     )
 
 
-def _keep_emptied(batch_id: UUID) -> Insert:
-    """Keep, of a batch about to go, which of the assets still stored it emptied."""
-    held, kept = t.AnnotationJobAssetRow, t.EmptiedInDeletedBatchRow
+def _keep_worked(batch_id: UUID) -> Insert:
+    """Keep when a batch about to go was last worked on each asset it began labelled with."""
+    held, kept = t.AnnotationJobAssetRow, t.WorkedInDeletedBatchRow
     return insert(kept).from_select(
         [kept.asset_id, kept.batch_id, kept.batch_name, kept.touched_at],
         select(held.asset_id, t.BatchRow.id, t.BatchRow.name, func.max(held.touched_at))
@@ -342,7 +342,6 @@ def _keep_emptied(batch_id: UUID) -> Insert:
         .join(t.BatchRow, t.BatchRow.id == t.TaskGroupRow.batch_id)
         .where(t.BatchRow.id == batch_id)
         .where(held.began_labeled == 1, held.touched_at.is_not(None))
-        .where(~exists().where(t.AnnotationRow.asset_id == held.asset_id))
         .group_by(held.asset_id, t.BatchRow.id, t.BatchRow.name),
     )
 
@@ -1468,7 +1467,7 @@ class SqlUnitOfWork:
         )
 
     def emptied_without_review(self, asset_ids: Collection[UUID]) -> list[EmptiedAsset]:
-        held, kept = t.AnnotationJobAssetRow, t.EmptiedInDeletedBatchRow
+        held, kept = t.AnnotationJobAssetRow, t.WorkedInDeletedBatchRow
         # Stamps compare as stored, for the reason ``last_touched`` gives.
         evidence: dict[UUID, tuple[str, str, UUID, str]] = {}
         judged: dict[UUID, str] = {}
@@ -1670,7 +1669,7 @@ class SqlUnitOfWork:
             .where(t.TrackRow.id.in_(select(seen.track_id).where(seen.id.in_(losing))))
             .where(~exists().where(left.track_id == t.TrackRow.id, left.id.not_in(losing))),
             delete(t.AssetRow).where(t.AssetRow.id.in_(going)),
-            _keep_emptied(batch_id),
+            _keep_worked(batch_id),
             delete(t.BatchRow).where(t.BatchRow.id == batch_id),
         ):
             self._session.execute(statement.execution_options(synchronize_session=False))

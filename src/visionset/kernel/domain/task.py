@@ -365,10 +365,10 @@ class OpenBatchWork(BaseModel):
 
 
 class EmptiedAsset(BaseModel):
-    """An unlabelled asset whose labels went in a batch that never settled it as empty.
+    """An asset left without labels after work in a batch, and settled as empty by nobody since.
 
-    ``batch_id`` and ``batch_name`` name the batch of the newest such evidence, which may have
-    been deleted since.
+    ``batch_id`` and ``batch_name`` name the batch of the newest such work, which may have been
+    deleted since. It is not proof that this batch deleted the labels.
     """
 
     model_config = ConfigDict(frozen=True)

@@ -1201,14 +1201,16 @@ class FrameOccurrenceRow(Base):
     )
 
 
-class EmptiedInDeletedBatchRow(Base):
-    """An asset a deleted batch had emptied: what its job rows said, kept when they go.
+class WorkedInDeletedBatchRow(Base):
+    """An asset a deleted batch began labelled and was worked in: its job rows, kept in brief.
 
-    Written only as the batch is deleted. ``batch_id`` is **not a foreign key**: the batch it
-    names is gone, and its name is kept to say which it was.
+    Whether the asset holds a label is not recorded, because that can still change: evidence that
+    it was emptied is this row beside an asset with no label. Written only as the batch is
+    deleted. ``batch_id`` is **not a foreign key**: the batch it names is gone, and its name is
+    kept to say which it was.
     """
 
-    __tablename__ = "emptied_in_deleted_batch"
+    __tablename__ = "worked_in_deleted_batch"
 
     asset_id: Mapped[UUID] = mapped_column(
         SaUuid, ForeignKey("asset.id", ondelete="CASCADE"), primary_key=True
@@ -1423,7 +1425,7 @@ def _evidence_mark_triggers() -> dict[str, str]:
     moved_by("annotation", "asset_id", *every)
     moved_by("annotation_job_asset", "asset_id", *every, of=_REVIEW_COLUMNS)
     moved_by("frame_occurrence", "asset_id", *every)
-    moved_by("emptied_in_deleted_batch", "asset_id", *every)
+    moved_by("worked_in_deleted_batch", "asset_id", *every)
     moved_above(
         "batch",
         "state",

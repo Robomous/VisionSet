@@ -1691,26 +1691,17 @@ def _unreviewed_work(uow: UnitOfWork, dataset_id: UUID) -> _UnreviewedWork:
     Work on a member emptied under open work is left out: it is the other refusal's, which
     consent never lifts.
     """
-    refused = {
-        (each.batch_id, each.asset_id) for each in uow.members_emptied_under_open_work(dataset_id)
-    }
+    refused = {each.asset_id for each in uow.members_emptied_under_open_work(dataset_id)}
     work = tuple(
-        each
-        for each in uow.open_batch_work_on_members(dataset_id)
-        if (each.batch_id, each.asset_id) not in refused
+        each for each in uow.open_batch_work_on_members(dataset_id) if each.asset_id not in refused
     )
-    named = {each.asset_id for each in work}
+    named = refused | {each.asset_id for each in work}
     members = [
         member.asset_id
         for member in uow.dataset_members.list(dataset_id)
         if member.asset_id not in named
     ]
-    emptied = tuple(
-        each
-        for each in uow.emptied_without_review(members)
-        if (each.batch_id, each.asset_id) not in refused
-    )
-    return _UnreviewedWork(work, emptied)
+    return _UnreviewedWork(work, tuple(uow.emptied_without_review(members)))
 
 
 class _GroupedWork(NamedTuple):
@@ -1760,12 +1751,11 @@ def _refusal_for(uow: UnitOfWork, work: _UnreviewedWork) -> ReleaseHasUnreviewed
     if work.emptied:
         one = _grouped(uow, work.emptied)
         found.append(
-            f"{one.asset_total} asset(s) in the dataset lost every label in batch(es) "
-            f"{one.listed}, which then skipped them or was deleted, and nobody settled them "
-            f"as empty"
+            f"{one.asset_total} asset(s) in the dataset were left without labels after work in "
+            f"batch(es) {one.listed}, and nobody has settled them as empty since"
         )
         remedies.append(
-            "mark each emptied asset annotated, or label it, in a correction and complete it, "
+            "mark each emptied asset annotated, or label it, in a new correction and complete it, "
             "or remove it from the dataset"
         )
     return ReleaseHasUnreviewedWork(

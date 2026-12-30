@@ -927,10 +927,10 @@ mistaken ingest is undone. An asset is kept, with its annotations, when any of t
 A deleted asset takes everything that belongs to it: annotations, depth map, embeddings, frame
 occurrences and track observations. A track left with no observation by the deletion goes too; a
 track that was already empty stays. The jobs, their per-asset progress and the membership rows go
-with the batch. One record outlives them: an asset that stays, that the batch began with labels and
-that has none now, is [kept as emptied and not settled](datasets.md#a-member-emptied-and-never-settled),
-so it is not taken for a reviewed negative. No blob is deleted - see [projects.md](projects.md) for why - so a published
-release still verifies and exports.
+with the batch. One record outlives them: when the batch was last worked on each asset that stays
+and that it began with labels. If such an asset is left without labels, it is
+[not taken for a reviewed negative](datasets.md#a-member-emptied-and-never-settled). No blob is
+deleted - see [projects.md](projects.md) for why - so a published release still verifies and exports.
 
 The source and the record of the ingest or video import stay, and the same files can be ingested
 again: they arrive as new assets, in a new batch, with no labels. A saved curation view or a class

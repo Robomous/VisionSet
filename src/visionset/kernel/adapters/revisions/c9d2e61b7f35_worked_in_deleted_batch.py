@@ -1,7 +1,8 @@
-"""``emptied_in_deleted_batch``, and the review state's evidence moves the datasets' marks.
+"""``worked_in_deleted_batch``, and the review state's evidence moves the datasets' marks.
 
-A deleted batch's job rows are the only record that it emptied an asset, so the deletion keeps
-that much of them. Nothing is backfilled: a batch deleted before left nothing to read.
+A deleted batch's job rows are the only record that it was worked on an asset that began with
+labels, so the deletion keeps that much of them. Nothing is backfilled: a batch
+deleted before left nothing to read.
 
 A label-less asset's review state now depends on when its job rows were worked, what they began
 with and whether their batch is completed, so a write to any of those moves the mark as well.
@@ -29,7 +30,7 @@ _BY_JOB_ROWS = (
 def upgrade() -> None:
     op.execute(
         """
-CREATE TABLE emptied_in_deleted_batch (
+CREATE TABLE worked_in_deleted_batch (
     asset_id CHAR(32) NOT NULL,
     batch_id CHAR(32) NOT NULL,
     batch_name VARCHAR NOT NULL,
@@ -45,8 +46,8 @@ CREATE TABLE emptied_in_deleted_batch (
         ("update", "OLD.asset_id, NEW.asset_id"),
     ):
         op.execute(
-            f"CREATE TRIGGER evidence_mark_emptied_in_deleted_batch_{event} "
-            f"AFTER {event.upper()} ON emptied_in_deleted_batch BEGIN "
+            f"CREATE TRIGGER evidence_mark_worked_in_deleted_batch_{event} "
+            f"AFTER {event.upper()} ON worked_in_deleted_batch BEGIN "
             + _MOVE.format(_BY_ASSET.format(owners))
         )
     op.execute("DROP TRIGGER evidence_mark_annotation_job_asset_update")

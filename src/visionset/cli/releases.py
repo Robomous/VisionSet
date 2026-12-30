@@ -197,8 +197,8 @@ def release_publish(
         typer.Option(
             "--allow-unreviewed",
             help=(
-                "Snapshot work nobody has reviewed, saved in an open batch or emptied "
-                "by a skipped or deleted one, instead of refusing."
+                "Snapshot work nobody has reviewed, instead of refusing: saved in an open "
+                "batch, or assets emptied in one that then skipped them or was deleted."
             ),
         ),
     ] = False,

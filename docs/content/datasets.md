@@ -228,7 +228,7 @@ The rule. It looks only at an asset that carries no label now.
 - **It was emptied** when a job began with labels on it (`began_labeled`), was worked on it
   (`touched_at`), and its batch is completed with the asset not `annotated` or `accepted`, or is
   not completed. Deleting a batch deletes its jobs, so the deletion keeps this record for each
-  asset that stays, with the batch's id and name.
+  asset that stays, with the batch's id and name, whether or not it holds a label at that moment.
 - **It was settled** when any other job was worked on it and holds it as `annotated` or `accepted`.
   A state seeded at approval that nobody touched settles nothing.
 - The asset is unreviewed when nothing settled it later than it was last emptied.
@@ -236,8 +236,8 @@ The rule. It looks only at an asset that carries no label now.
 An asset that began with no labels is not affected, and neither is a skipped one that kept its
 labels. Removing an asset from the dataset and promoting it again keeps the record.
 
-**Remedy:** open a correction over the asset, mark it `annotated` to confirm it is empty, or label
-it again, and complete it; or remove it from the dataset; or consent.
+**Remedy:** open a new correction over the asset, mark it `annotated` to confirm it is empty, or
+label it again, and complete it; or remove it from the dataset; or consent.
 
 Limits:
 
@@ -245,6 +245,9 @@ Limits:
   in either that is later than the other's judgment can ask for consent although the asset was
   settled. A batch that began before the asset had any label is no evidence, even if it is the one
   that deleted a label another batch wrote in the meantime.
+- A correction approved while the asset still had its label opens with it already `annotated`. If
+  another correction empties it, marking it `annotated` in the first changes nothing and does not
+  settle it. Open a new correction for that.
 - Nothing is recorded for a batch deleted before workspace format 50, nor for a job row from before
   format 30.
 - A release already published is not reinterpreted. One published before this rule may hold such an

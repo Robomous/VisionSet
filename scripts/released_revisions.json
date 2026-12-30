@@ -37,8 +37,8 @@
       "sha256": "a260de10c7a008f11ab5a1de791b14c1c7130dfb7f870864b8914d7f9837b407"
     },
     "c9d2e61b7f35": {
-      "file": "c9d2e61b7f35_emptied_in_deleted_batch.py",
-      "sha256": "f345823feb6c3cd4e3009b381091f916ce7dee90c234ce2260033e52c51f717f"
+      "file": "c9d2e61b7f35_worked_in_deleted_batch.py",
+      "sha256": "ebceac4162bf47a8deba7e8155c394a41fb67892d587cb187adea224cd341344"
     }
   }
 }

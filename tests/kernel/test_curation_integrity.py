@@ -11,11 +11,9 @@ Everything runs through the real services over a real workspace with real ingest
 from __future__ import annotations
 
 import inspect
-import sqlite3
 import threading
 import warnings
 from collections.abc import Callable
-from contextlib import closing
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -951,7 +949,7 @@ def test_a_removed_member_blocks_nothing_and_its_evidence_returns_with_it(
     fixture.close()
 
 
-def test_a_deletion_keeps_evidence_for_no_asset_it_did_not_empty(tmp_path: Path) -> None:
+def test_a_deleted_batch_needs_consent_only_for_the_asset_it_left_empty(tmp_path: Path) -> None:
     fixture = _promoted_pair(tmp_path)
     labeled, emptied, negative = fixture.assets
     correction, job = _correct(fixture)
@@ -961,10 +959,70 @@ def test_a_deletion_keeps_evidence_for_no_asset_it_did_not_empty(tmp_path: Path)
     fixture.annotations.delete(job.id, [victim.id])
     fixture.jobs.mark(job.id, negative, SKIPPED)
     fixture.batches.delete(correction.id, confirm=True)
+    assert _emptied(fixture) == {emptied}
+    fixture.datasets.remove_asset(fixture.dataset_id, emptied)
+    fixture.releases.publish(fixture.dataset_id, "edited")
 
-    with closing(sqlite3.connect(fixture.root / "visionset.db")) as raw:
-        kept = raw.execute("SELECT asset_id, batch_id, batch_name FROM emptied_in_deleted_batch")
-        assert kept.fetchall() == [(emptied.hex, correction.id.hex, "fix")]
+    later, job = _empty_in_correction(fixture, labeled, "later")
+    fixture.jobs.mark(job.id, labeled, ANNOTATED)
+    _complete(fixture, later, job)
+
+    release = fixture.releases.publish(fixture.dataset_id, "confirmed")
+    assert release.unreviewed_asset_count == 0
+    fixture.close()
+
+
+@pytest.mark.parametrize("ending", ["skipped", "deleted"])
+def test_a_label_added_between_does_not_hide_what_a_deleted_batch_emptied(
+    tmp_path: Path, ending: str
+) -> None:
+    """The first correction goes while a second one's label is on the image it emptied."""
+    fixture = _promoted_pair(tmp_path)
+    emptied = fixture.assets[1]
+    first, _ = _empty_in_correction(fixture, emptied, "first")
+    second, job = _correct(fixture, "second", [emptied])
+    (label,) = fixture.annotations.add(job.id, [_valid(emptied, "lane")])
+    fixture.batches.delete(first.id, confirm=True)
+    assert _emptied(fixture) == set()
+
+    fixture.annotations.delete(job.id, [label.id])
+    if ending == "skipped":
+        fixture.jobs.mark(job.id, emptied, SKIPPED)
+        _complete(fixture, second, job)
+    else:
+        fixture.batches.delete(second.id, confirm=True)
+
+    with pytest.raises(ReleaseHasUnreviewedWork, match="'first'"):
+        fixture.releases.publish(fixture.dataset_id, "v1")
+    release = fixture.releases.publish(fixture.dataset_id, "v1", allow_unreviewed=True)
+    assert fixture.releases.manifest(release.id).unreviewed_consent == UnreviewedConsent(
+        asset_ids=(emptied,)
+    )
+    fixture.close()
+
+
+@pytest.mark.parametrize("other", ["deleted", "open"])
+def test_a_member_emptied_under_open_work_is_not_reported_as_unreviewed_work_too(
+    tmp_path: Path, other: str
+) -> None:
+    fixture = _promoted_pair(tmp_path)
+    emptied = fixture.assets[1]
+    beside, beside_job = _correct(fixture, "beside", [emptied])
+    _empty_in_correction(fixture, emptied, "open")
+    if other == "deleted":
+        fixture.jobs.mark(beside_job.id, emptied, UNANNOTATED)
+        fixture.batches.delete(beside.id, confirm=True)
+    else:
+        _, late_job = _correct(fixture, "late", [emptied])
+        fixture.jobs.mark(late_job.id, emptied, SKIPPED)
+
+    issues = QualityService(fixture.workspace).assess_dataset(fixture.dataset_id).issues
+    codes = [one.code for one in issues if str(emptied) in one.evidence]
+    assert QualityCode.MEMBER_EMPTIED_UNDER_OPEN_WORK in codes
+    assert QualityCode.UNREVIEWED_WORK not in codes
+    for consent in (False, True):
+        with pytest.raises(ReleaseHasDeletedLabels):
+            fixture.releases.publish(fixture.dataset_id, "v1", allow_unreviewed=consent)
     fixture.close()
 
 

@@ -1785,9 +1785,9 @@ _TABLE: Final[dict[str, tuple[QualitySeverity, str, str]]] = {
     QualityCode.UNREVIEWED_WORK: (
         _B,
         "Batches hold unreviewed work on assets the dataset contains.",
-        "Complete or correct the open batches. Settle an image emptied in a skipped or deleted "
-        "batch as annotated in a new correction, or re-label or remove it; allow_unreviewed "
-        "snapshots the work as it stands.",
+        "Complete or correct the open batches. Settle an asset emptied in a batch that then "
+        "skipped it or was deleted as annotated in a new correction, or re-label or remove it; "
+        "allow_unreviewed snapshots the work as it stands.",
     ),
     QualityCode.MEMBER_EMPTIED_UNDER_OPEN_WORK: (
         _B,

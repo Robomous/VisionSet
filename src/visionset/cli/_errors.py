@@ -100,9 +100,9 @@ _HINTS: Final[dict[type[BaseException], str]] = {
     LossyExportNotConsented: ("Run with --check to see exactly what it costs, class by class."),
     ReleaseHasUnreviewedWork: (
         "Finish the open batch (`visionset batch finish`) and promote it, or leave it "
-        "untouched, then publish again. An asset that lost its labels in a batch that was "
-        "then skipped or deleted needs a correction that marks it annotated or labels it "
-        "again. To snapshot the unreviewed work as it stands, "
+        "untouched, then publish again. An asset that lost its labels in a batch that then "
+        "skipped it or was deleted needs a new correction that marks it annotated or labels "
+        "it again. To snapshot the unreviewed work as it stands, "
         "re-run with --allow-unreviewed."
     ),
     # The neighbouring refusal's flag does not reach this one, and without a line

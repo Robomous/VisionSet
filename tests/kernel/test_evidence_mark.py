@@ -221,7 +221,7 @@ def _populate(root: Path) -> WorkspaceService:
             "UPDATE annotation_job_asset SET began_labeled = 1 WHERE job_id = ?", (CLOSED_JOB.hex,)
         )
         raw.execute(
-            "INSERT INTO emptied_in_deleted_batch VALUES (?, ?, 'gone', ?)",
+            "INSERT INTO worked_in_deleted_batch VALUES (?, ?, 'gone', ?)",
             (SETTLED.hex, GONE_BATCH.hex, "2026-01-01T00:00:00+00:00"),
         )
     return workspace
@@ -350,8 +350,8 @@ _DIGESTED: Final = {
     ("annotation_job", "task_group_id"),
     ("task_group", "batch_id"),
     ("batch", "state"),
-    ("emptied_in_deleted_batch", "asset_id"),
-    ("emptied_in_deleted_batch", "touched_at"),
+    ("worked_in_deleted_batch", "asset_id"),
+    ("worked_in_deleted_batch", "touched_at"),
     *(("asset", c) for c in ("content_hash", "height", "width")),
     ("dataset_member", "asset_id"),
     ("dataset_member", "dataset_id"),
@@ -476,11 +476,11 @@ _MOVING: Final = {
     "progress update": f"UPDATE annotation_job_asset SET progress = 'skipped' {_FIRST_PROGRESS}",
     "progress delete": f"DELETE FROM annotation_job_asset {_FIRST_PROGRESS}",
     "progress touched": "UPDATE annotation_job_asset SET touched_at = 'x' " + _FIRST_PROGRESS,
-    "emptied insert": (
-        f"INSERT INTO emptied_in_deleted_batch VALUES ('{EMPTY.hex}', '{uuid4().hex}', 'b', 'x')"
+    "deleted batch insert": (
+        f"INSERT INTO worked_in_deleted_batch VALUES ('{EMPTY.hex}', '{uuid4().hex}', 'b', 'x')"
     ),
-    "emptied update": "UPDATE emptied_in_deleted_batch SET touched_at = 'x'",
-    "emptied delete": "DELETE FROM emptied_in_deleted_batch",
+    "deleted batch update": "UPDATE worked_in_deleted_batch SET touched_at = 'x'",
+    "deleted batch delete": "DELETE FROM worked_in_deleted_batch",
     "batch completed": f"UPDATE batch SET state = 'completed' WHERE id = '{BATCH.hex}'",
     "group moved": (
         f"UPDATE task_group SET batch_id = '{CLOSED_BATCH.hex}' WHERE id = '{GROUP.hex}'"
@@ -728,7 +728,7 @@ def test_a_file_before_the_revision_gains_a_mark_per_dataset_and_the_triggers(
     assert {name for (name,) in names} == set(EVIDENCE_MARK_TRIGGERS)
 
 
-def test_a_file_before_the_emptied_record_gains_it_empty_and_its_marks_move_on_completion(
+def test_a_file_before_the_deleted_batch_record_gains_it_empty_and_its_marks_move_on_completion(
     tmp_path: Path,
 ) -> None:
     fresh, old = tmp_path / "fresh.db", tmp_path / "old.db"
@@ -757,7 +757,7 @@ def test_a_file_before_the_emptied_record_gains_it_empty_and_its_marks_move_on_c
     assert _schema(old) == _schema(fresh)
     mark = "SELECT number, nonce FROM dataset_evidence_mark"
     with closing(sqlite3.connect(old)) as raw:
-        assert raw.execute("SELECT * FROM emptied_in_deleted_batch").fetchall() == []
+        assert raw.execute("SELECT * FROM worked_in_deleted_batch").fetchall() == []
         assert raw.execute("SELECT began_labeled FROM annotation_job_asset").fetchall() == [(1,)]
         before = raw.execute(mark).fetchall()
         raw.execute("UPDATE batch SET state = 'completed'")

@@ -966,7 +966,8 @@ class UnitOfWork(Protocol):
         ``released`` names it. A deleted asset takes its annotations, depth,
         embeddings, occurrences and observations with it, and a track left with no
         observation by that goes too. Blobs are not touched. A kept asset the batch
-        emptied leaves the evidence :meth:`emptied_without_review` reads.
+        began labelled and was worked in leaves the evidence
+        :meth:`emptied_without_review` reads, whatever labels it holds now.
 
         Decided inside the statements, so the caller must already hold the write
         lock: the answer to ``released`` is only as current as the lock it was read
