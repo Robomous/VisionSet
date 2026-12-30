@@ -39,6 +39,7 @@ from visionset.kernel.domain import (
     Dataset,
     DatasetChange,
     DatasetMember,
+    EmptiedAsset,
     ExampleBankEntry,
     ExamplePolarity,
     FrameOccurrence,
@@ -870,6 +871,23 @@ class UnitOfWork(Protocol):
         """
         ...
 
+    def emptied_without_review(self, asset_ids: Collection[UUID]) -> list[EmptiedAsset]:
+        """Those of ``asset_ids`` whose labels were removed and that nobody has settled since.
+
+        The one implementation of the rule. An asset is judged only while it carries no label:
+
+        - **Evidence** that it was emptied is a job row that began labelled (``began_labeled``)
+          and was worked (``touched_at``), either in a completed batch that did not settle it as
+          ``PROMOTABLE_PROGRESS``, or in a batch not completed, at any progress. The row
+          :meth:`delete_batch` keeps of a deleted batch is evidence too.
+        - **A judgment** is any other worked row at ``PROMOTABLE_PROGRESS``. A seeded row nobody
+          worked judges nothing.
+
+        The asset is returned when no judgment is later than its newest evidence. A row written
+        before ``began_labeled`` existed is no evidence. Any number of ids; unordered.
+        """
+        ...
+
     def add_batch_assets(self, batch_id: UUID, asset_ids: Sequence[UUID]) -> list[UUID]:
         """Append assets to a batch's membership, skipping any it already holds.
 
@@ -947,7 +965,8 @@ class UnitOfWork(Protocol):
         An asset is kept when another batch or a dataset holds it, or when
         ``released`` names it. A deleted asset takes its annotations, depth,
         embeddings, occurrences and observations with it, and a track left with no
-        observation by that goes too. Blobs are not touched.
+        observation by that goes too. Blobs are not touched. A kept asset the batch
+        emptied leaves the evidence :meth:`emptied_without_review` reads.
 
         Decided inside the statements, so the caller must already hold the write
         lock: the answer to ``released`` is only as current as the lock it was read

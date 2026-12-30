@@ -11,8 +11,11 @@ Everything runs through the real services over a real workspace with real ingest
 from __future__ import annotations
 
 import inspect
+import sqlite3
 import threading
 import warnings
+from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -40,13 +43,16 @@ from visionset.kernel import (
     ReleaseHasDeletedLabels,
     ReleaseHasUnreviewedWork,
 )
+from visionset.kernel.adapters import sqlite_metadata_store
 from visionset.kernel.domain import (
     CONSENT_MANIFEST_VERSION,
     AnnotationJob,
     Batch,
     GeometryType,
     LabelClass,
+    QualityCode,
     Release,
+    SplitRecipe,
     UnreviewedConsent,
     canonical_bytes,
 )
@@ -56,6 +62,7 @@ from visionset.kernel.services import (
     DatasetService,
     IngestService,
     ProjectService,
+    QualityService,
     ReleaseService,
     SourceService,
 )
@@ -735,6 +742,240 @@ def test_a_negative_cleared_again_releases_and_an_emptied_labeled_member_refuses
     recorded = fixture.releases.manifest(during.id).unreviewed_consent
     assert recorded is not None
     assert set(recorded.asset_ids) == {deleted, negative}
+    fixture.close()
+
+
+# --- a member emptied by work that then settled nothing reads as unreviewed, not as a negative ---
+
+
+def _empty_in_correction(
+    fixture: Fixture, asset: UUID, name: str = "fix"
+) -> tuple[Batch, AnnotationJob]:
+    correction, job = _correct(fixture, name, [asset])
+    fixture.annotations.delete(
+        job.id, [one.id for one in fixture.annotations.for_asset(job.id, asset)]
+    )
+    return correction, job
+
+
+def _complete(fixture: Fixture, batch: Batch, job: AnnotationJob) -> None:
+    fixture.jobs.complete(job.id)
+    fixture.batches.complete(batch.id)
+
+
+def _skipped(fixture: Fixture, asset: UUID, name: str = "fix") -> Batch:
+    correction, job = _empty_in_correction(fixture, asset, name)
+    fixture.jobs.mark(job.id, asset, SKIPPED)
+    _complete(fixture, correction, job)
+    return correction
+
+
+def _deleted(fixture: Fixture, asset: UUID, name: str = "fix") -> Batch:
+    correction, _ = _empty_in_correction(fixture, asset, name)
+    fixture.batches.delete(correction.id, confirm=True)
+    return correction
+
+
+def _emptied(fixture: Fixture) -> set[UUID]:
+    with fixture.workspace.unit_of_work() as uow:
+        return {one.asset_id for one in uow.emptied_without_review(fixture.assets)}
+
+
+@pytest.mark.parametrize("leave", [_skipped, _deleted])
+def test_a_member_emptied_by_a_skipped_or_deleted_correction_needs_consent(
+    tmp_path: Path, leave: Callable[[Fixture, UUID], Batch]
+) -> None:
+    fixture = _promoted_pair(tmp_path)
+    dataset_id = fixture.dataset_id
+    emptied = fixture.assets[1]
+    quality = QualityService(fixture.workspace)
+    recipe = SplitRecipe(train=1.0, val=0.0, test=0.0, seed=1)
+
+    correction = leave(fixture, emptied)
+
+    for refused_call in (
+        lambda: fixture.releases.publish(dataset_id, "without"),
+        lambda: fixture.releases.preview_split(dataset_id, recipe),
+    ):
+        with pytest.raises(ReleaseHasUnreviewedWork, match="'fix'.*settled them as empty") as said:
+            refused_call()
+        assert error_detail(said.value) == {
+            "batches": [
+                {
+                    "batch_id": str(correction.id),
+                    "batch_name": "fix",
+                    "asset_count": 1,
+                    "asset_ids": [str(emptied)],
+                }
+            ],
+            "batch_total": 1,
+            "asset_total": 1,
+        }
+    report = quality.assess_dataset(dataset_id)
+    (issue,) = [one for one in report.issues if one.code is QualityCode.UNREVIEWED_WORK]
+    assert (issue.count, issue.evidence) == (1, (str(emptied),))
+    (unlabeled,) = [one for one in report.issues if one.code is QualityCode.UNLABELED_ASSET]
+    assert unlabeled.evidence == (str(emptied),)
+    assert quality.assess_missing_annotations(dataset_id).reviewed_empty_assets == 1
+
+    preview = fixture.releases.preview_split(dataset_id, recipe, allow_unreviewed=True)
+    release = fixture.releases.publish(dataset_id, "with", allow_unreviewed=True, split=recipe)
+    assert fixture.releases.manifest(release.id).unreviewed_consent == UnreviewedConsent(
+        asset_ids=(emptied,)
+    )
+    assert release.unreviewed_asset_count == preview.unreviewed_asset_count == 1
+    balance = fixture.releases.split_report(release.id).balance
+    assert (balance.train.negatives, balance.train.unreviewed) == (1, 1)
+    fixture.close()
+
+
+def test_open_work_and_an_emptied_member_are_refused_together_and_counted_once(
+    tmp_path: Path,
+) -> None:
+    fixture = _promoted_pair(tmp_path)
+    edited, emptied, third = fixture.assets
+    skipped = _skipped(fixture, emptied)
+    again, job = _correct(fixture, "again", [emptied, third])
+    fixture.jobs.mark(job.id, third, SKIPPED)
+
+    with pytest.raises(ReleaseHasUnreviewedWork, match=r"open batch\(es\) 'again', and 1") as said:
+        fixture.releases.publish(fixture.dataset_id, "v1")
+    assert (said.value.asset_total, said.value.batch_total) == (2, 2)
+
+    fixture.jobs.mark(job.id, emptied, SKIPPED)
+    with pytest.raises(ReleaseHasUnreviewedWork) as said:
+        fixture.releases.publish(fixture.dataset_id, "v1")
+    detail = error_detail(said.value)
+    assert detail is not None
+    assert (detail["asset_total"], detail["batch_total"]) == (2, 1)
+    assert detail["batches"][0]["batch_id"] == str(again.id) != str(skipped.id)
+
+    fixture.annotations.add(
+        fixture.working(
+            fixture.batches.create_correction(fixture.batch_id, "edit", [edited]).id
+        ).id,
+        [_valid(edited, "lane")],
+    )
+    release = fixture.releases.publish(fixture.dataset_id, "v1", allow_unreviewed=True)
+    assert release.unreviewed_asset_count == 3
+    fixture.close()
+
+
+@pytest.mark.parametrize("leave", [_skipped, _deleted])
+@pytest.mark.parametrize("settle", ["marked empty", "labeled again"])
+def test_settling_an_emptied_member_in_a_later_correction_lifts_it(
+    tmp_path: Path, leave: Callable[[Fixture, UUID], Batch], settle: str
+) -> None:
+    fixture = _promoted_pair(tmp_path)
+    emptied = fixture.assets[1]
+    leave(fixture, emptied)
+
+    later, job = _correct(fixture, "later", [emptied])
+    assert _emptied(fixture) == {emptied}, "a seeded row judges nothing"
+    if settle == "marked empty":
+        fixture.jobs.mark(job.id, emptied, ANNOTATED)
+    else:
+        fixture.annotations.add(job.id, [_valid(emptied, "lane")])
+    assert _emptied(fixture) == set()
+    _complete(fixture, later, job)
+
+    release = fixture.releases.publish(fixture.dataset_id, "v1")
+    assert fixture.releases.manifest(release.id).unreviewed_consent is None
+    fixture.close()
+
+
+@pytest.mark.parametrize("leave", [_skipped, _deleted])
+def test_a_later_batch_that_only_skips_does_not_settle_an_emptied_member(
+    tmp_path: Path, leave: Callable[[Fixture, UUID], Batch]
+) -> None:
+    fixture = _promoted_pair(tmp_path)
+    emptied = fixture.assets[1]
+    leave(fixture, emptied)
+    later, job = _correct(fixture, "later", [emptied])
+    fixture.jobs.mark(job.id, emptied, SKIPPED)
+    _complete(fixture, later, job)
+
+    with pytest.raises(ReleaseHasUnreviewedWork):
+        fixture.releases.publish(fixture.dataset_id, "v1")
+    fixture.close()
+
+
+def test_a_batch_that_only_seeded_the_labels_does_not_settle_what_another_emptied(
+    tmp_path: Path,
+) -> None:
+    fixture = _promoted_pair(tmp_path)
+    emptied = fixture.assets[1]
+    seeded, seeded_job = _correct(fixture, "seeded", [emptied])
+    _skipped(fixture, emptied)
+    assert fixture.progress_of(seeded_job, emptied) is ANNOTATED
+    _complete(fixture, seeded, seeded_job)
+
+    assert _emptied(fixture) == {emptied}
+    fixture.close()
+
+
+def test_only_an_emptied_member_is_unreviewed_work_once_its_batch_is_completed(
+    tmp_path: Path,
+) -> None:
+    """A negative cleared again, and labels a skip left in place, need no consent."""
+    fixture = _promoted_pair(tmp_path)
+    labeled, _, negative = fixture.assets
+    correction, job = _correct(fixture, "fix", [labeled, negative])
+    (added,) = fixture.annotations.add(job.id, [_valid(negative, "sign")])
+    fixture.annotations.delete(job.id, [added.id])
+    for asset in (labeled, negative):
+        fixture.jobs.mark(job.id, asset, SKIPPED)
+    _complete(fixture, correction, job)
+
+    assert _emptied(fixture) == set()
+    release = fixture.releases.publish(fixture.dataset_id, "v1")
+    assert release.unreviewed_asset_count == 0
+    fixture.close()
+
+
+@pytest.mark.parametrize("leave", [_skipped, _deleted])
+def test_a_removed_member_blocks_nothing_and_its_evidence_returns_with_it(
+    tmp_path: Path, leave: Callable[[Fixture, UUID], Batch]
+) -> None:
+    fixture = _promoted_pair(tmp_path)
+    dataset_id = fixture.dataset_id
+    emptied = fixture.assets[1]
+    fixture.datasets.remove_asset(dataset_id, emptied)
+    leave(fixture, emptied)
+    fixture.releases.publish(dataset_id, "out")
+
+    fixture.datasets.promote(fixture.batch_id)
+
+    with pytest.raises(ReleaseHasUnreviewedWork):
+        fixture.releases.publish(dataset_id, "back")
+    fixture.close()
+
+
+def test_a_deletion_keeps_evidence_for_no_asset_it_did_not_empty(tmp_path: Path) -> None:
+    fixture = _promoted_pair(tmp_path)
+    labeled, emptied, negative = fixture.assets
+    correction, job = _correct(fixture)
+    (sign,) = fixture.annotations.for_asset(job.id, labeled)
+    fixture.annotations.update(job.id, [sign.model_copy(update={"attributes": {"tier": "b"}})])
+    (victim,) = fixture.annotations.for_asset(job.id, emptied)
+    fixture.annotations.delete(job.id, [victim.id])
+    fixture.jobs.mark(job.id, negative, SKIPPED)
+    fixture.batches.delete(correction.id, confirm=True)
+
+    with closing(sqlite3.connect(fixture.root / "visionset.db")) as raw:
+        kept = raw.execute("SELECT asset_id, batch_id, batch_name FROM emptied_in_deleted_batch")
+        assert kept.fetchall() == [(emptied.hex, correction.id.hex, "fix")]
+    fixture.close()
+
+
+def test_evidence_is_read_for_more_assets_than_one_statement_binds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sqlite_metadata_store, "_ID_CHUNK", 1)
+    fixture = _promoted_pair(tmp_path)
+    for at, asset in enumerate(fixture.assets[:2]):
+        _skipped(fixture, asset, f"fix {at}")
+    assert _emptied(fixture) == set(fixture.assets[:2])
     fixture.close()
 
 

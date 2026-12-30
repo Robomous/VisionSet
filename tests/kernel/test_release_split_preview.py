@@ -554,7 +554,7 @@ def test_publishing_after_previews_is_byte_identical_to_publishing_without_them(
     fixture.close()
 
 
-def test_an_asset_emptied_by_a_correction_that_skipped_it_counts_as_a_negative(
+def test_an_asset_emptied_by_a_correction_that_skipped_it_counts_as_unreviewed(
     tmp_path: Path,
 ) -> None:
     fixture = _promoted_pair(tmp_path)
@@ -569,7 +569,9 @@ def test_an_asset_emptied_by_a_correction_that_skipped_it_counts_as_a_negative(
     fixture.jobs.complete(job.id)
     fixture.batches.complete(correction.id)
 
-    after = fixture.releases.preview_split(fixture.dataset_id, whole).report.balance.train
+    after = fixture.releases.preview_split(
+        fixture.dataset_id, whole, allow_unreviewed=True
+    ).report.balance.train
 
-    assert (after.labeled, after.negatives, after.unreviewed) == (1, 2, 0)
+    assert (after.labeled, after.negatives, after.unreviewed) == (1, 1, 1)
     fixture.close()

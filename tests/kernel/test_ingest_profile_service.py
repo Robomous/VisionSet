@@ -636,6 +636,30 @@ def test_unlabeled_reviewed_empty_and_skipped_are_told_apart(world: World) -> No
     assert (elsewhere.labeled, elsewhere.unreviewed, elsewhere.skipped) == (1, 1, 0)
 
 
+def test_an_image_emptied_and_then_skipped_is_not_profiled_as_reviewed_empty(world: World) -> None:
+    run = world.ingest(world.folder("one", 1))
+    assert run.batch_id is not None
+    (asset_id,) = run.asset_ids
+    job = world.open_job(run.batch_id)
+    annotations, jobs = AnnotationService(world.workspace), JobService(world.workspace)
+    annotations.add(job.id, [_box(asset_id)])
+    jobs.complete(job.id)
+    world.batches.complete(run.batch_id)
+    correction = world.batches.create_correction(run.batch_id, "fix", [])
+    world.batches.approve(correction.id)
+    (again,) = world.batches.jobs(correction.id)
+    world.batches.start(correction.id)
+    jobs.start(again.id)
+    (label,) = annotations.for_asset(again.id, asset_id)
+    annotations.delete(again.id, [label.id])
+    jobs.mark(again.id, asset_id, AssetProgress.SKIPPED)
+    jobs.complete(again.id)
+    world.batches.complete(correction.id)
+
+    labels = world.profiles.batch(run.batch_id).labels
+    assert (labels.reviewed_empty, labels.unreviewed) == (0, 1)
+
+
 def test_pixel_evidence_is_missing_partial_then_available_and_never_decoded(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -364,6 +364,20 @@ class OpenBatchWork(BaseModel):
     asset_id: UUID
 
 
+class EmptiedAsset(BaseModel):
+    """An unlabelled asset whose labels went in a batch that never settled it as empty.
+
+    ``batch_id`` and ``batch_name`` name the batch of the newest such evidence, which may have
+    been deleted since.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    asset_id: UUID
+    batch_id: UUID
+    batch_name: str
+
+
 class ProgressHeld(BaseModel):
     """One job's progress on one asset, with the state of the batch it sits in.
 

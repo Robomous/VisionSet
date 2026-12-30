@@ -438,6 +438,34 @@ def _batch_deletion(tmp_path: Path) -> Iterator[WorkspaceService]:
     fixture.batches.delete(correction.id, confirm=True)
 
 
+def _completion_confirms_a_deletion(tmp_path: Path) -> Iterator[WorkspaceService]:
+    """Only the batch's state moves: no label and no job row is written after the read."""
+    fixture, assets = _seeded(tmp_path)
+    correction = fixture.batches.create_correction(fixture.batch_id, "fix", [assets[1]])
+    job = fixture.working(correction.id)
+    (label,) = fixture.annotations.for_asset(job.id, assets[1])
+    fixture.annotations.delete(job.id, [label.id])
+    fixture.jobs.mark(job.id, assets[1], ANNOTATED)
+    fixture.jobs.complete(job.id)
+    yield fixture.workspace
+    fixture.batches.complete(correction.id)
+
+
+def _deletion_takes_the_judgment(tmp_path: Path) -> Iterator[WorkspaceService]:
+    """An image emptied and skipped, settled as empty by a batch that is then deleted."""
+    fixture, assets = _seeded(tmp_path)
+    correction = fixture.batches.create_correction(fixture.batch_id, "fix", [assets[1]])
+    job = fixture.working(correction.id)
+    (label,) = fixture.annotations.for_asset(job.id, assets[1])
+    fixture.annotations.delete(job.id, [label.id])
+    fixture.jobs.mark(job.id, assets[1], SKIPPED)
+    fixture.close_out(job, correction.id)
+    again = fixture.batches.create_correction(fixture.batch_id, "again", [assets[1]])
+    fixture.jobs.mark(fixture.working(again.id).id, assets[1], ANNOTATED)
+    yield fixture.workspace
+    fixture.batches.delete(again.id, confirm=True)
+
+
 def _schema_change(tmp_path: Path) -> Iterator[WorkspaceService]:
     """A class renamed: publishing rewrites no label, so the rewrite is a bulk write beside it."""
     fixture, _ = _seeded(tmp_path)
@@ -477,6 +505,8 @@ _CHANGES: Final = (
     _import,
     _clip_sharing_a_frame,
     _batch_deletion,
+    _completion_confirms_a_deletion,
+    _deletion_takes_the_judgment,
     _schema_change,
     _another_project,
 )

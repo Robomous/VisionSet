@@ -90,6 +90,7 @@ from visionset.kernel.domain import (
     DepthOrigin,
     DepthRaster,
     DepthWriting,
+    EmptiedAsset,
     ExportBudget,
     ExportCompatibility,
     ExportDriver,
@@ -311,7 +312,8 @@ class ReleaseService:
                 label somebody reads.
             split: how to cut the release for training, if at all.
             allow_unreviewed: consent to snapshot work an open batch has saved
-                but nobody has reviewed. When it lifts the guard, the manifest
+                but nobody has reviewed, and members emptied in a batch that never
+                settled them as empty. When it lifts the guard, the manifest
                 records it as ``unreviewed_consent``, naming every member asset the
                 refusal would have counted, and is written as version 14; when no
                 consent was needed, the manifest is what it would be without it.
@@ -336,14 +338,16 @@ class ReleaseService:
                 member of the dataset with a recorded move (``touched_at``): a
                 person edited, confirmed, skipped, deleted or changed a track there,
                 or a model's proposal was saved. Untouched, draft and approved
-                batches and completed ones never block; finishing the batch lifts
-                the guard even when a proposal was skipped first. Refused before
-                anything is written; ``allow_unreviewed`` consents.
+                batches never block; finishing the batch lifts the guard even when a
+                proposal was skipped first. A member with no label that lost its
+                labels in a batch which then skipped it, or was deleted, blocks too
+                until a later batch settles it. Refused before anything is written;
+                ``allow_unreviewed`` consents.
             ReleaseHasDeletedLabels: such a job holds a member that carried at
                 least one annotation when the job was cut over it and carries none
                 now, so the release would ship it as a reviewed negative. Checked
                 first, and ``allow_unreviewed`` does not lift it; completing the
-                batch does.
+                batch does, and confirms the deletion of an asset left annotated.
             UnserializableManifest: an annotation carries a NaN or infinite
                 coordinate, which canonical JSON cannot express.
             SequenceSplitRefused: ``split`` groups by sequence and no asset sits
@@ -1649,30 +1653,64 @@ def _unreviewed_consent(
     Raises:
         ReleaseHasUnreviewedWork: there is unreviewed work and no consent.
     """
-    work = uow.open_batch_work_on_members(dataset_id)
+    work = _unreviewed_work(uow, dataset_id)
     if not work:
         return None
     if not allow_unreviewed:
         raise _refusal_for(uow, work)
-    return UnreviewedConsent(asset_ids=tuple({each.asset_id for each in work}))
+    return UnreviewedConsent(asset_ids=tuple({each.asset_id for each in work.everything}))
 
 
 def unreviewed_work_refusal(uow: UnitOfWork, dataset_id: UUID) -> ReleaseHasUnreviewedWork | None:
-    """The refusal a publish would raise for unreviewed open-batch work, or None.
+    """The refusal a publish would raise for unreviewed work, or None.
 
-    The one place the rule is evaluated: ``publish`` raises what this returns and
-    the quality report reads the same value, so the two cannot disagree. Work on a
-    member emptied under open work is the other refusal's, which consent never lifts.
+    ``publish`` and the quality report read the same :func:`_unreviewed_work`, so the two
+    cannot disagree.
     """
-    emptied = {
+    work = _unreviewed_work(uow, dataset_id)
+    return _refusal_for(uow, work) if work else None
+
+
+class _UnreviewedWork(NamedTuple):
+    #: Work saved on a member in a batch that is not completed.
+    open: tuple[OpenBatchWork, ...]
+    #: Members emptied in a batch since completed or deleted, and settled by nobody.
+    emptied: tuple[EmptiedAsset, ...]
+
+    @property
+    def everything(self) -> tuple[OpenBatchWork | EmptiedAsset, ...]:
+        return (*self.open, *self.emptied)
+
+    def __bool__(self) -> bool:
+        return bool(self.everything)
+
+
+def _unreviewed_work(uow: UnitOfWork, dataset_id: UUID) -> _UnreviewedWork:
+    """What consent covers, each asset in one of the two halves only.
+
+    Work on a member emptied under open work is left out: it is the other refusal's, which
+    consent never lifts.
+    """
+    refused = {
         (each.batch_id, each.asset_id) for each in uow.members_emptied_under_open_work(dataset_id)
     }
-    work = [
+    work = tuple(
         each
         for each in uow.open_batch_work_on_members(dataset_id)
-        if (each.batch_id, each.asset_id) not in emptied
+        if (each.batch_id, each.asset_id) not in refused
+    )
+    named = {each.asset_id for each in work}
+    members = [
+        member.asset_id
+        for member in uow.dataset_members.list(dataset_id)
+        if member.asset_id not in named
     ]
-    return _refusal_for(uow, work) if work else None
+    emptied = tuple(
+        each
+        for each in uow.emptied_without_review(members)
+        if (each.batch_id, each.asset_id) not in refused
+    )
+    return _UnreviewedWork(work, emptied)
 
 
 class _GroupedWork(NamedTuple):
@@ -1682,35 +1720,56 @@ class _GroupedWork(NamedTuple):
     listed: str
 
 
-def _grouped(uow: UnitOfWork, work: Sequence[OpenBatchWork]) -> _GroupedWork:
+def _grouped(uow: UnitOfWork, work: Sequence[OpenBatchWork | EmptiedAsset]) -> _GroupedWork:
     by_batch: dict[UUID, set[UUID]] = {}
+    names: dict[UUID, str] = {}
     for each in work:
+        if isinstance(each, EmptiedAsset):
+            names[each.batch_id] = each.batch_name
         by_batch.setdefault(each.batch_id, set()).add(each.asset_id)
     ordered = sorted(by_batch.items(), key=lambda pair: str(pair[0]))
     batches = tuple(
         UnreviewedBatch(
             batch_id=batch_id,
-            batch_name=_batch_name(uow, batch_id),
+            batch_name=names.get(batch_id) or _batch_name(uow, batch_id),
             asset_count=len(asset_ids),
             asset_ids=tuple(sorted(asset_ids, key=str)[:_UNREVIEWED_ASSET_ID_CAP]),
         )
         for batch_id, asset_ids in ordered[:_UNREVIEWED_BATCH_CAP]
     )
-    names = ", ".join(repr(one.batch_name) for one in batches)
+    quoted = ", ".join(repr(one.batch_name) for one in batches)
     more = len(ordered) - len(batches)
     return _GroupedWork(
         batches=batches,
         batch_total=len(ordered),
         asset_total=len({each.asset_id for each in work}),
-        listed=f"{names} and {more} more" if more else names,
+        listed=f"{quoted} and {more} more" if more else quoted,
     )
 
 
-def _refusal_for(uow: UnitOfWork, work: Sequence[OpenBatchWork]) -> ReleaseHasUnreviewedWork:
-    grouped = _grouped(uow, work)
+def _refusal_for(uow: UnitOfWork, work: _UnreviewedWork) -> ReleaseHasUnreviewedWork:
+    grouped = _grouped(uow, work.everything)
+    found, remedies = [], []
+    if work.open:
+        one = _grouped(uow, work.open)
+        found.append(
+            f"{one.asset_total} asset(s) in the dataset have unreviewed work in open "
+            f"batch(es) {one.listed}"
+        )
+        remedies.append("finish and promote the work")
+    if work.emptied:
+        one = _grouped(uow, work.emptied)
+        found.append(
+            f"{one.asset_total} asset(s) in the dataset lost every label in batch(es) "
+            f"{one.listed}, which then skipped them or was deleted, and nobody settled them "
+            f"as empty"
+        )
+        remedies.append(
+            "mark each emptied asset annotated, or label it, in a correction and complete it, "
+            "or remove it from the dataset"
+        )
     return ReleaseHasUnreviewedWork(
-        f"cannot publish this release: {grouped.asset_total} asset(s) in the dataset have "
-        f"unreviewed work in open batch(es) {grouped.listed}; finish and promote the work, or "
+        f"cannot publish this release: {', and '.join(found)}; {'; '.join(remedies)}, or "
         f"publish with allow_unreviewed to snapshot it as it stands",
         batches=grouped.batches,
         batch_total=grouped.batch_total,
@@ -1732,7 +1791,8 @@ def deleted_labels_refusal(uow: UnitOfWork, dataset_id: UUID) -> ReleaseHasDelet
         f"cannot publish this release: {grouped.asset_total} asset(s) in the dataset had "
         f"labels when open batch(es) {grouped.listed} began and have none now, so the "
         f"release would ship them as reviewed negatives; allow_unreviewed does not lift "
-        f"this - finish the batch to confirm the deletion, label the asset(s) again, or "
+        f"this - mark the asset(s) annotated and finish the batch to confirm the deletion, "
+        f"label them again, or "
         f"remove them from the dataset",
         batches=grouped.batches,
         batch_total=grouped.batch_total,
