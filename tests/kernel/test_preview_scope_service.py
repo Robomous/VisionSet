@@ -7,7 +7,7 @@ from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -67,10 +67,11 @@ from visionset.kernel.services import (
     AnalyticsService,
     CorrectionService,
     IngestService,
+    PreviewScopeService,
+    ProjectService,
     SourceService,
 )
 from visionset.kernel.services import _preview_evidence as module
-from visionset.kernel.services.preview_scope_service import PreviewScopeService
 from visionset.preprocessing import registry as preprocessing_registry
 
 SPLIT = SplitRecipe(train=0.5, val=0.25, test=0.25, seed=7)
@@ -721,3 +722,32 @@ def test_no_read_changes_the_workspace(world: World) -> None:
                 world.project_id, scope.token, PreviewUnit.ASSET, fold="train", label_class="sign"
             )
     assert state() == before
+
+
+def test_split_members_answer_only_for_a_split_preview_of_the_dataset_they_are_asked_of(
+    world: World,
+) -> None:
+    _mixed_labels(world)
+    dataset_id = world.fixture.dataset_id
+    split = world.open(world.split())
+    batch = world.open(BatchScopeRequest(batch_id=world.fixture.batch_id))
+    export = world.open(ExportScopeRequest(release_id=world.release(), format_name="coco"))
+    assert split.token is not None
+    cell = world.previews.split_members(
+        dataset_id, split.token, PreviewUnit.ANNOTATION, label_class="lane"
+    )
+    assert cell.total == 2
+
+    other = ProjectService(world.fixture.workspace).create("other")
+    other_dataset = ProjectService(world.fixture.workspace).get_dataset(other.id).id
+    for asked, token in (
+        (dataset_id, batch.token),
+        (dataset_id, export.token),
+        (other_dataset, split.token),
+        (dataset_id, "nonsense"),
+    ):
+        assert token is not None
+        with pytest.raises(AnalyticsTokenInvalid):
+            world.previews.split_members(asked, token, PreviewUnit.ASSET)
+    with pytest.raises(DatasetNotFound):
+        world.previews.split_members(uuid4(), split.token, PreviewUnit.ASSET)

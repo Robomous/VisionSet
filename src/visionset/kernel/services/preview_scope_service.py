@@ -48,6 +48,7 @@ from visionset.kernel.domain import (
     PreviewUnitCount,
     SplitAssignment,
     SplitFold,
+    SplitPreviewUnit,
     SplitScopeRequest,
     annotation_revision,
     assign_split,
@@ -261,6 +262,48 @@ class PreviewScopeService:
             unit=unit,
             items=tuple(members[window.offset : window.offset + window.limit]),
             total=len(members),
+        )
+
+    def split_members(
+        self,
+        dataset_id: UUID,
+        token: str,
+        unit: SplitPreviewUnit,
+        *,
+        fold: SplitFold | None = None,
+        label_class: str | None = None,
+        limit: int = ANALYTICS_DEFAULT_LIMIT,
+        offset: int = 0,
+    ) -> PreviewMemberPage:
+        """:meth:`members`, for a token that must be a split preview of ``dataset_id``.
+
+        Raises:
+            DatasetNotFound: no such dataset in this workspace.
+            AnalyticsTokenInvalid: the token is malformed, too long or altered, or names another
+                dataset or another kind of preview.
+            AnalyticsSelectionStale: the dataset changed since the preview, or could no longer be
+                published.
+            AnalyticsScopeUnsupported: the unit has no class to filter by.
+            WorkspaceCorrupt: the stored evidence is unreadable.
+        """
+        project_id = self._datasets.get(dataset_id).project_id
+        payload = read_preview_token(token)
+        if payload is None:
+            raise AnalyticsTokenInvalid("the preview token is malformed or was altered")
+        if not isinstance(payload.request, SplitScopeRequest):
+            raise AnalyticsTokenInvalid(
+                f"the token names a preview of kind {payload.request.kind}, not of a split"
+            )
+        if payload.request.dataset_id != dataset_id:
+            raise AnalyticsTokenInvalid("the token names a split preview of another dataset")
+        return self.members(
+            project_id,
+            token,
+            unit,
+            fold=fold,
+            label_class=label_class,
+            limit=limit,
+            offset=offset,
         )
 
     def _read(self, project_id: UUID, request: PreviewScopeRequest) -> _Evidence:

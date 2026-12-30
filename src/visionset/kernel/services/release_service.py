@@ -439,10 +439,17 @@ class ReleaseService:
         preview is a clean preflight, apart from a tag that is already taken.
 
         Raises:
-            DatasetNotFound, SchemaNotFound, EmptyRelease, ReleaseHasUnreviewedWork,
-            ReleaseHasDeletedLabels, ReleaseContentWouldViolateSchema,
-            SequenceSplitRefused, CalibrationMissing, CalibrationResolutionMismatch,
-            WorkspaceCorrupt: as :meth:`publish`.
+            DatasetNotFound: no such dataset in this workspace.
+            SchemaNotFound: the project has no schema to pin.
+            EmptyRelease: the dataset has nothing in it.
+            ReleaseHasUnreviewedWork: ``allow_unreviewed`` consents.
+            ReleaseHasDeletedLabels: ``allow_unreviewed`` does not lift it.
+            ReleaseContentWouldViolateSchema: the active schema no longer describes a label.
+            SequenceSplitRefused: the recipe's blocks cannot fill its folds.
+            CalibrationMissing: an asset with a 3D label has none.
+            CalibrationResolutionMismatch: one was measured at another size than its asset.
+            UnserializableManifest: a label holds a coordinate canonical JSON cannot express.
+            WorkspaceCorrupt: the stored evidence is unreadable.
         """
         with self._workspace.unit_of_work() as uow:
             uow.hold_writes()

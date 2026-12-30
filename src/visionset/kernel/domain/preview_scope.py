@@ -47,6 +47,10 @@ class PreviewUnit(StrEnum):
     DERIVED_SAMPLE = "derived_sample"
 
 
+#: The units a proposed split has members in.
+SplitPreviewUnit = Literal[PreviewUnit.ASSET, PreviewUnit.OCCURRENCE, PreviewUnit.ANNOTATION]
+
+
 class IngestScopeRequest(BaseModel):
     """The current attempt of one ingest job."""
 
