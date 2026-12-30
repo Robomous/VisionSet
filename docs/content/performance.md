@@ -97,7 +97,7 @@ The machine is a shared desktop and was not otherwise idle; see [Variance](#vari
 | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
 | images-small | 500 | ingest | 7.58 | 15.2 | 86 | 66 | |
 | images-small | 500 | import | 4.84 | 9.7 | 102 | 65 | |
-| images-small | 500 | curate | 0.79 | 1.6 | 82 | 1 | annotate write p50 2.4 / p95 2.5 ms |
+| images-small | 500 | curate | 0.79 | 1.6 | 82 | 1 | annotate write p50 11.5 / p95 12.0 ms |
 | images-small | 500 | browse | 0.16 | 0.3 | 81 | 0 | asset page p50 30.8 / p95 35.5 ms |
 | images-small | 500 | publish | 0.28 | 0.6 | 87 | 0 | |
 | images-small | 500 | verify | 0.06 | 0.1 | 85 | 0 | |
@@ -106,7 +106,7 @@ The machine is a shared desktop and was not otherwise idle; see [Variance](#vari
 | images-small | 500 | export-recipe | 17.06 | 34.1 | 113 | 416 | |
 | images-medium | 2,000 | ingest | 26.66 | 13.3 | 100 | 259 | |
 | images-medium | 2,000 | import | 18.59 | 9.3 | 153 | 263 | |
-| images-medium | 2,000 | curate | 1.63 | 0.8 | 87 | 2 | annotate write p50 2.4 / p95 2.7 ms |
+| images-medium | 2,000 | curate | 1.63 | 0.8 | 87 | 2 | annotate write p50 11.5 / p95 16.1 ms |
 | images-medium | 2,000 | browse | 0.94 | 0.5 | 86 | 0 | asset page p50 43.1 / p95 56.9 ms |
 | images-medium | 2,000 | publish | 1.09 | 0.5 | 111 | 2 | |
 | images-medium | 2,000 | verify | 0.27 | 0.1 | 106 | 0 | |
@@ -115,7 +115,7 @@ The machine is a shared desktop and was not otherwise idle; see [Variance](#vari
 | images-medium | 2,000 | export-recipe | 64.52 | 32.3 | 194 | 1,662 | |
 | images-large | 5,000 | ingest | 65.49 | 13.1 | 123 | 645 | |
 | images-large | 5,000 | import | 45.68 | 9.1 | 244 | 656 | |
-| images-large | 5,000 | curate | 3.37 | 0.7 | 100 | 3 | annotate write p50 2.4 / p95 2.6 ms |
+| images-large | 5,000 | curate | 3.37 | 0.7 | 100 | 3 | annotate write p50 12.2 / p95 15.4 ms |
 | images-large | 5,000 | browse | 3.48 | 0.7 | 94 | 0 | asset page p50 60.5 / p95 88.3 ms |
 | images-large | 5,000 | publish | 2.69 | 0.5 | 156 | 5 | |
 | images-large | 5,000 | verify | 0.69 | 0.1 | 148 | 0 | |
@@ -195,7 +195,7 @@ Per-item cost from 500 to 5,000 images, in ms per image:
 | export | 2.5 | 2.5 | 2.6 | linear (mostly the zip) |
 | export-recipe | 34.1 | 32.3 | 30.6 | linear |
 | asset page (one page, p50 ms) | 30.8 | 43.1 | 60.5 | grows with the trunk; see [Findings](#findings) |
-| annotate write (one call, p50 ms) | 2.4 | 2.4 | 2.4 | flat; see [note](#annotation-write-re-measured) |
+| annotate write (one call, p50 ms) | 11.5 | 11.5 | 12.2 | flat; see [note](#annotation-write-re-measured) |
 
 Peak RSS grows with the dataset and not with the work done: import used 102, 153 and 244 MiB
 (about 30 KB per imported asset on top of start-up), and the sequence import, with 12 labels per
@@ -482,13 +482,38 @@ Only the entries below remain open; the annotation write latency that was listed
 
 ### Annotation write, re-measured
 
-The table's `annotate write` figures come from a later run than the rest of the baseline: the
-first run took 11 / 14 ms (p50 / p95) at 500 assets and 30 / 63 ms at 5,000, because
+The table's `annotate write` figures come from later runs than the rest of the baseline: three
+runs on 2026-12-30 at commit `6751f04b`, on the machine above, with the work directory on
+**btrfs (NVMe SSD)**. Each size's figure is the median of the three. Each run started with a
+one-minute load average below 2, and other work started on the machine during the second.
+
+```sh
+uv run python scripts/bench_baseline.py --profile baseline --only images \
+  --images 500,2000,5000 --scenarios import,curate --workdir workspace-data/bench-write
+```
+
+One annotation write, p50 / p95 ms, 50 writes per size and run:
+
+| Assets | Run 1 | Run 2 | Run 3 | Median |
+| ---: | ---: | ---: | ---: | ---: |
+| 500 | 12.3 / 18.9 | 9.5 / 10.7 | 11.5 / 12.0 | 11.5 / 12.0 |
+| 2,000 | 9.9 / 18.8 | 12.1 / 13.3 | 11.5 / 16.1 | 11.5 / 16.1 |
+| 5,000 | 12.2 / 15.4 | 12.2 / 16.4 | 11.4 / 12.8 | 12.2 / 15.4 |
+
+**The storage decides this number.** The same commit with the work directory on `tmpfs`, which is
+memory, took 2.6 / 2.9 and 2.6 / 2.8 ms at 500 assets in two runs. This page used to give
+2.4 ms p50 and a threshold of 8 ms p95 without naming the storage
+([#2311](https://github.com/Robomous/VisionSet/issues/2311)); those figures match memory and not
+a disk. Compare a run only with one on the same kind of storage.
+
+An earlier change made the write independent of the job's size. The first baseline run took
+11 / 14 ms at 500 assets and 30 / 63 ms at 5,000, because
 `AnnotationService.add`, `update` and `delete` hydrated the whole job (every asset's progress)
 and the whole batch (every member id) to answer a question about one asset. They now read the
 job and batch rows, and the progress of only the assets they touch
 (`UnitOfWork.job_head`, `batch_head`, `progress_of`). Same machine, `--scenarios import,curate`
-at 500, 2,000 and 5,000 images (p50 / p95 ms):
+at 500, 2,000 and 5,000 images (p50 / p95 ms). The storage was not recorded, so read this table
+for its shape and not as times on a disk:
 
 | Assets | Before | After |
 | ---: | ---: | ---: |
@@ -798,9 +823,10 @@ datasets.
 | scans | publish | 1 | 240 |
 | scans | verify | 1 | 250 |
 
-Interactive latencies at 5,000 assets, at the same 3x: an unfiltered trunk page under **270 ms
-p95**, a single annotation write under **8 ms p95**, a cold point sample of a 120,000-point
-scan under **40 ms p95**.
+Interactive latencies at 5,000 assets, at the same 3x, rounded up to the next 10 ms: an unfiltered
+trunk page under **270 ms p95**, a single annotation write under **50 ms p95** with the workspace on
+an NVMe SSD, a cold point sample of a 120,000-point scan under **40 ms p95**. The write ceiling
+comes from the [median of three runs](#annotation-write-re-measured) (15.4 ms).
 
 ### Analytics budgets
 
