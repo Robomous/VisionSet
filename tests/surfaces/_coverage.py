@@ -110,6 +110,11 @@ LIMITS: Final[dict[str, Limit]] = {
         "No split-leakage report over REST or in the browser.",
         "the browser has no consumer for it, and a route would grow the published API for none",
     ),
+    "release-catalogue-not-rest": Limit(
+        "analytics.md",
+        "REST has no catalogue route for a release.",
+        "the catalogue is the same for every scope, so the dataset's route already answers it",
+    ),
     "import-over-rest": Limit(
         "surfaces.md",
         "No dataset import over REST or in the browser.",
@@ -561,6 +566,12 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "dataset_stats": Operation(_o("dataset stats"), _o("dataset_stats"), _v("dataset_stats_read")),
     "list_analytics_metrics": Operation(
         _o("analytics metrics"), _o("list_analytics_metrics"), _v("analytics_metrics")
+    ),
+    "list_release_analytics_metrics": Operation(
+        _o("analytics metrics"),
+        _o("list_analytics_metrics"),
+        _v("analytics_metrics_release"),
+        rest=_no("release-catalogue-not-rest"),
     ),
     "query_dataset_analytics": Operation(
         _o("analytics query"), _o("query_analytics"), _v("analytics_query")
