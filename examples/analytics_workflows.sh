@@ -18,8 +18,8 @@ say() { printf '\n=== %s\n' "$*"; }
 
 # Only ever removes a directory this script made, and only when it was not
 # named on the command line.
-if [ -z "${NAMED:-}" ] && [ -e "$DEST" ]; then
-  if [ -f "$DEST/ws/visionset.db" ]; then
+if [[ -z "${NAMED:-}" && -e "$DEST" ]]; then
+  if [[ -f "$DEST/ws/visionset.db" ]]; then
     rm -rf "$DEST"
   else
     echo "$DEST exists and is not a workspace this example made; refusing to clear it" >&2
@@ -129,7 +129,7 @@ say "5. trace an export"
 lossy=0
 visionset export --check -p "$PROJECT" --release "$TAG" --format coco --json \
   > "$A/export-check.json" || lossy=$?
-[ "$lossy" -eq 1 ] || { echo "expected the check to exit 1, got $lossy" >&2; exit 1; }
+[[ "$lossy" -eq 1 ]] || { echo "expected the check to exit 1, got $lossy" >&2; exit 1; }
 visionset export -p "$PROJECT" --release "$TAG" --format coco --allow-lossy \
   --out "$DEST/export" --json > "$A/export.json"
 visionset release show "$TAG" -p "$PROJECT" --json > "$A/release.json"
