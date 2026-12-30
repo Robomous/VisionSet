@@ -65,7 +65,8 @@ flowchart LR
 ```
 
 Reads and writes meet only in the workspace. Nothing a query computes is kept for the next one,
-except that the pages of one selection [share what the first one resolved](#paging-a-selection). A
+except that the pages of one selection [share what the first one resolved](#paging-a-selection), and
+so do the pages of [one split preview](#paging-a-split-preview). A
 [store for answers](#keeping-an-answer) holds what an explicit operation published:
 [the answers of some metrics](#stored-answers), [image measurements](#image-measurements) and
 [vector comparisons](#vector-comparisons).
@@ -114,7 +115,8 @@ sequenceDiagram
 | Embedding vectors | `EmbeddingService`, when asked | a row and a content-addressed file | the content or the model revision changes; the old vector stays and is judged stale | analytics, quality, saved views |
 | Saved view revision | `CurationViewService`, when asked | SQLite, as a record | never replaced; a read reports `fresh`, `stale` or `missing` | curation views |
 | Release manifest | `ReleaseService.publish` | a content-addressed file, as a record | never | analytics, exports |
-| Preview scope | `PreviewScopeService`, on every call | nowhere | its tokens are refused once what it read, or was judged by, moves | the SDK; for a split, also REST, the CLI and MCP |
+| Preview scope | `PreviewScopeService`, on every call but a later page of a split | nowhere | its tokens are refused once what it read, or was judged by, moves | the SDK; for a split, also REST, the CLI and MCP |
+| Members of a split preview | `PreviewScopeService.members`, `split_members` | `SplitPreviewCache`, in the memory of one open workspace | any commit to the workspace, whoever makes it | later pages of the same token in the same project |
 | Split preview | `ReleaseService.preview_split`, on every call | nowhere | it is provisional; its token is refused once the evidence moves. It stores nothing and reads one snapshot of the database, so other clients keep writing | REST, the CLI, MCP and SDK |
 | Export report | `ReleaseService.export` | the export directory | never; it describes files already written | whoever holds the export |
 
@@ -375,9 +377,26 @@ evidence as `ANALYTICS_SELECTION_STALE`. A request too large for a token, such a
 selection, is still previewed, with `token` null and the reason beside it. A preview token is not a
 selection: analytics and correction refuse it as `ANALYTICS_SCOPE_UNSUPPORTED`.
 
-Two limits follow from identifying evidence by content. An ingest resumed to an identical report
-keeps its old token valid. And every page reads the whole scope again: a preview does not use the
-selection cache.
+An ingest resumed to an identical report keeps its old token valid, because evidence is identified by
+its content. Every page of an ingest, batch or export preview reads the whole scope again.
+
+### Paging a split preview
+
+The first page of a split preview builds the manifest and checks its revision against the token's.
+`SplitPreviewCache` on the open workspace then keeps the members, and later pages are cut from them
+in the same way as [the pages of a selection](#paging-a-selection):
+
+- **The key** is the project, the token, the version of the assignment and the version of the revision
+  rule. The project is there because only the full read checks that the dataset belongs to it.
+- **The marker** is the same change number, taken before the manifest is built. Any commit makes the
+  next page build it again and judge the token.
+- **One entry answers every page** of the token: each unit, fold and class.
+- **The bound** is 8 previews and an estimated 64 MiB, least recently used out first. That is about
+  250,000 assets and annotations together; an occurrence counts as two. A larger preview is served
+  and not kept.
+- **Only a page fills it.** Opening a preview does not, and a refused token is never kept.
+- **It ends with the open workspace.** The server and a program that keeps the workspace open gain
+  from it. Each CLI command and each MCP call opens the workspace anew, so each builds the manifest.
 
 ## Ingest and batch profiles
 

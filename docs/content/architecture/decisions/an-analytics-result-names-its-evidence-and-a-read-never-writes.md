@@ -61,7 +61,8 @@ the identity.
 The database itself can say that nothing was committed since an earlier moment, whoever would have
 done it. SQLite keeps that number (`PRAGMA data_version`), so no writer has to remember anything.
 While it has not moved, a digest already checked still holds, and the pages of one selection share
-the members the first page resolved ([#2062](https://github.com/Robomous/VisionSet/issues/2062)).
+the members the first page resolved ([#2062](https://github.com/Robomous/VisionSet/issues/2062)). So
+do the pages of one split preview.
 
 - It only ever says "unchanged". Once it moves, the evidence is read and compared as before, even
   if the commit had nothing to do with the dataset.

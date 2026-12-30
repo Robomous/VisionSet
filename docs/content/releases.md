@@ -731,11 +731,24 @@ bbd1a680-c08b-4374-a893-4290c67745cf  b6c261a5-ae99-4136-b895-e172b6f0cc84  car 
 
 The same read is `GET /datasets/{id}/split-preview/{token}/members`, MCP
 `list_split_preview_members` and, from Python, `split_members` of the experimental
-[`PreviewScopeService`](analytics.md#previewing-other-populations). **Every page builds the snapshot
-again**, so its cost follows the size of the dataset and not of the page: on a large dataset, ask for
-the largest `limit`, 200. Once anything the
-preview read has changed, the token is refused with `ANALYTICS_SELECTION_STALE`: preview again. A
-token of another dataset, or of anything but a split preview, is `ANALYTICS_TOKEN_INVALID`.
+[`PreviewScopeService`](analytics.md#previewing-other-populations).
+
+**The first page builds the snapshot again**, so its cost follows the size of the dataset and not of
+the page. What later pages cost depends on where you ask:
+
+- **In the server, and in a Python program that keeps the workspace open**, later pages of the same
+  token are quick, whatever their unit, fold or class. That lasts until anything is written to the
+  workspace, by anyone. The next page then builds the snapshot again.
+- **Each CLI command and each MCP call opens the workspace anew**, so it builds the snapshot every
+  time. On a large dataset, ask for the largest `limit`, 200.
+
+[Members of a split preview](performance.md#members-of-a-split-preview) has the times. A preview of
+more than about 250,000 assets and annotations together is not kept in memory, so each of its pages
+builds the snapshot.
+
+Once anything the preview read has changed, the token is refused with `ANALYTICS_SELECTION_STALE`:
+preview again. A token of another dataset, or of anything but a split preview, is
+`ANALYTICS_TOKEN_INVALID`.
 
 After the publish, a cell resolves through [analytics](analytics.md), which reads the frozen release:
 
