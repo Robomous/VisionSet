@@ -12,6 +12,8 @@ annotation, release verification, and export across the SDK, REST API, CLI, and 
 | [`mcp_end_to_end.py`](../../examples/mcp_end_to_end.py) | Start `visionset mcp` and run the workflow over stdio. |
 | [`thirty_minute_flow.py`](../../examples/thirty_minute_flow.py) | Time the workflow from photographs to a YOLO export and load the output with a trainer. |
 | [`task_workflows.py`](../../examples/task_workflows.py) | Take each of nine labeling tasks from generated media to an export that a tool other than VisionSet reads. See [every task, end to end](#every-task-end-to-end). |
+| [`analytics_workflows.ipynb`](../../examples/analytics_workflows.ipynb) | Profile a dataset, compare its folds, inspect small objects, check your own limits and trace an export, in a notebook. See [analytics workflows](analytics-workflows.md). |
+| [`analytics_workflows.sh`](../../examples/analytics_workflows.sh) | The same five workflows through the CLI. |
 
 ```bash
 uv run python examples/sdk_end_to_end.py
@@ -21,9 +23,12 @@ uv run bash examples/cli_end_to_end.sh
 uv run python examples/mcp_end_to_end.py
 uv run python examples/thirty_minute_flow.py
 uv run python examples/task_workflows.py
+uv run bash examples/analytics_workflows.sh
 ```
 
-None of the seven needs a media binary of any kind any more. A video is decoded in the browser, or by the system FFmpeg
+Open the notebook from the `examples` folder in any notebook editor. VisionSet does not install one.
+
+None of these examples needs a media binary of any kind any more. A video is decoded in the browser, or by the system FFmpeg
 when one is installed (a server-side ingest), so no example needs a decoder program, and `ingest_end_to_end.py` and
 `thirty_minute_flow.py` are both stills-only. `task_workflows.py` posts generated clip frames the
 way the browser posts the frames it decoded. See [ingest.md](ingest.md) for where a video import
@@ -402,11 +407,11 @@ fifty photographs become fifty boxes, a verified release and a YOLO dataset `ult
 to load. It drives the SDK the way the [SDK example](#the-sdk-example) does and ends where none of
 the others do — at a trainer reading the output.
 
-## What makes it different from the other five
+## What makes it different from the others
 
 **It is a gate rather than a demonstration.** Every stage is named, timed and asserted against a
 wall-clock ceiling, so a change that makes the cycle slower fails rather than being noticed later
-by somebody with a stopwatch. The other five assert on outcomes; this one asserts on outcomes and
+by somebody with a stopwatch. The others assert on outcomes; this one asserts on outcomes and
 on how long they took.
 
 **CI runs it from the installed wheel.** The `30-minute flow (wheel, end to end)` job builds the

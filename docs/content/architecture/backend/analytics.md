@@ -5,6 +5,7 @@ answers one metric over one scope. This page shows how an answer is put together
 piece of it, and what identifies it. What each metric means is in
 [dataset analytics](../../analytics.md), and the rules that hold across all of it are in
 [the decision](../decisions/an-analytics-result-names-its-evidence-and-a-read-never-writes.md).
+[Analytics workflows](../../analytics-workflows.md) shows it in use, with examples that run offline.
 
 ## Data flow
 
@@ -17,6 +18,8 @@ flowchart LR
         Export["ReleaseService.export"]
         Promote["DatasetService.promote"]
         Refresh["AnalyticsRefreshService\ncommand, tool or job"]
+        Measure["ImageMeasurementService\nmeasure"]
+        Compare["VectorComparisonService\ncompare"]
     end
 
     subgraph Stored["Workspace"]
@@ -25,7 +28,7 @@ flowchart LR
         Manifests[("release manifests")]
         Views[("saved view revisions")]
         Pixels[("image files")]
-        Answers[("derived/results.sqlite\nanswers, disposable")]
+        Answers[("derived/results.sqlite\nanswers, measurements and\nnear pairs, disposable")]
     end
 
     subgraph Read["Reads - nothing is stored"]
@@ -46,6 +49,10 @@ flowchart LR
     Promote -.->|"server: queues a job"| Refresh
     Trunk --> Refresh
     Refresh --> Answers
+    Pixels --> Measure
+    Measure --> Answers
+    Vectors --> Compare
+    Compare --> Answers
     Trunk --> Publish
     Manifests --> Export
     Export --> Report
@@ -58,6 +65,7 @@ flowchart LR
     Evidence --> Service
     Vectors --> Service
     Pixels --> Signals
+    Answers -->|"measured"| Signals
     Signals --> Service
     Service <--> Kept
     Service --> Surfaces

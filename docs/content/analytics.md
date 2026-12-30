@@ -7,7 +7,8 @@ token that resolves to the exact occurrences behind each count.
 
 Analytics only read. A query never writes, never runs a model, and never changes a release.
 [How analytics are arranged](architecture/backend/analytics.md) shows where each answer comes from
-and what identifies it.
+and what identifies it. [Analytics workflows](analytics-workflows.md) walks through common questions
+with a notebook and a script you can run.
 
 ## Routes
 

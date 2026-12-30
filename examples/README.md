@@ -3,9 +3,9 @@
 Runnable examples. Never commit example media — every image here is generated at runtime,
 and `**/workspace-data/` is git-ignored by design.
 
-The first two drive the SDK. The next three drive the same cycle over each of the three
-surfaces, which is M3's exit criterion: one kernel, reachable three ways. The last one is
-**M6's gate** — the vision document's success metric, run against the installed wheel.
+The SDK and ingest examples drive the SDK. The HTTP, CLI and MCP ones drive the same cycle over each
+of the three surfaces, which is M3's exit criterion: one kernel, reachable three ways.
+`thirty_minute_flow.py` is **M6's gate** — the vision document's success metric, run against the installed wheel.
 
 | Example | What it shows |
 | --- | --- |
@@ -16,6 +16,8 @@ surfaces, which is M3's exit criterion: one kernel, reachable three ways. The la
 | [`thirty_minute_flow.py`](thirty_minute_flow.py) | The promise, executable: 50 photographs → 50 boxes → a verified release → a YOLO dataset `ultralytics` agrees to load. Every stage named, timed, and asserted against a wall-clock ceiling. `ultralytics` optional. CI runs it from the wheel in an empty venv. |
 | [`task_workflows.py`](task_workflows.py) | Nine labeling tasks, each from generated media through review, curation, a grouped split, a recipe where allowed and a preflight to an export that a tool other than VisionSet reads: `ultralytics`, `pycocotools`, `motmetrics`, `torch` and `pykitti` when installed, the example's own readers otherwise. A tenth run, `augmentation`, exports imbalanced detection through a preset, a class balance and a label-reading crop, refused without consent and checked train-only against a plain export. |
 | [`mcp_end_to_end.py`](mcp_end_to_end.py) | The same cycle over MCP stdio, spawning `visionset mcp` and speaking JSON-RPC down its pipe — including looking at a preview and scaling the box back into the asset's own pixels. |
+| [`analytics_workflows.ipynb`](analytics_workflows.ipynb) | Five analytics questions through the SDK, in a notebook: profile a dataset, compare its folds, inspect small objects, check your own limits, trace an export. |
+| [`analytics_workflows.sh`](analytics_workflows.sh) | The same five questions through the CLI with `--json`. |
 
 ## Running the SDK end-to-end example
 
@@ -137,7 +139,7 @@ export at `<destination>/export/`. Point a real agent at it:
 visionset mcp --workspace examples/workspace-data/mcp-e2e/ws
 ```
 
-[`docs/content/examples.md`](../docs/content/examples.md) walks through what each stage of all five examples does
+[`docs/content/examples.md`](../docs/content/examples.md) walks through what each stage of these examples does
 and why.
 
 ## Running the thirty-minute flow
@@ -173,3 +175,20 @@ are generated at run time. Each third-party reader that is not installed is repo
 `ultralytics` task and a short `torch` loop over the semantic masks.
 [`docs/content/examples.md`](../docs/content/examples.md#every-task-end-to-end) says how to install
 the readers, what each one checks and what a recorded run showed.
+
+## Running the analytics workflows
+
+```bash
+uv run bash examples/analytics_workflows.sh            # into examples/workspace-data/analytics-workflows-cli
+uv run bash examples/analytics_workflows.sh ./scratch  # or wherever you like
+```
+
+Same destination rules as above. Open `analytics_workflows.ipynb` from this folder in any notebook
+editor whose kernel has `visionset` installed; it writes to
+`examples/workspace-data/analytics-workflows`. Commit it without outputs.
+
+Both use [`analytics_fixture.py`](analytics_fixture.py), which draws 20 images, labels them and
+publishes a release. It states its counts, so the examples can check every answer. The script leaves
+each `--json` answer in `<destination>/answers/` and the export in `<destination>/export/`.
+[`docs/content/analytics-workflows.md`](../docs/content/analytics-workflows.md) explains each
+workflow, its costs and its limits.

@@ -143,6 +143,7 @@ export const sidebar = [
       { slug: "releases" },
       { slug: "quality" },
       { slug: "analytics" },
+      { slug: "analytics-workflows" },
       { slug: "statistical-definitions" },
       { slug: "curation" },
       { slug: "preprocessing" },
