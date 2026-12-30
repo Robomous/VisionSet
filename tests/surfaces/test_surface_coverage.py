@@ -15,6 +15,7 @@ from tests.surfaces import _coverage_check as check
 from tests.surfaces._coverage import I_PARITY, OPERATIONS, Pending
 from tests.surfaces._drivers import DRIVERS
 from tests.surfaces._scenario import ALL
+from tests.surfaces.families import analytics
 from tests.surfaces.test_cross_surface_parity import SCENARIOS
 
 DOCS = Path(__file__).resolve().parents[2] / "docs" / "content"
@@ -40,6 +41,10 @@ def test_a_driver_implements_a_verb_exactly_where_a_scenario_runs_it() -> None:
     for verb, surfaces in runs.items():
         for surface in ALL:
             assert hasattr(DRIVERS[surface], verb) is (surface in surfaces), (verb, surface)
+
+
+def test_no_analytics_scenario_skips_a_surface_that_offers_its_operation() -> None:
+    assert check.scenario_gaps(analytics.SCENARIOS) == []
 
 
 def test_every_row_is_reachable_from_a_surface_that_exists() -> None:

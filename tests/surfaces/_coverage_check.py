@@ -12,7 +12,7 @@ import inspect
 import json
 import re
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -20,6 +20,7 @@ from typing import Any
 import typer.main
 from scripts.export_wire_fixtures import SEQUENCES_PATH
 from tests.surfaces._coverage import (
+    ANALYTICS_LIMITS,
     EDITOR_SEQUENCE,
     EDITOR_SOURCES,
     LIMITS,
@@ -37,6 +38,7 @@ from tests.surfaces._coverage import (
     Verified,
 )
 from tests.surfaces._editor_fixture import replayed_routes
+from tests.surfaces._scenario import Scenario
 from tests.surfaces._sdk_coverage import (
     DATA_CLASSES,
     FUNCTIONS,
@@ -275,7 +277,8 @@ def violations(
     )
 
     claimed = {"cli": set[str](), "mcp": set[str]()}
-    used_limits: set[str] = set()
+    used_limits: set[str] = set(ANALYTICS_LIMITS)
+    out += [f"analytics: unknown limit {name!r}" for name in sorted(ANALYTICS_LIMITS - set(limits))]
     live_by_surface = {"rest": found.rest, "cli": found.cli, "mcp": found.mcp}
 
     for key, operation in sorted(operations.items()):
@@ -531,6 +534,30 @@ def _parity(
     for surface in sorted(ran - offered):
         out.append(f"{key}: a scenario runs it on {surface}, which the row says is not offered")
     return out
+
+
+def scenario_gaps(
+    scenarios: Iterable[Scenario],
+    operations: Mapping[str, Operation] = OPERATIONS,
+    bindings: Mapping[str, Mapping[str, Binding]] = SDK_BINDINGS,
+) -> list[str]:
+    """Scenarios that skip a surface their operation is offered on.
+
+    `violations` asks that some scenario of a verb runs on each surface; this asks it of each one,
+    so a case a surface answers differently cannot be left out without a row saying so.
+    """
+    bound = sdk_members(bindings)
+    offered = {
+        verb: offered_on(key, operation, bound)
+        for key, operation in operations.items()
+        if isinstance(operation.parity, Verified)
+        for verb in operation.parity.verbs
+    }
+    return [
+        f"scenario {one.name!r} skips {surface}, which offers its operation"
+        for one in scenarios
+        for surface in sorted(offered.get(one.verb, set()) - set(one.surfaces))
+    ]
 
 
 def statistics(
