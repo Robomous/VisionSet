@@ -115,7 +115,7 @@ sequenceDiagram
 | Saved view revision | `CurationViewService`, when asked | SQLite, as a record | never replaced; a read reports `fresh`, `stale` or `missing` | curation views |
 | Release manifest | `ReleaseService.publish` | a content-addressed file, as a record | never | analytics, exports |
 | Preview scope | `PreviewScopeService`, on every call | nowhere | its tokens are refused once what it read, or was judged by, moves | the SDK; for a split, also REST, the CLI and MCP |
-| Split preview | `ReleaseService.preview_split`, on every call | nowhere | it is provisional; its token is refused once the evidence moves. It stores nothing, but holds the workspace's write lock while it reads | REST, the CLI, MCP and SDK |
+| Split preview | `ReleaseService.preview_split`, on every call | nowhere | it is provisional; its token is refused once the evidence moves. It stores nothing and reads one snapshot of the database, so other clients keep writing | REST, the CLI, MCP and SDK |
 | Export report | `ReleaseService.export` | the export directory | never; it describes files already written | whoever holds the export |
 
 ## Paging a selection

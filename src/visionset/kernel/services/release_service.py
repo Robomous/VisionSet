@@ -431,8 +431,8 @@ class ReleaseService:
         read; promoting a batch, editing a label or publishing a schema version
         before the real publish can change it. A published release never moves.
         ``token`` pages the members behind each count through
-        :class:`~visionset.kernel.services.preview_scope_service.PreviewScopeService`,
-        and is refused once any of that happened.
+        :meth:`~visionset.kernel.services.preview_scope_service.PreviewScopeService.split_members`,
+        which is experimental, and is refused once any of that happened.
 
         Refuses what :meth:`publish` refuses about the dataset, for the same
         reasons, and ``allow_unreviewed`` consents exactly as it does: a clean
@@ -452,7 +452,7 @@ class ReleaseService:
             WorkspaceCorrupt: the stored evidence is unreadable.
         """
         with self._workspace.unit_of_work() as uow:
-            uow.hold_writes()
+            uow.read_snapshot()
             dataset = self._datasets.require_dataset(uow, dataset_id)
             manifest, consent = prepared_manifest(
                 uow, self._schemas, dataset, split, allow_unreviewed=allow_unreviewed

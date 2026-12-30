@@ -48,6 +48,7 @@ from visionset.kernel.domain import (
     SplitPreview,
     SplitRecipe,
 )
+from visionset.kernel.services import DatasetService, WorkspaceService
 from visionset.kernel.services import release_service as rs
 
 CAR = LabelClass(name="car", geometries=(GeometryType.BBOX,))
@@ -491,6 +492,36 @@ def test_a_sequence_preview_stores_nothing(world: Releasing) -> None:
 # --- a preview and a publication do not get in each other's way --------------
 
 
+def test_another_client_can_write_mid_preview_and_the_preview_keeps_what_it_started_from(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = Fixture(tmp_path)
+    dataset_id = fixture.ready()
+    expected = fixture.releases.preview_split(dataset_id, RECIPE)
+    removed: list[bool] = []
+    build = rs.prepared_manifest
+
+    def while_another_client_writes(*args: Any, **kwargs: Any) -> Any:
+        if not removed:
+            other = WorkspaceService.open(fixture.workspace.root)
+            try:
+                removed.append(DatasetService(other).remove_asset(dataset_id, fixture.asset_ids[0]))
+            finally:
+                other.close()
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(rs, "prepared_manifest", while_another_client_writes)
+
+    during = fixture.releases.preview_split(dataset_id, RECIPE)
+
+    assert removed == [True]
+    assert during == expected
+    after = fixture.releases.preview_split(dataset_id, RECIPE)
+    assert after.asset_count == expected.asset_count - 1
+    assert after.evidence_revision != expected.evidence_revision
+    fixture.close()
+
+
 def test_a_preview_needs_no_free_tag(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
     dataset_id = fixture.ready()
@@ -520,4 +551,25 @@ def test_publishing_after_previews_is_byte_identical_to_publishing_without_them(
     assert fixture.workspace.blob_store.get(after.manifest_hash).read() == blob
     assert fixture.releases.assignment(after.id) == fixture.releases.assignment(alone.id)
     assert fixture.releases.verify(after.id).ok
+    fixture.close()
+
+
+def test_an_asset_emptied_by_a_correction_that_skipped_it_counts_as_a_negative(
+    tmp_path: Path,
+) -> None:
+    fixture = _promoted_pair(tmp_path)
+    whole = SplitRecipe(train=1.0, val=0.0, test=0.0)
+    before = fixture.releases.preview_split(fixture.dataset_id, whole).report.balance.train
+    assert (before.labeled, before.negatives, before.unreviewed) == (2, 1, 0)
+    _, emptied, _ = fixture.assets
+    correction, job = _correct(fixture, assets=[emptied])
+    (label,) = fixture.annotations.for_asset(job.id, emptied)
+    fixture.annotations.delete(job.id, [label.id])
+    fixture.jobs.mark(job.id, emptied, AssetProgress.SKIPPED)
+    fixture.jobs.complete(job.id)
+    fixture.batches.complete(correction.id)
+
+    after = fixture.releases.preview_split(fixture.dataset_id, whole).report.balance.train
+
+    assert (after.labeled, after.negatives, after.unreviewed) == (1, 2, 0)
     fixture.close()

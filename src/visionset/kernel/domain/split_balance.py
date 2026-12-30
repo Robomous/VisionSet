@@ -90,7 +90,7 @@ class SplitFoldPopulation(BaseModel):
 
     assets: int = Field(ge=0)
     labeled: int = Field(ge=0)
-    #: Unlabelled, and a person settled it so.
+    #: Unlabelled, and not named by the publish's consent. Not proof that a person judged it empty.
     negatives: int = Field(ge=0)
     #: Unlabelled, with unreviewed work the publish consented to: neither positive nor negative.
     unreviewed: int = Field(ge=0)
