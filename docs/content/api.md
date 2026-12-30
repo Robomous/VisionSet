@@ -532,15 +532,17 @@ a browser already cut the clip into, one `files` part each beside a `descriptors
 naming, in the same order, the grid ordinal and timestamps of every part. That route takes at most
 32 parts per request, and the multipart parser itself refuses the 33rd - a 422 `VALIDATION_ERROR`
 answered before the part is written anywhere, not after every part was spooled and counted.
-A source upload is capped at 16 GiB per request and 4 GiB per part, and over either it is 413
-`UPLOAD_TOO_LARGE` with nothing staged. The request cap holds whether or not the body declares a
-`Content-Length`: a chunked body is counted as it arrives and refused once it passes the cap, so
+A source upload is capped at 16 GiB per request, 4 GiB per part and 100,000 files per request, and
+over any of them it is 413 `UPLOAD_TOO_LARGE` with nothing staged. The file past the count is
+refused as soon as its part headers arrive. The 16 GiB cap holds whether or not the body declares
+a `Content-Length`: a chunked body is counted as it arrives and refused once it passes the cap, so
 those two routes never spool more than that. The cap is per request and is checked before the
 bearer token, so it bounds one request rather than several concurrent ones. A refusal that comes
 early closes the connection with the rest of the body unread, so some clients, a browser's
 `fetch` among them, may report a reset connection instead of the 413. The frames route above
-has no byte cap of its own. Parts are spooled to disk past 1 MiB and streamed from
-there, so memory does not grow with the file; below the caps, the ceilings are your reverse
+has no byte cap of its own. The file parts of a source upload share one temporary file, in memory
+up to 1 MiB and on disk past that, and are streamed from there, so neither memory for their bytes
+nor open files grow with the upload; below the caps, the ceilings are your reverse
 proxy's (`client_max_body_size` in nginx) and free disk. Uploaded bytes are
 staged under `<workspace>/uploads/<digest>/` and, like blobs, are **never deleted**: a workspace
 grows with what was offered to it, not only with what it kept. Re-uploading identical files
@@ -730,8 +732,9 @@ deliberately *not* 415 - 415 is about the request's own `Content-Type`, and thes
 after the server has actually looked at the bytes.
 
 **413 - the upload is larger than one request may hold.** Exactly one error: `UPLOAD_TOO_LARGE`,
-from the two source-upload routes when a body passes 16 GiB or a part passes 4 GiB. The bytes
-were never looked at, and the remedy is to send fewer or smaller files per request.
+from the source-upload, depth-map and video-ingest routes when a body passes 16 GiB or 100,000
+files, and from source uploads and video ingests when a part passes 4 GiB. The bytes were never
+looked at, and the remedy is to send fewer or smaller files per request.
 
 **503 - transient, and waiting helps.** Exactly one error: `WORKSPACE_BUSY`. See below.
 

@@ -253,13 +253,15 @@ Datasets and media arrive from outside the trust boundary through ingest, import
 | All gzip TFRecord files one importer decompresses | 16 GiB total | `MAX_TOTAL_DECOMPRESSED_BYTES`, `formats/tfrecord/reader.py` |
 | One part uploaded to a source-upload route | 4 GiB, bounds the staged copy; over it is `413 UPLOAD_TOO_LARGE` and the partial copy is removed | `MAX_PART_BYTES`, `server/uploads.py` |
 | One request to a source-upload route (`POST /projects/{id}/sources/images`, `/point-clouds`) | 16 GiB, the whole body with its multipart framing; a declared `Content-Length` over it is refused with `413 UPLOAD_TOO_LARGE` before the body is read | `MAX_REQUEST_BYTES`, `server/uploads.py` |
-| Chunked body to a source-upload route (no `Content-Length`) | the same 16 GiB: the body is counted as it arrives and refused with `413 UPLOAD_TOO_LARGE` once it passes the cap, so Starlette's temporary spool never holds more | `CappedUploadRoute` and `_counted`, `server/uploads.py` |
+| Files in one request to a source-upload route | 100,000; the part past it is refused with `413 UPLOAD_TOO_LARGE` as soon as its headers are read, and nothing is staged | `MAX_FILES_PER_REQUEST`, `server/uploads.py` |
+| Chunked body to a source-upload route (no `Content-Length`) | the same 16 GiB: the body is counted as it arrives and refused with `413 UPLOAD_TOO_LARGE` once it passes the cap, so the temporary spool never holds more | `CappedUploadRoute` and `_counted`, `server/uploads.py` |
 | Image dimensions | Pillow's default `MAX_IMAGE_PIXELS`, 89,478,485 pixels: a still declaring more than twice that (178,956,970) is refused as `UnsupportedMedia` before it is decoded; between the two, Pillow only warns | left untouched in `pillow_image_processor.py` |
 | One still's bytes in a directory ingest | none; a file is read whole into memory before it is decoded | `_read_all`, `pillow_image_processor.py` |
 
 Whole-file readers read through `read_capped`, which stops after the cap rather than trusting
-`stat`, so a FIFO or a growing file cannot exceed it. Starlette spools a multipart body to a
-temporary file before a handler runs; on the source-upload routes the request cap is applied
+`stat`, so a FIFO or a growing file cannot exceed it. A multipart body is spooled to a
+temporary file before a handler runs; the source-upload routes use one such file for all the parts
+of a request, so many parts do not use up file descriptors. On those routes the request cap is applied
 while that body is read, so it bounds the spool as well as the copy VisionSet stages. The cap is
 per request and applies before authentication, because route dependencies, the bearer check
 among them, run after the body is read: it bounds what one request can make the server spool,
