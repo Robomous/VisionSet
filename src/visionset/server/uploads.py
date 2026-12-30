@@ -142,7 +142,7 @@ class CappedUploadRoute(APIRoute):
             if declared.isascii() and declared.isdigit() and int(declared) > MAX_REQUEST_BYTES:
                 raise _request_too_large()
             bounded = Request(request.scope, _counted(request.receive))
-            spool = SpooledTemporaryFile[bytes](max_size=_SPOOL_MEMORY_BYTES)
+            spool = _new_spool()
             try:
                 try:
                     if is_form:
@@ -164,6 +164,11 @@ class CappedUploadRoute(APIRoute):
                     await run_in_threadpool(spool.close)
 
         return capped
+
+
+def _new_spool() -> SpooledTemporaryFile[bytes]:
+    """An empty spool. Safe on the event loop: it opens no file until a write rolls it over."""
+    return SpooledTemporaryFile[bytes](max_size=_SPOOL_MEMORY_BYTES)
 
 
 async def _parse_form(request: Request, spool: SpooledTemporaryFile[bytes]) -> None:
