@@ -418,6 +418,7 @@ def test_rows_it_cannot_read_are_lost_and_counted(tmp_path: Path) -> None:
         "1,2,3,4,5,6,7,not-a-row\n"
         "a,b,c,d,e,f,g,h,letters\n"
         "5,5,5,5,5,5,5,5,flat\n"
+        "10.1,33.3,20.3,33.3,30.7,33.3,15.9,33.3,level\n"
         "900,900,950,900,950,950,900,950,outside\n"
     )
     source = _source(
@@ -433,7 +434,7 @@ def test_rows_it_cannot_read_are_lost_and_counted(tmp_path: Path) -> None:
     losses = {(one.kind, one.reason): one.count for one in plan.losses}
     assert losses[(ImportLossKind.LABEL, "its row is not four corners and a transcription")] == 1
     assert losses[(ImportLossKind.LABEL, "its coordinates are not finite numbers")] == 1
-    assert losses[(ImportLossKind.LABEL, "its four corners enclose no area")] == 1
+    assert losses[(ImportLossKind.LABEL, "its four corners enclose no area")] == 2
     assert losses[(ImportLossKind.LABEL, "it lies wholly outside its picture")] == 1
     assert losses[(ImportLossKind.LABEL, "a ground-truth file with no picture")] == 1
 

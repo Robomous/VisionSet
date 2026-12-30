@@ -562,6 +562,15 @@ def test_a_second_run_of_the_same_source_adds_nothing_and_makes_no_batch(world: 
     assert [batch.id for batch in world.batches.list(world.project.id)] == [first.batch_id]
 
 
+def test_a_polygon_with_no_height_is_a_loss_that_says_so(world: World) -> None:
+    flat = PolygonGeometry(points=[(2, 5), (6, 5), (9, 5)])
+    dataset = _dataset(_image("a.png", ImportedLabel(class_name="lane", geometry=flat)))
+    plan = world.imports.inspect(world.project.id, FakeImporter(dataset), world.src)
+    assert [(loss.kind, loss.count, loss.reason) for loss in plan.losses] == [
+        (ImportLossKind.LABEL, 1, "its polygon has no width or no height")
+    ]
+
+
 def test_a_label_outside_its_decoded_image_is_a_reported_loss(world: World) -> None:
     outside = BboxGeometry(x=500, y=500, width=5, height=5)
     dataset = _dataset(

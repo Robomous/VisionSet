@@ -48,6 +48,7 @@ from visionset.kernel.domain import (
     ImportLossKind,
     PolygonGeometry,
     TextSpec,
+    extent_of,
 )
 from visionset.kernel.domain.geometry import geometry_intersects_asset
 from visionset.kernel.errors import ImportSourceUnreadable
@@ -165,10 +166,10 @@ def _label(fields: list[str], size: tuple[int, int] | None, losses: Losses) -> I
         return None
     coordinates = [float(value) for value in values if value is not None]
     points = list(zip(coordinates[::2], coordinates[1::2], strict=True))
-    if shoelace(points) == 0.0:
+    geometry = PolygonGeometry(points=points)
+    if shoelace(points) == 0.0 or extent_of(geometry) is None:
         losses[(ImportLossKind.LABEL, WORD, "its four corners enclose no area")] += 1
         return None
-    geometry = PolygonGeometry(points=points)
     width, height = size if size is not None else (None, None)
     if not geometry_intersects_asset(geometry, width=width, height=height):
         losses[(ImportLossKind.LABEL, WORD, "it lies wholly outside its picture")] += 1

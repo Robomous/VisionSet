@@ -472,6 +472,7 @@ def test_a_contour_too_thin_to_be_a_polygon_is_refused() -> None:
     """Two points are a line. The domain wants three, and a caller wants a shape worth accepting."""
     assert polygon_at([(0.0, 0.0), (1.0, 0.0)]) is None
     assert polygon_at([]) is None
+    assert polygon_at([(3.0, 3.0), (9.0, 3.0), (3.0, 3.0)], tolerance=1.0) is None
 
 
 TOLERANCES = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0]
