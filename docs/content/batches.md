@@ -361,7 +361,7 @@ that rather than being implemented on top of it:
 | A box is deleted | nothing - deletion is expressible |
 | A box is added | the addition, beside what was kept |
 | An asset is left alone | exactly what the parent round left |
-| An asset is `skipped` | exactly what the parent round left - skipping is *no statement*, not *delete* |
+| An asset is `skipped` | exactly what the parent round left - skipping is *no statement*, not *delete*. A label deleted before the skip stays deleted, and the asset reads as [unreviewed](datasets.md#a-member-emptied-and-never-settled) |
 
 Two completed batches over one asset therefore do not accumulate two rounds; there was only
 ever one set for them to write into. What the trunk holds is whoever wrote last, in whichever
@@ -927,8 +927,10 @@ mistaken ingest is undone. An asset is kept, with its annotations, when any of t
 A deleted asset takes everything that belongs to it: annotations, depth map, embeddings, frame
 occurrences and track observations. A track left with no observation by the deletion goes too; a
 track that was already empty stays. The jobs, their per-asset progress and the membership rows go
-with the batch. No blob is deleted - see [projects.md](projects.md) for why - so a published
-release still verifies and exports.
+with the batch. One record outlives them: when the batch was last worked on each asset that stays
+and that it began with labels. If such an asset is left without labels, it is
+[not taken for a reviewed negative](datasets.md#a-member-emptied-and-never-settled). No blob is
+deleted - see [projects.md](projects.md) for why - so a published release still verifies and exports.
 
 The source and the record of the ingest or video import stay, and the same files can be ingested
 again: they arrive as new assets, in a new batch, with no labels. A saved curation view or a class

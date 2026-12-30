@@ -164,9 +164,11 @@ _HINTS: Final[dict[type[BaseException], str]] = {
         "re-run `export_release` with `allow_lossy=true` to accept the loss."
     ),
     ReleaseHasUnreviewedWork: (
-        "An open batch holds unreviewed work on assets this release would "
-        "freeze (the detail lists the batches and assets, capped; the totals are exact). "
-        "Finish the batch and promote it, then call `publish_release` again. "
+        "Assets this release would freeze hold unreviewed work, or lost every label in a "
+        "batch that then skipped them or was deleted (the detail lists the batches and "
+        "assets, capped; the totals are exact). Finish an open batch and promote it; for an "
+        "emptied asset, open a correction, mark it annotated or label it again, and finish "
+        "that. Then call `publish_release` again. "
         "`allow_unreviewed=true` snapshots that unreviewed work as it stands: it is the "
         "human's decision, so ask them before passing it."
     ),
@@ -174,8 +176,8 @@ _HINTS: Final[dict[type[BaseException], str]] = {
         "An asset this release would freeze lost every label in an open batch, so it "
         "would ship as a negative nobody reviewed (the detail lists the batches and "
         "assets, capped; the totals are exact). `allow_unreviewed` does not lift this. "
-        "Finish the batch to confirm the deletion, label the asset again, or remove it "
-        "from the dataset, then call `publish_release` again."
+        "Mark it annotated and finish the batch to confirm the deletion, label the asset "
+        "again, or remove it from the dataset, then call `publish_release` again."
     ),
     DepthWouldReplaceSupplied: (
         "The asset carries a depth map that was supplied, not estimated, and an estimate "

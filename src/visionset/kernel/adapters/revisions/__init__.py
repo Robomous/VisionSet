@@ -16,4 +16,5 @@ FORMATS: Final[tuple[tuple[str, int], ...]] = (
     ("e63a18c5f2d4", 47),
     ("e8a2c5d7f014", 48),
     ("b4f7d92c60ae", 49),
+    ("c9d2e61b7f35", 50),
 )

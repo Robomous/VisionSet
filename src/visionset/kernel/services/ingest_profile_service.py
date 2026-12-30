@@ -87,7 +87,12 @@ from visionset.kernel.errors import IngestJobNotFound, WorkspaceCorrupt
 from visionset.kernel.ports import BlobStore, UnitOfWork
 from visionset.kernel.services._analytics_similarity import Judged, near_duplicates
 from visionset.kernel.services._label_blocks import LABEL_BLOCK, labels_of
-from visionset.kernel.services._scope_evidence import Window, asset_review, label_judged
+from visionset.kernel.services._scope_evidence import (
+    Window,
+    asset_review,
+    label_judged,
+    settled_as_empty,
+)
 from visionset.kernel.services.batch_service import BatchService
 from visionset.kernel.services.embedding_service import read_stored
 from visionset.kernel.services.image_measurement_service import (
@@ -374,7 +379,9 @@ class IngestProfileService:
                 block, progress=(AssetProgress.SKIPPED,), outside_batch=batch.id
             )
             progress = {(one.job_id, one.asset_id): one.progress for one in everywhere}
-            settled = {one.asset_id for one in everywhere if one.progress in PROMOTABLE_PROGRESS}
+            settled = settled_as_empty(
+                uow, {one.asset_id for one in everywhere if one.progress in PROMOTABLE_PROGRESS}
+            )
             not_here = {(one.job_id, one.asset_id) for one in elsewhere}
             skipped |= {
                 asset_id

@@ -66,8 +66,8 @@ place the finding is made, and nothing refuses on it.
 | `DATASET_EMPTY` | blocking | draft | `EMPTY_RELEASE` on publish | the trunk is empty |
 | `SCHEMA_MISSING` | blocking | draft | `SCHEMA_NOT_FOUND` on publish | the project has no schema |
 | `ANNOTATION_SCHEMA_VIOLATION` | blocking | draft | `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA` on publish | the function publish calls to judge labels against the active schema; evidence is the class names |
-| `MEMBER_EMPTIED_UNDER_OPEN_WORK` | blocking | draft | `RELEASE_HAS_DELETED_LABELS` on publish, no consent | the function publish calls; same rule. No consent lifts it: finish the batch, label the assets again, or remove them from the dataset. Evidence is asset ids; the open batch ids are in the publish refusal's `detail` |
-| `UNREVIEWED_WORK` | blocking | draft | `RELEASE_HAS_UNREVIEWED_WORK` on publish, consent `allow_unreviewed` | the function publish calls; same rule, same cap, and it leaves out work on a member that `MEMBER_EMPTIED_UNDER_OPEN_WORK` reports. The remedy is to complete or correct the open batches (or re-label or remove the assets). Evidence is asset ids; the open batch ids are in the publish refusal's `detail`, not in the report |
+| `MEMBER_EMPTIED_UNDER_OPEN_WORK` | blocking | draft | `RELEASE_HAS_DELETED_LABELS` on publish, no consent | the function publish calls; same rule. No consent lifts it: mark the assets `annotated` and finish the batch, label them again, or remove them from the dataset. Evidence is asset ids; the open batch ids are in the publish refusal's `detail` |
+| `UNREVIEWED_WORK` | blocking | draft | `RELEASE_HAS_UNREVIEWED_WORK` on publish, consent `allow_unreviewed` | the function publish calls; same rule, same cap, and it leaves out work on a member that `MEMBER_EMPTIED_UNDER_OPEN_WORK` reports. It also covers a member [emptied and never settled](datasets.md#a-member-emptied-and-never-settled). The remedy is to complete or correct the open batches, or to settle, re-label or remove the emptied assets. Evidence is asset ids; the batch ids are in the publish refusal's `detail`, not in the report |
 | `CALIBRATION_MISSING`, `CALIBRATION_RESOLUTION_MISMATCH` | blocking | draft | the same codes on publish | building the frozen asset |
 | `MEDIA_MISSING` | blocking | draft, release | report-only | draft: the blob is absent. Release: `verify`'s `missing` |
 | `MEDIA_CORRUPT` | blocking | release | report-only | `verify`'s `corrupt` |
@@ -93,7 +93,8 @@ reported.
 
 A trunk asset with no annotations is not suspect in itself. An asset a person settled as `annotated`
 or `accepted` with nothing drawn is a reviewed-empty negative sample, and the report never flags it.
-`UNLABELED_ASSET` is an asset with no annotations that no job has settled that way. Assets a batch
+`UNLABELED_ASSET` is an asset with no annotations that no job has settled that way, or that
+was [emptied since](datasets.md#a-member-emptied-and-never-settled) and not settled again. Assets a batch
 skipped never reach the trunk, and removed members are not counted.
 
 A frozen manifest does not record why an asset has no labels, so a release is judged by the same
@@ -486,7 +487,7 @@ predictions and 10,000 negatives and ignored regions each are accepted.
 | Asset | When | A prediction on it |
 | --- | --- | --- |
 | `labeled` | at least one of its labels was judged (the [suspect-annotation rule](#where-the-evidence-comes-from)) | can be a `missing` suggestion |
-| `reviewed_empty` | it has no label, and a job settled it as `annotated` or `accepted` | can only be a `reviewed_negative` suggestion |
+| `reviewed_empty` | it has no label, a job settled it as `annotated` or `accepted`, and nothing [emptied it since](datasets.md#a-member-emptied-and-never-settled) | can only be a `reviewed_negative` suggestion |
 | `unreviewed` | neither: it is unlabeled, or holds only labels nobody judged | is counted in `tally.on_unreviewed` and never suggested |
 
 An unreviewed asset is unfinished labeling, not an omission, so it is left to the annotation

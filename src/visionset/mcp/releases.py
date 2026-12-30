@@ -101,8 +101,8 @@ def publish_release(
         bool,
         Field(
             description=(
-                "Consent to snapshot work an open batch has saved but nobody has "
-                "reviewed. This is the human's decision: leave it false and ask them when "
+                "Consent to snapshot work nobody has reviewed. This is the human's "
+                "decision: leave it false and ask them when "
                 "the publish is refused with RELEASE_HAS_UNREVIEWED_WORK."
             )
         ),
@@ -138,8 +138,9 @@ def publish_release(
     and `V1.0` are two different releases.
 
     Refuses (`RELEASE_HAS_UNREVIEWED_WORK`) while an open batch has
-    saved work on an asset the dataset holds: the release would freeze unreviewed labels.
-    Finish and promote the batch; `allow_unreviewed=true` only with the human's consent.
+    saved work on an asset the dataset holds, or one lost its labels in a batch that then
+    skipped it or was deleted. Finish and promote the batch, or settle the emptied asset in
+    a correction; `allow_unreviewed=true` only with the human's consent.
     Refuses (`RELEASE_HAS_DELETED_LABELS`), consent or not, if an asset that began an
     open batch labelled has none now. Relabel it, or finish the batch.
     """

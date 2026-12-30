@@ -1235,7 +1235,7 @@ class ReleaseTagTaken(VisionSetError):
 
 
 class ReleaseHasUnreviewedWork(VisionSetError):
-    """An open batch holds saved work on assets this release would snapshot.
+    """Assets this release would snapshot hold work nobody has reviewed.
 
     A release freezes the live labels of every member of the dataset, and a
     member worked in a batch that is not yet ``completed`` may carry labels
@@ -1248,15 +1248,22 @@ class ReleaseHasUnreviewedWork(VisionSetError):
     lifts the guard, including when a model proposal was moved to skipped
     before completing, so those labels stay in the trunk as they stand.
 
+    A member that carries no label now blocks as well when its labels were
+    deleted in a batch that never settled it as empty: the batch skipped it and
+    was completed, or was deleted. A later batch that marks it annotated, or
+    labels it again, and is completed lifts that; so does removing it.
+
     Overridable: the consent is ``allow_unreviewed``, a decision for the person
     responsible for the release, and the manifest records it as
     ``unreviewed_consent``. Otherwise finish the batch (and promote it) or leave
-    it untouched. Nothing is written either way until the guard passes.
+    it untouched, and settle an emptied member in a correction. Nothing is
+    written either way until the guard passes.
     """
 
-    #: ``UnreviewedBatch`` entries, one per open batch, capped by the service.
+    #: ``UnreviewedBatch`` entries, one per batch, capped by the service. A deleted
+    #: batch is listed under the id and name it had.
     batches: object | None = None
-    #: Distinct open batches with unreviewed work, uncapped.
+    #: Distinct batches with unreviewed work, uncapped.
     batch_total: int = 0
     #: Distinct affected assets across every batch, uncapped.
     asset_total: int = 0
@@ -1288,10 +1295,13 @@ class ReleaseHasDeletedLabels(VisionSetError):
     the job began — a genuine negative somebody labeled and cleared again — is
     not blocked by this rule.
 
-    Not overridable: ``allow_unreviewed`` does not lift it. Complete the batch,
-    which confirms the deletion, label the asset again, or remove it from the
-    dataset. A job cut before workspace format 30 recorded nothing about the
-    labels it began with, so its rows never block here.
+    Not overridable: ``allow_unreviewed`` does not lift it. Mark the asset
+    annotated and complete the batch, which confirms the deletion, label the
+    asset again, or remove it from the dataset. Completing the batch with the
+    asset skipped, or deleting it, confirms nothing: the asset is then
+    :class:`ReleaseHasUnreviewedWork`'s. A job cut before workspace format 30
+    recorded nothing about the labels it began with, so its rows never block
+    here.
     """
 
     #: ``UnreviewedBatch`` entries, one per open batch, capped by the service.

@@ -368,8 +368,8 @@ const UNREVIEWED = {
   code: "UNREVIEWED_WORK",
   severity: "blocking",
   scope: "draft",
-  message: "Open batches hold saved work on assets the dataset contains.",
-  remedy: "Complete or correct the open batches, or re-label or remove the assets from the dataset; allow_unreviewed snapshots the saved work as it stands.",
+  message: "Batches hold unreviewed work on assets the dataset contains.",
+  remedy: "Complete or correct the open batches. Settle an asset emptied in a batch that then skipped it or was deleted as annotated in a new correction, or re-label or remove it; allow_unreviewed snapshots the work as it stands.",
   count: 3,
   evidence: [ASSET],
   evidence_total: 3,
@@ -669,7 +669,7 @@ describe("publishing", () => {
     return sent.filter((r) => r.method === "POST").map((r) => JSON.parse(bodies.get(r) ?? "{}"));
   }
 
-  it("asks for consent naming the open batches, and resends with allow_unreviewed only once ticked", async () => {
+  it("asks for consent naming the batches, and resends with allow_unreviewed only once ticked", async () => {
     baseline();
     let refused = true;
     handlers.push((request) => {
@@ -687,7 +687,7 @@ describe("publishing", () => {
     const consent = await screen.findByTestId("publish-consent");
     expect(screen.queryByTestId("publish-error")).toBeNull();
     expect(consent.textContent).not.toContain("RELEASE_HAS_UNREVIEWED_WORK");
-    expect(screen.getByTestId("publish-consent-summary").textContent).toContain("5 assets in 2 open batches");
+    expect(screen.getByTestId("publish-consent-summary").textContent).toContain("5 assets in 2 batches have work that nobody has reviewed");
     expect(screen.getByTestId("publish-consent-summary").textContent).toContain("(1 shown)");
     expect(screen.getByTestId("publish-consent-batches").textContent).toContain("night run: 3 assets");
     expect(screen.getByTestId("publish-submit").textContent).toContain("Publish anyway");

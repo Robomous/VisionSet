@@ -3903,7 +3903,7 @@ class ReleaseOut(BaseModel):
     split: SplitRecipeBody | None
     unreviewed_asset_count: int = Field(
         description=(
-            "How many member assets with unreviewed open-batch work this release was "
+            "How many member assets with unreviewed work this release was "
             "published over with `allow_unreviewed`; 0 when no consent was needed. The "
             "manifest's `unreviewed_consent.asset_ids` names them."
         )

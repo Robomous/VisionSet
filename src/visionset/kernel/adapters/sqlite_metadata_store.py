@@ -25,6 +25,7 @@ from collections.abc import Callable, Collection, Hashable, Iterator, Mapping, S
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
+from itertools import islice
 from pathlib import Path
 from typing import Any, Final, Generic, TypeVar, cast
 from uuid import UUID
@@ -34,6 +35,7 @@ from sqlalchemy import (
     ColumnElement,
     Connection,
     Engine,
+    Insert,
     and_,
     case,
     create_engine,
@@ -75,6 +77,7 @@ from visionset.kernel.adapters.workspace_bridge import (
     upgrade_workspace,
 )
 from visionset.kernel.domain import (
+    PROMOTABLE_PROGRESS,
     AnnotationJob,
     AnnotationJobState,
     AnnotationSchema,
@@ -94,6 +97,7 @@ from visionset.kernel.domain import (
     CurationItemStatus,
     CurationView,
     CurationViewRevision,
+    EmptiedAsset,
     ExampleBankEntry,
     ExamplePolarity,
     FrameOccurrence,
@@ -130,6 +134,9 @@ from visionset.kernel.errors import (
 )
 from visionset.kernel.ports.database_archive import DatabaseRecovery
 from visionset.kernel.ports.metadata_store import UNINITIALIZED, UnitOfWork
+
+#: Ids bound per statement, for a read that takes any number of them.
+_ID_CHUNK: Final = 500
 
 #: How long a connection waits for a lock before giving up, in milliseconds.
 #: Long enough to absorb the write bursts of a background ingest running beside
@@ -321,6 +328,21 @@ def _batch_uses(batch_id: UUID, guards: frozenset[OrphanGuard]) -> Any:
         .where(t.BatchAssetRow.batch_id == batch_id)
         .where(_is_one_of(guards))
         .exists()
+    )
+
+
+def _keep_worked(batch_id: UUID) -> Insert:
+    """Keep when a batch about to go was last worked on each asset it began labelled with."""
+    held, kept = t.AnnotationJobAssetRow, t.WorkedInDeletedBatchRow
+    return insert(kept).from_select(
+        [kept.asset_id, kept.batch_id, kept.batch_name, kept.touched_at],
+        select(held.asset_id, t.BatchRow.id, t.BatchRow.name, func.max(held.touched_at))
+        .join(t.AnnotationJobRow, t.AnnotationJobRow.id == held.job_id)
+        .join(t.TaskGroupRow, t.TaskGroupRow.id == t.AnnotationJobRow.task_group_id)
+        .join(t.BatchRow, t.BatchRow.id == t.TaskGroupRow.batch_id)
+        .where(t.BatchRow.id == batch_id)
+        .where(held.began_labeled == 1, held.touched_at.is_not(None))
+        .group_by(held.asset_id, t.BatchRow.id, t.BatchRow.name),
     )
 
 
@@ -1444,6 +1466,53 @@ class SqlUnitOfWork:
             ~exists().where(t.AnnotationRow.asset_id == held.asset_id),
         )
 
+    def emptied_without_review(self, asset_ids: Collection[UUID]) -> list[EmptiedAsset]:
+        held, kept = t.AnnotationJobAssetRow, t.WorkedInDeletedBatchRow
+        # Stamps compare as stored, for the reason ``last_touched`` gives.
+        evidence: dict[UUID, tuple[str, str, UUID, str]] = {}
+        judged: dict[UUID, str] = {}
+
+        def emptied(asset_id: UUID, batch_id: UUID, name: str, at: str) -> None:
+            found = (at, str(batch_id), batch_id, name)
+            evidence[asset_id] = max(evidence.get(asset_id, found), found)
+
+        ids = iter(asset_ids)
+        while chunk := list(islice(ids, _ID_CHUNK)):
+            rows = self._session.execute(
+                select(
+                    held.asset_id,
+                    t.BatchRow.id,
+                    t.BatchRow.name,
+                    t.BatchRow.state,
+                    held.progress,
+                    held.began_labeled,
+                    held.touched_at,
+                )
+                .join(t.AnnotationJobRow, t.AnnotationJobRow.id == held.job_id)
+                .join(t.TaskGroupRow, t.TaskGroupRow.id == t.AnnotationJobRow.task_group_id)
+                .join(t.BatchRow, t.BatchRow.id == t.TaskGroupRow.batch_id)
+                .where(held.asset_id.in_(chunk), held.touched_at.is_not(None))
+                .where(~exists().where(t.AnnotationRow.asset_id == held.asset_id))
+            )
+            for asset_id, batch_id, name, state, progress, began, stamped in rows:
+                at = cast(str, stamped)
+                promotable = progress in PROMOTABLE_PROGRESS
+                if began == 1 and not (promotable and state == BatchState.COMPLETED):
+                    emptied(asset_id, batch_id, name, at)
+                elif promotable:
+                    judged[asset_id] = max(judged.get(asset_id, at), at)
+            for asset_id, batch_id, name, at in self._session.execute(
+                select(kept.asset_id, kept.batch_id, kept.batch_name, kept.touched_at)
+                .where(kept.asset_id.in_(chunk))
+                .where(~exists().where(t.AnnotationRow.asset_id == kept.asset_id))
+            ):
+                emptied(asset_id, batch_id, name, at)
+        return [
+            EmptiedAsset(asset_id=asset_id, batch_id=batch_id, batch_name=name)
+            for asset_id, (at, _, batch_id, name) in evidence.items()
+            if asset_id not in judged or judged[asset_id] <= at
+        ]
+
     def _open_batch_work(
         self, dataset_id: UUID, *narrowing: ColumnElement[bool]
     ) -> list[OpenBatchWork]:
@@ -1600,6 +1669,7 @@ class SqlUnitOfWork:
             .where(t.TrackRow.id.in_(select(seen.track_id).where(seen.id.in_(losing))))
             .where(~exists().where(left.track_id == t.TrackRow.id, left.id.not_in(losing))),
             delete(t.AssetRow).where(t.AssetRow.id.in_(going)),
+            _keep_worked(batch_id),
             delete(t.BatchRow).where(t.BatchRow.id == batch_id),
         ):
             self._session.execute(statement.execution_options(synchronize_session=False))

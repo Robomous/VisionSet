@@ -20,7 +20,7 @@ import { KeepTogetherField } from "./KeepTogetherField";
 /** The 409 that names classes: the active schema no longer describes some of the trunk. */
 const CONTENT_VIOLATES_SCHEMA = "RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA";
 
-/** The 409 consent answers: open batches hold saved work nobody has reviewed. */
+/** The 409 consent answers: the dataset holds work nobody has reviewed. */
 const HAS_UNREVIEWED_WORK = "RELEASE_HAS_UNREVIEWED_WORK";
 
 /** The 409 a split by sequence gets when it cannot fill its folds. */
@@ -110,10 +110,10 @@ export function RemoveAssetDialog({
 
 
 function describeUnreviewed(work: UnreviewedWork): string {
-  const batches = `${formatCount(work.batchTotal)} open ${work.batchTotal === 1 ? "batch" : "batches"}`;
+  const batches = `${formatCount(work.batchTotal)} ${work.batchTotal === 1 ? "batch" : "batches"}`;
   const assets = `${formatCount(work.assetTotal)} ${work.assetTotal === 1 ? "asset" : "assets"}`;
   const listed = work.batches.length < work.batchTotal ? ` (${formatCount(work.batches.length)} shown)` : "";
-  return `${assets} in ${batches} ${work.assetTotal === 1 ? "has" : "have"} saved work that nobody has finished${listed}.`;
+  return `${assets} in ${batches} ${work.assetTotal === 1 ? "has" : "have"} work that nobody has reviewed${listed}.`;
 }
 
 type Fractions = { readonly train: string; readonly val: string; readonly test: string };

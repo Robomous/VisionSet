@@ -197,8 +197,8 @@ def release_publish(
         typer.Option(
             "--allow-unreviewed",
             help=(
-                "Snapshot work an open batch has saved but nobody has "
-                "reviewed, instead of refusing."
+                "Snapshot work nobody has reviewed, instead of refusing: saved in an open "
+                "batch, or assets emptied in one that then skipped them or was deleted."
             ),
         ),
     ] = False,
@@ -233,7 +233,8 @@ def release_publish(
     asset sits in a sequence, or when the blocks leave a requested fold empty.
 
     Refused when an open batch has saved work on assets the dataset holds; finish and
-    promote the batch, or pass --allow-unreviewed. Refused whatever the flag when an
+    promote the batch, or pass --allow-unreviewed. The same goes for an asset that lost
+    its labels in a batch which then skipped it or was deleted. Refused whatever the flag when an
     asset that had labels when an open batch began has none now.
 
     With ``--exclude-estimated-depth``, the release holds no model's depth map;

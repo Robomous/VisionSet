@@ -364,6 +364,20 @@ class OpenBatchWork(BaseModel):
     asset_id: UUID
 
 
+class EmptiedAsset(BaseModel):
+    """An asset left without labels after work in a batch, and settled as empty by nobody since.
+
+    ``batch_id`` and ``batch_name`` name the batch of the newest such work, which may have been
+    deleted since. It is not proof that this batch deleted the labels.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    asset_id: UUID
+    batch_id: UUID
+    batch_name: str
+
+
 class ProgressHeld(BaseModel):
     """One job's progress on one asset, with the state of the batch it sits in.
 

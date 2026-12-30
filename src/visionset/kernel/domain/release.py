@@ -167,8 +167,8 @@ from visionset.kernel.errors import InvalidClassSelection, UnserializableManifes
 #: release published with one is one a version-12 build refuses. Two releases of
 #: one content under two recipes are, from this version on, two documents.
 #:
-#: **14** since a manifest records ``unreviewed_consent``: the member assets an
-#: open batch had worked when a publish consented with ``allow_unreviewed`` and
+#: **14** since a manifest records ``unreviewed_consent``: the member assets
+#: with unreviewed work when a publish consented with ``allow_unreviewed`` and
 #: that consent lifted the guard. The key is omitted when no consent was needed,
 #: so such a release keeps the version, the bytes and the hash it had before.
 #:
@@ -599,7 +599,7 @@ def apply_class_selection(
 
 
 class UnreviewedConsent(BaseModel):
-    """The record that a publish consented to snapshot unreviewed open-batch work.
+    """The record that a publish consented to snapshot unreviewed work.
 
     Present only when ``allow_unreviewed`` actually lifted the guard: ``asset_ids``
     is every member asset the guard would have reported, uncapped, sorted by id.
@@ -672,7 +672,7 @@ class Manifest(BaseModel):
     ``split`` is the recipe the release was published with, and is **omitted**
     when there was none, so the hash pins the folds as well as the content.
 
-    ``unreviewed_consent`` names the members an open batch had worked when the
+    ``unreviewed_consent`` names the members with unreviewed work when the
     publish consented to snapshot them, and is **omitted** when no consent was
     needed.
 
@@ -1915,8 +1915,9 @@ class Release(BaseModel):
 
 
 class UnreviewedBatch(BaseModel):
-    """One open batch holding unreviewed work on assets a release would snapshot.
+    """One batch holding unreviewed work on assets a release would snapshot.
 
+    An open batch, or one completed or deleted since that emptied the assets unreviewed.
     ``asset_ids`` is capped by the service; ``asset_count`` is the true total.
     """
 

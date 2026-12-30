@@ -155,9 +155,10 @@ The rule. Any batch in the dataset's project that is not `completed` - a correct
 ordinary batch - blocks when one of its jobs holds a current member of the dataset with a
 recorded move: `annotation_job_asset.touched_at` is set, which a label save, deletion, model
 proposal, skip, progress change or track edit (observe, start, unobserve, merge, split,
-delete) writes and approval seeding never does. Nothing else is read. A draft batch (no jobs
-yet), an approved or started one nobody has worked, a completed one, and no open batch at all
-block nothing. A member
+delete) writes and approval seeding never does. A draft batch (no jobs
+yet), an approved or started one nobody has worked, and no open batch at all
+block nothing. A completed batch blocks only over a member it
+[emptied and did not settle](#a-member-emptied-and-never-settled). A member
 removed from the dataset does not count. A batch that has been worked and then put back
 as it was still blocks, because the record of work is what is read, not the labels. A move
 recorded before that column existed (before 0.0.1b3) reads as untouched.
@@ -168,14 +169,17 @@ to 20 `asset_ids`), at most 20 batches, with `batch_total`, the number of blocki
 no release row, no tag, no manifest blob. The check runs under the store's write lock, so an
 edit saved while a publish is deciding waits for it instead of slipping in afterwards.
 
-**Remedy:** finish the batch and promote it, then publish again; or leave it untouched.
+**Remedy:** finish the batch and promote it, then publish again; or leave it untouched. An emptied
+member has [its own remedy](#a-member-emptied-and-never-settled).
 
 **Finishing lifts the guard, by design.** The trunk is a live projection of the labels, and
 completing a batch is what ends its claim on a release. Completing it stops it blocking even when
 work in it was skipped or never reviewed: a model proposal moved to skipped before completing, or
 an edit nobody looked at again, stays in the trunk as it stands, and a later release includes it
 without consent. This is the settled policy, not a pending one: completion runs no extra check, and
-skipping drops no labels. Review the work before completing the batch.
+skipping drops no labels. Review the work before completing the batch. The one exception is a member
+the batch left with no label and skipped: there is no label to include, only a negative nobody
+stated, so it [still needs consent](#a-member-emptied-and-never-settled).
 
 To snapshot the saved work as it stands anyway, consent: `allow_unreviewed: true` on `POST
 /datasets/{id}/releases`, `--allow-unreviewed` on `visionset release publish`, `allow_unreviewed`
@@ -207,9 +211,47 @@ asset holds at publish. A genuine negative that somebody labeled and cleared aga
 batch began with nothing, so it is not refused, and with consent it is released as a negative
 again. This guard is checked before the consent guard, and its `detail` has the same shape.
 
-**Remedy:** finish the batch, which confirms the deletion (completion lifts this guard too, by the
-same settled policy); label the asset again; or remove it from the dataset. Job rows written
-before workspace format 30 carry no `began_labeled` and never block here.
+**Remedy:** mark the asset `annotated` and finish the batch, which confirms the deletion; label the
+asset again; or remove it from the dataset. Job rows written before workspace format 30 carry no
+`began_labeled` and never block here.
+
+#### A member emptied and never settled
+
+Skipping the emptied asset and completing the batch, or deleting the batch, ends the open work but
+says nothing about the image. Its labels stay deleted, and it reads as **unreviewed**, not as a
+negative: publishing refuses with `RELEASE_HAS_UNREVIEWED_WORK` until somebody consents, and the
+manifest names it in `unreviewed_consent` when they do. Analytics, the quality report and the batch
+profile read the same rule.
+
+The rule. It looks only at an asset that carries no label now.
+
+- **It was emptied** when a job began with labels on it (`began_labeled`), was worked on it
+  (`touched_at`), and its batch is completed with the asset not `annotated` or `accepted`, or is
+  not completed. Deleting a batch deletes its jobs, so the deletion keeps this record for each
+  asset that stays, with the batch's id and name, whether or not it holds a label at that moment.
+- **It was settled** when any other job was worked on it and holds it as `annotated` or `accepted`.
+  A state seeded at approval that nobody touched settles nothing.
+- The asset is unreviewed when nothing settled it later than it was last emptied.
+
+An asset that began with no labels is not affected, and neither is a skipped one that kept its
+labels. Removing an asset from the dataset and promoting it again keeps the record.
+
+**Remedy:** open a new correction over the asset, mark it `annotated` to confirm it is empty, or
+label it again, and complete it; or remove it from the dataset; or consent.
+
+Limits:
+
+- When two open batches hold one asset, the record cannot say which of them deleted the label. Work
+  in either that is later than the other's judgment can ask for consent although the asset was
+  settled. A batch that began before the asset had any label is no evidence, even if it is the one
+  that deleted a label another batch wrote in the meantime.
+- A correction approved while the asset still had its label opens with it already `annotated`. If
+  another correction empties it, marking it `annotated` in the first changes nothing and does not
+  settle it. Open a new correction for that.
+- Nothing is recorded for a batch deleted before workspace format 50, nor for a job row from before
+  format 30.
+- A release already published is not reinterpreted. One published before this rule may hold such an
+  asset as a negative with no consent recorded, and its manifest cannot tell it apart.
 
 ## Curating: `remove_asset`
 
@@ -238,8 +280,8 @@ An exemption is a decision written down in `errors.py`. There is no third one.
 ## Quality of the trunk
 
 `QualityService.assess_dataset(dataset.id)` reports what a publish of the trunk, as it stands, would
-freeze and refuse: an empty trunk, labels the active schema rejects, unreviewed work in an open
-batch, missing media, classes with no examples and assets nobody labeled or settled as empty. It
+freeze and refuse: an empty trunk, labels the active schema rejects, unreviewed work,
+missing media, classes with no examples and assets nobody labeled or settled as empty. It
 reads metadata only and changes nothing. A reviewed-empty asset is a valid negative sample and is
 not flagged. See the [quality report](quality.md).
 

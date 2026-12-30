@@ -59,17 +59,13 @@ _REVISION = "e8a2c5d7f014"
 _EXEMPT: Final = {
     "sqlite_master": "read once to open the snapshot; it holds no row of the dataset",
     "dataset_evidence_mark": "the mark itself",
-    "annotation_job": "joined to reach the asset's progress; losing the job cascades to "
-    "annotation_job_asset, which is watched, and no column of it is digested",
-    "task_group": "an inner join a foreign key always satisfies; losing it cascades the same way",
-    "batch": "an inner join a foreign key always satisfies; losing it cascades the same way",
     "project": "read to check the dataset is this workspace's; losing it takes the dataset",
     "asset_depth": "whether an asset has a depth map; loaded with the asset and not digested",
     "inference_provenance": "how a model made a label; loaded with the label and not digested",
 }
 
 #: The digest of :func:`_populate`'s dataset, by the version that composed it.
-_GOLDEN: Final = {1: "99280c15d60a6ca34068195e3af44d3919d3cb752c6442d577c3e364d6505989"}
+_GOLDEN: Final = {2: "a07baf7f5ebaab8260ab8a97b6810e53525da832ec114acf57c3009073922c2f"}
 
 
 def _id(number: int) -> UUID:
@@ -78,13 +74,14 @@ def _id(number: int) -> UUID:
 
 DATASET, OTHER_DATASET = _id(0x11), _id(0x12)
 SOURCE = _id(0x21)
-#: Members of the first dataset: two labels, two model labels, reviewed empty, untouched.
-LABELED, SUGGESTED, EMPTY, UNTOUCHED = (_id(0x30 + n) for n in range(4))
+#: Members of the first dataset: two labels, two model labels, reviewed empty, untouched, and
+#: one a deleted batch emptied and a completed one settled as empty afterwards.
+LABELED, SUGGESTED, EMPTY, UNTOUCHED, SETTLED = (_id(0x30 + n) for n in range(5))
 #: In the first project and no dataset, and in the other project's dataset.
 LOOSE, FOREIGN = _id(0x38), _id(0x39)
-BATCH, OTHER_BATCH = _id(0x41), _id(0x42)
-GROUP, OTHER_GROUP = _id(0x51), _id(0x52)
-JOB, SECOND_JOB, OTHER_JOB = _id(0x61), _id(0x62), _id(0x63)
+BATCH, OTHER_BATCH, CLOSED_BATCH, GONE_BATCH = (_id(0x41 + n) for n in range(4))
+GROUP, OTHER_GROUP, CLOSED_GROUP = (_id(0x51 + n) for n in range(3))
+JOB, SECOND_JOB, OTHER_JOB, CLOSED_JOB = (_id(0x61 + n) for n in range(4))
 
 
 def _label(number: int, asset_id: UUID, **over: Any) -> Annotation:
@@ -123,7 +120,7 @@ def _populate(root: Path) -> WorkspaceService:
                     locator=locator,
                 )
             )
-        members = (LABELED, SUGGESTED, EMPTY, UNTOUCHED)
+        members = (LABELED, SUGGESTED, EMPTY, UNTOUCHED, SETTLED)
         for place, asset_id in enumerate((*members, LOOSE, FOREIGN)):
             uow.assets.add(
                 Asset(
@@ -160,10 +157,12 @@ def _populate(root: Path) -> WorkspaceService:
                     asset_id=asset_id,
                 )
             )
-        for project, batch, group in ((1, BATCH, GROUP), (2, OTHER_BATCH, OTHER_GROUP)):
-            uow.batches.add(
-                Batch(id=batch, project_id=_id(project), name="b", state=BatchState.IN_ANNOTATION)
-            )
+        for project, batch, group, state in (
+            (1, BATCH, GROUP, BatchState.IN_ANNOTATION),
+            (2, OTHER_BATCH, OTHER_GROUP, BatchState.IN_ANNOTATION),
+            (1, CLOSED_BATCH, CLOSED_GROUP, BatchState.COMPLETED),
+        ):
+            uow.batches.add(Batch(id=batch, project_id=_id(project), name="b", state=state))
             uow.task_groups.add(TaskGroup(id=group, batch_id=batch, name="g"))
         annotated = AssetProgress.ANNOTATED
         for job_id, group, progress in (
@@ -178,7 +177,8 @@ def _populate(root: Path) -> WorkspaceService:
                     LOOSE: annotated,
                 },
             ),
-            (SECOND_JOB, GROUP, {SUGGESTED: annotated}),
+            (SECOND_JOB, GROUP, {SUGGESTED: annotated, SETTLED: AssetProgress.SKIPPED}),
+            (CLOSED_JOB, CLOSED_GROUP, {SETTLED: annotated}),
             (OTHER_JOB, OTHER_GROUP, {FOREIGN: annotated}),
         ):
             uow.annotation_jobs.add(
@@ -209,6 +209,21 @@ def _populate(root: Path) -> WorkspaceService:
                     asset_id=asset_id,
                 )
             )
+        for job_id, progress, at in (
+            (CLOSED_JOB, annotated, datetime(2026, 1, 1, 12, tzinfo=UTC)),
+            (SECOND_JOB, AssetProgress.SKIPPED, datetime(2026, 1, 1, 18, tzinfo=UTC)),
+        ):
+            uow.set_asset_progress(
+                job_id, SETTLED, expected=progress, progress=progress, touched_at=at
+            )
+    with closing(sqlite3.connect(root / "visionset.db")) as raw, raw:
+        raw.execute(
+            "UPDATE annotation_job_asset SET began_labeled = 1 WHERE job_id = ?", (CLOSED_JOB.hex,)
+        )
+        raw.execute(
+            "INSERT INTO worked_in_deleted_batch VALUES (?, ?, 'gone', ?)",
+            (SETTLED.hex, GONE_BATCH.hex, "2026-01-01T00:00:00+00:00"),
+        )
     return workspace
 
 
@@ -330,6 +345,13 @@ _DIGESTED: Final = {
     ("annotation_job_asset", "asset_id"),
     ("annotation_job_asset", "job_id"),
     ("annotation_job_asset", "progress"),
+    ("annotation_job_asset", "began_labeled"),
+    ("annotation_job_asset", "touched_at"),
+    ("annotation_job", "task_group_id"),
+    ("task_group", "batch_id"),
+    ("batch", "state"),
+    ("worked_in_deleted_batch", "asset_id"),
+    ("worked_in_deleted_batch", "touched_at"),
     *(("asset", c) for c in ("content_hash", "height", "width")),
     ("dataset_member", "asset_id"),
     ("dataset_member", "dataset_id"),
@@ -453,6 +475,19 @@ _MOVING: Final = {
     "progress insert": _progress(SECOND_JOB, LABELED),
     "progress update": f"UPDATE annotation_job_asset SET progress = 'skipped' {_FIRST_PROGRESS}",
     "progress delete": f"DELETE FROM annotation_job_asset {_FIRST_PROGRESS}",
+    "progress touched": "UPDATE annotation_job_asset SET touched_at = 'x' " + _FIRST_PROGRESS,
+    "deleted batch insert": (
+        f"INSERT INTO worked_in_deleted_batch VALUES ('{EMPTY.hex}', '{uuid4().hex}', 'b', 'x')"
+    ),
+    "deleted batch update": "UPDATE worked_in_deleted_batch SET touched_at = 'x'",
+    "deleted batch delete": "DELETE FROM worked_in_deleted_batch",
+    "batch completed": f"UPDATE batch SET state = 'completed' WHERE id = '{BATCH.hex}'",
+    "group moved": (
+        f"UPDATE task_group SET batch_id = '{CLOSED_BATCH.hex}' WHERE id = '{GROUP.hex}'"
+    ),
+    "job moved": (
+        f"UPDATE annotation_job SET task_group_id = '{CLOSED_GROUP.hex}' WHERE id = '{JOB.hex}'"
+    ),
     "occurrence insert": _occurrence(LABELED),
     "occurrence update": f"UPDATE frame_occurrence SET position = 9 {_FIRST_OCCURRENCE}",
     "occurrence delete": f"DELETE FROM frame_occurrence {_FIRST_OCCURRENCE}",
@@ -507,8 +542,9 @@ _STILL: Final = {
     "a loose asset resized": f"UPDATE asset SET width = 5 WHERE id = '{LOOSE.hex}'",
     "a loose asset deleted": f"DELETE FROM asset WHERE id = '{LOOSE.hex}'",
     "a member's thumbnail": f"UPDATE asset SET thumbnail_hash = 'x' WHERE id = '{LABELED.hex}'",
-    "when progress was touched": "UPDATE annotation_job_asset SET touched_at = 'x' "
-    + _FIRST_PROGRESS,
+    "a batch still not completed": f"UPDATE batch SET state = 'approved' WHERE id = '{BATCH.hex}'",
+    "a batch renamed": "UPDATE batch SET name = 'x'",
+    "a job finished": "UPDATE annotation_job SET state = 'completed'",
 }
 
 
@@ -690,3 +726,39 @@ def test_a_file_before_the_revision_gains_a_mark_per_dataset_and_the_triggers(
     assert {one for one, _, _ in marks} == datasets
     assert len({nonce for _, _, nonce in marks}) == 2
     assert {name for (name,) in names} == set(EVIDENCE_MARK_TRIGGERS)
+
+
+def test_a_file_before_the_deleted_batch_record_gains_it_empty_and_its_marks_move_on_completion(
+    tmp_path: Path,
+) -> None:
+    fresh, old = tmp_path / "fresh.db", tmp_path / "old.db"
+    _upgraded(fresh, packaged_chain())
+    _upgraded(old, _before(tmp_path, "c9d2e61b7f35"))
+    one = uuid4().hex
+    with closing(sqlite3.connect(old)) as raw, raw:
+        for statement in (
+            "INSERT INTO workspace (id, name) VALUES (:id, 'ws')",
+            "INSERT INTO project (id, workspace_id, name) VALUES (:id, :id, 'p')",
+            "INSERT INTO dataset (id, project_id, name) VALUES (:id, :id, 't')",
+            "INSERT INTO asset (id, project_id, content_hash, uri, modality) "
+            "VALUES (:id, :id, 'h', 'a.png', 'image')",
+            "INSERT INTO dataset_member (id, dataset_id, asset_id) VALUES (:id, :id, :id)",
+            "INSERT INTO batch (id, project_id, name, state) "
+            "VALUES (:id, :id, 'b', 'in_annotation')",
+            "INSERT INTO task_group (id, batch_id, name) VALUES (:id, :id, 'g')",
+            "INSERT INTO annotation_job (id, task_group_id, state) VALUES (:id, :id, 'completed')",
+            "INSERT INTO annotation_job_asset (job_id, asset_id, progress, began_labeled, "
+            "touched_at) VALUES (:id, :id, 'skipped', 1, '2026-01-01T00:00:00+00:00')",
+        ):
+            raw.execute(statement, {"id": one})
+
+    _upgraded(old, packaged_chain())
+
+    assert _schema(old) == _schema(fresh)
+    mark = "SELECT number, nonce FROM dataset_evidence_mark"
+    with closing(sqlite3.connect(old)) as raw:
+        assert raw.execute("SELECT * FROM worked_in_deleted_batch").fetchall() == []
+        assert raw.execute("SELECT began_labeled FROM annotation_job_asset").fetchall() == [(1,)]
+        before = raw.execute(mark).fetchall()
+        raw.execute("UPDATE batch SET state = 'completed'")
+        assert raw.execute(mark).fetchall() != before

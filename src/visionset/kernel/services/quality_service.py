@@ -1731,8 +1731,8 @@ def _unreviewed(scope: QualityScope, refusal: ReleaseHasUnreviewedWork) -> Quali
         severity=_B,
         scope=scope,
         message=(
-            f"{total} asset(s) in the dataset have saved work in "
-            f"{refusal.batch_total} open batch(es) that nobody has finished"
+            f"{total} asset(s) in the dataset have saved work or deleted labels in "
+            f"{refusal.batch_total} batch(es) that nobody has reviewed"
         ),
         remedy=_TABLE[QualityCode.UNREVIEWED_WORK][2],
         count=total,
@@ -1784,16 +1784,17 @@ _TABLE: Final[dict[str, tuple[QualitySeverity, str, str]]] = {
     ),
     QualityCode.UNREVIEWED_WORK: (
         _B,
-        "Open batches hold saved work on assets the dataset contains.",
-        "Complete or correct the open batches, or re-label or remove the assets from the dataset; "
-        "allow_unreviewed snapshots the saved work as it stands.",
+        "Batches hold unreviewed work on assets the dataset contains.",
+        "Complete or correct the open batches. Settle an asset emptied in a batch that then "
+        "skipped it or was deleted as annotated in a new correction, or re-label or remove it; "
+        "allow_unreviewed snapshots the work as it stands.",
     ),
     QualityCode.MEMBER_EMPTIED_UNDER_OPEN_WORK: (
         _B,
         "Members had labels when an open batch began and have none now, so a release would "
         "ship them as reviewed negatives.",
-        "Finish the batch to confirm the deletion, label the assets again, or remove them from "
-        "the dataset; allow_unreviewed does not lift this.",
+        "Mark the assets annotated and finish the batch to confirm the deletion, label them "
+        "again, or remove them from the dataset; allow_unreviewed does not lift this.",
     ),
     QualityCode.CALIBRATION_MISSING: (
         _B,

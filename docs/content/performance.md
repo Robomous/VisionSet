@@ -602,7 +602,7 @@ at sizes from 12 to 1,801 images, on both sides of 48, 500, 900 and 1,000.
 | `drill_down`, `gallery` (first page) | 11 + 4B | 0 |
 | `gallery_next` (any later page) | 0 | 0 |
 | `compare` | 27 + 3B | 0 |
-| `overview` | 62 + 12B + 4 x min(N, 48) | 0 |
+| `overview` | 63 + 14B + 4 x min(N, 48) | 0 |
 | `decoded_images` | 8 + 3B | N up to 1,000 images, then 0 |
 | `compared_vectors` up to 500 images | 8 + 3N + 4B | 0 |
 | `compared_vectors` over 500 images | 8 + 4B | 0 |
@@ -617,8 +617,9 @@ B is the number of blocks of 500 images, ceil(N / 500).
   lookup in `derived/results.sqlite` is not in these counts: it is made of a fixed number of reads by
   key, on a connection of its own.
 - **The first page adds one statement per block**, to put the selection's occurrences in order.
-- **12B in `overview`** is the query, the first gallery page, the stats and the quality report. Each
-  asset on the page then costs two statements, and so does each thumbnail.
+- **14B in `overview`** is the query, the first gallery page, the stats and the quality report, which
+  spends 2B asking whether a batch [emptied a member](datasets.md#a-member-emptied-and-never-settled)
+  nobody settled. Each asset on the page then costs two statements, and so does each thumbnail.
 - **The bytes of `overview` grow with N**, because the change log names every asset a batch added.
 - **`compared_vectors`** lists vectors 500 assets at a time. Under the bound it then reads each
   vector with three more statements.

@@ -299,7 +299,7 @@ annotation write already did. There is no `get_track`; every write answers the w
 | --- | --- |
 | `dataset_stats` | Class balance in the trunk right now. |
 | `list_dataset_changes` | The trunk's append-only log, oldest first: each promotion that added assets and each removal. Paged with `limit` (100 by default, at most 1000) and `offset`. Writes nothing. |
-| `publish_release` | Freeze it under a tag, immutably. `split` takes `group_by: "group_label"` to keep each import group, such as a nuScenes scene, in one fold, or `group_by: "sequence"` with `block_size` to keep each block of a clip or imported sequence in one fold (`SEQUENCE_SPLIT_REFUSED` when no asset sits in a sequence or a fold would be empty). Refuses while an open batch holds unreviewed work; `allow_unreviewed` is the human's consent. |
+| `publish_release` | Freeze it under a tag, immutably. `split` takes `group_by: "group_label"` to keep each import group, such as a nuScenes scene, in one fold, or `group_by: "sequence"` with `block_size` to keep each block of a clip or imported sequence in one fold (`SEQUENCE_SPLIT_REFUSED` when no asset sits in a sequence or a fold would be empty). Refuses while an open batch holds unreviewed work, or an asset lost its labels in a batch that then skipped it or was deleted; `allow_unreviewed` is the human's consent. |
 | `list_releases` | Everything published, with counts and hashes. |
 | `list_release_assets` | The assets a release froze, paged, with each one's fold; `split` narrows to one fold. |
 | `list_asset_releases` | The releases that froze one asset. |

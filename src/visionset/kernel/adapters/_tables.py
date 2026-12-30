@@ -1201,6 +1201,26 @@ class FrameOccurrenceRow(Base):
     )
 
 
+class WorkedInDeletedBatchRow(Base):
+    """An asset a deleted batch began labelled and was worked in: its job rows, kept in brief.
+
+    Whether the asset holds a label is not recorded, because that can still change: evidence that
+    it was emptied is this row beside an asset with no label. Written only as the batch is
+    deleted. ``batch_id`` is **not a foreign key**: the batch it names is gone, and its name is
+    kept to say which it was.
+    """
+
+    __tablename__ = "worked_in_deleted_batch"
+
+    asset_id: Mapped[UUID] = mapped_column(
+        SaUuid, ForeignKey("asset.id", ondelete="CASCADE"), primary_key=True
+    )
+    batch_id: Mapped[UUID] = mapped_column(SaUuid, primary_key=True)
+    batch_name: Mapped[str] = mapped_column(String, nullable=False)
+    #: ``annotation_job_asset.touched_at`` of the batch's row.
+    touched_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
 class IngestInputRow(Base):
     """One item an ingest attempt read, and the asset it resolved to.
 
@@ -1356,6 +1376,9 @@ class CurationViewItemRow(Base):
     status_at: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
+_REVIEW_COLUMNS: Final = " OF job_id, asset_id, progress, touched_at, began_labeled"
+
+
 def _evidence_mark_triggers() -> dict[str, str]:
     nonce = "lower(hex(randomblob(16)))"
     found = {
@@ -1366,6 +1389,12 @@ def _evidence_mark_triggers() -> dict[str, str]:
         )
     }
 
+    def move(owners: str) -> str:
+        return (
+            f"UPDATE dataset_evidence_mark SET number = number + 1, nonce = {nonce} "
+            f"WHERE dataset_id IN ({owners}); END"
+        )
+
     def moved_by(table: str, column: str, *events: str, of: str = "") -> None:
         for name in events:
             rows = {"insert": ["NEW"], "delete": ["OLD"], "update": ["OLD", "NEW"]}[name]
@@ -1374,16 +1403,37 @@ def _evidence_mark_triggers() -> dict[str, str]:
                 owners = f"SELECT dataset_id FROM dataset_member WHERE asset_id IN ({owners})"
             found[f"evidence_mark_{table}_{name}"] = (
                 f"AFTER {name.upper()}{of if name == 'update' else ''} ON {table} BEGIN "
-                f"UPDATE dataset_evidence_mark SET number = number + 1, nonce = {nonce} "
-                f"WHERE dataset_id IN ({owners}); END"
+                + move(owners)
             )
+
+    def moved_above(table: str, column: str, key: str, when: str = "") -> None:
+        """A row above the job rows changed: every asset its jobs hold is reached."""
+        found[f"evidence_mark_{table}_update"] = (
+            f"AFTER UPDATE OF {column} ON {table} {when}BEGIN "
+            + move(
+                "SELECT dataset_member.dataset_id FROM task_group "
+                "JOIN annotation_job ON annotation_job.task_group_id = task_group.id "
+                "JOIN annotation_job_asset ON annotation_job_asset.job_id = annotation_job.id "
+                "JOIN dataset_member ON dataset_member.asset_id = annotation_job_asset.asset_id "
+                f"WHERE {key} = NEW.id"
+            )
+        )
 
     every = ("insert", "delete", "update")
     moved_by("dataset_member", "dataset_id", *every)
     moved_by("asset", "id", "update", of=" OF id, content_hash, width, height, modality")
     moved_by("annotation", "asset_id", *every)
-    moved_by("annotation_job_asset", "asset_id", *every, of=" OF job_id, asset_id, progress")
+    moved_by("annotation_job_asset", "asset_id", *every, of=_REVIEW_COLUMNS)
     moved_by("frame_occurrence", "asset_id", *every)
+    moved_by("worked_in_deleted_batch", "asset_id", *every)
+    moved_above(
+        "batch",
+        "state",
+        "task_group.batch_id",
+        "WHEN (OLD.state = 'completed') <> (NEW.state = 'completed') ",
+    )
+    moved_above("task_group", "batch_id", "task_group.id")
+    moved_above("annotation_job", "task_group_id", "annotation_job.id")
     return {name: f"CREATE TRIGGER {name} {body}" for name, body in found.items()}
 
 

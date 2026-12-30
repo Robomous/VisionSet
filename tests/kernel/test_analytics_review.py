@@ -622,3 +622,42 @@ def test_reviewing_an_unlabeled_asset_moves_the_revision_and_stales_its_token(
     assert [bucket.value for bucket in after.buckets] == [3, 1]
     with pytest.raises(AnalyticsSelectionStale):
         world.service.resolve_selection(token)
+
+
+def test_an_emptied_member_is_a_reviewed_negative_only_once_somebody_settles_it(
+    tmp_path: Path,
+) -> None:
+    world = _World(tmp_path)
+    fixture = world.fixture
+
+    def negatives() -> list[int]:
+        return [bucket.value for bucket in world.query("reviewed_negatives").buckets]
+
+    def emptied(asset_id: UUID, name: str) -> tuple[UUID, UUID]:
+        batch = fixture.batches.create_correction(fixture.batch_id, name, [asset_id])
+        job = fixture.working(batch.id)
+        labels = fixture.annotations.for_asset(job.id, asset_id)
+        fixture.annotations.delete(job.id, [one.id for one in labels])
+        return batch.id, job.id
+
+    assert negatives() == [1, 0]
+    batch, job = emptied(world.second, "confirmed")
+    assert negatives() == [1, 1], "an open correction proves nothing yet"
+    token = world.query("reviewed_negatives").buckets[1].selection.token
+    fixture.jobs.mark(job, world.second, ANNOTATED)
+    fixture.jobs.complete(job)
+    assert negatives() == [1, 1]
+    fixture.batches.complete(batch)
+    assert negatives() == [2, 0]
+    with pytest.raises(AnalyticsSelectionStale):
+        world.service.resolve_selection(token)
+
+    batch, job = emptied(world.third, "skipped")
+    fixture.jobs.mark(job, world.third, AssetProgress.SKIPPED)
+    fixture.jobs.complete(job)
+    fixture.batches.complete(batch)
+    assert negatives() == [2, 1]
+    batch, _ = emptied(world.first, "deleted")
+    fixture.batches.delete(batch, confirm=True)
+    assert negatives() == [2, 2]
+    assert [one.value for one in world.query("review_status_breakdown").buckets] == [0, 2, 2]

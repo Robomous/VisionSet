@@ -19,6 +19,7 @@ from visionset.kernel.adapters.migrations import run_legacy_steps
 #: The tables the revisions after the base revision add, newest first. A test that fakes an
 #: older file by rewriting a fresh one's stamp drops them too, or the bridge finds them extra.
 POST_BASELINE_TABLES = (
+    "worked_in_deleted_batch",
     "ingest_input",
     "dataset_evidence_mark",
     "curation_view_item",

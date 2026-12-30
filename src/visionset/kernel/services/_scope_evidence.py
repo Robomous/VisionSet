@@ -53,7 +53,7 @@ NO_SPLITS: Final = "the scope has no split folds; query a release published with
 
 #: What the dataset's digest is composed of. Raise it whenever the same rows would digest to
 #: another revision, so that nothing found through a mark names the older one.
-EVIDENCE_VERSION: Final = 1
+EVIDENCE_VERSION: Final = 2
 
 _NO_BATCH: Final = UUID(int=0)
 _CHUNK: Final = 500
@@ -352,7 +352,10 @@ def label_judged(label: Annotation, progress: AssetProgress | None) -> bool:
 
 
 def _reviewed(uow: UnitOfWork, asset_ids: Sequence[UUID]) -> frozenset[UUID]:
-    """Assets some job settled as annotated or accepted: an empty one of these is a negative."""
+    """Assets some job settled as annotated or accepted: an empty one of these is a negative.
+
+    One that lost its labels to work nobody settled afterwards is left out.
+    """
     found: set[UUID] = set()
     iterator = iter(asset_ids)
     while chunk := list(islice(iterator, _CHUNK)):
@@ -362,7 +365,12 @@ def _reviewed(uow: UnitOfWork, asset_ids: Sequence[UUID]) -> frozenset[UUID]:
                 chunk, progress=PROMOTABLE_PROGRESS, outside_batch=_NO_BATCH
             )
         )
-    return frozenset(found)
+    return settled_as_empty(uow, found)
+
+
+def settled_as_empty(uow: UnitOfWork, settled: Collection[UUID]) -> frozenset[UUID]:
+    """``settled`` without the assets emptied since, by ``UnitOfWork.emptied_without_review``."""
+    return frozenset(settled) - {one.asset_id for one in uow.emptied_without_review(settled)}
 
 
 def asset_review(judged: Sequence[bool], settled: bool) -> AssetReview:

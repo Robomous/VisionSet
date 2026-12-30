@@ -157,9 +157,9 @@
       {
         "max_assets": null,
         "statements": {
-          "fixed": 62,
+          "fixed": 63,
           "per_asset": 0,
-          "per_500_assets": 12,
+          "per_500_assets": 14,
           "per_first_page_asset": 4
         },
         "decodes": {
