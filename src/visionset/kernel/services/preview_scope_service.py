@@ -13,6 +13,7 @@ pre-processing drivers, as :class:`ReleaseService` is passed them per call.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -37,7 +38,6 @@ from visionset.kernel.domain import (
     FileEntryMember,
     IngestScopeRequest,
     IngestState,
-    OccurrenceMember,
     OccurrenceRef,
     PreviewMember,
     PreviewMemberPage,
@@ -83,6 +83,7 @@ from visionset.kernel.services._preview_evidence import (
     placed_occurrences,
     revision_of,
     split_revision,
+    split_versions,
 )
 from visionset.kernel.services._scope_evidence import Window
 from visionset.kernel.services.batch_service import BatchService, jobs_of
@@ -94,6 +95,12 @@ from visionset.kernel.services.release_service import (
     prepared_manifest,
 )
 from visionset.kernel.services.schema_service import SchemaService
+from visionset.kernel.services.split_preview_cache import (
+    AnnotationRow,
+    AssetRow,
+    OccurrenceRow,
+    SplitMembers,
+)
 from visionset.kernel.services.workspace_service import WorkspaceService
 
 _ONLY_INGEST: Final = "only an ingest attempt reads file entries"
@@ -131,9 +138,12 @@ class _Unavailable:
     reason: str
 
 
+_SplitRow = AssetRow | OccurrenceRow | AnnotationRow
+
+
 @dataclass(frozen=True)
 class _Listed:
-    members: Sequence[PreviewMember]
+    members: Sequence[PreviewMember | _SplitRow]
     unlisted: int = 0
     reason: str | None = None
 
@@ -243,7 +253,12 @@ class PreviewScopeService:
             raise AnalyticsTokenInvalid("the preview token is malformed or was altered")
         kind = payload.request.kind
         try:
-            found = self._read(project_id, payload.request)
+            if isinstance(payload.request, SplitScopeRequest):
+                found = _split_evidence(
+                    self._shared_split(project_id, token, payload.revision, payload.request)
+                )
+            else:
+                found = self._read(project_id, payload.request)
         except _NO_LONGER_PUBLISHABLE as refused:
             raise AnalyticsSelectionStale(
                 f"the {kind} changed since this preview was made and is refused now: {refused}"
@@ -260,7 +275,10 @@ class PreviewScopeService:
         members = _kept(kind, unit, found, listed.members, filters)
         return PreviewMemberPage(
             unit=unit,
-            items=tuple(members[window.offset : window.offset + window.limit]),
+            items=tuple(
+                one.member() if isinstance(one, _SplitRow) else one
+                for one in members[window.offset : window.offset + window.limit]
+            ),
             total=len(members),
         )
 
@@ -277,7 +295,11 @@ class PreviewScopeService:
     ) -> PreviewMemberPage:
         """:meth:`members`, for a token that must be a split preview of ``dataset_id``.
 
-        Every page builds the manifest again, so its cost follows the dataset and not ``limit``.
+        The first page builds the manifest a publish would freeze, so its cost follows the
+        dataset. Later pages of the token, whatever their unit, fold or class, are cut from what
+        it read while this workspace stays open and nothing is committed to it. After any commit
+        the next page builds the manifest again. A preview too large to keep in memory builds it
+        on every page.
 
         Raises:
             DatasetNotFound: no such dataset in this workspace.
@@ -314,8 +336,28 @@ class PreviewScopeService:
         if isinstance(request, BatchScopeRequest):
             return self._batch(project_id, request)
         if isinstance(request, SplitScopeRequest):
-            return self._split(project_id, request)
+            return _split_evidence(self._split(project_id, request))
         return self._export(project_id, request)
+
+    def _shared_split(
+        self, project_id: UUID, token: str, revision: str, request: SplitScopeRequest
+    ) -> SplitMembers:
+        """The token's split, from the last page's read while nothing was committed since.
+
+        The marker is taken before the evidence is read, so a commit during the read leaves an
+        entry that no later marker matches. The project is in the key because only the read
+        checks that the dataset is the project's. A split at another ``revision`` is returned
+        for the caller to refuse, and never kept.
+        """
+        previews = self._workspace.split_previews
+        marker = self._workspace.metadata_store.change_marker()
+        key = (str(project_id), token, *split_versions())
+        held = None if marker is None else previews.get(key, marker)
+        if held is None:
+            held = self._split(project_id, request)
+            if marker is not None and held.revision == revision:
+                previews.keep(key, marker, held)
+        return held
 
     def _ingest(self, project_id: UUID, request: IngestScopeRequest) -> _Evidence:
         with self._workspace.unit_of_work() as uow:
@@ -450,7 +492,7 @@ class PreviewScopeService:
             notes=tuple(notes),
         )
 
-    def _split(self, project_id: UUID, request: SplitScopeRequest) -> _Evidence:
+    def _split(self, project_id: UUID, request: SplitScopeRequest) -> SplitMembers:
         with self._workspace.unit_of_work() as uow:
             uow.read_snapshot()
             dataset = self._datasets.require_dataset(uow, request.dataset_id)
@@ -467,36 +509,23 @@ class PreviewScopeService:
                 uow, project_id, {asset.asset_id for asset in manifest.assets}
             )
         folds = _folds(assign_split(request.recipe, manifest.assets, manifest.sources))
-        return _Evidence(
-            split_revision(request, manifest, placed),
-            manifest.schema_version,
-            {
-                PreviewUnit.FILE_ENTRY: _Unavailable(_ONLY_INGEST),
-                PreviewUnit.ASSET: _Listed(
-                    [
-                        AssetMember(asset_id=one.asset_id, fold=folds.get(one.asset_id))
-                        for one in manifest.assets
-                    ]
-                ),
-                PreviewUnit.OCCURRENCE: _Listed(_occurrences(placed, folds)),
-                PreviewUnit.ANNOTATION: _Listed(
-                    [
-                        AnnotationMember(
-                            annotation_id=one.id,
-                            asset_id=asset.asset_id,
-                            label_class=one.label_class,
-                            fold=folds.get(asset.asset_id),
-                        )
-                        for asset in manifest.assets
-                        for one in asset.annotations
-                    ]
-                ),
-                PreviewUnit.DERIVED_SAMPLE: _Unavailable(_ONLY_EXPORT),
-            },
+        return SplitMembers(
+            revision=split_revision(request, manifest, placed),
+            schema_version=manifest.schema_version,
+            assets=tuple(
+                AssetRow(one.asset_id, folds.get(one.asset_id)) for one in manifest.assets
+            ),
+            occurrences=_occurrences(placed, folds),
+            annotations=tuple(
+                AnnotationRow(
+                    one.id, asset.asset_id, sys.intern(one.label_class), folds.get(asset.asset_id)
+                )
+                for asset in manifest.assets
+                for one in asset.annotations
+            ),
             notes=()
             if consent is None
             else (f"{len(consent.asset_ids)} asset(s) hold unreviewed work, consented to",),
-            has_folds=True,
         )
 
     def _export(self, project_id: UUID, request: ExportScopeRequest) -> _Evidence:
@@ -604,6 +633,22 @@ class PreviewScopeService:
         )
 
 
+def _split_evidence(split: SplitMembers) -> _Evidence:
+    return _Evidence(
+        split.revision,
+        split.schema_version,
+        {
+            PreviewUnit.FILE_ENTRY: _Unavailable(_ONLY_INGEST),
+            PreviewUnit.ASSET: _Listed(split.assets),
+            PreviewUnit.OCCURRENCE: _Listed(split.occurrences),
+            PreviewUnit.ANNOTATION: _Listed(split.annotations),
+            PreviewUnit.DERIVED_SAMPLE: _Unavailable(_ONLY_EXPORT),
+        },
+        notes=split.notes,
+        has_folds=True,
+    )
+
+
 def _counted(unit: PreviewUnit, found: _Listed | _Unavailable) -> PreviewUnitCount:
     if isinstance(found, _Unavailable):
         return PreviewUnitCount(unit=unit, reason=found.reason)
@@ -616,9 +661,9 @@ def _kept(
     kind: PreviewScopeKind,
     unit: PreviewUnit,
     found: _Evidence,
-    members: Sequence[PreviewMember],
+    members: Sequence[PreviewMember | _SplitRow],
     filters: AnalyticsFilters,
-) -> Sequence[PreviewMember]:
+) -> Sequence[PreviewMember | _SplitRow]:
     if filters.splits:
         if not found.has_folds:
             raise AnalyticsScopeUnsupported(f"the {kind} preview has no split folds to filter by")
@@ -634,13 +679,17 @@ def _kept(
         carrying = {
             one.asset_id
             for one in (() if isinstance(labels, _Unavailable) else labels.members)
-            if isinstance(one, AnnotationMember) and one.label_class in filters.classes
+            if isinstance(one, AnnotationMember | AnnotationRow)
+            and one.label_class in filters.classes
         }
         members = [
             one
             for one in members
-            if (isinstance(one, AnnotationMember) and one.label_class in filters.classes)
-            or (isinstance(one, AssetMember) and one.asset_id in carrying)
+            if (
+                isinstance(one, AnnotationMember | AnnotationRow)
+                and one.label_class in filters.classes
+            )
+            or (isinstance(one, AssetMember | AssetRow) and one.asset_id in carrying)
         ]
     return members
 
@@ -666,15 +715,11 @@ def _folds(assignment: SplitAssignment) -> dict[UUID, SplitFold]:
 
 def _occurrences(
     placed: Iterable[OccurrenceRef], folds: Mapping[UUID, SplitFold]
-) -> list[OccurrenceMember]:
-    return [
-        OccurrenceMember(
-            occurrence_id=one.occurrence_id,
-            asset_id=one.asset_id,
-            source_id=one.source_id,
-            position=one.position,
-            fold=folds.get(one.asset_id),
+) -> tuple[OccurrenceRow, ...]:
+    return tuple(
+        OccurrenceRow(
+            one.occurrence_id, one.asset_id, one.source_id, one.position, folds.get(one.asset_id)
         )
         for one in placed
         if one.occurrence_id is not None and one.source_id is not None and one.position is not None
-    ]
+    )

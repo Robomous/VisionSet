@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -59,6 +60,8 @@ from visionset.kernel.domain import (
     SplitGrouping,
     SplitRecipe,
     SplitScopeRequest,
+    Track,
+    TrackObservation,
     encode_token,
     read_preview_token,
     read_selection,
@@ -69,9 +72,18 @@ from visionset.kernel.services import (
     IngestService,
     ProjectService,
     SourceService,
+    WorkspaceService,
+    preview_scope_service,
 )
 from visionset.kernel.services import _preview_evidence as module
 from visionset.kernel.services.preview_scope_service import PreviewScopeService
+from visionset.kernel.services.split_preview_cache import (
+    DEFAULT_SPLIT_PREVIEW_CACHE_BYTES,
+    AnnotationRow,
+    AssetRow,
+    SplitMembers,
+    SplitPreviewCache,
+)
 from visionset.preprocessing import registry as preprocessing_registry
 
 SPLIT = SplitRecipe(train=0.5, val=0.25, test=0.25, seed=7)
@@ -443,20 +455,49 @@ def _unreviewed_work(world: World) -> None:
     world.fixture.annotations.add(job.id, [_valid(world.assets[0], "sign")])
 
 
+def _new_track(world: World) -> None:
+    with world.fixture.workspace.unit_of_work() as uow:
+        source = uow.sources.list(world.project_id)[0]
+        (occurrence,) = uow.frame_occurrences.list(source.id)
+        track = uow.tracks.add(Track(source_id=source.id, label_class="sign"))
+        uow.track_observations.add(
+            TrackObservation(
+                track_id=track.id,
+                occurrence_id=occurrence.id,
+                annotation_id=uow.annotations.list(occurrence.asset_id)[0].id,
+            )
+        )
+
+
+def _another_opener(world: World) -> None:
+    with WorkspaceService.open(world.fixture.root) as other, other.unit_of_work() as uow:
+        uow.annotations.delete(uow.annotations.list(world.assets[0])[0].id)
+
+
 @pytest.mark.parametrize(
     "change",
-    [World.edit_a_label, _new_batch, _new_schema, _new_group, _unreviewed_work],
+    [
+        World.edit_a_label,
+        _new_batch,
+        _new_schema,
+        _new_group,
+        _unreviewed_work,
+        _new_track,
+        _another_opener,
+    ],
     ids=lambda f: f.__name__,
 )
 def test_a_split_token_is_refused_once_its_evidence_moves(world: World, change: Any) -> None:
     world.promote()
+    world.occur(world.assets[0])
     grouped = SPLIT.model_copy(update={"group_by": SplitGrouping.GROUP_LABEL})
     scope = world.open(world.split(grouped))
     preview = world.fixture.releases.preview_split(world.fixture.dataset_id, grouped)
     assert preview.token == scope.token
-    assert not world.is_stale(scope)
+    kept = world.fixture.workspace.split_previews
+    assert not world.is_stale(scope) and len(kept) == 1
     change(world)
-    assert world.is_stale(scope)
+    assert world.is_stale(scope) and len(kept) == 0
 
 
 def test_a_split_token_binds_its_recipe_consent_and_algorithm(
@@ -477,8 +518,129 @@ def test_a_split_token_binds_its_recipe_consent_and_algorithm(
         with pytest.raises(AnalyticsSelectionStale):
             world.previews.members(world.project_id, encode_token(swapped), PreviewUnit.ASSET)
 
-    monkeypatch.setattr(module, "SPLIT_ASSIGNMENT_VERSION", 2)
+    for version in ("SPLIT_ASSIGNMENT_VERSION", "_DERIVATION_VERSION"):
+        assert not world.is_stale(scope)
+        with monkeypatch.context() as patched:
+            patched.setattr(module, version, 2)
+            assert world.is_stale(scope)
+
+
+def _builds(monkeypatch: pytest.MonkeyPatch, then: Callable[[], None] | None = None) -> list[int]:
+    """One entry per manifest a preview builds from here on, each followed by ``then``."""
+    build = preview_scope_service.prepared_manifest
+    built: list[int] = []
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        found = build(*args, **kwargs)
+        built.append(1)
+        if then is not None:
+            then()
+        return found
+
+    monkeypatch.setattr(preview_scope_service, "prepared_manifest", counted)
+    return built
+
+
+def _split_pages(workspace: WorkspaceService, dataset_id: UUID, token: str) -> list[Any]:
+    """Pages of every unit, fold and class, each through a new service as each request is."""
+    asked: list[dict[str, Any]] = [{}, {"limit": 2, "offset": 1}, *({"fold": f} for f in FOLDS)]
+    labeled = [{"label_class": "lane"}, {"label_class": "sign", "fold": "train"}]
+    return [
+        PreviewScopeService(workspace).split_members(dataset_id, token, unit, **filters)
+        for unit in (PreviewUnit.ASSET, PreviewUnit.OCCURRENCE, PreviewUnit.ANNOTATION)
+        for filters in (asked if unit is PreviewUnit.OCCURRENCE else [*asked, *labeled])
+    ]
+
+
+def test_later_pages_of_a_split_build_no_manifest_and_agree_with_a_fresh_read(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mixed_labels(world)
+    world.occur(*world.assets, world.assets[0])
+    workspace, dataset_id = world.fixture.workspace, world.fixture.dataset_id
+    token = world.open(world.split()).token
+    world.fixture.releases.preview_split(dataset_id, SPLIT)
+    assert token is not None and len(workspace.split_previews) == 0
+
+    built = _builds(monkeypatch)
+    pages = _split_pages(workspace, dataset_id, token)
+    assert built == [1]
+
+    with WorkspaceService.open(world.fixture.root) as fresh:
+        monkeypatch.setattr(fresh, "_split_previews", SplitPreviewCache(max_bytes=0))
+        assert _split_pages(fresh, dataset_id, token) == pages
+    assert len(built) == 1 + len(pages)
+    assert {page.total for page in pages} >= {8, 9}
+
+
+def test_an_unrelated_commit_builds_a_split_again_and_answers_the_same(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.promote()
+    dataset_id, scope = world.fixture.dataset_id, world.open(world.split())
+    assert scope.token is not None
+    built = _builds(monkeypatch)
+    before = _split_pages(world.fixture.workspace, dataset_id, scope.token)
+
+    world.fixture.projects.create("unrelated")
+
+    assert _split_pages(world.fixture.workspace, dataset_id, scope.token) == before
+    assert built == [1, 1]
+
+
+def test_a_commit_while_a_split_is_built_leaves_nothing_a_later_page_uses(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.promote()
+    scope = world.open(world.split())
+    with monkeypatch.context() as patched:
+        built = _builds(patched, then=world.edit_a_label)
+        assert not world.is_stale(scope)
+    assert built == [1]
     assert world.is_stale(scope)
+
+
+def test_a_kept_split_answers_only_in_its_own_project(world: World) -> None:
+    world.promote()
+    foreign = world.fixture.projects.create("elsewhere").id
+    scope = world.open(world.split())
+    assert scope.token is not None
+    assert not world.is_stale(scope) and len(world.fixture.workspace.split_previews) == 1
+
+    with pytest.raises(DatasetNotFound):
+        world.previews.members(foreign, scope.token, PreviewUnit.ASSET)
+
+
+def test_a_split_past_the_bound_is_served_and_not_kept(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.promote()
+    workspace, scope = world.fixture.workspace, world.open(world.split())
+    monkeypatch.setattr(workspace, "_split_previews", SplitPreviewCache(max_bytes=1))
+    built = _builds(monkeypatch)
+    assert len(world.members(scope, PreviewUnit.ASSET, size=5)) == 8
+    assert built == [1, 1] and len(workspace.split_previews) == 0
+
+
+def test_a_split_of_ten_thousand_images_with_ten_labels_each_fits() -> None:
+    large = SplitMembers(
+        revision="r",
+        schema_version=1,
+        assets=(AssetRow(uuid4(), "train"),) * 10_000,
+        occurrences=(),
+        annotations=(AnnotationRow(uuid4(), uuid4(), "sign", "train"),) * 100_000,
+    )
+    assert large.nbytes < DEFAULT_SPLIT_PREVIEW_CACHE_BYTES
+
+
+def test_closing_the_workspace_forgets_its_splits(world: World) -> None:
+    world.promote()
+    assert not world.is_stale(world.open(world.split()))
+    assert len(world.fixture.workspace.split_previews) == 1
+
+    world.fixture.workspace.close()
+
+    assert len(world.fixture.workspace.split_previews) == 0
 
 
 # --- export -----------------------------------------------------------------
