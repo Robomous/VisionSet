@@ -55,15 +55,15 @@ allowBuilds:
 # makes the fix reach every consumer of it in the tree rather than only the one that
 # happened to be updated.
 #
-# minimatch: GHSA-g3hv-75wg-m249 is fixed only in 11.0.1, with no 10.x backport; the floor is 11.0.10 for the
-# quadratic-compile (<=11.0.6), escape() (<=11.0.7) and <=11.0.9 advisories, and
+# minimatch: GHSA-g3hv-75wg-m249 is fixed only in 11.0.1, with no 10.x backport; the floor is 11.0.25 for
+# GHSA-p9q2-3w37-w9wr (<11.0.25) and the earlier 11.0.x advisories, and
 # every consumer here (eslint, @eslint/config-array, @typescript-eslint/typescript-estree)
 # still declares ^10. Those three use nothing but `new Minimatch()`, `.match()` and
 # `.pattern`, all of which 11 keeps, so the major bump is safe for them. Drop the entry
 # once eslint declares ^11 itself.
 overrides:
-  js-yaml@4.3.0: 4.3.2
-  minimatch@^10: ^11.0.10
+  js-yaml@4.3.0: 4.3.3
+  minimatch@^10: ^11.0.25
   # cross-spawn: GHSA-ghv9-86vm-4v8m, fixed in 7.1.1; eslint declares ^7.0.6.
   # Drop the entry once the lockfile resolves a patched release on its own.
   cross-spawn@7.0.6: 7.1.1
