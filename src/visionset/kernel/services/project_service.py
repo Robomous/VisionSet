@@ -30,6 +30,7 @@ from uuid import UUID
 from visionset.kernel.domain import (
     PROMOTABLE_PROGRESS,
     SETTLED_PROGRESS,
+    UNENCODABLE_TEXT,
     AssetProgress,
     BatchState,
     ClassCount,
@@ -40,11 +41,13 @@ from visionset.kernel.domain import (
     ProjectStage,
     ProjectStats,
     ReleaseDigest,
+    is_encodable,
     normalize_name,
 )
 from visionset.kernel.errors import (
     ConfirmationRequired,
     ConstraintViolated,
+    InvalidName,
     ProjectNameTaken,
     ProjectNotFound,
     WorkspaceCorrupt,
@@ -366,11 +369,13 @@ class ProjectService:
         """Add a project and its empty dataset, both or neither.
 
         Raises:
-            InvalidName: the name is blank once stripped.
+            InvalidName: the name is blank once stripped, or the description
+                cannot be encoded as UTF-8.
             ProjectNameTaken: another project in this workspace holds it.
         """
         try:
             with self._workspace.unit_of_work() as uow:
+                _require_encodable(description)
                 resolved = self._workspace.require_project_name(uow, name)
                 project = uow.projects.add(
                     Project(
@@ -414,12 +419,14 @@ class ProjectService:
 
         Raises:
             ProjectNotFound: no such project in this workspace.
-            InvalidName: the name is blank once stripped.
+            InvalidName: the name is blank once stripped, or the description
+                cannot be encoded as UTF-8.
             ProjectNameTaken: a *different* project in this workspace holds it.
         """
         try:
             with self._workspace.unit_of_work() as uow:
                 project = self._require(uow, project_id)
+                _require_encodable(description)
                 changes: dict[str, str | None] = {}
                 if name is not None:
                     resolved = self._workspace.require_project_name(uow, name, exclude=project.id)
@@ -533,3 +540,8 @@ class ProjectService:
         if _NAME_INDEX_MESSAGE in str(exc):
             return ProjectNameTaken(f"a project named {name!r} already exists")
         return exc
+
+
+def _require_encodable(description: str | None) -> None:
+    if description is not None and not is_encodable(description):
+        raise InvalidName(f"a project's description must not hold {UNENCODABLE_TEXT}")

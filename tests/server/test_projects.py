@@ -163,6 +163,21 @@ def test_a_refused_patch_changes_nothing(client: TestClient) -> None:
     assert client.get(url).json() == other
 
 
+def test_a_description_utf8_cannot_encode_is_a_typed_refusal(client: TestClient) -> None:
+    made = created(client, "road-signs", "day shots")
+    half = r'"description": "x\ud800"}'
+    as_json = {"Content-Type": "application/json"}
+
+    refused = [
+        client.post("/projects", content=r'{"name": "lanes", ' + half, headers=as_json),
+        client.patch(f"/projects/{made['id']}", content="{" + half, headers=as_json),
+    ]
+
+    assert [(r.status_code, r.json()["code"]) for r in refused] == [(422, "INVALID_NAME")] * 2
+    assert client.get("/projects").json()["total"] == 1
+    assert client.get(f"/projects/{made['id']}").json() == made
+
+
 # --- deleting ----------------------------------------------------------------
 
 
