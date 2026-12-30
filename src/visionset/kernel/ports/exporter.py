@@ -212,6 +212,9 @@ class Exporter(Protocol):
     # release whatever the consent, so the check reports it as ``refusal`` first.
     # ``reduces_in(manifest: Manifest) -> Collection[UUID]`` names labels written
     # reduced though their geometry is supported, which the report counts degraded.
+    # ``drops_in(manifest: Manifest) -> Collection[UUID]`` names labels left out
+    # though their geometry is written, such as a polygon with no height in a boxes
+    # format, which the report counts dropped. A recipe never sees them.
 
     #: Which models a person can train on this format's output.
     #:

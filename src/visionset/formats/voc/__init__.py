@@ -38,7 +38,9 @@ import xml.etree.ElementTree as ElementTree
 from math import ceil, floor
 from pathlib import Path
 from typing import Final, assert_never
+from uuid import UUID
 
+from visionset.formats._extent import box_on_picture, without_a_box
 from visionset.formats._layout import (
     FOLDS,
     dimensions_of,
@@ -63,7 +65,6 @@ from visionset.kernel.domain import (
     PolylineGeometry,
     Release,
     SplitAssignment,
-    obb_enclosing_box,
 )
 from visionset.kernel.errors import ExportSourceUnreadable
 from visionset.kernel.ports import ContentReader
@@ -114,6 +115,10 @@ class VocExporter:
     supported_modalities = frozenset({"image"})
 
     targets = self_target(format_name, supported_geometries)
+
+    def drops_in(self, manifest: Manifest) -> frozenset[UUID]:
+        """The labels with no width or height, or covering no area of their picture."""
+        return without_a_box(manifest, self.supported_geometries | self.degraded_geometries)
 
     def export(
         self,
@@ -243,10 +248,9 @@ def _voc_box(box: BboxGeometry, width: int, height: int) -> tuple[int, int, int,
     - **Shifted to 1-based**, which is the format's own indexing. See the module
       docstring; this is the conversion that is invisible when it is wrong.
 
-    A degenerate box — one whose extent rounds away entirely, or which sits
-    outside the image — still yields ``xmax >= xmin``, because a VOC reader
-    computing ``xmax - xmin`` on an inverted box gets a negative area and behaves
-    unpredictably rather than refusing.
+    A degenerate box — one whose extent rounds away entirely — still yields
+    ``xmax >= xmin``, because a VOC reader computing ``xmax - xmin`` on an inverted
+    box gets a negative area and behaves unpredictably rather than refusing.
     """
     left = max(0.0, min(box.x, float(width)))
     top = max(0.0, min(box.y, float(height)))
@@ -275,16 +279,8 @@ def _as_box(
 
     geometry = annotation.geometry
     match geometry:
-        case BboxGeometry():
-            return geometry
-        case PolygonGeometry():
-            xs = [x for x, _ in geometry.points]
-            ys = [y for _, y in geometry.points]
-            return BboxGeometry(
-                x=min(xs), y=min(ys), width=max(xs) - min(xs), height=max(ys) - min(ys)
-            )
-        case ObbGeometry():
-            return obb_enclosing_box(geometry)
+        case BboxGeometry() | PolygonGeometry() | ObbGeometry():
+            return box_on_picture(geometry, asset)
         case (
             ClassificationGeometry()
             | PolylineGeometry()
