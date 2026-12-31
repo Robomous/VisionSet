@@ -1265,7 +1265,7 @@ armed, absent on a read-only frame, and kept across frames like the hand.
   A stale or refused acceptance renders as the bar's refusal and stores nothing.
 - ***Confidence*** after them, wherever one of the two can be pressed: the lowest detector score a
   candidate may have, from 0.50 to 0.10, `0.35` until changed and remembered per project. Lower
-  finds more, with more mistakes. *Detect and outline* applies it to the detector's score, not to
+  finds more, with more mistakes. Below 48rem of bar it comes last, after the class and the shape. *Detect and outline* applies it to the detector's score, not to
   the outline's.
 - **Detail**, once the answer declares it: a chip, `Detail · N pts`, opening a card — see
   *Detail* in [`ui.md`](../ui.md).

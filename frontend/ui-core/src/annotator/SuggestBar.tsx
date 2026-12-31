@@ -1178,26 +1178,29 @@ function ConfidenceFloor({ facts }: { readonly facts: Facts }): JSX.Element | nu
   const offered = (detect !== undefined && detect.blocker === null) || outline !== undefined;
   if (detectFloor === undefined || !offered || facts.parked || (facts.pending && !retryable(facts.session))) return null;
   return (
-    <BarSelect
-      value={String(detectFloor.floor)}
-      options={DETECT_FLOORS.map((floor) => ({
-        value: String(floor),
-        label: floorLabel(floor),
-        ...(floor === DEFAULT_DETECT_FLOOR ? { description: "Default" } : {}),
-        icon: null,
-        testId: `suggest-floor-${floorLabel(floor)}`,
-      }))}
-      onChange={(value) => detectFloor.onChoose(Number(value))}
-      label={`Confidence: ${floorLabel(detectFloor.floor)}. Lower finds more, with more mistakes`}
-      display={
-        <>
-          <span className="text-muted-foreground @max-[48rem]:sr-only">Confidence</span>
-          <span className="tabular-nums">{floorLabel(detectFloor.floor)}</span>
-        </>
-      }
-      testId="suggest-floor"
-      onReturnFocus={facts.props.onReturnFocus}
-    />
+    // Last on a narrow bar, where the class in hand must not be the part that scrolls away.
+    <span className="flex shrink-0 @max-[48rem]:order-1">
+      <BarSelect
+        value={String(detectFloor.floor)}
+        options={DETECT_FLOORS.map((floor) => ({
+          value: String(floor),
+          label: floorLabel(floor),
+          ...(floor === DEFAULT_DETECT_FLOOR ? { description: "Default" } : {}),
+          icon: null,
+          testId: `suggest-floor-${floorLabel(floor)}`,
+        }))}
+        onChange={(value) => detectFloor.onChoose(Number(value))}
+        label={`Confidence: ${floorLabel(detectFloor.floor)}. Lower finds more, with more mistakes`}
+        display={
+          <>
+            <span className="text-muted-foreground @max-[48rem]:sr-only">Confidence</span>
+            <span className="tabular-nums">{floorLabel(detectFloor.floor)}</span>
+          </>
+        }
+        testId="suggest-floor"
+        onReturnFocus={facts.props.onReturnFocus}
+      />
+    </span>
   );
 }
 
