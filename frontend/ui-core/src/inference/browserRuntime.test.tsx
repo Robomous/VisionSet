@@ -807,7 +807,7 @@ describe("BrowserSuggestionAssetSource", () => {
     expect({ width: source.width, height: source.height }).toEqual({ width: 7, height: 5 });
 
     const drawImage = vi.fn();
-    const getImageData = vi.fn(() => ({ data: new Uint8ClampedArray(7 * 5 * 4) }));
+    const getImageData = vi.fn(() => ({ data: new Uint8ClampedArray(7 * 5 * 4).fill(255) }));
     const getContext = vi
       .spyOn(HTMLCanvasElement.prototype, "getContext")
       .mockReturnValue({ drawImage, getImageData } as unknown as CanvasRenderingContext2D);

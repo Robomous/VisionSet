@@ -41,15 +41,19 @@ export function rgbPixelsFromDecodedImage(
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
-  const context = canvas.getContext("2d");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
   if (context === null) throw new Error("2D canvas context is unavailable");
   context.drawImage(image, 0, 0, width, height);
   const rgba = context.getImageData(0, 0, width, height).data;
   const rgb = new Uint8Array(width * height * 3);
+  let visible = false;
   for (let source = 0, target = 0; source < rgba.length; source += 4, target += 3) {
     rgb[target] = rgba[source];
     rgb[target + 1] = rgba[source + 1];
     rgb[target + 2] = rgba[source + 2];
+    visible ||= rgba[source + 3] !== 0;
   }
+  // Some Chrome and GPU driver combinations read a drawn image back as all zeros, without an error.
+  if (!visible) throw new Error("every pixel read from the image is transparent");
   return { width, height, rgb };
 }
