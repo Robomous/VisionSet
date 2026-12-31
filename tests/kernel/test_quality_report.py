@@ -13,6 +13,9 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from tests.formats.test_coco_panoptic import CAR, HOLED, ROAD
+from tests.formats.test_coco_panoptic import _annotation as _panoptic
+from tests.formats.test_ultralytics import Fixture as PanopticFixture
 from tests.kernel.test_annotation_conformance import (
     _CLASSES,
     ANNOTATED,
@@ -23,6 +26,7 @@ from tests.kernel.test_annotation_conformance import (
 
 from visionset.formats.classification_dir import ClassificationDirExporter
 from visionset.formats.coco import CocoExporter
+from visionset.formats.coco_panoptic import CocoPanopticExporter
 from visionset.formats.yolov5_yaml import Yolov5YamlExporter
 from visionset.kernel import (
     CalibrationMissing,
@@ -478,13 +482,37 @@ def test_an_export_writing_no_label_names_its_refusal_not_a_consent(tmp_path: Pa
     fixture.close_out(job)
     release = fixture.releases.publish(fixture.dataset_id, "v1")
     exporter = ClassificationDirExporter()
-    assert fixture.releases.check_export(release.id, exporter).refusal is not None
+    refusal = fixture.releases.check_export(release.id, exporter).refusal
+    assert refusal is not None
 
     report = _quality(fixture).assess_release(release.id, exporter=exporter)
 
     found = _issue(report, "EXPORT_CLASS_DROPPED")
     assert (found.guard, found.consent) == ("EXPORT_SOURCE_UNREADABLE", None)
+    _assert_refused(report, refusal)
     fixture.close()
+
+
+def test_a_refusal_with_no_lost_label_is_blocking_on_its_own(tmp_path: Path) -> None:
+    fixture = PanopticFixture(tmp_path / "origin", images=1, classes=(ROAD, CAR))
+    fixture.label({0: [_panoptic("road", HOLED), _panoptic("car", HOLED)]})
+    release_id = fixture.publish()
+    exporter = CocoPanopticExporter()
+    compatibility = fixture.releases.check_export(release_id, exporter)
+    assert compatibility.compatible and compatibility.refusal is not None
+
+    report = QualityService(fixture.workspace).assess_release(release_id, exporter=exporter)
+
+    _assert_refused(report, compatibility.refusal)
+    assert _codes(report, QualitySeverity.BLOCKING) == ["EXPORT_REFUSED"]
+    fixture.close()
+
+
+def _assert_refused(report: QualityReport, refusal: str) -> None:
+    found = _issue(report, "EXPORT_REFUSED")
+    assert (found.severity, found.scope) == (QualitySeverity.BLOCKING, QualityScope.TARGET)
+    assert (found.count, found.message) == (1, refusal)
+    assert (found.guard, found.consent) == ("EXPORT_SOURCE_UNREADABLE", None)
 
 
 def test_target_scope_maps_the_export_rows_without_recomputing_them(tmp_path: Path) -> None:

@@ -1696,6 +1696,15 @@ def _export_issues(compatibility: ExportCompatibility) -> list[QualityIssue]:
     if compatibility.refusal is not None:
         refused = dict(guard="EXPORT_SOURCE_UNREADABLE", consent=None)
         issues = [one.model_copy(update=refused) if one.enforced else one for one in issues]
+        issues.append(
+            _issue(
+                scope,
+                QualityCode.EXPORT_REFUSED,
+                1,
+                message=compatibility.refusal,
+                guard="EXPORT_SOURCE_UNREADABLE",
+            )
+        )
     return issues
 
 
@@ -1870,6 +1879,11 @@ _TABLE: Final[dict[str, tuple[QualitySeverity, str, str]]] = {
         _W,
         "Assets without a classification tag arrive without a class in this format.",
         "Tag the assets before publishing, or choose a format that does not need a tag.",
+    ),
+    QualityCode.EXPORT_REFUSED: (
+        _B,
+        "This export is refused.",
+        "Fix what the message names and publish again, or choose another format or target.",
     ),
     QualityCode.SPLIT_NOT_DEFINED: (
         _I,
