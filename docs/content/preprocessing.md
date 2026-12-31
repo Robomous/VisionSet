@@ -429,8 +429,8 @@ pixels and then cut to the canvas rectangle:
   are not joined to it along the edge. A run of vertices along a canvas edge is reduced to its
   two ends, so a source edge lying on the crop line leaves no zero-width spike to stretch a box
   derived from the points, and no zero-area piece is ever written. Areas are unsigned, per piece.
-  A ring that crosses itself is outside what this promises: the schema does not refuse one, and
-  it may come back as one clipped ring rather than its separate pieces;
+  A ring that crosses itself is measured by the area it covers under the even-odd rule, before and
+  after the cut. Its separate pieces are not promised: it may come back as one clipped ring;
 - a label left with **less than half** its area on the canvas (`CROP_KEEP_FRACTION`, a fixed 0.5
   measured against the label as scaled, before the cut; for a polygon, the piece kept) is
   **dropped**, and so is one wholly off it. Exactly half is kept;

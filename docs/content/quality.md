@@ -2450,7 +2450,7 @@ two pixel metrics count pixels, a polygon lit at pixel centres), `iou_threshold`
 2. Geometry the metric does not measure - anything but a box under `box_iou`, a mask under
    `mask_iou` or a polygon under `polygon_iou`; a box whose area is not positive or is too large for
    two areas to be summed in floating point; a mask with no foreground pixel; a polygon with no area
-   or too large to rasterize - is listed in
+   (the lobes of one that crosses itself do not cancel out) or too large to rasterize - is listed in
    `unsupported_annotations` or `unsupported_predictions`, never matched, never approximated, and
    never a miss or a false positive.
 3. Labels and predictions of the same class are paired greedily by descending IoU, then annotation

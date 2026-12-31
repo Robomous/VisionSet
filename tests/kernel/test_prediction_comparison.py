@@ -33,6 +33,7 @@ from visionset.kernel.domain.prediction_comparison import (
     PredictionSet,
     compare_unit,
     comparison_report,
+    measurable,
 )
 from visionset.kernel.services import (
     AnnotationService,
@@ -221,6 +222,21 @@ def test_geometry_the_metric_cannot_measure_is_reported_apart_never_matched() ->
     assert (report.unsupported_annotations, report.unsupported_predictions) == (1, 1)
     assert report.totals.precision is None
     assert report.totals.recall is None
+
+
+def test_a_polygon_that_crosses_itself_is_compared_by_the_area_it_covers() -> None:
+    bow_tie = PolygonGeometry(points=[(10.0, 10.0), (50.0, 50.0), (50.0, 10.0), (10.0, 50.0)])
+    truth = _truth(1, "car", 0, 0, 10, 10).model_copy(update={"geometry": bow_tie})
+    guess = _guess(11, "car", 0, 0, 10, 10).model_copy(update={"geometry": bow_tie})
+    criteria = MatchCriteria(metric=GeometryMetric.POLYGON_IOU, iou_threshold=1.0)
+    (unit,) = _compare([truth], [guess], criteria).units
+    assert [m.iou for m in unit.matches] == [1.0]
+    assert (unit.unsupported_annotations, unit.unsupported_predictions) == ((), ())
+
+
+def test_a_polygon_that_only_retraces_itself_is_unsupported() -> None:
+    line = PolygonGeometry(points=[(0.0, 0.0), (9.0, 9.0), (4.0, 4.0), (6.0, 6.0)])
+    assert not measurable(GeometryMetric.POLYGON_IOU, line)
 
 
 def test_a_minimum_confidence_leaves_out_lower_and_unscored_predictions_but_keeps_equal() -> None:
