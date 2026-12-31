@@ -14,9 +14,10 @@ For every `<name>.onnx` in a directory:
    against the ONNX Runtime operator tables when they are given.
 2. Serves the graph and the scratch `onnxruntime-web` build from a local server that sends
    `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`.
-3. Opens the page in Chrome (`--enable-unsafe-webgpu --enable-features=Vulkan,WebGPU
-   --use-angle=vulkan --ignore-gpu-blocklist --ozone-platform=x11`), or in the installed Firefox with
-   `--browser firefox`. The page loads `ort.webgpu.bundle.min.mjs` and points
+3. Opens the page in Chrome, or in the installed Firefox with `--browser firefox`. On Linux, Chrome
+   gets `--enable-unsafe-webgpu --enable-features=Vulkan,WebGPU --use-angle=vulkan
+   --ignore-gpu-blocklist --ozone-platform=x11`. On any other platform it gets no extra flags; macOS
+   on Apple Silicon needs none. The page loads `ort.webgpu.bundle.min.mjs` and points
    `env.wasm.wasmPaths` at the `asyncify` artifacts.
 4. For each provider, in a fresh session with `graphOptimizationLevel: "all"`: times session
    creation, runs once as warm-up, runs `--runs` more times and reports the median, counts
@@ -79,10 +80,11 @@ node scripts/browser_models/temporal_eval/run.mjs --browser firefox ...
 node scripts/browser_models/temporal_eval/run.mjs --headless --gpu-device-id 0x2786 ...
 ```
 
-`--gpu-device-id` sets the Vulkan loader's `VK_LOADER_DEVICE_ID_FILTER`. It is refused with Firefox,
-which kept its own choice of GPU on the machine measured. There, Chrome needed `--headless` with it:
-with a window it crashed on the second GPU. Always check `webgpuUsed` in the report. Firefox leaves the
-names in it empty, so confirm its GPU from outside, for example with `nvidia-smi`.
+`--gpu-device-id` sets the Vulkan loader's `VK_LOADER_DEVICE_ID_FILTER`. It is refused outside
+Linux, and with Firefox, which kept its own choice of GPU on the machine measured. There, Chrome needed
+`--headless` with it: with a window it crashed on the second GPU. Always check `webgpuUsed` in the
+report. Firefox leaves the names in it empty, so confirm its GPU from outside, for example with
+`nvidia-smi`.
 
 ## Output
 

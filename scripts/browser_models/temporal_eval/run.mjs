@@ -22,7 +22,7 @@ const USAGE = `usage: node run.mjs --scratch <dir> --graphs <dir> [options]
   --threads <n>          WebAssembly threads, default min(4, ceil(hardwareConcurrency / 2))
   --browser <name>       chrome (default) or firefox, the stable build installed on this machine
   --headless             open no window
-  --gpu-device-id <hex>  chrome with --headless: the only PCI device id the Vulkan loader offers, e.g. 0x2786
+  --gpu-device-id <hex>  chrome with --headless, on Linux: the only PCI device id the Vulkan loader offers, e.g. 0x2786
   --timeout <s>          give up on Firefox after this long, default 1800
   --out <file>           also write the JSON report here
 `;
@@ -62,6 +62,7 @@ if (!["chrome", "firefox"].includes(values.browser)) fail(2, `--browser is chrom
 const gpu = values["gpu-device-id"];
 if (gpu && !/^0x[0-9a-f]{4}$/i.test(gpu)) fail(2, `--gpu-device-id expects 0x and four hex digits, got "${gpu}"`);
 if (gpu && values.browser === "firefox") fail(2, "--gpu-device-id works with chrome only: Firefox kept its own choice of GPU");
+if (gpu && process.platform !== "linux") fail(2, "--gpu-device-id works on Linux only: it filters the Vulkan loader's devices");
 const env = gpu ? { ...process.env, VK_LOADER_DEVICE_ID_FILTER: gpu } : process.env;
 
 const scratch = path.resolve(values.scratch);

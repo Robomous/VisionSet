@@ -7,8 +7,9 @@ frame to the next - can run on the ONNX Runtime Web build
 have to settle first. [#1978](https://github.com/Robomous/VisionSet/issues/1978) then asked
 whether the repository's own SAM 2.1 export tracks as well in a browser as the server does.
 Nothing here is shipped: only the evaluation scripts load these graphs, no model is added to a
-catalog, and no weights are bundled or committed. All the evidence comes from one machine with two
-NVIDIA GPUs, and the sections below say what it does and does not cover.
+catalog, and no weights are bundled or committed. The evidence comes from two machines, a Linux one with two
+NVIDIA GPUs and [an Apple Silicon Mac](#chrome-on-apple-silicon), and the sections below say what it
+does and does not cover.
 
 The server-side counterpart is [SAM 2.1 mask propagation](../backend/model-admission.md#sam-21-mask-propagation),
 which is admitted on `cuda` and `cpu` through `Sam2VideoModel`. The browser target today answers
@@ -19,9 +20,9 @@ point prompts for single images only ([browser execution evidence](../../inferen
 | Candidate | Verdict | Why |
 | --- | --- | --- |
 | SAM 2.1 Hiera-Tiny, fp32, [the repository's own export](#open-steps) | **Go on mask quality,** on WebGPU (one NVIDIA adapter) and on WebAssembly | [Agrees with the server driver](#mask-quality-against-the-server-driver) to a mean IoU of 0.9997 or better per object on the generated clip, and meets the IoU thresholds the driver was admitted with. About 0.3 s per frame on WebGPU once the memory bank is full and 16 s on WebAssembly, [on a busy machine](#latency-with-a-growing-memory-bank). 191 MB |
-| SAM 2.1 Hiera-Tiny, fp32 video export (`square-zero-labs/sam2.1-tiny-video-onnx`) | **Go for an integration spike.** WebGPU verified on NVIDIA only: two adapters in Chrome, one in Firefox | All five graphs load and run on WebAssembly and on WebGPU; outputs agree with ONNX Runtime Python on CPU to 2.4e-4 or better on every output. About 0.21 s per frame on WebGPU as the sum of the four per-frame graphs, about 6 to 7 s on WebAssembly. 190 MB |
-| EdgeTAM video export (`jax-image-tools/edgetam-video-onnx`) | **Go for an integration spike.** WebGPU verified on NVIDIA only: two adapters in Chrome, one in Firefox | Same result with smaller graphs: agreement 8.9e-5 or better, about 0.13 s per frame on WebGPU, 1.0 s on WebAssembly. 65 MB. Dynamic memory-bank shapes |
-| SAM 2.1 Hiera-Tiny, fp16 video export (`diffusionstudio/sam2.1-tiny-video-onnx-fp16`) | **No-go in Chrome on both NVIDIA adapters tested; runs in Firefox 162** | Chrome offers `shader-f16` on neither adapter, so WebGPU refuses the graphs explicitly, at session creation or at the first run. [Firefox offers it](#other-devices-and-browsers) on one of the same adapters and runs all five, but its WebGPU is off by default on Linux. WebAssembly runs them, at 153 s for one encoder pass |
+| SAM 2.1 Hiera-Tiny, fp32 video export (`square-zero-labs/sam2.1-tiny-video-onnx`) | **Go for an integration spike.** WebGPU verified on two NVIDIA adapters in Chrome, one of them also in Firefox, and on one Apple GPU in Chrome | All five graphs load and run on WebAssembly and on WebGPU; outputs agree with ONNX Runtime Python on CPU to 2.4e-4 or better on every output. About 0.21 s per frame on WebGPU as the sum of the four per-frame graphs, about 6 to 7 s on WebAssembly; [0.40 s and 5.0 s on Apple Silicon](#chrome-on-apple-silicon). 190 MB |
+| EdgeTAM video export (`jax-image-tools/edgetam-video-onnx`) | **Go for an integration spike.** WebGPU verified on two NVIDIA adapters in Chrome, one of them also in Firefox, and on one Apple GPU in Chrome | Same result with smaller graphs: agreement 8.9e-5 or better, about 0.13 s per frame on WebGPU, 1.0 s on WebAssembly. 65 MB. Dynamic memory-bank shapes |
+| SAM 2.1 Hiera-Tiny, fp16 video export (`diffusionstudio/sam2.1-tiny-video-onnx-fp16`) | **No-go in Chrome on both NVIDIA adapters tested; runs in Chrome 159 on Apple Silicon and in Firefox 162** | On Linux, Chrome offers `shader-f16` on neither adapter, so WebGPU refuses the graphs explicitly, at session creation or at the first run. [Firefox offers it](#other-devices-and-browsers) on one of the same adapters and runs all five, but its WebGPU is off by default on Linux. [On Apple Silicon](#chrome-on-apple-silicon) Chrome offers it with no flag and runs all five, at about 0.06 s per frame. WebAssembly runs them, at 153 s for one encoder pass on Linux and 69 s on the Mac |
 | Cutie and XMem (`hkchengrex/Cutie-onnx`, `hkchengrex/XMem-onnx`) | **Not evaluated; deferred** | The graphs ship without their weights and need an application-side rebuild and frame loop. One weightless Cutie graph ran. The Cutie README asks for ONNX Runtime Web 1.30 or later; this repository pins 1.29.0 |
 | `onnx-community/sam2.1-hiera-tiny-ONNX` and `sam2-hiera-tiny-ONNX` | **Not a candidate** | Only these two repositories were inspected; the larger `onnx-community` SAM 2 repositories were not. Two graphs, `vision_encoder` and `prompt_encoder_mask_decoder`. No memory encoder, no memory attention: single-image only |
 
@@ -133,13 +134,15 @@ the threaded WebAssembly build was available. It ran on the page's main thread, 
 | Firefox 162, WebGPU turned on | Linux x86_64 | NVIDIA, Blackwell, **`shader-f16` offered** | `webgpu` | [All fp32 graphs and all five fp16 graphs load and run](#the-fp16-graphs-in-firefox) |
 | Firefox 162 | Linux x86_64 | not used | `wasm` (4 threads) | All fp32 graphs load and run. The fp16 graphs were not run |
 | Firefox 162, default settings | Linux x86_64 | NVIDIA, Blackwell | `webgpu` | Refused: the page has no `navigator.gpu` |
-| Any browser on an integrated GPU | | | | Not run: this machine exposes none |
-| Safari, GPUs of other makers, other drivers, other operating systems | | | | Not run |
+| Chrome 159, headed, no flags | macOS 27.2.1 on Apple Silicon | Apple M5 Pro, 16 GPU cores, integrated, **`shader-f16` offered** | `webgpu` | [All fp32 graphs and all five fp16 graphs load and run](#chrome-on-apple-silicon). Nothing refused. Seeds 1742 and 3 |
+| Chrome 159, headed, no flags | macOS 27.2.1 on Apple Silicon | not used | `wasm` (4 threads) | [All fp32 graphs load and run. The fp16 graphs run, slowly](#chrome-on-apple-silicon). Nothing refused. Seeds 1742 and 3, fp16 with 1742 only |
+| Safari, other integrated GPUs, GPUs of other makers, other drivers, other operating systems | | | | Not run |
 
-The two Chrome 145 headed rows are the original run. The Lovelace and Firefox rows were
+The two Chrome 145 headed rows are the original run. The Lovelace, Firefox and Apple Silicon rows were
 [measured later](#other-devices-and-browsers) with the committed harness.
 
-Neither adapter reports `shader-f16` in Chrome, and the Blackwell one does in Firefox. So the feature
+Neither NVIDIA adapter reports `shader-f16` in Chrome, and the Blackwell one does in Firefox. The Apple
+GPU reports it in Chrome. So the feature
 depends on the browser as well as on the device and driver, and it is what decides the fp16 rows.
 
 ## SAM 2.1 Hiera-Tiny, fp32 (`square-zero-labs`)
@@ -210,7 +213,7 @@ these graphs created successfully and failed on the first run, so a capability c
 `InferenceSession.create` would offer a graph that cannot answer. Second, on WebAssembly the same
 graphs run correctly but cost 150 s per encoder pass, so a fallback to `wasm` is technically a pass
 and practically a hang. They run where `shader-f16` is offered,
-[as Firefox shows](#the-fp16-graphs-in-firefox).
+[as Firefox](#the-fp16-graphs-in-firefox) and [Chrome on Apple Silicon](#chrome-on-apple-silicon) show.
 
 ## Other devices and browsers
 
@@ -269,6 +272,47 @@ did on Blackwell.
 These differences are three to five orders of magnitude larger than the fp32 graphs', in the range
 the WebAssembly run of the same graphs showed or up to about 20 times above it. Half precision
 accounts for some of that; how much was not separated. Whether the masks are still good enough to track with was not measured.
+
+### Chrome on Apple Silicon
+
+Measured on 2026-12-30 for [#2110](https://github.com/Robomous/VisionSet/issues/2110) with
+[the committed harness](#reproducing) on an Apple M5 Pro with 16 GPU cores, macOS 27.2.1 and Chrome
+159.0.8154.113 with a window. The harness passes Chrome no flags on macOS. The graphs' SHA-256 and the
+generated inputs matched the Linux runs'; the reference is ONNX Runtime Python 1.32.0 on the Mac's own
+CPU. The harness reported 4 WebAssembly threads (`hardwareConcurrency` 15) and cross-origin isolation.
+ONNX Runtime used the adapter `apple`, `metal-3`, and **`shader-f16` was offered**.
+
+Each cell is the median of five runs after one warm-up, then the largest absolute difference from the
+reference over all outputs. Times are from seed 1742. Decoder differences are from seed 3 for the fp32
+graphs, and the larger of the two seeds for fp16 on WebGPU. The fp16 WebAssembly column is one run after
+the warm-up, with seed 1742 only.
+
+| Graph | WebGPU | WebAssembly |
+| --- | --- | --- |
+| SAM 2.1 fp32 `vision_encoder` | 146 ms, 1.7e-5 | 1,702 ms, 1.4e-5 |
+| SAM 2.1 fp32 `mask_decoder` | 12 ms, 1.2e-4 | 37 ms, 1.5e-4 |
+| SAM 2.1 fp32 `memory_encoder` | 11 ms, 1.8e-6 | 84 ms, 2.4e-6 |
+| SAM 2.1 fp32 `memory_attention` | 236 ms, 1.9e-6 | 3,175 ms, 2.4e-6 |
+| SAM 2.1 fp32 `pointer_tpos` | 0.8 ms, 2.6e-6 | under 0.1 ms, 4.8e-7 |
+| EdgeTAM `vision_encoder` | 45 ms, 2.5e-5 | 258 ms, 1.3e-5 |
+| EdgeTAM `mask_decoder` | 15 ms, 3.4e-5 | 34 ms, 1.3e-5 |
+| EdgeTAM `memory_encoder` | 12 ms, 5.0e-5 | 93 ms, 4.6e-5 |
+| EdgeTAM `memory_attention` | 26 ms, 1.2e-6 | 367 ms, 1.3e-6 |
+| SAM 2.1 fp16 `vision_encoder` | 25 ms, 6.0e-2 | 68,885 ms, 3.1e-2 |
+| SAM 2.1 fp16 `mask_decoder` | 9.5 ms, 0.76 | 821 ms, 0.11 |
+| SAM 2.1 fp16 `memory_encoder` | 3.7 ms, 2.1e-2 | 3,474 ms, 2.0e-3 |
+| SAM 2.1 fp16 `memory_attention` | 17 ms, 9.4e-2 | 19,169 ms, 4.9e-3 |
+| SAM 2.1 fp16 `pointer_tpos` | 0.5 ms, 1.2e-2 | 0.8 ms, 1.2e-2 |
+
+No graph was refused on either provider, and no output held a non-finite value. The sum of the four
+per-frame graphs is about 0.40 s for SAM 2.1 fp32, 0.10 s for EdgeTAM and 0.06 s for fp16 on WebGPU, and
+5.0 s, 0.75 s and 92 s on WebAssembly. The fp16 export takes a 512 by 512 image and the others 1024 by
+1024, so its times are not a like-for-like comparison. Other applications were open (load average 2 to
+5). A second WebGPU run gave the encoders and the memory attention within 3% of these times, except
+the fp16 `memory_encoder` at 4.6 ms, and every decoder within 2 ms.
+
+The fp16 differences are of the same size as [Firefox's](#the-fp16-graphs-in-firefox), and say as little
+about whether the masks are good enough to track with.
 
 ## Cutie and XMem
 
@@ -442,9 +486,9 @@ in three at the first run. No wrong numbers were returned in any failing case.
   from one graph's output to the next graph's input.
 - **Tracking quality on real footage.** The repository's own export was compared with the server on a
   generated clip only, [with the limits listed there](#what-the-comparison-does-not-cover).
-- **Other devices.** Two NVIDIA adapters, one driver, two browsers, one operating system. No integrated
-  GPU, no AMD, Intel, Apple or mobile GPU, no Safari, and no Chrome with `shader-f16`.
-- **Mask quality of the fp16 graphs.** They run in Firefox; no clip was tracked with them.
+- **Other devices.** Two NVIDIA adapters with one driver on Linux, in two browsers, and one Apple GPU on
+  macOS, in Chrome. No AMD, Intel or mobile GPU, no other Apple chip, and no Safari.
+- **Mask quality of the fp16 graphs.** They run in Firefox and in Chrome on Apple Silicon; no clip was tracked with them.
 - **Where nodes ran.** Operator placement was not profiled.
 - **Memory.** For the third-party exports, JS heap only. For the repository's own export,
   [peaks were measured](#a-long-sequence-in-the-package-worker), but not when GPU memory peaked, what
@@ -477,9 +521,9 @@ in three at the first run. No wrong numbers were returned in any failing case.
    191 MB of graphs would be hosted, and what download is acceptable, is still open.
 2. **Quality against the server path.** Done for the repository's own SAM 2.1 Hiera-Tiny export, on
    the generated clip: [Mask quality against the server driver](#mask-quality-against-the-server-driver).
-3. **A second device class.** Partly done: [a second NVIDIA GPU, Firefox, and the fp16 graphs with
-   `shader-f16`](#other-devices-and-browsers). An integrated GPU is still open, and so is a Chrome that
-   offers `shader-f16`.
+3. **A second device class.** Done: [a second NVIDIA GPU, Firefox, and the fp16 graphs with
+   `shader-f16`](#other-devices-and-browsers), then [an integrated GPU, in a Chrome that offers
+   `shader-f16`](#chrome-on-apple-silicon).
 4. **A probe, not a create.** Done: creation succeeded for graphs that then failed, so the sequence
    runtime [runs each graph once at load](browser-inference.md#the-load-probe) and refuses a model that
    does not answer.
@@ -509,8 +553,8 @@ curl -s https://raw.githubusercontent.com/microsoft/onnxruntime/v1.29.0/docs/Ope
 
 The harness is committed at
 [`scripts/browser_models/temporal_eval/`](../../../../scripts/browser_models/temporal_eval/): a static
-server that adds the two cross-origin isolation headers, Chrome launched through Playwright with the
-flags above or the installed Firefox, a page that imports `ort.webgpu.bundle.min.mjs` and points `env.wasm.wasmPaths`
+server that adds the two cross-origin isolation headers, Chrome launched through Playwright, on Linux with the
+flags above and elsewhere with none, or the installed Firefox, a page that imports `ort.webgpu.bundle.min.mjs` and points `env.wasm.wasmPaths`
 at the `asyncify` artifacts, and the loop described in [Protocol](#protocol). Its README gives the
 commands. The weights, the inputs and the references are not committed.
 
@@ -526,7 +570,7 @@ Two things differ from the original run, and a re-run is a re-measurement, not a
   run's thread count was not recorded.
 
 The two Chrome 145 headed rows of the matrix hold the original run's numbers and were not re-measured.
-The harness now also passes `--ozone-platform=x11`: on 2026-12-23 Chrome 145 did not finish starting on
+On Linux the harness now also passes `--ozone-platform=x11`: on 2026-12-23 Chrome 145 did not finish starting on
 this machine's Wayland session without it.
 
 The [comparison with the server driver](#mask-quality-against-the-server-driver) has a script of its
