@@ -1972,6 +1972,7 @@ describe("Detect and outline", () => {
       {
         connection_id: DETECTOR,
         segmenter_connection_id: OUTLINER,
+        classes: ["sign"],
         class_geometries: { sign: ["polygon"] },
       },
     ]);
@@ -1982,6 +1983,13 @@ describe("Detect and outline", () => {
     await userEvent.click(screen.getByTestId("suggest-chosen"));
     expect((await screen.findByTestId("suggest-chosen-0")).textContent).toBe("sign 1 · 90% · outline 95%");
     expect(screen.getByTestId("suggest-chosen-2").textContent).toBe("sign 3 · 70% · outline 75%");
+  });
+
+  it("accepts on Enter after the class was picked in the panel with the mouse", async () => {
+    await outline();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(accepted()).toHaveLength(1));
+    await waitFor(() => expect(screen.getByTestId("object-count").textContent).toBe("3"));
   });
 
   it("accepts the chosen proposals through the accept route, as one undo step, and stores nothing twice", async () => {

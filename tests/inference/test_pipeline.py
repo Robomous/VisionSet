@@ -14,6 +14,7 @@ from visionset.inference.pipeline import MAX_SEGMENTED_DETECTIONS
 from visionset.kernel import (
     AssetNotInJob,
     GeometryNotProduced,
+    LabelClassNotInSchema,
     PipelineConnectionReused,
     ProposalStale,
     SchemaHasNoDetectableClass,
@@ -244,6 +245,16 @@ def test_the_schema_is_the_detectors_prompt_and_its_boxes_are_the_segmenters(
     assert outlining.targets[0].asset_id == world.fixture.assets[0]
 
 
+def test_only_the_classes_named_are_asked_and_proposed(world: World) -> None:
+    proposed = world.propose(classes=["lane"])
+
+    (detecting,) = world.pool.detector_asked
+    assert detecting.prompt == TextPrompt(phrases=("lane",))
+    assert [one.label_class for one in proposed.proposals] == ["lane"]
+    assert proposed.plan.asked == ("lane",)
+    assert proposed.plan.excluded == ()
+
+
 def test_the_detectors_confidence_is_the_claim_and_the_mask_score_rides_beside_it(
     world: World,
 ) -> None:
@@ -412,6 +423,16 @@ def test_every_cheap_refusal_comes_before_a_runner_is_built(tmp_path: Path) -> N
             (
                 {},
                 {"class_geometries": {"car": frozenset({GeometryType.BBOX})}},
+                GeometryNotProduced,
+            ),
+            ({}, {"classes": ["giraffe"]}, LabelClassNotInSchema),
+            ({}, {"classes": ["post"]}, SchemaHasNoDetectableClass),
+            (
+                {},
+                {
+                    "classes": ["car"],
+                    "class_geometries": {"lane": frozenset({GeometryType.POLYGON})},
+                },
                 GeometryNotProduced,
             ),
             ({}, {"label_policy": LabelPolicy.SINGLE_LABEL}, UnsupportedTask),

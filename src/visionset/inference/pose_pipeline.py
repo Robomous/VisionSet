@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Final
 from uuid import UUID
 
@@ -189,6 +189,7 @@ def propose_pose_pipeline(
     task: Task | None = Task.POSE,
     prompt: ModelCapability | None = None,
     geometries: frozenset[GeometryType] | None = None,
+    classes: Collection[str] | None = None,
     class_geometries: Mapping[str, frozenset[GeometryType]] | None = None,
     minimum_confidence: float | None = None,
     label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
@@ -203,7 +204,7 @@ def propose_pose_pipeline(
     ``minimum_confidence`` its floor (the pre-label default when ``None``), which
     ``class_minimum_confidence`` replaces for the classes named, as
     :func:`~visionset.inference.propose`'s does.
-    ``class_geometries`` and ``label_policy`` are :func:`propose`'s; keypoints are
+    ``classes``, ``class_geometries`` and ``label_policy`` are :func:`propose`'s; keypoints are
     the only shape written, so the first can only name classes to keep in it.
 
     Boxes are clipped to the frame first, and one with no area on it is counted
@@ -249,7 +250,8 @@ def propose_pose_pipeline(
             point per joint.
         InvalidConfidenceFloor: a per-class floor is not a finite score in [0, 1],
             or names a class the plan does not write.
-        LabelClassNotInSchema: a per-class floor names a class the schema lacks.
+        LabelClassNotInSchema: a per-class floor or ``classes`` names a class the schema
+            lacks.
     """
     if detector_connection_id == pose_connection_id:
         raise PipelineConnectionReused(
@@ -264,6 +266,7 @@ def propose_pose_pipeline(
         task=task,
         prompt=prompt,
         geometries=geometries,
+        classes=classes,
         class_geometries=class_geometries,
         minimum_confidence=minimum_confidence,
         label_policy=label_policy,
@@ -286,6 +289,7 @@ def run_pose_pipeline(
     label_policy: LabelPolicy,
     pool: ProviderPool | None,
     class_minimum_confidence: Mapping[str, float] | None = None,
+    classes: Collection[str] | None = None,
 ) -> ProposalSet:
     """:func:`propose_pose_pipeline` for a detector-and-pose ``spec``, validated here first.
 
@@ -313,7 +317,7 @@ def run_pose_pipeline(
     if asset_id not in job.progress:
         raise AssetNotInJob(f"asset {asset_id} is not in job {job.id}; propose for one it carries")
     schema = require_detectable_schema(workspace, batch, KEYPOINTS_ONLY, composite.tasks)
-    schema_plan = plan_for(schema, composite, class_geometries)
+    schema_plan = plan_for(schema, composite, class_geometries, classes)
     require_class_floors(schema, schema_plan, class_floors)
     ingest = IngestService(workspace)
     asset = require_image(ingest.asset(batch.project_id, asset_id))

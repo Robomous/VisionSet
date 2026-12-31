@@ -74,6 +74,24 @@ function listHeight(): number {
   return Number.parseInt(screen.getByTestId("class-list").style.height, 10);
 }
 
+describe("where the keyboard goes after a pick", () => {
+  it("returns to the view for the pointer, and stays on the row for the keyboard", async () => {
+    const onReturnFocus = vi.fn();
+    const onActivateClass = vi.fn();
+    render(mount(2, { onReturnFocus, onActivateClass }));
+    const row = screen.getByTestId("class-row-class-1");
+
+    row.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onActivateClass).toHaveBeenCalledTimes(1);
+    expect(onReturnFocus).not.toHaveBeenCalled();
+
+    await userEvent.click(row);
+    expect(onActivateClass).toHaveBeenCalledTimes(2);
+    expect(onReturnFocus).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the height rule", () => {
   it("gives a small schema exactly its rows, so no empty row sits above Objects", () => {
     // The floor is one row: three left a two-class schema over an empty row.

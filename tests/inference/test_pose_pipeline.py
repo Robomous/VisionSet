@@ -518,6 +518,16 @@ def test_a_pose_that_is_not_a_number_is_counted_not_proposed(tmp_path: Path) -> 
     made.fixture.close()
 
 
+def test_only_the_classes_named_are_asked(tmp_path: Path) -> None:
+    rider = PERSON.model_copy(update={"name": "rider"})
+    made = World(tmp_path, classes=(PERSON, rider))
+    proposed = made.propose(classes=["person"])
+
+    assert made.pool.detector_asked[0].prompt == ClassListPrompt(classes=("person",))
+    assert proposed.plan.asked == ("person",)
+    made.fixture.close()
+
+
 def test_only_the_most_confident_people_are_sent_and_the_rest_are_counted(tmp_path: Path) -> None:
     extra = 3
     regions = tuple(

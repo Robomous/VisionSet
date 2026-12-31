@@ -160,7 +160,7 @@ function ReviewBar({
   ];
   const width = barWidth(parts);
   const place = placeBar(extent, width, barCeiling(several));
-  const name = `${session.labelClass ?? "Candidate"} ${index + 1}`;
+  const name = `${candidate.labelClass ?? session.labelClass ?? "Candidate"} ${index + 1}`;
   return (
     <BarShell
       label={`Review suggestion: ${name}`}

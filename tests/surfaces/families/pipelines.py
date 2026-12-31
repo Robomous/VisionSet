@@ -170,6 +170,11 @@ SCENARIOS: tuple[Scenario, ...] = (
     PROPOSE_SPEC,
     PROPOSE_SUGAR,
     _propose(
+        "pipeline-propose-unknown-class",
+        {"second": "segmenter", "classes": ["giraffe"]},
+        "LABEL_CLASS_NOT_IN_SCHEMA",
+    ),
+    _propose(
         "pipeline-propose-beside-a-segmenter",
         {"pipeline": "segment", "second": "segmenter"},
         "INVALID_PIPELINE",

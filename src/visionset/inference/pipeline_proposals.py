@@ -8,7 +8,7 @@ runner, under the same checks, and gets the same proposals for the same stages.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from uuid import UUID
 
 from visionset.inference.pipeline import run_segmentation_pipeline
@@ -51,6 +51,7 @@ def propose_with_pipeline(
     task: Task | None = None,
     prompt: ModelCapability | None = None,
     geometries: frozenset[GeometryType] | None = None,
+    classes: Collection[str] | None = None,
     class_geometries: Mapping[str, frozenset[GeometryType]] | None = None,
     minimum_confidence: float | None = None,
     label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
@@ -104,6 +105,7 @@ def propose_with_pipeline(
             task=task,
             prompt=prompt,
             geometries=geometries,
+            classes=classes,
             class_geometries=class_geometries,
             minimum_confidence=detector_floor,
             segmenter_minimum_confidence=float(second.parameters.get("minimum_confidence", 0.0)),
@@ -119,6 +121,7 @@ def propose_with_pipeline(
         task=task,
         prompt=prompt,
         geometries=geometries,
+        classes=classes,
         class_geometries=class_geometries,
         minimum_confidence=detector_floor,
         label_policy=label_policy,

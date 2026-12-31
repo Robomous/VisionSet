@@ -451,9 +451,10 @@ def propose_annotations(
     """Ask a model what it would label on one asset of this job. Nothing is written.
 
     The prompt is the job's pinned schema, asked under the plan `GET
-    /batches/{batch_id}/pre-label` returns for the same connection and selection;
-    geometry is in the asset's native pixels. Proposals are ephemeral: keep the
-    response and send selected ones, unchanged, with `origin` to `.../accept`.
+    /batches/{batch_id}/pre-label` returns for the same connection and selection,
+    narrowed to `classes` when given; geometry is in the asset's native pixels.
+    Proposals are ephemeral: keep the response and send selected ones, unchanged,
+    with `origin` to `.../accept`.
 
     A whole-image tag the asset already carries, from anyone, is not proposed again;
     under `label_policy` `single_label` an asset already carrying any tag gets none.
@@ -521,6 +522,7 @@ def propose_annotations(
                 task=named_task(body.task),
                 prompt=named_prompt(body.prompt),
                 geometries=geometries,
+                classes=body.classes,
                 class_geometries=class_geometries,
                 minimum_confidence=body.minimum_confidence,
                 class_minimum_confidence=body.class_minimum_confidence,
@@ -538,6 +540,7 @@ def propose_annotations(
                 task=named_task(body.task),
                 prompt=named_prompt(body.prompt),
                 geometries=geometries,
+                classes=body.classes,
                 class_geometries=class_geometries,
                 minimum_confidence=body.minimum_confidence,
                 class_minimum_confidence=body.class_minimum_confidence,
@@ -555,6 +558,7 @@ def propose_annotations(
                 task=named_task(body.task),
                 prompt=named_prompt(body.prompt),
                 geometries=geometries,
+                classes=body.classes,
                 class_geometries=class_geometries,
                 minimum_confidence=body.minimum_confidence,
                 class_minimum_confidence=body.class_minimum_confidence,
@@ -569,6 +573,7 @@ def propose_annotations(
         task=named_task(body.task),
         prompt=named_prompt(body.prompt),
         geometries=geometries,
+        classes=body.classes,
         class_geometries=class_geometries,
         minimum_confidence=body.minimum_confidence,
         class_minimum_confidence=body.class_minimum_confidence,

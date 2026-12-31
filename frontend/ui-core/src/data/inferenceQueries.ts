@@ -710,6 +710,7 @@ export function useProposeOutlines() {
           body: {
             connection_id: input.detectorId,
             segmenter_connection_id: input.segmenterId,
+            classes: [input.labelClass],
             class_geometries: { [input.labelClass]: ["polygon"] },
           },
         }),

@@ -95,6 +95,8 @@ export interface ClassRegionProps {
    * can draw. A scan hands over its own — the 3D classes.
    */
   readonly listed?: (declared: LabelClass) => boolean;
+  /** Hands the keyboard back to the view after a row is picked with the pointer. */
+  readonly onReturnFocus?: () => void;
 }
 
 export function ClassRegion({
@@ -105,6 +107,7 @@ export function ClassRegion({
   onAddClass,
   counts,
   listed = listedInPanel,
+  onReturnFocus,
 }: ClassRegionProps): JSX.Element {
   const [filter, setFilter] = useState("");
 
@@ -234,6 +237,7 @@ export function ClassRegion({
                 selected={declared.name === activeClass}
                 count={counts === undefined ? undefined : (counts.get(declared.name) ?? 0)}
                 onSelect={() => onActivateClass(declared.name)}
+                onReturnFocus={onReturnFocus}
               />
             ))
           )}
@@ -267,12 +271,14 @@ function ClassRow({
   selected,
   count,
   onSelect,
+  onReturnFocus,
 }: {
   readonly declared: LabelClass;
   readonly schema: AnnotationSchema;
   readonly selected: boolean;
   readonly count: number | undefined;
   readonly onSelect: () => void;
+  readonly onReturnFocus: (() => void) | undefined;
 }): JSX.Element {
   const hotkey = hotkeyForClass(schema, declared.name);
   const row = (
@@ -281,7 +287,11 @@ function ClassRow({
       data-testid={`class-row-${declared.name}`}
       aria-current={selected ? "true" : undefined}
       data-selected={selected ? "true" : undefined}
-      onClick={onSelect}
+      onClick={(event) => {
+        onSelect();
+        // `detail` is 0 for a click made with the keyboard, which keeps its place in the list.
+        if (event.detail > 0) onReturnFocus?.();
+      }}
       className={cn(
         "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
         "transition-[background-color] duration-100 ease-out motion-reduce:transition-none",

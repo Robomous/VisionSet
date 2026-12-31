@@ -329,7 +329,7 @@ export function AnnotatorPanel({
       )}
       {!readOnly && scan?.classes != null && scan.classes.schema.classes.length > 0 && (
         <>
-          <ClassRegion schema={scan.classes.schema} counts={perClass} activeClass={scan.classes.active} onActivateClass={scan.classes.onArm} listed={listsEveryClass} />
+          <ClassRegion schema={scan.classes.schema} counts={perClass} activeClass={scan.classes.active} onActivateClass={scan.classes.onArm} listed={listsEveryClass} {...(onReturnFocus === undefined ? {} : { onReturnFocus })} />
           <div className={cn("h-px shrink-0 bg-border", layout === "flush" && "-mx-2")} aria-hidden="true" data-testid="panel-split" />
         </>
       )}
@@ -342,6 +342,7 @@ export function AnnotatorPanel({
             onActivateClass={onActivateClass}
             {...(classFilterRef === undefined ? {} : { filterRef: classFilterRef })}
             {...(onAddClass === undefined ? {} : { onAddClass })}
+            {...(onReturnFocus === undefined ? {} : { onReturnFocus })}
           />
 
           {/* The split. A rule, not a handle — `ClassRegion` decides its own

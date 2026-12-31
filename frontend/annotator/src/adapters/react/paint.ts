@@ -395,20 +395,21 @@ export interface PaintedSuggestion {
  */
 export function paintSuggestions(
   state: SuggestionState,
-  declared: LabelClass | undefined,
+  classes: readonly LabelClass[],
   focused: number | null = null,
 ): readonly PaintedSuggestion[] {
   // A parked session has no class, so there is no colour to draw it in and
   // no label to write on it. It also cannot be `shown`, so this is the same kind
   // of guard as the one below: what the type allows, not what the machine does.
-  const labelClass = state.labelClass;
-  if (labelClass === null) return [];
+  const held = state.labelClass;
+  if (held === null) return [];
   if (state.status === "none") return [];
-  const color = classColor(declared, labelClass);
   const painted: PaintedSuggestion[] = [];
   state.suggestions.forEach((suggestion, index) => {
     const geometry = suggestion.geometry;
     if (geometry.type !== "bbox" && geometry.type !== "polygon") return;
+    const labelClass = suggestion.labelClass ?? held;
+    const color = classColor(classes.find((one) => one.name === labelClass), labelClass);
     const chosen = state.chosen[index] !== false;
     const label = confidenceLabel(labelClass, suggestion.confidence);
     painted.push({

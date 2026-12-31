@@ -12,7 +12,7 @@ called with the ones somebody selected.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -116,6 +116,7 @@ def propose(
     task: Task | None = None,
     prompt: ModelCapability | None = None,
     geometries: frozenset[GeometryType] | None = None,
+    classes: Collection[str] | None = None,
     class_geometries: Mapping[str, frozenset[GeometryType]] | None = None,
     minimum_confidence: float | None = None,
     label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
@@ -127,7 +128,9 @@ def propose(
 
     Every refusal but the runner's own comes before a runner is built: the
     connection and its offers, then the job, the asset, the schema and
-    ``class_geometries``. The plan is the one a pre-label run would use. ``class_geometries``
+    ``class_geometries``. The plan is the one a pre-label run would use, unless
+    ``classes`` is given: it asks only the classes it names and leaves the
+    rest out of the plan. ``class_geometries``
     narrows named classes to some of their shapes; the rest keep every shape the
     run writes. ``minimum_confidence``, ``class_minimum_confidence`` and
     ``label_policy`` are :func:`pre_label`'s: the model is asked at the lowest floor
@@ -175,7 +178,8 @@ def propose(
         UnsupportedMedia: the asset is a point cloud, which has no pixels to read.
         InvalidConfidenceFloor: a per-class floor is not a finite score in [0, 1],
             or names a class the plan does not write.
-        LabelClassNotInSchema: a per-class floor or a phrase names a class the schema lacks.
+        LabelClassNotInSchema: a per-class floor, a phrase or ``classes`` names a class
+            the schema lacks.
     """
     class_floors = checked_class_floors(class_minimum_confidence)
     connection = InferenceConnectionService(workspace).get(connection_id)
@@ -190,7 +194,7 @@ def propose(
     if asset_id not in job.progress:
         raise AssetNotInJob(f"asset {asset_id} is not in job {job.id}; propose for one it carries")
     schema = require_detectable_schema(workspace, batch, offers.produces, offers.tasks)
-    plan = plan_for(schema, offers, class_geometries)
+    plan = plan_for(schema, offers, class_geometries, classes)
     require_class_floors(schema, plan, class_floors)
     asked = {name: name for name in plan.asked}
     if phrases:

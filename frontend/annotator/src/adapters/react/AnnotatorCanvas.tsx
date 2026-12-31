@@ -2146,8 +2146,7 @@ export function AnnotatorCanvas({
     activeClass === null ? undefined : schema.classes.find((row) => row.name === activeClass);
   const drawColor = activeClass === null ? "#8a8a93" : classColor(declared, activeClass);
 
-  // The session's own class rather than `activeClass`: they agree today, because
-  // arming the tool activates a class that can hold a suggestion — but the
+  // The candidate's own class, else the session's, rather than `activeClass`: the
   // session captured its class at arming time, the way `drawing-bbox` captures
   // its `labelClass` at the press, and the preview must be labelled with what it
   // will actually be written as.
@@ -2160,11 +2159,7 @@ export function AnnotatorCanvas({
     () =>
       suggestion === null
         ? EMPTY_SUGGESTIONS
-        : paintSuggestions(
-            suggestion,
-            schema.classes.find((row) => row.name === suggestion.labelClass),
-            focusedSuggestion,
-          ),
+        : paintSuggestions(suggestion, schema.classes, focusedSuggestion),
     [suggestion, schema, focusedSuggestion],
   );
   const paintedProposals = useMemo(

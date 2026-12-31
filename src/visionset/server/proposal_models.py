@@ -67,6 +67,10 @@ class ProposalRequest(BaseModel):
 
     #: Which of the model's shapes to keep; `PreLabelRequest.geometries`.
     geometries: list[GeometryType] | None = Field(default=None, min_length=1)
+    #: The only classes to ask for; the rest are not in the prompt, the plan or the
+    #: answer. Absent: every class the run can write. Naming one the pinned schema
+    #: does not declare is 422 `LABEL_CLASS_NOT_IN_SCHEMA`.
+    classes: list[str] | None = Field(default=None, min_length=1)
     #: Per class, which of its shapes to keep. A class not named keeps every
     #: shape it admits of the run's. Naming a class the pinned schema does not
     #: declare, or a shape it cannot be written in, is 422 `GEOMETRY_NOT_PRODUCED`.
