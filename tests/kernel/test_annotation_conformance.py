@@ -962,7 +962,8 @@ def test_a_mixed_asset_exports_what_each_format_declares_and_only_with_lossy_con
     plugin = exporters()[format_name]
     dest = tmp_path / "out"
 
-    refusal = ExportSourceUnreadable if format_name in _WRITING_NONE else LossyExportNotConsented
+    unwritable = _WRITING_NONE | set(_REFUSING)
+    refusal = ExportSourceUnreadable if format_name in unwritable else LossyExportNotConsented
     with pytest.raises(refusal):
         releases.export(release_id, plugin, dest)
     assert not dest.exists()

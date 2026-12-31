@@ -31,6 +31,8 @@ from visionset.kernel.domain import (
     ManifestAnnotation,
     ManifestAsset,
     ManifestObservation,
+    ManifestOccurrence,
+    ManifestSource,
     ManifestTrack,
     Release,
     ResizeStrategy,
@@ -659,6 +661,21 @@ def test_a_sequence_of_two_sizes_is_refused(tmp_path: Path) -> None:
     manifest, blobs = _manifest([("1", [(0, 0.0), (1, 0.1)])], sizes=[SIZE, (20, 10)])
     with pytest.raises(ExportSourceUnreadable, match="2 sizes"):
         _export(manifest, blobs, tmp_path)
+
+
+def test_a_source_of_scans_the_format_is_not_handed_does_not_stop_the_check(
+    tmp_path: Path,
+) -> None:
+    manifest, blobs = _manifest([("1", [(0, 0.0), (1, 0.1)])])
+    scans = ManifestSource(
+        source_id=uuid4(),
+        kind="point_cloud_sequence",
+        occurrences=(ManifestOccurrence(position=0, timestamp=0.0, asset_id=uuid4()),),
+    )
+    manifest = manifest.model_copy(update={"sources": (scans,)})
+    assert MotExporter().refusal_in(manifest) is None
+    _export(manifest, blobs, tmp_path)
+    assert len(list(tmp_path.rglob("seqinfo.ini"))) == 1
 
 
 @pytest.mark.parametrize("observed", [[(0, 0.0)], [(0, 0.0), (1, 1e7)]])

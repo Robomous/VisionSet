@@ -1291,6 +1291,18 @@ def test_a_control_character_refuses_the_export_before_anything_is_written(
     assert list(tmp_path.iterdir()) == []
 
 
+def test_a_control_character_in_the_release_tag_refuses_before_anything_is_written(
+    tmp_path: Path,
+) -> None:
+    manifest, blobs = _tracked([("1", [(0, BOX)])])
+    release = _release().model_copy(update={"tag": "v\x01"})
+    with pytest.raises(ExportSourceUnreadable, match="control character"):
+        CvatImagesExporter().export(
+            release, manifest, tmp_path, content=_content(blobs), assignment=None
+        )
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_skeleton_sub_labels_and_unknown_track_fields(tmp_path: Path) -> None:
     labels = (
         "<label><name>car</name><type>rectangle</type></label>"

@@ -1568,7 +1568,7 @@ RAISES = {
     "coco:_keypoint_names": REPORTED,
     "coco_panoptic:export": REPORTED,
     "createml:_annotations": UNDECLARED,
-    "cvat._document:_require_text": REPORTED,
+    "cvat._document:_require_text": f"{REPORTED}; a release tag is not in the manifest",
     "cvat._document:require_writable": REPORTED,
     "cvat._document:write_shape": GEOMETRY,
     "cvat.video:_document": BYTES,

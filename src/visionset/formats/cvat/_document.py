@@ -559,6 +559,7 @@ def write_meta(
     original_size: tuple[int, int] | None = None,
     mutable: bool = False,
 ) -> None:
+    _require_text(name)
     task = ElementTree.SubElement(ElementTree.SubElement(root, "meta"), "task")
     for key, value in (
         ("name", name),

@@ -106,7 +106,8 @@ def frames_by_source(manifest: Manifest) -> dict[UUID, dict[int, ManifestAsset]]
     """:func:`held_frames` of every source the manifest lists, in one pass.
 
     An augmented variant shares its base's ``asset_id``; the base, whose content
-    key is its prefix, wins.
+    key is its prefix, wins. A source can list assets the format is not
+    handed, such as scans; those hold no frame.
     """
     by_id: dict[UUID, ManifestAsset] = {}
     for asset in sorted(manifest.assets, key=lambda one: one.content_hash):
@@ -114,7 +115,11 @@ def frames_by_source(manifest: Manifest) -> dict[UUID, dict[int, ManifestAsset]]
     held: dict[UUID, dict[int, ManifestAsset]] = {}
     for source in manifest.sources:
         frames = held.setdefault(source.source_id, {})
-        frames.update((one.position, by_id[one.asset_id]) for one in source.occurrences)
+        frames.update(
+            (one.position, by_id[one.asset_id])
+            for one in source.occurrences
+            if one.asset_id in by_id
+        )
     return held
 
 

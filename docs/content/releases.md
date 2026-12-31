@@ -1081,7 +1081,8 @@ fail with as `refusal`, and `consent_required` false, since no consent settles i
 with that sentence before anything is written. The check reads the manifest and never a stored file,
 so an export can still fail on what only the files say: a scan KITTI cannot write, a tracked
 sequence mixing JPEG and PNG frames, or a missing or damaged file. It can also fail on a manifest
-that publishing would refuse, such as one naming a class its schema does not declare.
+that publishing would refuse, such as one naming a class its schema does not declare, and, in
+`cvat-images`, on a control character in the release's tag.
 
 ### Every export writes its own report
 
