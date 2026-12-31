@@ -307,6 +307,7 @@ import { SuggestBar, type SuggestShapeChoice } from "./SuggestBar";
 import { CanvasSuggestionWait } from "./CanvasSuggestionWait";
 import { outlinePipeline, suggestModels } from "./suggestModels";
 import { readAnswer, readDetection } from "./suggestAnswers";
+import { useDetectFloor } from "./detectFloor";
 import { useOutlineAsk } from "./useOutlineAsk";
 import { useSuggestAsk } from "./useSuggestAsk";
 import {
@@ -1427,6 +1428,7 @@ function Workspace({
   const asks = useSuggestAsk({ session, setSession, commit: commitLatest, labels: () => store.document });
   const outlines = useOutlineAsk(jobId, asset.id, asks);
   const outlineAsk = outlines.ask;
+  const detectFloor = useDetectFloor(projectId);
   const acceptProposals = useAcceptProposals(jobId, asset.id);
   const acceptingOutlines = useRef(false);
 
@@ -1640,6 +1642,7 @@ function Workspace({
           assetId: asset.id,
           labelClass: declared.name,
           allowedGeometries: allowedGeometriesFor(declared),
+          minimumConfidence: detectFloor.floor,
         }),
       read: (answer) => readDetection(answer, by),
       saveFirst: true,
@@ -1658,7 +1661,7 @@ function Workspace({
     const next = detecting(session);
     if (next === session) return;
     consent.through([pipeline.detector, pipeline.outliner], "image", ([detectorId, segmenterId]) =>
-      outlines.send(next, declared.name, detectorId, segmenterId),
+      outlines.send(next, declared.name, detectFloor.floor, detectorId, segmenterId),
     );
   }
 
@@ -3442,7 +3445,7 @@ function Workspace({
                 {...(heldClass === null ? {} : { classColor: heldClass.color })}
                 onDiscard={discardSuggestion}
                 onTolerance={applyTolerance}
-                {...(detect === undefined ? {} : { detect })}
+                {...(detect === undefined ? {} : { detect, detectFloor })}
                 {...(outline === undefined ? {} : { outline })}
                 onToggleSuggestion={toggleSuggestion}
                 // Off the same clock the canvas reads, so the bar and the canvas are

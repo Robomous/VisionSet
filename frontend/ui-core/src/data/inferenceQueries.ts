@@ -621,6 +621,7 @@ export interface DetectInput {
   readonly labelClass: string;
   /** The class's own kinds; candidates come back only in those the model draws. */
   readonly allowedGeometries: readonly GeometryType[];
+  readonly minimumConfidence: number;
   /** Omitted asks for the class by its own name. */
   readonly phrase?: string;
 }
@@ -638,6 +639,7 @@ export function useDetectInstances() {
             connection_id: input.connectionId,
             label_class: input.labelClass,
             allowed_geometries: [...input.allowedGeometries],
+            minimum_confidence: input.minimumConfidence,
             ...(input.phrase === undefined ? {} : { phrase: input.phrase }),
           } as never,
         }),
@@ -657,6 +659,8 @@ export interface ProposeInput {
   readonly detectorId: ClearedConnectionId;
   readonly segmenterId: ClearedConnectionId;
   readonly labelClass: string;
+  /** The detector's floor; the segmenter keeps its own. */
+  readonly minimumConfidence: number;
 }
 
 /** What an automatic proposal ask needs: one model, or a detector and the segmenter outlining its finds. */
@@ -712,6 +716,7 @@ export function useProposeOutlines() {
             segmenter_connection_id: input.segmenterId,
             classes: [input.labelClass],
             class_geometries: { [input.labelClass]: ["polygon"] },
+            minimum_confidence: input.minimumConfidence,
           },
         }),
         checkProposeAnnotations,

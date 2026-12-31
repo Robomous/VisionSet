@@ -82,6 +82,7 @@ export interface DetectionRequest {
   readonly assetId: string;
   readonly labelClass: string;
   readonly allowedGeometries: readonly GeometryType[];
+  readonly minimumConfidence: number;
   readonly phrase?: string;
 }
 
@@ -108,6 +109,7 @@ export function useServerDetectionExecutor(): (connectionId: ClearedConnectionId
         connectionId,
         labelClass: request.labelClass,
         allowedGeometries: request.allowedGeometries,
+        minimumConfidence: request.minimumConfidence,
         ...(request.phrase === undefined ? {} : { phrase: request.phrase }),
       }),
   });
