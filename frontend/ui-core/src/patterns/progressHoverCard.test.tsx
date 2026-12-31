@@ -13,7 +13,7 @@ import { userEvent } from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { labelSegments, percentDone } from "./progressDetail";
-import { ProgressReadout } from "./ProgressRing";
+import { ProgressReadout, ProgressRing } from "./ProgressRing";
 
 const COUNTS = { total: 24, accepted: 0, annotated: 8, review_pending: 0, skipped: 2, pre_labeled: 3, unannotated: 11 };
 
@@ -48,6 +48,13 @@ describe("the progress card", () => {
     expect(parts.textContent).toContain("8annotated");
     expect(parts.textContent).toContain("11not started");
     expect(card.textContent).toContain("autopista cámara 1");
+  });
+
+  it("names a ring drawn without words, so its Tab stop says how far", async () => {
+    render(<ProgressRing value={239} total={240} detail={{ title: "Done", unit: "assets" }} />);
+
+    await userEvent.tab();
+    expect(document.activeElement).toBe(screen.getByRole("img", { name: "99% done, 239 of 240 assets" }));
   });
 
   it("leaves an indicator with nothing more to say as a plain readout, out of the Tab order", async () => {

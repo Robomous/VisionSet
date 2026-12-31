@@ -27,7 +27,7 @@ import { cn } from "@robomous/ui-core";
 import type { JSX, ReactNode } from "react";
 
 import { ProgressHoverCard } from "./ProgressHoverCard";
-import type { ProgressDetail } from "./progressDetail";
+import { progressName, type ProgressDetail } from "./progressDetail";
 
 const SIZE = 16;
 const STROKE = 2.5;
@@ -58,10 +58,11 @@ export interface ProgressRingProps {
 }
 
 /** An indicator with something more to say opens its card when pointed at or focused; one without is just itself. */
-function WithDetail({ detail, value, total, tone, complete, children }: Pick<ProgressRingProps, "detail" | "value" | "total" | "tone" | "complete"> & { readonly children: ReactNode }): JSX.Element {
+function WithDetail({ detail, value, total, tone, complete, bare = false, children }: Pick<ProgressRingProps, "detail" | "value" | "total" | "tone" | "complete"> & { readonly bare?: boolean; readonly children: ReactNode }): JSX.Element {
   if (detail === undefined) return <>{children}</>;
+  const done = complete ?? (total > 0 && value >= total);
   return (
-    <ProgressHoverCard detail={detail} value={value} total={total} tone={tone ?? "progress"} complete={complete ?? (total > 0 && value >= total)}>
+    <ProgressHoverCard detail={detail} value={value} total={total} tone={tone ?? "progress"} complete={done} {...(bare ? { name: progressName(detail.title, detail.unit, value, total, done) } : {})}>
       {children}
     </ProgressHoverCard>
   );
@@ -70,7 +71,7 @@ function WithDetail({ detail, value, total, tone, complete, children }: Pick<Pro
 /** The share done as an arc from twelve o'clock, clockwise; a closed `success` ring once all of it is. */
 export function ProgressRing({ detail, ...props }: ProgressRingProps): JSX.Element {
   return (
-    <WithDetail detail={detail} value={props.value} total={props.total} tone={props.tone} complete={props.complete}>
+    <WithDetail detail={detail} value={props.value} total={props.total} tone={props.tone} complete={props.complete} bare>
       <Ring {...props} />
     </WithDetail>
   );

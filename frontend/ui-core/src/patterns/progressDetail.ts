@@ -8,6 +8,8 @@
  * and the last two are not, which is how `annotatedShare` counts too.
  */
 
+import { formatCount } from "../lib/format";
+
 export type SegmentTone = "success" | "progress" | "info" | "muted" | "model" | "empty";
 
 export interface ProgressSegment {
@@ -22,6 +24,8 @@ export interface ProgressSegment {
 export interface ProgressDetail {
   /** Whose progress: "Done", "Job 2", "Downloading sam2". */
   readonly title: string;
+  /** What the total counts, "assets": said in a bare ring's accessible name. */
+  readonly unit?: string;
   /** A second line: the batch's name, who holds the job. */
   readonly caption?: string;
   /** How the total splits, in reading order; omitted where the wire has no split. */
@@ -79,6 +83,12 @@ export function percentDone(value: number, total: number, complete: boolean): nu
   if (total <= 0) return 0;
   const exact = Math.round((value / total) * 100);
   return complete ? exact : Math.min(99, exact);
+}
+
+/** The progress in words, for an indicator that draws it without any: "62% done, 81 of 131 assets". */
+export function progressName(title: string, unit: string | undefined, value: number, total: number, complete: boolean): string {
+  const count = `${formatCount(value)} of ${formatCount(total)}`;
+  return `${percentDone(value, total, complete)}% ${title.toLowerCase()}, ${unit === undefined ? count : `${count} ${unit}`}`;
 }
 
 /** The part of the whole a segment holds, from 0 to 1. */
