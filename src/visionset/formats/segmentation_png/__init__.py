@@ -34,7 +34,14 @@ from array import array
 from pathlib import Path
 from typing import Any, Final
 
-from visionset.formats._layout import FOLDS, IMAGES_DIRNAME, dimensions_of, folds_of, write_image
+from visionset.formats._layout import (
+    FOLDS,
+    IMAGES_DIRNAME,
+    dimensions_of,
+    folds_of,
+    refusal_of,
+    write_image,
+)
 from visionset.formats._targets import self_target
 from visionset.formats.segmentation_png.reader import (
     DESCRIPTOR_FILENAME,
@@ -95,6 +102,10 @@ class SegmentationPngExporter:
 
     targets = self_target(FORMAT_NAME, frozenset({GeometryType.MASK, GeometryType.POLYGON}))
 
+    def refusal_in(self, manifest: Manifest) -> str | None:
+        """Why some picture can have no class map, as :meth:`export` raises it."""
+        return refusal_of(_mapped_classes, manifest)
+
     def export(
         self,
         release: Release,
@@ -104,12 +115,7 @@ class SegmentationPngExporter:
         content: ContentReader,
         assignment: SplitAssignment | None,
     ) -> None:
-        written = [one.name for one in manifest.classes if _WRITTEN & set(one.geometries)]
-        if len(written) > MAX_CLASS_ID:
-            raise ExportSourceUnreadable(
-                f"the release declares {len(written)} classes with masks or polygons, more than "
-                f"the {MAX_CLASS_ID} ids a 16-bit PNG holds"
-            )
+        written = _mapped_classes(manifest)
         ids = {name: index for index, name in enumerate(written, start=1)}
         declared = {one.name for one in manifest.classes}
         mode = "L" if len(written) <= 255 else "I;16"
@@ -152,6 +158,30 @@ class SegmentationPngExporter:
         )
 
 
+def _mapped_classes(manifest: Manifest) -> list[str]:
+    """The classes that take an id, or refuse too many, or a picture no map can cover."""
+    written = [one.name for one in manifest.classes if _WRITTEN & set(one.geometries)]
+    if len(written) > MAX_CLASS_ID:
+        raise ExportSourceUnreadable(
+            f"the release declares {len(written)} classes with masks or polygons, more than "
+            f"the {MAX_CLASS_ID} ids a 16-bit PNG holds"
+        )
+    for asset in manifest.assets:
+        _map_size(asset)
+    return written
+
+
+def _map_size(asset: ManifestAsset) -> tuple[int, int]:
+    width, height = dimensions_of(asset)
+    try:
+        check_mask_size(height, width)
+    except MaskEncodingError as exc:
+        raise ExportSourceUnreadable(
+            f"asset {asset.asset_id} cannot have a class map: {exc}"
+        ) from None
+    return width, height
+
+
 def _write_mask(
     asset: ManifestAsset,
     ids: dict[str, int],
@@ -162,13 +192,7 @@ def _write_mask(
     """Write one picture's class map; the pixels and ids two classes contested, if any."""
     from PIL import Image
 
-    width, height = dimensions_of(asset)
-    try:
-        check_mask_size(height, width)
-    except MaskEncodingError as exc:
-        raise ExportSourceUnreadable(
-            f"asset {asset.asset_id} cannot have a class map: {exc}"
-        ) from None
+    width, height = _map_size(asset)
     pairs: list[tuple[int, MaskGeometry]] = []
     for annotation in asset.annotations:
         name = annotation.label_class

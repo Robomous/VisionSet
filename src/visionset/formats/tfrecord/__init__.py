@@ -36,7 +36,7 @@ from typing import Final
 from uuid import UUID
 
 from visionset.formats._extent import box_on_picture, without_a_box
-from visionset.formats._layout import FOLDS, dimensions_of, folds_of, image_name
+from visionset.formats._layout import FOLDS, dimensions_of, folds_of, image_name, refusal_of
 from visionset.formats._targets import self_target
 from visionset.formats.tfrecord._wire import (
     Feature,
@@ -93,6 +93,10 @@ class TfrecordExporter:
         """The labels with no width or height, or covering no area of their picture."""
         return without_a_box(manifest, self.supported_geometries)
 
+    def refusal_in(self, manifest: Manifest) -> str | None:
+        """Why a box has no fractions to write, as :meth:`export` raises it."""
+        return refusal_of(_require_corners, manifest)
+
     def export(
         self,
         release: Release,
@@ -102,6 +106,7 @@ class TfrecordExporter:
         content: ContentReader,
         assignment: SplitAssignment | None,
     ) -> None:
+        _require_corners(manifest)
         dest.mkdir(parents=True, exist_ok=True)
         ids = {
             name: number
@@ -119,6 +124,14 @@ class TfrecordExporter:
             with (dest / f"{split}{SUFFIX}").open("wb") as handle:
                 for asset in by_split[split]:
                     handle.write(frame(encode_example(_features(asset, ids, content))))
+
+
+def _require_corners(manifest: Manifest) -> None:
+    for asset in manifest.assets:
+        for annotation in asset.annotations:
+            geometry = annotation.geometry
+            if isinstance(geometry, BboxGeometry) and box_on_picture(geometry, asset) is not None:
+                _corners(geometry, *dimensions_of(asset), asset)
 
 
 def label_map_text(ids: Mapping[str, int]) -> str:

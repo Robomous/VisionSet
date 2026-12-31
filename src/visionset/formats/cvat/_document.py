@@ -589,12 +589,6 @@ def _write_attribute_spec(into: ElementTree.Element, attribute: Attribute, mutab
     ElementTree.SubElement(spec, "name").text = attribute.name
     ElementTree.SubElement(spec, "mutable").text = str(mutable)
     ElementTree.SubElement(spec, "input_type").text = _INPUT_TYPES[attribute.kind]
-    for option in attribute.options or ():
-        if not option or "\n" in option:
-            raise ExportSourceUnreadable(
-                f"attribute {attribute.name[:40]!r} has the option {option[:40]!r}; a CVAT "
-                "option is one non-empty line of <values>, so it cannot be written"
-            )
     default = "" if attribute.default is None else text_of(attribute.default)
     ElementTree.SubElement(spec, "default_value").text = default
     values = "\n".join(attribute.options or ())
@@ -659,15 +653,36 @@ def write_values(element: ElementTree.Element, annotation: ManifestAnnotation) -
         ElementTree.SubElement(element, "attribute", {"name": name}).text = text_of(value)
 
 
-def require_writable(root: ElementTree.Element) -> None:
-    """Refuse text XML 1.0 cannot carry, before anything of the export is written."""
-    for element in root.iter():
-        for value in (element.text or "", *element.attrib.values()):
-            if _UNWRITABLE.search(value):
-                raise ExportSourceUnreadable(
-                    f"{value[:40]!r} holds a control character XML cannot carry, "
-                    "so no CVAT document can name it"
-                )
+def require_writable(
+    classes: Iterable[LabelClass], annotations: Iterable[ManifestAnnotation]
+) -> None:
+    """Refuse an option CVAT cannot list, and text XML 1.0 cannot carry."""
+    for one in classes:
+        _require_text(one.name)
+        for attribute in one.attributes:
+            _require_text(attribute.name)
+            for option in attribute.options or ():
+                if not option or "\n" in option:
+                    raise ExportSourceUnreadable(
+                        f"attribute {attribute.name[:40]!r} has the option {option[:40]!r}; a "
+                        "CVAT option is one non-empty line of <values>, so it cannot be written"
+                    )
+                _require_text(option)
+            if attribute.default is not None:
+                _require_text(text_of(attribute.default))
+    for annotation in annotations:
+        _require_text(annotation.label_class)
+        for name, value in sorted(annotation.attributes.items()):
+            _require_text(name)
+            _require_text(text_of(value))
+
+
+def _require_text(value: str) -> None:
+    if _UNWRITABLE.search(value):
+        raise ExportSourceUnreadable(
+            f"{value[:40]!r} holds a control character XML cannot carry, "
+            "so no CVAT document can name it"
+        )
 
 
 def save(root: ElementTree.Element, target: Path) -> None:

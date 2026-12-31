@@ -37,7 +37,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Final
 
-from visionset.formats._layout import folds_of
+from visionset.formats._layout import folds_of, refusal_of
 from visionset.formats._targets import self_target
 from visionset.formats.kitti.frames import (
     CANONICAL,
@@ -101,6 +101,10 @@ class KittiExporter:
 
     targets = self_target(format_name, supported_geometries)
 
+    def refusal_in(self, manifest: Manifest) -> str | None:
+        """Why the class names make no KITTI types, as :meth:`export` raises it."""
+        return refusal_of(_tokens, manifest)
+
     def export(
         self,
         release: Release,
@@ -110,7 +114,7 @@ class KittiExporter:
         content: ContentReader,
         assignment: SplitAssignment | None,
     ) -> None:
-        names = class_tokens(one.name for one in manifest.classes)
+        names = _tokens(manifest)
         folds = folds_of(manifest, assignment)
         calib = calibration_text(CANONICAL)
         for asset in manifest.assets:
@@ -136,6 +140,10 @@ class KittiExporter:
                 lines.append(f"{label_line(names[one.label_class], box, one.confidence)}\n")
             (split / LABELS_DIRNAME / f"{stem}.txt").write_text("".join(lines), encoding="utf-8")
             (split / CALIB_DIRNAME / f"{stem}.txt").write_text(calib, encoding="utf-8")
+
+
+def _tokens(manifest: Manifest) -> dict[str, str]:
+    return class_tokens(one.name for one in manifest.classes)
 
 
 def class_tokens(names: Iterable[str]) -> dict[str, str]:

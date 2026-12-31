@@ -20,30 +20,36 @@ fails until somebody chooses. A format cannot be added and quietly skipped.
 
 from __future__ import annotations
 
+import ast
 import csv
 import json
 import xml.etree.ElementTree as ElementTree
 from collections import Counter
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import NamedTuple
 from uuid import UUID, uuid4
 
 import pytest
 from PIL import Image
 from tests.fixtures.exporting import export_or_refused
+from tests.formats.test_cvat import TRACKS, World, _video_source
 from tests.formats.test_kitti_export import Released
 from tests.formats.test_tfrecord import _parse_example, _parse_records
 from tests.formats.test_ultralytics import CLASSES, Fixture, _box
 
+from visionset import formats
 from visionset.formats.classification import LABELS_FILENAME as CLASSIFICATION_LABELS
 from visionset.formats.coco import ANNOTATIONS_DIRNAME as COCO_ANNOTATIONS_DIRNAME
 from visionset.formats.coco_panoptic import read_segment_map
 from visionset.formats.createml import ANNOTATIONS_FILENAME as CREATEML_ANNOTATIONS
+from visionset.formats.cvat import CvatVideoImporter
 from visionset.formats.lanes import LABELS_DIRNAME as LANE_LABELS_DIRNAME
 from visionset.formats.open_images import DESCRIPTIONS_FILENAME as OPEN_IMAGES_DESCRIPTIONS
 from visionset.formats.registry import exporters
 from visionset.formats.segmentation_png import DESCRIPTOR_FILENAME as SEGMENTATION_DESCRIPTOR
 from visionset.formats.ultralytics import DATA_FILENAME, LABELS_DIRNAME
+from visionset.formats.ultralytics import TARGETS as ULTRALYTICS_TARGETS
 from visionset.formats.voc import ANNOTATIONS_DIRNAME as VOC_ANNOTATIONS_DIRNAME
 from visionset.kernel.domain import (
     Annotation,
@@ -51,6 +57,8 @@ from visionset.kernel.domain import (
     ClassExportStatus,
     ClassificationGeometry,
     ExportCompatibility,
+    ExportTarget,
+    Geometry,
     GeometryType,
     KeypointsGeometry,
     LabelClass,
@@ -68,7 +76,14 @@ from visionset.kernel.domain import (
 from visionset.kernel.domain.schema import Attribute
 from visionset.kernel.errors import ExportSourceUnreadable, LossyExportNotConsented
 from visionset.kernel.ports import Exporter, resolve_target
-from visionset.kernel.services import annotation_service
+from visionset.kernel.services import (
+    ProjectService,
+    ReleaseService,
+    SchemaService,
+    WorkspaceService,
+    annotation_service,
+)
+from visionset.kernel.services.release_service import _handed
 from visionset.preprocessing import registry as preprocessing_registry
 
 #: Formats that write no annotations at all, and are therefore outside the
@@ -1284,3 +1299,333 @@ def test_a_polygon_whose_extent_alone_is_on_the_picture_is_dropped_and_reported(
     assert report.format_notes == ()
     (lane,) = report.excluded
     assert lane.reason is not None and "cover no area of the picture" in lane.reason
+
+
+# --- what an export refuses, the check says first -----------------------------
+
+FACE = LabelClass(name="face", geometries=(GeometryType.KEYPOINTS,))
+HAND = LabelClass(name="hand", geometries=(GeometryType.KEYPOINTS,))
+WORD = LabelClass(
+    name="word",
+    geometries=(GeometryType.BBOX,),
+    attributes=(Attribute(name="content", kind="string"),),
+    text=TextSpec(transcription="content"),
+)
+ROTATED = ObbGeometry(cx=20, cy=20, width=10, height=6, angle=0.3)
+
+
+def _of(label_class: str, geometry: Geometry, **attributes: str) -> Annotation:
+    return Annotation(
+        asset_id=uuid4(),
+        label_class=label_class,
+        schema_version=1,
+        geometry=geometry,
+        attributes=dict(attributes),
+        provenance="human",
+    )
+
+
+def _points(label_class: str, count: int) -> Annotation:
+    return _of(label_class, KeypointsGeometry(points=[(10.0, 8.0)] * count))
+
+
+def _named(*names: str, geometry: GeometryType) -> tuple[LabelClass, ...]:
+    return tuple(LabelClass(name=name, geometries=(geometry,)) for name in names)
+
+
+class Refused(NamedTuple):
+    format_name: str
+    classes: tuple[LabelClass, ...]
+    labels: tuple[Annotation, ...]
+    message: str
+    target: str | None = None
+    size: tuple[int, int] = (64, 48)
+
+
+TAG = GeometryType.CLASSIFICATION_TAG
+
+REFUSED = {
+    "pose-beside-a-box": Refused(
+        "ultralytics",
+        (*CLASSES, FACE),
+        (_box(x=4, y=4, width=10, height=10), _points("face", 3)),
+        "a pose export writes keypoints labels only",
+        target="yolo26",
+    ),
+    "pose-of-two-counts": Refused(
+        "ultralytics",
+        (FACE, HAND),
+        (_points("face", 3), _points("hand", 5)),
+        "a pose export writes one keypoint count",
+        target="yolo26",
+    ),
+    "class-tree": Refused(
+        "ultralytics",
+        _named("day/night", geometry=TAG),
+        (_of("day/night", ClassificationGeometry()),),
+        "'day/night' cannot name a directory",
+    ),
+    "coco-of-two-counts": Refused(
+        "coco",
+        (FACE,),
+        (_points("face", 3), _points("face", 5)),
+        "'face' has keypoints labels of 3, 5 points",
+    ),
+    "classification": Refused(
+        "classification",
+        _named("day\nnight", geometry=TAG),
+        (_of("day\nnight", ClassificationGeometry()),),
+        "holds a control character",
+    ),
+    "classification-dir": Refused(
+        "classification-dir",
+        _named(".night", geometry=TAG),
+        (_of(".night", ClassificationGeometry()),),
+        "starts with a dot",
+    ),
+    "dota": Refused(
+        "dota",
+        _named("small vehicle", "small-vehicle", geometry=GeometryType.OBB),
+        (_of("small vehicle", ROTATED), _of("small-vehicle", ROTATED)),
+        "written as DOTA category 'small-vehicle'",
+    ),
+    "segmentation-png": Refused(
+        "segmentation-png",
+        CLASSES,
+        (_polygon([(1.0, 1.0), (6.0, 1.0), (6.0, 6.0)]),),
+        "cannot have a class map",
+        size=(32_769, 8),
+    ),
+    "tfrecord": Refused(
+        "tfrecord",
+        CLASSES,
+        (_box(x=5, y=5, width=1e-6, height=4),),
+        "a box with no pixel inside its picture",
+    ),
+    "cvat-images-option": Refused(
+        "cvat-images",
+        (
+            CLASSES[0].model_copy(
+                update={"attributes": (Attribute(name="hue", kind="select", options=("a\nb",)),)}
+            ),
+        ),
+        (_box(x=4, y=4, width=10, height=10),),
+        "one non-empty line of <values>",
+    ),
+    "cvat-images-text": Refused(
+        "cvat-images",
+        (WORD,),
+        (_of("word", BboxGeometry(x=4, y=4, width=10, height=10), content="a\x01b"),),
+        "holds a control character XML cannot carry",
+    ),
+    "tusimple": Refused(
+        "tusimple",
+        LANE_CLASSES,
+        (_polyline([(10.0, 40.0), (20.0, 10.0)]),),
+        "not sorted by ascending Y",
+    ),
+    "culane": Refused(
+        "culane",
+        _named("ego_left", geometry=GeometryType.POLYLINE),
+        (
+            _of("ego_left", PolylineGeometry(points=[(10.0, 10.0), (12.0, 40.0)])),
+            _of("ego_left", PolylineGeometry(points=[(30.0, 10.0), (32.0, 40.0)])),
+        ),
+        "two lanes in the 'ego_left' position",
+    ),
+    "icdar2015": Refused(
+        "icdar2015",
+        (WORD,),
+        (_of("word", BboxGeometry(x=4, y=4, width=10, height=10)),),
+        "has no transcription",
+    ),
+    "coco-panoptic": Refused(
+        "coco-panoptic", CLASSES, (_polygon(), _polygon()), "claim the same pixels"
+    ),
+}
+
+
+def _assert_check_says_what_export_raises(
+    releases: ReleaseService,
+    release_id: UUID,
+    plugin: Exporter,
+    message: str,
+    dest: Path,
+    target: ExportTarget | None = None,
+) -> None:
+    report = releases.check_export(release_id, plugin, target=target)
+    assert report.refusal is not None and message in report.refusal
+    assert not report.consent_required
+    with pytest.raises(ExportSourceUnreadable) as asked:
+        releases.export(release_id, plugin, dest, target=target)
+    assert str(asked.value) == report.refusal
+    assert not dest.exists()
+
+    # The service answers with the check's own sentence, so the plugin is asked directly too.
+    dest.mkdir()
+    with pytest.raises(ExportSourceUnreadable) as raised:
+        plugin.export(
+            releases.get(release_id),
+            _handed(releases.manifest(release_id), plugin, target),
+            dest,
+            content=lambda _: pytest.fail("a picture was read before the refusal"),
+            assignment=None,
+        )
+    assert str(raised.value) == report.refusal
+    assert list(dest.iterdir()) == []
+
+
+@pytest.mark.parametrize("name", REFUSED)
+def test_the_check_says_what_the_export_raises(tmp_path: Path, name: str) -> None:
+    case = REFUSED[name]
+    fixture = Fixture(tmp_path, images=1, classes=case.classes, size=case.size)
+    fixture.label({0: list(case.labels)})
+    release_id = fixture.publish()
+    target = None
+    if case.target is not None:
+        (target,) = (one for one in ULTRALYTICS_TARGETS if one.name == case.target)
+    _assert_check_says_what_export_raises(
+        fixture.releases,
+        release_id,
+        _installed()[case.format_name],
+        case.message,
+        tmp_path / "out",
+        target,
+    )
+    fixture.close()
+
+
+def test_the_check_says_what_a_kitti_export_raises(tmp_path: Path) -> None:
+    fixture = Released(tmp_path)
+    release_id = _republished(
+        fixture.workspace,
+        fixture.release_id,
+        _named("a cone", "a_cone", geometry=GeometryType.CUBOID_3D),
+    )
+    _assert_check_says_what_export_raises(
+        fixture.releases,
+        release_id,
+        _installed()["kitti"],
+        "written as KITTI type 'a_cone'",
+        tmp_path / "out",
+    )
+    fixture.workspace.close()
+
+
+@pytest.mark.parametrize(
+    ("format_name", "extra", "message"),
+    [
+        ("mot", (), "the timing of frame 1 is unknown"),
+        ("cvat-video", _named("a\x01b", geometry=GeometryType.BBOX), "control character"),
+    ],
+)
+def test_the_check_says_what_a_tracked_export_raises(
+    tmp_path: Path, format_name: str, extra: tuple[LabelClass, ...], message: str
+) -> None:
+    world = World(tmp_path)
+    project_id, run = world.run(
+        "cvat", CvatVideoImporter(), _video_source(tmp_path / "src", TRACKS)
+    )
+    release_id = _republished(world.workspace, world.release(project_id, run), extra)
+    _assert_check_says_what_export_raises(
+        world.releases, release_id, _installed()[format_name], message, tmp_path / "out"
+    )
+    world.workspace.close()
+
+
+def _republished(
+    workspace: WorkspaceService, release_id: UUID, extra: tuple[LabelClass, ...]
+) -> UUID:
+    """The same dataset published again, its schema widened by ``extra`` classes."""
+    releases = ReleaseService(workspace)
+    classes = releases.manifest(release_id).classes
+    (project,) = ProjectService(workspace).list()
+    if extra:
+        SchemaService(workspace).create_version(project.id, [*classes, *extra])
+    return releases.publish(releases.get(release_id).dataset_id, "v2").id
+
+
+#: The check reports it, through the format's ``refusal_in``.
+REPORTED = "reported"
+UNDECLARED = "publishing refuses a label its schema does not declare"
+NO_SIZE = "every ingested picture has a recorded size"
+MASK_SIZE = "storing a mask refuses one not the size of its picture"
+GEOMETRY = "the format is handed, or calls it with, only the geometries it writes"
+BYTES = "only the stored file says it, and the check reads the manifest alone"
+
+#: Every function of a format that raises ``ExportSourceUnreadable``, and why the check
+#: does not report it when it does not.
+RAISES = {
+    "_layout:_suffix_for": BYTES,
+    "_layout:dimensions_of": NO_SIZE,
+    "_yolo_writer:class_index": UNDECLARED,
+    "_yolo_writer:pose_keypoint_count": REPORTED,
+    "classification:_vocabulary": REPORTED,
+    "classification:export": UNDECLARED,
+    "classification_dir:_directories": REPORTED,
+    "classification_dir:export": UNDECLARED,
+    "coco:_annotation": f"{UNDECLARED}; {MASK_SIZE}",
+    "coco:_keypoint_names": REPORTED,
+    "coco_panoptic:export": REPORTED,
+    "createml:_annotations": UNDECLARED,
+    "cvat._document:_require_text": REPORTED,
+    "cvat._document:require_writable": REPORTED,
+    "cvat._document:write_shape": GEOMETRY,
+    "cvat.video:_document": BYTES,
+    "cvat.video:_written_task": REPORTED,
+    "depth:_raster_of": BYTES,
+    "dota:_rows": UNDECLARED,
+    "dota:category_tokens": REPORTED,
+    "icdar:_corners": GEOMETRY,
+    "icdar:_regions": REPORTED,
+    "icdar:_text": REPORTED,
+    "kitti.writer:_scan_bytes": BYTES,
+    "kitti.writer:class_tokens": REPORTED,
+    "kitti.writer:export": UNDECLARED,
+    "labelme:_document": UNDECLARED,
+    "lanes:_culane_slots": REPORTED,
+    "lanes:_require_ascending": REPORTED,
+    "lanes:_validate_manifest_classes": UNDECLARED,
+    "mot.writer:_frame_rate": REPORTED,
+    "mot.writer:_row": UNDECLARED,
+    "mot.writer:_seqinfo": BYTES,
+    "mot.writer:_sequence": REPORTED,
+    "open_images:_rows": UNDECLARED,
+    "segmentation_png:_map_size": REPORTED,
+    "segmentation_png:_mapped_classes": REPORTED,
+    "segmentation_png:_write_mask": f"{UNDECLARED}; {MASK_SIZE}",
+    "tfrecord:_corners": REPORTED,
+    "tfrecord:_features": UNDECLARED,
+    "tfrecord:_format_of": BYTES,
+    "ultralytics:_tree_classes": REPORTED,
+    "voc:_as_box": UNDECLARED,
+}
+
+
+def _raising_functions() -> set[str]:
+    root = Path(formats.__file__).parent
+    found = set()
+    for path in root.rglob("*.py"):
+        module = ".".join(path.relative_to(root).with_suffix("").parts).removesuffix(".__init__")
+        for function in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(function, ast.FunctionDef):
+                continue
+            for node in ast.walk(function):
+                if (
+                    isinstance(node, ast.Raise)
+                    and isinstance(node.exc, ast.Call)
+                    and isinstance(node.exc.func, ast.Name)
+                    and node.exc.func.id in {"ExportSourceUnreadable", "refuse"}
+                ):
+                    found.add(f"{module}:{function.name}")
+    return found
+
+
+def test_every_refusal_a_format_raises_is_reported_by_the_check_or_listed() -> None:
+    assert _raising_functions() == set(RAISES)
+
+
+def test_every_format_that_answers_refusal_in_is_compared_with_its_export() -> None:
+    answering = {name for name, one in _installed().items() if hasattr(one, "refusal_in")}
+    compared = {case.format_name for case in REFUSED.values()} | {"kitti", "mot", "cvat-video"}
+    assert answering == compared

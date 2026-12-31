@@ -1,7 +1,8 @@
 """A refused export through the service leaves the destination as it found it (#1373).
 
-The real TuSimple and Ultralytics exporters both refuse *after* the service has
-prepared the destination; the service, not the exporter, owns the cleanup.
+The service refuses the TuSimple and pose exports before it prepares the destination.
+KITTI finds a PLY scan only once it has begun writing; the service, not the exporter,
+owns the cleanup.
 """
 
 from __future__ import annotations
@@ -11,9 +12,11 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from tests.formats.test_kitti_export import _car, _MixedScans
 from tests.formats.test_report_agreement import LANE_CLASSES, _polyline
 from tests.formats.test_ultralytics import CLASSES, Fixture
 
+from visionset.formats.kitti import KittiExporter
 from visionset.formats.lanes import TuSimpleExporter
 from visionset.formats.ultralytics import UltralyticsExporter
 from visionset.kernel import ExportSourceUnreadable
@@ -65,7 +68,14 @@ def _pose(tmp_path: Path) -> Case:
     return fixture, fixture.publish(), UltralyticsExporter(), "pose export"
 
 
-CASES: list[Callable[[Path], Case]] = [_tusimple, _pose]
+def _ply_scan(tmp_path: Path) -> Case:
+    fixture = _MixedScans(tmp_path)
+    fixture.read()
+    fixture.label_both({0: [_car()]})
+    return fixture, fixture.publish(), KittiExporter(), "PLY scan"
+
+
+CASES: list[Callable[[Path], Case]] = [_tusimple, _pose, _ply_scan]
 
 
 def _refuse(case: Case, dest: Path, *, allow_non_empty: bool = False) -> None:

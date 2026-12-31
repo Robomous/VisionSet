@@ -1072,6 +1072,17 @@ negative, is not refused, and an export writing any label asks for consent for t
 as before. The rule is applied in
 the release service, so the SDK, REST, the CLI and MCP refuse alike.
 
+### What a format cannot write is refused before consent
+
+Some formats cannot write a release because of its labels, its classes or its sequences: a pose
+export of boxes beside keypoints, two class names that become one DOTA category, a MOTChallenge
+sequence with no timing. `check_export` answers such a release with the sentence the export would
+fail with as `refusal`, and `consent_required` false, since no consent settles it; `export` refuses
+with that sentence before anything is written. The check reads the manifest and never a stored file,
+so an export can still fail on what only the files say: a scan KITTI cannot write, a tracked
+sequence mixing JPEG and PNG frames, or a missing or damaged file. It can also fail on a manifest
+that publishing would refuse, such as one naming a class its schema does not declare.
+
 ### Every export writes its own report
 
 A successful export writes **`visionset-export-report.json`** at the root of `dest`: the same
@@ -2139,8 +2150,8 @@ Equal consecutive Y passes TuSimple's check, and a row landing on such a flat st
 its first point. CULane writes every vertex rounded to whole pixels, and paints only lanes whose
 position is one of its four slots into the mask; any other lane is in `.lines.txt` alone. Both name the asset, and
 both are the same `ExportSourceUnreadable` the YOLO exporter raises for a class the schema does
-not declare. The refusal comes after the writer has begun, so through `ReleaseService.export` the
-destination is restored to what it was (see [The destination is the caller's](#the-destination-is-the-callers)).
+not declare. The check reports both
+([before consent](#what-a-format-cannot-write-is-refused-before-consent)).
 
 A lane reaching past the picture's edge is written as drawn, and `format_notes` counts it. TuSimple
 samples only rows of the picture, so only a lane crossing the left or right edge on one of them is

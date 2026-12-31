@@ -31,11 +31,17 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Final
+from typing import Final, NamedTuple
 from uuid import UUID
 
 from visionset.formats._extent import AS_DRAWN, past_edge_notes
-from visionset.formats._layout import dimensions_of, held_frames, image_suffix, write_image_as
+from visionset.formats._layout import (
+    dimensions_of,
+    frames_by_source,
+    image_suffix,
+    refusal_of,
+    write_image_as,
+)
 from visionset.formats._targets import self_target
 from visionset.formats.mot.reader import (
     FRAME_DIGITS,
@@ -84,6 +90,10 @@ class MotExporter:
         """How many boxes reach past their picture's edge, which is where they are written."""
         return past_edge_notes(manifest, self.supported_geometries, AS_DRAWN)
 
+    def refusal_in(self, manifest: Manifest) -> str | None:
+        """Why a sequence has no one size or frame rate, as :meth:`export` raises it."""
+        return refusal_of(_sequences, manifest)
+
     def export(
         self,
         release: Release,
@@ -93,19 +103,10 @@ class MotExporter:
         content: ContentReader,
         assignment: SplitAssignment | None,
     ) -> None:
-        drawn = {
-            annotation.id: (asset, annotation)
-            for asset in manifest.assets
-            for annotation in asset.annotations
-        }
         class_ids = {one.name: index for index, one in enumerate(manifest.classes, 1)}
-        by_source: dict[UUID, list[ManifestTrack]] = {}
-        for track in manifest.tracks:
-            by_source.setdefault(track.source_id, []).append(track)
         planned = [
-            plan
-            for source_id, tracks in by_source.items()
-            if (plan := _plan(source_id, tracks, drawn, class_ids, manifest, content)) is not None
+            (one.name, one.frames, _rows(one, class_ids), _seqinfo(one, content))
+            for one in _sequences(manifest)
         ]
         for name, frames, rows, seqinfo in planned:
             into = dest / name
@@ -123,25 +124,50 @@ class MotExporter:
             (into / SEQINFO_FILENAME).write_text(seqinfo, encoding="utf-8")
 
 
-def _plan(
-    source_id: UUID,
+class _Sequence(NamedTuple):
+    name: str
+    frames: dict[int, ManifestAsset]
+    #: Each box with its 1-based frame and its track's MOT id.
+    boxes: list[tuple[int, int, ManifestAnnotation, BboxGeometry]]
+    size: tuple[int, int]
+    rate: str
+
+
+def _sequences(manifest: Manifest) -> list[_Sequence]:
+    """Every sequence an export writes, refusing one ``seqinfo.ini`` cannot describe.
+
+    Reads no picture, so :func:`_seqinfo` alone refuses frames of two image types.
+    """
+    drawn = {
+        annotation.id: (asset, annotation)
+        for asset in manifest.assets
+        for annotation in asset.annotations
+    }
+    timing: dict[UUID, list[tuple[int, float | None]]] = {}
+    for source in manifest.sources:
+        timing.setdefault(source.source_id, []).extend(
+            (one.position, one.timestamp) for one in source.occurrences
+        )
+    by_source: dict[UUID, list[ManifestTrack]] = {}
+    for track in manifest.tracks:
+        by_source.setdefault(track.source_id, []).append(track)
+    held = frames_by_source(manifest)
+    planned = (
+        _sequence(str(one), tracks, drawn, held.get(one, {}), timing.get(one, []))
+        for one, tracks in by_source.items()
+    )
+    return [one for one in planned if one is not None]
+
+
+def _sequence(
+    name: str,
     tracks: list[ManifestTrack],
     drawn: Mapping[UUID, tuple[ManifestAsset, ManifestAnnotation]],
-    class_ids: Mapping[str, int],
-    manifest: Manifest,
-    content: ContentReader,
-) -> tuple[str, dict[int, ManifestAsset], list[tuple[int, int, str]], str] | None:
-    """One sequence's frames, rows and seqinfo.ini; every refusal is raised before any write."""
-    name = str(source_id)
+    frames: dict[int, ManifestAsset],
+    timing: list[tuple[int, float | None]],
+) -> _Sequence | None:
     identities = _identities(tracks)
-    frames = held_frames(manifest, source_id)
-    timing: list[tuple[int, float | None]] = [
-        (one.position, one.timestamp)
-        for source in manifest.sources
-        if source.source_id == source_id
-        for one in source.occurrences
-    ]
-    rows: list[tuple[int, int, str]] = []
+    boxes: list[tuple[int, int, ManifestAnnotation, BboxGeometry]] = []
     for track in tracks:
         for observation in track.observations:
             asset, annotation = drawn[observation.annotation_id]
@@ -155,10 +181,8 @@ def _plan(
                     f"{held.asset_id} and {asset.asset_id}"
                 )
             timing.append((observation.position, observation.timestamp))
-            frame = observation.position + 1
-            identity = identities[track.id]
-            rows.append((frame, identity, _row(frame, identity, annotation, box, class_ids)))
-    if not rows:
+            boxes.append((observation.position + 1, identities[track.id], annotation, box))
+    if not boxes:
         return None
     sizes = {dimensions_of(asset) for asset in frames.values()}
     if len(sizes) > 1:
@@ -166,8 +190,19 @@ def _plan(
         raise ExportSourceUnreadable(
             f"sequence {name} holds frames of {len(sizes)} sizes ({listed}); a MOT sequence has one"
         )
-    ((width, height),) = sizes
-    rate = _frame_rate(name, timing)
+    return _Sequence(name, frames, boxes, next(iter(sizes)), _frame_rate(name, timing))
+
+
+def _rows(sequence: _Sequence, class_ids: Mapping[str, int]) -> list[tuple[int, int, str]]:
+    return [
+        (frame, identity, _row(frame, identity, annotation, box, class_ids))
+        for frame, identity, annotation, box in sequence.boxes
+    ]
+
+
+def _seqinfo(sequence: _Sequence, content: ContentReader) -> str:
+    name, frames = sequence.name, sequence.frames
+    width, height = sequence.size
     suffixes = {image_suffix(asset, content) for asset in frames.values()}
     if len(suffixes) > 1:
         raise ExportSourceUnreadable(
@@ -175,17 +210,16 @@ def _plan(
             f"({', '.join(sorted(suffixes))}); a MOT sequence has one imExt"
         )
     (suffix,) = suffixes
-    seqinfo = (
+    return (
         f"[{SEQINFO_SECTION}]\n"
         f"name={name}\n"
         f"imDir={IMAGES_DIRNAME}\n"
-        f"frameRate={rate}\n"
+        f"frameRate={sequence.rate}\n"
         f"seqLength={max(frames) + 1}\n"
         f"imWidth={width}\n"
         f"imHeight={height}\n"
         f"imExt={suffix}\n"
     )
-    return name, frames, rows, seqinfo
 
 
 def _identities(tracks: Iterable[ManifestTrack]) -> dict[UUID, int]:
