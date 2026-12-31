@@ -501,8 +501,8 @@ def _pieces(points: list[Point], width: int, height: int) -> list[list[Point]]:
     # ways, keeps the even-odd area.
     heads = [ring[0] for ring in pieces]
     joined = [point for ring in pieces for point in (*ring, ring[0])] + heads[-2:0:-1]
-    apart = sum(covered_area(ring) for ring in pieces)
-    return pieces if round(apart - covered_area(joined), PRECISION) == 0.0 else [joined]
+    overlap = sum(covered_area(ring) for ring in pieces) - covered_area(joined)
+    return [joined] if round(overlap, PRECISION) > 0.0 else pieces
 
 
 def _within(box: tuple[float, ...], width: int, height: int) -> tuple[float, ...]:
