@@ -527,7 +527,8 @@ test("Complete with the switch on finishes the job, closes the batch, adds it to
   // The batch is `completed` now and declares no `complete`, so the button is gone —
   // the line that says what it did is not.
   await expect(complete).toHaveCount(0);
-  await expect(panel.getByTestId("batch-phase")).toHaveText("Completed");
+  // Every finished image was added; the skipped ones are not waited for.
+  await expect(panel.getByTestId("batch-phase")).toHaveText("In dataset");
   await expect(page.getByTestId(`complete-promote-open-dataset-${NAME}`)).toBeVisible();
   // A link's words are selectable like the sentence they sit in (the package's Button is select-none).
   await expect(page.getByTestId(`complete-promote-open-dataset-${NAME}`)).toHaveCSS("user-select", "text");

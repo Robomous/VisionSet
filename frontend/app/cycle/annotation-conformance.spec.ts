@@ -571,12 +571,12 @@ function byClass(items: readonly Labelled[], name: string): Labelled {
   return found[0];
 }
 
-async function completeInUi(page: Page, batch: string, correction = false, phase = "In dataset"): Promise<void> {
+async function completeInUi(page: Page, batch: string, correction = false): Promise<void> {
   await openBatch(page, PROJECT, batch, { correction });
   await page.getByTestId(`complete-${batch}`).click();
   await page.getByTestId("complete-add").setChecked(true);
   await page.getByTestId("complete-submit").click();
-  await expect(page.getByTestId("batch-sheet").getByTestId("batch-phase")).toHaveText(phase, {
+  await expect(page.getByTestId("batch-sheet").getByTestId("batch-phase")).toHaveText("In dataset", {
     timeout: 30_000,
   });
 }
@@ -1030,8 +1030,8 @@ test("a frame reviewed as empty is released as a negative, and a skipped one is 
   });
 
   await test.step("completed and released, the empty frame is a member with no labels and the skipped one is absent", async () => {
-    // "In dataset" is only shown once every asset is promoted, and the skipped one never is.
-    await completeInUi(page, BATCH, false, "Completed");
+    // "In dataset" waits for the finished frames only: the skipped one is never promoted.
+    await completeInUi(page, BATCH);
     await expect
       .poll(async () =>
         (await json<{ promoted_asset_count: number }>(
