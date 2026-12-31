@@ -137,7 +137,8 @@ test("at a tablet held upright, Detect all and the class stay in the bar's visib
   const bar = (await page.getByTestId("tool-options-scroll").boundingBox())!;
   for (const id of ["suggest-detect", "held-class"]) {
     const box = (await page.getByTestId(id).boundingBox())!;
-    expect(box.x + box.width, id).toBeLessThanOrEqual(bar.x + bar.width);
+    // Clear of the edge fade too (2.5rem), which would leave it dimmed.
+    expect(box.x + box.width, id).toBeLessThanOrEqual(bar.x + bar.width - 40);
   }
   await expect(page.getByTestId("suggest-detect")).toHaveAccessibleName(/^Detect all/);
   // The invitation leaves the eye and stays the live region's words.
