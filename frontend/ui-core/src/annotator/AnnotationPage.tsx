@@ -3461,15 +3461,9 @@ function Workspace({
         )}
         {/* A scan's bar: the tool in hand, its class and what the next press does, and the same far end. */}
         {isScan && (
-          <div
-            className="@container flex h-12 shrink-0 items-center gap-3 overflow-x-auto border-b border-border bg-card px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            role="toolbar"
-            aria-label="Tool"
-            data-testid="tool-options"
-          >
+          <ToolBarRow end={contextEnd}>
             {scan !== null && <ScanToolOptions scan={scan} preset={scanDisplay.preset} />}
-            {contextEnd}
-          </div>
+          </ToolBarRow>
         )}
 
         {/*
@@ -4259,6 +4253,27 @@ const TOOL_WORD: Readonly<Record<Tool, string>> = {
 
 
 /**
+ * The bar's one row: the options, which scroll inside themselves with a fade at
+ * the edge that hides more, and the far end, which never scrolls out of sight.
+ * It never wraps and never widens the page.
+ */
+function ToolBarRow({ children, end }: { readonly children: ReactNode; readonly end?: ReactNode }): JSX.Element {
+  return (
+    <div
+      className="@container flex h-12 shrink-0 items-center border-b border-border bg-card px-3"
+      role="toolbar"
+      aria-label="Tool"
+      data-testid="tool-options"
+    >
+      <div className="vs-scroll-fade-x flex min-w-0 flex-1 items-center gap-3 self-stretch overflow-x-auto" data-testid="tool-options-scroll">
+        {children}
+      </div>
+      {end}
+    </div>
+  );
+}
+
+/**
  * The tool's own bar over the picture: which tool the next press uses and the
  * class it draws. Undo and redo moved to the island, with the other moves made
  * on every frame.
@@ -4266,8 +4281,7 @@ const TOOL_WORD: Readonly<Record<Tool, string>> = {
  * While Suggest is armed the bar carries the tool's options and its state
  * (`SuggestBar`), with the class chip placed among them. It is a size container:
  * below 48rem of bar the words drop and icons stay, and where even that does not
- * fit the row scrolls inside itself, scrollbar hidden — it never wraps and never
- * widens the page.
+ * fit the options scroll ({@link ToolBarRow}).
  */
 function ToolOptions({
   tool,
@@ -4300,12 +4314,7 @@ function ToolOptions({
     ) : null;
   const options = suggest(held) ?? (hand ? null : mask?.(held));
   return (
-    <div
-      className="@container flex h-12 shrink-0 items-center gap-3 overflow-x-auto border-b border-border bg-card px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      role="toolbar"
-      aria-label="Tool"
-      data-testid="tool-options"
-    >
+    <ToolBarRow end={end}>
       <span className="flex shrink-0 items-center gap-2 text-sm font-medium" data-testid="active-tool">
         {hand ? (
           <Hand className="size-4" aria-hidden="true" />
@@ -4317,8 +4326,7 @@ function ToolOptions({
         <span className={suggesting ? "@max-[48rem]:sr-only" : undefined}>{word}</span>
       </span>
       {options ?? held}
-      {end}
-    </div>
+    </ToolBarRow>
   );
 }
 

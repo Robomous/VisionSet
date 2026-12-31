@@ -45,9 +45,14 @@ async function barFits(page: Page): Promise<void> {
   expect(box.x + box.width).toBeLessThanOrEqual(panel.x + 1);
   // The page itself never scrolls sideways for the bar.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  // Whatever does not fit scrolls inside the bar, with no scrollbar drawn.
-  await expect(bar).toHaveCSS("overflow-x", "auto");
-  await expect(bar).toHaveCSS("scrollbar-width", "none");
+  // Options that do not fit scroll inside the bar, with no scrollbar drawn; undo and redo never leave it.
+  const options = page.getByTestId("tool-options-scroll");
+  await expect(options).toHaveCSS("overflow-x", "auto");
+  await expect(options).toHaveCSS("scrollbar-width", "none");
+  for (const id of ["tool-undo", "tool-redo"]) {
+    const step = (await page.getByTestId(id).boundingBox())!;
+    expect(step.x + step.width, id).toBeLessThanOrEqual(box.x + box.width);
+  }
 }
 
 test("the suggest options live in the tool's bar, and the decisions ride the proposal", async ({ page }) => {
@@ -125,15 +130,26 @@ test("at a tablet held upright, Detect all and the class stay in the bar's visib
     produces: ["bbox"],
     offers: offersFor(["text_detect"], ["bbox"]),
   };
+  const inSight = async (): Promise<void> => {
+    const bar = (await page.getByTestId("tool-options-scroll").boundingBox())!;
+    for (const id of ["suggest-detect", "held-class"]) {
+      const box = (await page.getByTestId(id).boundingBox())!;
+      // Clear of the edge fade too (2.5rem), which would leave it dimmed.
+      expect(box.x + box.width, id).toBeLessThanOrEqual(bar.x + bar.width - 40);
+    }
+  };
+  await arm(page);
+  await expect(page.getByTestId("suggest-detect")).toBeDisabled();
+  await inSight();
+
+  // After the page's own stubs, which would answer instead of this one.
   await page.route("**/api/inference/connections*", (route) =>
     route.fulfill({ json: { items: [READY_SAM, detector], total: 2 } }),
   );
-  await arm(page);
-  const bar = (await page.getByTestId("tool-options").boundingBox())!;
-  for (const id of ["suggest-detect", "held-class"]) {
-    const box = (await page.getByTestId(id).boundingBox())!;
-    expect(box.x + box.width, id).toBeLessThanOrEqual(bar.x + bar.width);
-  }
+  await page.reload();
+  await page.getByTestId("tool-suggest").click();
+  await expect(page.getByTestId("suggest-detect")).toBeEnabled();
+  await inSight();
   await expect(page.getByTestId("suggest-detect")).toHaveAccessibleName(/^Detect all/);
   // The invitation leaves the eye and stays the live region's words.
   await expect(page.getByTestId("suggest-status")).toHaveText("Click the thing you want");

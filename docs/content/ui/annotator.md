@@ -96,7 +96,8 @@ in, so at fit the pill covers none of it; zoomed or panned, the picture may pass
 that carries a depth map adds the depth button (`Layers`) at the pill's end, after the zoom
 ([The depth layer](#the-depth-layer)); an image without one does not show it.
 
-**The tool bar's far end is what is done to the frame as a whole, then the command log.**
+**The tool bar's far end is what is done to the frame as a whole, then the command log.** It stays
+in sight at every width: only the tool's options, before it, scroll.
 
 - **`Confirm labels`**, while the wire declares `confirm` — the frame's model-written labels
   kept in one press, with their count. It does not move off the frame: confirming is keeping
@@ -1265,7 +1266,7 @@ armed, absent on a read-only frame, and kept across frames like the hand.
 - **Detail**, once the answer declares it: a chip, `Detail · N pts`, opening a card — see
   *Detail* in [`ui.md`](../ui.md).
 - **The class**, then **the shape** — a Box / Polygon list after it, for a class that admits
-  both.
+  both. Below 48rem of bar both come before the detection controls, so the class stays in sight.
 
 While something is pending with nothing on the canvas to decide about (still asking, found
 nothing, refused), *Clear* `Esc` sits at the bar's far end (below 48rem it keeps only its
@@ -1308,7 +1309,8 @@ to accept*, or that every proposal matches a label already on the frame. The key
 canvas, and Next has no chord.
 Where the click runs, the model and the shape are drawn only while nothing is pending. The
 bar is a size container: below 48rem of bar its words drop and its icons stay (each control
-keeps its name), and what still does not fit scrolls inside the row with no scrollbar — it
+keeps its name), and what still does not fit scrolls inside the row with no scrollbar,
+fading at the edge that hides more — it
 never wraps and never widens the page. None of its buttons takes the focus on press, so the
 canvas keeps the keyboard; a panel it opens (where it runs, the model list, the shape,
 Detail) gives the canvas the keyboard back when it closes after a pointer opened it, and

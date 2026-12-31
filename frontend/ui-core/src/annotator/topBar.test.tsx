@@ -750,6 +750,8 @@ describe("the frame dock and the context bar's end", () => {
 
     const end = screen.getByTestId("context-end");
     expect(screen.getByTestId("tool-options").contains(end)).toBe(true);
+    // Outside what scrolls, so the options cannot push it out of sight (#2402).
+    expect(screen.getByTestId("tool-options-scroll").contains(end)).toBe(false);
     const order = [...end.querySelectorAll("button[data-testid]")].map((button) => button.getAttribute("data-testid"));
     expect(order).toEqual(["confirm", "open-review", "tool-undo", "tool-redo"]);
     await waitFor(() => expect(screen.getByTestId("confirm").textContent).toBe("Confirm labels1"));
