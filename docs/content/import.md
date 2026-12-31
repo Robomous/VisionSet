@@ -188,7 +188,8 @@ the uncompressed list of runs a crowd region is written with, over the pixels in
 and `size` is `[height, width]`, which must equal the image entry's `height` and `width`; a mask of
 another size, or counts that do not cover exactly that many pixels, is a `label` loss. An image entry
 with no size defers the check to the picture itself, before commit. A list of one ring is a polygon,
-as before, and so is a list whose other rings have fewer than three points or no area. A list of
+as before, and so is a list whose other rings have fewer than three points or no area. A ring that
+crosses itself covers its lobes, so it is kept; one that only retraces a line has no area. A list of
 several rings is one object drawn in parts, which needs the image entry's `width` and `height` (a
 `label` loss without them), and VisionSet's polygon has one
 ring, so each part is rasterized on its own at pixel centres (a pixel is lit when its centre is

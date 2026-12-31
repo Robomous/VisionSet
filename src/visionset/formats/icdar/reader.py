@@ -34,7 +34,6 @@ from visionset.formats._reading import (
     number,
     read_text,
     relative,
-    shoelace,
     to_dataset,
 )
 from visionset.kernel.domain import (
@@ -51,6 +50,7 @@ from visionset.kernel.domain import (
     extent_of,
 )
 from visionset.kernel.domain.geometry import geometry_intersects_asset
+from visionset.kernel.domain.ring_area import covered_area
 from visionset.kernel.errors import ImportSourceUnreadable
 
 IMAGES_DIRNAME: Final = "images"
@@ -167,7 +167,7 @@ def _label(fields: list[str], size: tuple[int, int] | None, losses: Losses) -> I
     coordinates = [float(value) for value in values if value is not None]
     points = list(zip(coordinates[::2], coordinates[1::2], strict=True))
     geometry = PolygonGeometry(points=points)
-    if shoelace(points) <= 0.0 or extent_of(geometry) is None:
+    if covered_area(points) <= 0.0 or extent_of(geometry) is None:
         losses[(ImportLossKind.LABEL, WORD, "its four corners enclose no area")] += 1
         return None
     width, height = size if size is not None else (None, None)

@@ -43,12 +43,12 @@ from visionset.formats._reading import (
     IMAGE_SUFFIXES,
     Losses,
     contained,
+    encloses_nothing,
     files_under,
     inside,
     measure,
     read_capped,
     relative,
-    shoelace,
     to_dataset,
 )
 from visionset.kernel.domain import (
@@ -84,7 +84,6 @@ _DOCUMENT_KEYS: Final = frozenset(
 _SHAPE_KEYS: Final = frozenset(
     {"label", "points", "shape_type", "flags", "group_id", DESCRIPTION, "mask"}
 )
-_DEGENERATE_AREA: Final = 1e-9
 _EMBEDDED_ONLY: Final = (
     "the picture is held only as embedded imageData, which is not imported; "
     "its {count} label(s) would be lost"
@@ -332,7 +331,7 @@ def _geometry(
     if len(points) < 3:
         losses[(ImportLossKind.LABEL, name, "a polygon has fewer than three points")] += 1
         return None
-    if shoelace(points) < _DEGENERATE_AREA:
+    if encloses_nothing(points):
         losses[(ImportLossKind.LABEL, name, "its polygon has no area")] += 1
         return None
     return PolygonGeometry(points=points)

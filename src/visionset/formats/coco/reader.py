@@ -50,7 +50,7 @@ from typing import Any, Final
 from pydantic import ValidationError
 
 from visionset.formats._layout import IMAGES_DIRNAME
-from visionset.formats._reading import read_capped
+from visionset.formats._reading import encloses_nothing, read_capped
 from visionset.kernel.domain import (
     BboxGeometry,
     Geometry,
@@ -79,8 +79,6 @@ from visionset.kernel.errors import ImportSourceUnreadable
 ANNOTATIONS_DIRNAME: Final = "annotations"
 _INSTANCES_PREFIX: Final = "instances_"
 _KEYPOINTS_PREFIX: Final = "person_keypoints_"
-#: Below this many square pixels a ring is a line or a point, not a shape.
-_DEGENERATE_AREA: Final = 1e-9
 
 _CROWD: Final = "iscrowd is not imported; the region is kept as an ordinary label"
 _PARTS: Final = "a polygon of several rings is rasterized into one mask at pixel centres"
@@ -410,7 +408,7 @@ def _geometry(
         ):
             return None, _MALFORMED_RING, False
         points = _points(ring)
-        if _shoelace(points) <= _DEGENERATE_AREA:
+        if encloses_nothing(points):
             return None, "its polygon encloses no area", False
         return PolygonGeometry(points=points), "", False
     box = row.get("bbox")
@@ -482,7 +480,7 @@ def _parts(
     for ring in segmentation:
         if not isinstance(ring, list) or len(ring) % 2 or not all(_is_number(v) for v in ring):
             return None, _MALFORMED_RING, False
-        if len(ring) >= 6 and _shoelace(points := _points(ring)) > _DEGENERATE_AREA:
+        if len(ring) >= 6 and not encloses_nothing(points := _points(ring)):
             rings.append(points)
     if not rings:
         return None, "its polygon encloses no area", False
@@ -512,14 +510,6 @@ def _is_number(value: object) -> bool:
         raise ImportSourceUnreadable(
             f"the COCO file holds a number too large to be a coordinate ({str(value)[:20]}...)"
         ) from None
-
-
-def _shoelace(points: list[tuple[float, float]]) -> float:
-    total = 0.0
-    for index, (x1, y1) in enumerate(points):
-        x2, y2 = points[(index + 1) % len(points)]
-        total += x1 * y2 - x2 * y1
-    return abs(total) / 2
 
 
 def _extension(row: Mapping[str, Any]) -> Mapping[str, Any]:

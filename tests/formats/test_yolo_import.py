@@ -118,6 +118,7 @@ def test_a_row_the_kernel_cannot_represent_is_a_label_loss(tmp_path: Path) -> No
             "1" * 5000 + " 0.5 0.5 0.1 0.1",
             "0 0.1 0.1 0.2 0.2 0.3",
             "1 0.1 0.1 0.2 0.2 0.3 0.3",
+            "1 0.1 0.1 0.5 0.5 0.8 0.8 0.3 0.3",
             "0 5 5 0.1 0.1",
             "0",
         ]
@@ -503,15 +504,25 @@ def test_a_segment_export_imports_its_polygons_back_and_its_boxes_as_four_corner
     tmp_path: Path,
 ) -> None:
     triangle = PolygonGeometry(points=[(8.0, 12.0), (24.0, 12.0), (8.0, 36.0)])
-    drawing = {0: [_annotation("lane", triangle), _box(x=8, y=12, width=16, height=24)]}
+    bow_tie = PolygonGeometry(points=[(8.0, 12.0), (24.0, 36.0), (24.0, 12.0), (8.0, 36.0)])
+    drawing = {
+        0: [
+            _annotation("lane", triangle),
+            _annotation("lane", bow_tie),
+            _box(x=8, y=12, width=16, height=24),
+        ]
+    }
     original, imported, schema = _round_trip(
         tmp_path, CLASSES[:2], drawing, UltralyticsExporter(), UltralyticsImporter()
     )
 
     corners = PolygonGeometry(points=[(8.0, 12.0), (24.0, 12.0), (24.0, 36.0), (8.0, 36.0)])
     lane = ("lane", triangle.model_dump_json())
+    crossed = ("lane", bow_tie.model_dump_json())
     assert imported == {
-        key: Counter([lane, ("sign", corners.model_dump_json())]) if lane in value else Counter()
+        key: Counter([lane, crossed, ("sign", corners.model_dump_json())])
+        if lane in value
+        else Counter()
         for key, value in original.items()
     }
     assert [(c.name, c.geometries) for c in schema.classes] == [

@@ -185,6 +185,10 @@ def test_a_degenerate_shape_is_a_label_loss(tmp_path: Path) -> None:
                 _shape(points=[[0, 0], [2, 2], [4, 4]], shape_type="polygon"),
                 "its polygon has no area",
             ),
+            (
+                _shape(points=[[0, 0], [4, 4], [8, 8], [2, 2]], shape_type="polygon"),
+                "its polygon has no area",
+            ),
             (_shape(points=[[100, 100], [120, 130]]), "it lies wholly outside its picture"),
         ]
     ):
@@ -529,6 +533,7 @@ def test_rectangles_and_polygons_round_trip_through_a_release(tmp_path: Path) ->
             0: [_drawn("sign", BboxGeometry(x=8, y=12, width=16, height=24))],
             1: [
                 _drawn("lane", PolygonGeometry(points=[(8.0, 12.5), (24.25, 12.0), (8.0, 36.0)])),
+                _drawn("lane", PolygonGeometry(points=[(8, 12), (24, 36), (24, 12), (8, 36)])),
                 _drawn("sign", BboxGeometry(x=1.5, y=2.25, width=10, height=8)),
             ],
         }

@@ -1,4 +1,5 @@
 import json
+import math
 from uuid import uuid4
 
 import pytest
@@ -20,8 +21,11 @@ from visionset.kernel.domain import (
     Polyline3DGeometry,
     PolylineGeometry,
     VertexVisibility,
+    mask_area,
+    rasterize_polygon,
 )
 from visionset.kernel.domain.geometry import geometry_intersects_asset
+from visionset.kernel.domain.ring_area import covered_area, shoelace_area
 
 geometry_adapter: TypeAdapter[Geometry] = TypeAdapter(Geometry)
 
@@ -107,6 +111,75 @@ def test_polygon_accepts_three_points_without_checking_self_intersection() -> No
     # M1 deliberately does not reject degenerate rings; documented in the model.
     bowtie = [(0.0, 0.0), (10.0, 10.0), (10.0, 0.0), (0.0, 10.0)]
     assert len(PolygonGeometry(points=bowtie).points) == 4
+
+
+_SQUARE = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+_PENTAGON = [
+    (50 + 40 * math.sin(k * math.tau / 5), 50 - 40 * math.cos(k * math.tau / 5)) for k in range(5)
+]
+
+
+@pytest.mark.parametrize(
+    ("points", "area"),
+    [
+        pytest.param([(100, 100), (200, 200), (200, 100), (100, 200)], 5000.0, id="bow-tie"),
+        # Crosses at (7.5, 7.5): lobes of 56.25 and 6.25, whose difference is 50.
+        pytest.param([(0, 0), (10, 10), (10, 5), (0, 15)], 62.5, id="asymmetric bow-tie"),
+        pytest.param([(0, 0), (4, 4), (8, 8), (2, 2)], 0.0, id="sloped back-and-forth"),
+        pytest.param([(3, 5), (13, 5), (8, 5), (11, 5)], 0.0, id="level back-and-forth"),
+        pytest.param([(0.1, 0.3), (0.7, 2.1), (0.1, 0.3), (0.7, 2.1)], 0.0, id="retraced edge"),
+        pytest.param([(3, 3)] * 5, 0.0, id="one point"),
+        pytest.param([*_SQUARE, *_SQUARE], 0.0, id="a square drawn twice"),
+        pytest.param([*_SQUARE, (0, 0), (5, 0), (5, 5), (0, 5)], 75.0, id="a square within"),
+        # Two unit squares meeting at (1, 1), wound the same way and opposite ways.
+        pytest.param(
+            [(0, 0), (1, 0), (1, 1), (2, 1), (2, 2), (1, 2), (1, 1), (0, 1)],
+            2.0,
+            id="touching vertex",
+        ),
+        pytest.param(
+            [(0, 0), (1, 0), (1, 1), (1, 2), (2, 2), (2, 1), (1, 1), (0, 1)],
+            2.0,
+            id="crossing at a vertex",
+        ),
+        pytest.param(
+            [(0, 0), (0, 0), (10, 10), (10, 0), (10, 0), (0, 10), (0, 0)],
+            50.0,
+            id="repeated points",
+        ),
+    ],
+)
+def test_the_covered_area_follows_the_even_odd_rule(
+    points: list[tuple[float, float]], area: float
+) -> None:
+    turned = [(y, x) for x, y in reversed(points)]
+    assert covered_area(points) == pytest.approx(area, abs=1e-12)
+    assert covered_area(turned) == pytest.approx(area, abs=1e-12)
+
+    scale = 20
+    scaled = PolygonGeometry(points=[(x * scale, y * scale) for x, y in points])
+    side = int(max(max(point) for point in scaled.points)) + 1
+    lit = mask_area(rasterize_polygon(scaled, height=side, width=side))
+    assert lit / scale**2 == pytest.approx(area, rel=0.01)
+
+
+def test_a_pentagram_covers_its_points_and_not_its_middle() -> None:
+    pentagram = [_PENTAGON[k * 2 % 5] for k in range(5)]
+    inner = shoelace_area(_PENTAGON) / ((3 + math.sqrt(5)) / 2) ** 2
+
+    assert covered_area(pentagram) == pytest.approx(shoelace_area(pentagram) - 2 * inner)
+
+
+def test_a_ring_that_does_not_cross_itself_keeps_its_shoelace_area_to_the_bit() -> None:
+    circle = [
+        (500 + 400 * math.cos(k * math.tau / 997), 500 + 400 * math.sin(k * math.tau / 997))
+        for k in range(997)
+    ]
+    concave = [(0.1, 0.2), (9.7, 0.3), (9.9, 8.1), (5.3, 1.7), (0.3, 7.9)]
+    pinched = [(0.1, 0.1), (1.1, 0.1), (1.1, 1.3), (2.7, 1.3), (2.7, 2.9), (1.1, 1.3), (0.1, 1.3)]
+
+    for ring in (circle, concave, pinched):
+        assert covered_area(ring) == shoelace_area(ring)
 
 
 def test_polyline_needs_at_least_two_points() -> None:

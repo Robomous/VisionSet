@@ -1603,7 +1603,9 @@ ordinary case, and now expressible in a single class since a class declares a *s
 geometries - had to pick an export and silently lose the other half. There is one exporter here: COCO has always carried both, and
 `bbox` is a required field on every annotation whether or not it also has a `segmentation`.
 
-**`area` is the polygon's own area, by the shoelace formula, not its bounding box's.** v1 wrote
+**`area` is the polygon's own area, not its bounding box's.** It is the shoelace area, and for a
+polygon that crosses itself the area its lobes cover under the even-odd rule, the one that lights a
+polygon's pixels in the mask formats. v1 wrote
 `width * height` for a segmentation, which overstates a triangle by exactly two and any concave
 shape by more. That number is not decoration: `pycocotools` buckets detections into
 small/medium/large by it, so every evaluation against such a file reports the wrong breakdown and
