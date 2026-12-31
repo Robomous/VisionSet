@@ -106,7 +106,7 @@ export function ClassRail({ rows, totalAnnotations, note, onOpen, className }: C
   const thin = rows.filter((row) => row.thin).length;
 
   return (
-    <section className={cn("flex min-w-0 shrink-0 flex-col bg-background", className)} aria-label="Classes" data-testid="overview-distribution">
+    <section className={cn("@container flex min-w-0 shrink-0 flex-col bg-background", className)} aria-label="Classes" data-testid="overview-distribution">
       <header className="flex min-h-12 shrink-0 items-center gap-2.5 border-b border-border/70 px-4 py-2 md:px-6">
         <Tags aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
         <h2 className="text-sm font-semibold tracking-tight">Classes</h2>
@@ -145,10 +145,10 @@ export function ClassRail({ rows, totalAnnotations, note, onOpen, className }: C
         <div className="flex flex-col gap-3 px-4 pt-4 pb-3 md:px-6" onMouseLeave={() => setHover(null)}>
           <ClassShareBar rows={shown} totalAnnotations={totalAnnotations} pointed={hover} onPoint={setHover} emphasis={pinned} className="gap-3" />
 
-          {/* Two columns wherever the rail has stacked under the batches at full
-              width, ranked down each column; one inside the rail. */}
+          {/* Two columns, ranked down each, only where the rail itself is wide
+              enough to leave the names room. */}
           <ol
-            className="-mx-2 grid grid-cols-1 sm:grid-flow-col sm:grid-cols-2 sm:gap-x-6 xl:grid-flow-row xl:grid-cols-1"
+            className="-mx-2 grid grid-cols-1 @min-[36rem]:grid-flow-col @min-[36rem]:grid-cols-2 @min-[36rem]:gap-x-6"
             style={{ gridTemplateRows: `repeat(${Math.ceil(shown.length / 2)}, auto)` }}
             aria-label="Classes by annotations"
           >
