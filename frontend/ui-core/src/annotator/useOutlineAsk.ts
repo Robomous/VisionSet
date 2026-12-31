@@ -14,6 +14,7 @@ export interface OutlineAsk {
   readonly send: (
     next: SuggestionState,
     labelClass: string,
+    minimumConfidence: number,
     detectorId: ClearedConnectionId,
     segmenterId: ClearedConnectionId,
   ) => void;
@@ -26,13 +27,14 @@ export function useOutlineAsk(jobId: string, assetId: string, asks: SuggestAsk):
   function send(
     next: SuggestionState,
     labelClass: string,
+    minimumConfidence: number,
     detectorId: ClearedConnectionId,
     segmenterId: ClearedConnectionId,
   ): void {
     const asked = next.serial;
     setAsk({ serial: asked, set: null });
     asks.send(next, {
-      request: () => proposeOutlines.mutateAsync({ jobId, assetId, detectorId, segmenterId, labelClass }),
+      request: () => proposeOutlines.mutateAsync({ jobId, assetId, detectorId, segmenterId, labelClass, minimumConfidence }),
       read: (set) => {
         setAsk((live) => (live?.serial === asked ? { serial: asked, set } : live));
         return readProposals(set);

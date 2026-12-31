@@ -151,6 +151,7 @@ import { proposalOnCanvas } from "./suggestReview";
 import { GeometryIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
 import { BarSelect } from "./BarSelect";
+import { DEFAULT_DETECT_FLOOR, DETECT_FLOORS, floorLabel, isLowestFloor, type DetectFloor } from "./detectFloor";
 import { SuggestDetail } from "./SuggestDetail";
 import { SuggestModelPicker } from "./SuggestModelPicker";
 import { runsLine, type UnavailableModel } from "./suggestModels";
@@ -267,6 +268,8 @@ export interface SuggestBarProps {
     readonly onRun: () => void;
     readonly onChooseOutliner: (connectionId: string) => void;
   };
+  /** The confidence floor both detections ask with. Absent renders no control. */
+  readonly detectFloor?: DetectFloor;
   /**
    * Whether the wait has lasted long enough to be worth explaining.
    *
@@ -439,6 +442,7 @@ export function SuggestBar(props: SuggestBarProps): JSX.Element {
       <StatusAction facts={facts} status={status} />
       <DetectAll facts={facts} />
       <DetectOutline facts={facts} />
+      <ConfidenceFloor facts={facts} />
       <Detail facts={facts} />
       {props.classSlot !== undefined && (
         <>
@@ -528,6 +532,7 @@ function readStatus(facts: Facts): Status | null {
   // Only with no runtime wired — once one is, the blocker is `Backend`'s alone.
   const detection = isDetection(session);
   if (!detection && !facts.runtimeWired && blocker !== null) return blockerStatus(blocker);
+  if (detection && session.status === "none" && canLowerFloor(facts)) return NONE_ABOVE_FLOOR;
   const answer = (detection ? DETECTION_STATUS[session.status] : undefined) ?? SESSION_STATUS[session.status];
   if (answer !== undefined) return answer;
   if (isProposed(session)) {
@@ -581,6 +586,14 @@ const DETECTION_STATUS: Partial<Record<SuggestionState["status"], Status>> = {
   none: { testId: "suggest-none", tone: "calm", phrase: "Nothing detected" },
 };
 
+/** Nothing detected, where a lower floor is left to try. */
+const NONE_ABOVE_FLOOR: Status = {
+  testId: "suggest-none",
+  tone: "calm",
+  phrase: "Nothing detected · try a lower confidence",
+  short: "Nothing detected",
+};
+
 /** The first read of what this browser can run: a click then sends nothing, so none is invited. */
 const BROWSER_CHECKING: Status = { testId: "suggest-checking", tone: "busy", phrase: "Checking this browser…" };
 
@@ -620,7 +633,7 @@ function readTip(facts: Facts, status: Status | null, failure: Failure | null): 
         : ["clicks", "Your clicks are still here — press Esc to clear them, or click again to retry."],
     ];
   }
-  if (isDetection(session)) return detectionTip(session);
+  if (isDetection(session)) return detectionTip(facts);
   if (session.status === "asking") return askingTip(facts.props.pendingEscalated === true);
   if (session.status === "none") return [["none", noneTip(session, facts.props.onTolerance !== undefined)]];
   if (isProposed(session)) return [...labeledTip(session), ["shown", REFINEMENT_GUIDANCE]];
@@ -636,10 +649,19 @@ function labeledTip(session: SuggestionState): readonly TipLine[] {
   return labeled === null ? [] : [["labeled", labeled]];
 }
 
-function detectionTip(session: SuggestionState): readonly TipLine[] {
+function canLowerFloor(facts: Facts): boolean {
+  const chosen = facts.props.detectFloor;
+  return chosen !== undefined && !isLowestFloor(chosen.floor);
+}
+
+function detectionTip(facts: Facts): readonly TipLine[] {
+  const { session } = facts;
   const name = session.labelClass ?? "";
   if (session.status === "none") {
-    return [["none", `The model found no “${name}” here above its confidence floor. Nothing was written. Detect all again, or click the thing you want.`]];
+    const next = canLowerFloor(facts)
+      ? "Choose a lower Confidence on this bar and detect again, or click the thing you want."
+      : "Click the thing you want.";
+    return [["none", `The model found no “${name}” here above the confidence floor. Nothing was written. ${next}`]];
   }
   if (isProposed(session)) {
     return [
@@ -1152,6 +1174,38 @@ function DetectOutline({ facts }: { readonly facts: Facts }): JSX.Element | null
         </span>
       )}
     </>
+  );
+}
+
+/** The floor both detections ask with, wherever one of them can be pressed. */
+function ConfidenceFloor({ facts }: { readonly facts: Facts }): JSX.Element | null {
+  const { detect, outline, detectFloor } = facts.props;
+  const offered = (detect !== undefined && detect.blocker === null) || outline !== undefined;
+  if (detectFloor === undefined || !offered || facts.parked || (facts.pending && !retryable(facts.session))) return null;
+  return (
+    // Last on a narrow bar, where the class in hand must not be the part that scrolls away.
+    <span className="flex shrink-0 @max-[48rem]:order-1">
+      <BarSelect
+        value={String(detectFloor.floor)}
+        options={DETECT_FLOORS.map((floor) => ({
+          value: String(floor),
+          label: floorLabel(floor),
+          ...(floor === DEFAULT_DETECT_FLOOR ? { description: "Default" } : {}),
+          icon: null,
+          testId: `suggest-floor-${floorLabel(floor)}`,
+        }))}
+        onChange={(value) => detectFloor.onChoose(Number(value))}
+        label={`Confidence: ${floorLabel(detectFloor.floor)}. Lower finds more, with more mistakes`}
+        display={
+          <>
+            <span className="text-muted-foreground @max-[48rem]:sr-only">Confidence</span>
+            <span className="tabular-nums">{floorLabel(detectFloor.floor)}</span>
+          </>
+        }
+        testId="suggest-floor"
+        onReturnFocus={facts.props.onReturnFocus}
+      />
+    </span>
   );
 }
 

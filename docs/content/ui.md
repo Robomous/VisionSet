@@ -1447,6 +1447,7 @@ several detectors fit, it asks the one picked in the model list. Without a ready
 detection connection that draws a shape the class holds, the button is disabled,
 says why in a few words beside it, and its description says which is missing. A
 box-only model answers boxes, even for a class that also takes polygons.
+*Confidence* beside it is the lowest score a candidate may have.
 
 Every candidate not already labeled starts chosen, each with its own confidence, and the bar's state
 reads as one count, `N of M chosen`, a button that opens the list of candidates.

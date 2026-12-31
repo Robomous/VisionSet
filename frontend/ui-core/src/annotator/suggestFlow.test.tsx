@@ -1331,6 +1331,7 @@ describe("Detect all, and accepting some of it", () => {
         connection_id: DETECTOR,
         label_class: "vehicle",
         allowed_geometries: ["bbox"],
+        minimum_confidence: 0.35,
       },
     ]);
     expect(asks()).toHaveLength(0);
@@ -1549,6 +1550,28 @@ describe("Detect all, and accepting some of it", () => {
     await waitFor(() => expect(screen.getByTestId("suggest-idle")).toBeTruthy());
     expect(screen.queryByTestId("suggestion-shape")).toBeNull();
     expect(screen.getByTestId("object-count").textContent).toBe("0");
+  });
+
+  it("after an empty detection, detects again at the lower confidence chosen, and remembers it", async () => {
+    connections = [connectionRow("ready"), aDetector()];
+    detection = { ...fiveDetected(), candidates: [] };
+    await open();
+    await arm();
+    await userEvent.click(await screen.findByTestId("suggest-detect"));
+    await screen.findByTestId("suggest-none");
+
+    await userEvent.click(screen.getByTestId("suggest-floor"));
+    await userEvent.click(await screen.findByTestId("suggest-floor-0.20"));
+    expect(screen.getByTestId("suggest-floor").textContent).toContain("0.20");
+    await userEvent.click(screen.getByTestId("suggest-detect"));
+    await waitFor(() => expect(detects().map((body) => body["minimum_confidence"])).toEqual([0.35, 0.2]));
+    expect(readPref(`suggest.floor.${PROJECT}`)).toBe("0.2");
+  });
+
+  it("detects at the confidence this project last used", async () => {
+    writePref(`suggest.floor.${PROJECT}`, "0.25");
+    await detectFive();
+    expect(detects().map((body) => body["minimum_confidence"])).toEqual([0.25]);
   });
 
   it("after an empty detection, offers Detect all again and takes a click as a point", async () => {
@@ -1974,6 +1997,7 @@ describe("Detect and outline", () => {
         segmenter_connection_id: OUTLINER,
         classes: ["sign"],
         class_geometries: { sign: ["polygon"] },
+        minimum_confidence: 0.35,
       },
     ]);
     expect(sent.filter((row) => row.path === "/inference/detect")).toHaveLength(0);

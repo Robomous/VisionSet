@@ -30,7 +30,7 @@ from tests.inference.stubs import PNG, Inputs, StubTorch
 from visionset.inference import LocalTransformersProvider, provider_for, transformers_provider
 from visionset.inference import providers as providers_module
 from visionset.inference.nms import DEFAULT_IOU_THRESHOLD
-from visionset.inference.transformers_provider import prompt_text, regions_from
+from visionset.inference.transformers_provider import labels_at, prompt_text, regions_from
 from visionset.kernel.domain import (
     ConnectionSetupState,
     ConnectionType,
@@ -406,3 +406,77 @@ def test_a_forward_that_fails_for_another_reason_is_still_a_defect(
     monkeypatch.setattr(transformers_provider, "imported", lambda _: StubTorch())
     with pytest.raises(RuntimeError, match="scalar type"):
         list(built.predict(a_request()))
+
+
+# --- which text threshold a box is read at -------------------------------------
+
+
+def test_a_box_the_text_threshold_leaves_wordless_is_read_at_the_callers_floor() -> None:
+    assert labels_at(
+        [0.6, 0.25, 0.2],
+        ["car", "", ""],
+        ["car truck", "car", "truck"],
+        text_threshold=0.25,
+    ) == ["car", "car", "truck"]
+
+
+class _Scores:
+    def __init__(self, rows: list[Any]) -> None:
+        self._rows = rows
+
+    def tolist(self) -> list[Any]:
+        return self._rows
+
+
+class _Encoded(Inputs):
+    input_ids = "ids"
+
+
+class _WordsAbove(_Processor):
+    """Two boxes, each naming the words whose score is over the text threshold."""
+
+    WORDS = ({"car": 0.6, "truck": 0.12}, {"truck": 0.2})
+
+    def __init__(self) -> None:
+        self.asked: list[float] = []
+
+    def __call__(self, **_: Any) -> Inputs:
+        return _Encoded()
+
+    def post_process_grounded_object_detection(
+        self, *_: Any, threshold: float, text_threshold: float, **__: Any
+    ) -> list[dict[str, Any]]:
+        self.asked.append(text_threshold)
+        kept = [
+            (index, words)
+            for index, words in enumerate(self.WORDS)
+            if max(words.values()) > threshold
+        ]
+        return [
+            {
+                "boxes": _Scores([[50.0 * i, 0.0, 50.0 * i + 10, 10.0] for i, _ in kept]),
+                "scores": _Scores([max(words.values()) for _, words in kept]),
+                "text_labels": [
+                    " ".join(word for word, score in words.items() if score > text_threshold)
+                    for _, words in kept
+                ],
+            }
+        ]
+
+
+@pytest.mark.parametrize(
+    ("floor", "labels", "asked"),
+    [(0.35, ["car"], [0.25]), (0.1, ["car", "truck"], [0.25, 0.1])],
+)
+def test_a_floor_under_the_text_threshold_still_names_what_it_finds(
+    floor: float, labels: list[str], asked: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built, processor = detector(), _WordsAbove()
+    monkeypatch.setattr(
+        built, "_ready", lambda: (processor, lambda **_: SimpleNamespace(), "cpu", False)
+    )
+    monkeypatch.setattr(transformers_provider, "imported", lambda _: StubTorch())
+    request = a_request().model_copy(update={"minimum_confidence": floor})
+    (answer,) = built.predict(request)
+    assert [region.label for region in answer.regions] == labels
+    assert processor.asked == asked

@@ -1233,6 +1233,7 @@ armed, absent on a read-only frame, and kept across frames like the hand.
 - **The state in a few words** — `Click the thing you want`, `Proposed shape`, `Nothing to
   suggest there`, `Suggestion refused`, `No model connection`, `“lane” cannot hold a
   suggestion`, `Already labeled · accept to add it anyway`, and for a detection `Nothing detected`
+  (`· try a lower confidence` while a lower one is left)
   or `N of M chosen` (a button that opens the list of candidates). While a model is asked the bar shows only a small spinner beside the
   answering model's name, and the phrase (`Looking at that…`, `Detecting…`) stays in the live
   `status` for a screen reader; the picture carries the wait (above). An ⓘ whose card holds the
@@ -1263,6 +1264,10 @@ armed, absent on a read-only frame, and kept across frames like the hand.
   both stages in `suggested_by`, so the record keeps the pipeline; see *Undone deletes keep their
   record* under [Reviewing model proposals](#reviewing-model-proposals).
   A stale or refused acceptance renders as the bar's refusal and stores nothing.
+- ***Confidence*** after them, wherever one of the two can be pressed: the lowest detector score a
+  candidate may have, from 0.50 to 0.10, `0.35` until changed and remembered per project. Lower
+  finds more, with more mistakes. Below 48rem of bar it comes last, after the class and the shape. *Detect and outline* applies it to the detector's score, not to
+  the outline's.
 - **Detail**, once the answer declares it: a chip, `Detail · N pts`, opening a card — see
   *Detail* in [`ui.md`](../ui.md).
 - **The class**, then **the shape** — a Box / Polygon list after it, for a class that admits

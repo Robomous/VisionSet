@@ -65,7 +65,31 @@ A detector of this family scores those two things separately, which is why one
 score, the value the answer publishes and a caller compares against. This is the
 text side, it never leaves this file, and 0.25 is the value the spike's runs
 used.
+
+It does not bound the floor a caller may ask for. A box's score *is* its best
+token's score, so a box at or below this value has no token above it and would
+come back with no phrase; :func:`labels_at` reads those boxes at the caller's own
+floor instead.
 """
+
+
+def labels_at(
+    scores: Sequence[float],
+    strict: Sequence[str],
+    loose: Sequence[str],
+    *,
+    text_threshold: float,
+) -> list[str]:
+    """Each box's text: ``strict`` where the threshold leaves any, else ``loose``.
+
+    Per box rather than one lower threshold for all of them, which would let a
+    confident box pick up a weak token of a neighbouring phrase and decode as two
+    phrases joined, naming no class.
+    """
+    return [
+        sure if score > text_threshold else weak
+        for score, sure, weak in zip(scores, strict, loose, strict=True)
+    ]
 
 
 def regions_from(
@@ -228,22 +252,36 @@ class LocalTransformersProvider:
             inputs = processor(images=image, text=text, return_tensors="pt").to(device)
             with _fp16.forward_guard(torch, device_type=device.split(":")[0], half=half):
                 outputs = model(**inputs)
+
             # ``target_sizes`` is (height, width) and PIL's ``size`` is (width,
             # height). Reversed here rather than remembered at the call site.
-            raw = processor.post_process_grounded_object_detection(
-                outputs,
-                inputs.input_ids,
-                threshold=minimum_confidence,
-                text_threshold=self._text_threshold,
-                target_sizes=[image.size[::-1]],
-            )[0]
+            def answered(text_threshold: float) -> dict[str, Any]:
+                raw: dict[str, Any] = processor.post_process_grounded_object_detection(
+                    outputs,
+                    inputs.input_ids,
+                    threshold=minimum_confidence,
+                    text_threshold=text_threshold,
+                    target_sizes=[image.size[::-1]],
+                )[0]
+                return raw
+
+            raw = answered(self._text_threshold)
+            scores = [float(score) for score in raw["scores"].tolist()]
+            labels = _labels_in(raw)
+            if minimum_confidence < self._text_threshold:
+                labels = labels_at(
+                    scores,
+                    labels,
+                    _labels_in(answered(minimum_confidence)),
+                    text_threshold=self._text_threshold,
+                )
             return AssetPrediction(
                 asset_id=target.asset_id,
                 model_ref=self.model_ref,
                 regions=regions_from(
                     [[float(value) for value in box] for box in raw["boxes"].tolist()],
-                    [float(score) for score in raw["scores"].tolist()],
-                    _labels_in(raw),
+                    scores,
+                    labels,
                     minimum_confidence=minimum_confidence,
                     iou_threshold=self._nms_iou_threshold,
                 ),

@@ -1648,6 +1648,31 @@ describe("Detect all, and choosing among its candidates", () => {
     expect(screen.getByTestId("suggest-detect-prompt").textContent).toBe("“vehicle”");
   });
 
+  it("shows the confidence floor beside Detect all and hands over the one picked", async () => {
+    const onChoose = vi.fn();
+    render(mount({ detect: { blocker: null, onDetect: vi.fn() }, detectFloor: { floor: 0.35, onChoose } }));
+    const control = screen.getByTestId("suggest-floor");
+    expect(control.textContent).toBe("Confidence0.35");
+    await userEvent.click(control);
+    await userEvent.click(await screen.findByTestId("suggest-floor-0.25"));
+    expect(onChoose).toHaveBeenCalledWith(0.25);
+  });
+
+  it("offers no confidence floor where nothing can detect", () => {
+    render(mount({ detect: { blocker: "no-shape", onDetect: vi.fn() }, detectFloor: { floor: 0.35, onChoose: vi.fn() } }));
+    expect(screen.queryByTestId("suggest-floor")).toBeNull();
+  });
+
+  it.each([
+    [0.35, "Nothing detected · try a lower confidence", true],
+    [0.1, "Nothing detected", false],
+  ])("after an empty detection at %s, offers a lower confidence only while one is left", (floor, phrase, offered) => {
+    render(mount({ session: detected(), detect: { blocker: null, onDetect: vi.fn() }, detectFloor: { floor, onChoose: vi.fn() } }));
+    expect(screen.getByTestId("suggest-none").textContent).toContain(phrase);
+    expect(tip().includes("Choose a lower Confidence")).toBe(offered);
+    expect(screen.getByTestId("suggest-floor")).toBeTruthy();
+  });
+
   it("offers no Detect all where the host passes none, which is Browser and read-only", () => {
     render(mount());
     expect(screen.queryByTestId("suggest-detect")).toBeNull();
