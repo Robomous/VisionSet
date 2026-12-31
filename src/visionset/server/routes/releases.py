@@ -439,11 +439,13 @@ def check_export(
     (attributes, tracks, calibration, ...; confidence, provenance and groups are
     reported but never ask), or when a lossy format does not say what it loses.
     `refusal` is set, and `consent_required` false, when the export would write
-    none of the labels or the recipe has a step the target's task or the
+    none of the labels, the recipe has a step the target's task or the
     registry cannot vouch for over a label it would carry
     (`POST .../recipe-assessment` lists every offending step, class and
-    geometry); export refuses those, whatever the consent, as 409
-    `EXPORT_SOURCE_UNREADABLE` or `AUGMENTATION_INCOMPATIBLE`.
+    geometry), or the format cannot write what the release holds (two
+    overlapping segments in `coco-panoptic`); export refuses those, whatever
+    the consent, as 409 `EXPORT_SOURCE_UNREADABLE` or
+    `AUGMENTATION_INCOMPATIBLE`.
 
     A target two installed formats both declare is 500 `EXPORT_TARGET_CONFLICT`,
     a mis-set export budget variable 500 `EXPORT_BUDGET_INVALID`, a step kind no

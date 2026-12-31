@@ -4174,7 +4174,7 @@ class ExportCompatibilityOut(BaseModel):
     format_is_lossy: bool
     # What export_release needs allow_lossy for; `compatible` is only the release verdict.
     consent_required: bool
-    # Set when the export would write none of the labels: refused whatever the consent.
+    # Set when the export is refused whatever the consent.
     refusal: str | None = None
     # Dropped only; degraded annotations are counted separately below.
     excluded_annotations: int
