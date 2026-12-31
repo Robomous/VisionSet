@@ -84,6 +84,7 @@ RELEASED_TAGS = (
     "v0.2.0",
     "v0.3.0",
     "v0.3.1",
+    "v0.4.0",
 )
 
 HEAD, HEAD_FORMAT = FORMATS[-1]
@@ -454,7 +455,11 @@ BEFORE_ALEMBIC = [pytest.param(FIXTURES[tag], id=tag) for tag in ("v0.1.0", "v0.
 MANAGED = pytest.param({one.tag: one for one in split_workspaces()}["v0.3.1"], id="v0.3.1")
 CUTOVER = [*BEFORE_ALEMBIC, MANAGED]
 #: The Alembic revision each release stamped; one not named here stamped none.
-RELEASED_REVISIONS = {"v0.3.0": "b7d20c4e81fa", "v0.3.1": "b7d20c4e81fa"}
+RELEASED_REVISIONS = {
+    "v0.3.0": "b7d20c4e81fa",
+    "v0.3.1": "b7d20c4e81fa",
+    "v0.4.0": "c9d2e61b7f35",
+}
 HEAD_MARKERS = ([(HEAD,)], [(1, HEAD_FORMAT)])
 #: Each fails just before its statement, once every earlier revision has written.
 REVISION_FAULTS = {
