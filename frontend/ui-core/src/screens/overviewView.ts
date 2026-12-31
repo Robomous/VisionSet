@@ -43,11 +43,12 @@ export function swatchFor(declared: readonly LabelClassBody[] | undefined, label
 /**
  * A batch's phase, as the Overview draws it.
  *
- * `in_dataset` is a completed batch whose every image is in the trunk right now —
- * `promoted_asset_count` is membership derived per read, so a removal moves a
- * batch back to `completed`, which is the honest reading.
+ * `in_dataset` is a completed batch whose every finished image is in the trunk
+ * right now — `promoted_asset_count` is membership derived per read, so a removal
+ * moves a batch back to `completed`, which is the honest reading. A skipped image
+ * is never promoted, so it is not waited for.
  */
-export function batchPhase(batch: Pick<Batch, "state" | "asset_count" | "promoted_asset_count">): BatchPhase {
+export function batchPhase(batch: Pick<Batch, "state" | "asset_count" | "promoted_asset_count" | "progress">): BatchPhase {
   switch (batch.state) {
     case "draft":
       return "draft";
@@ -56,8 +57,18 @@ export function batchPhase(batch: Pick<Batch, "state" | "asset_count" | "promote
     case "in_annotation":
       return "annotating";
     case "completed":
-      return batch.asset_count > 0 && batch.promoted_asset_count >= batch.asset_count ? "in_dataset" : "completed";
+      return hasFinishedImages(batch) && batch.promoted_asset_count >= finishedImages(batch) ? "in_dataset" : "completed";
   }
+}
+
+/** A completed batch has settled every image, so whatever was not skipped is finished. */
+function finishedImages(batch: Pick<Batch, "asset_count" | "progress">): number {
+  return batch.asset_count - batch.progress.skipped;
+}
+
+/** Whether a completed batch holds anything to add: one whose every image was skipped does not. */
+export function hasFinishedImages(batch: Pick<Batch, "asset_count" | "progress">): boolean {
+  return finishedImages(batch) > 0;
 }
 
 /**

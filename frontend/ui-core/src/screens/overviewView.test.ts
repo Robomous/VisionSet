@@ -40,13 +40,25 @@ function batch(over: Partial<Batch>): Batch {
 const grey = (): string => "#888";
 
 describe("batchPhase", () => {
+  const completed = (asset_count: number, promoted_asset_count: number, skipped = 0): Batch =>
+    batch({ state: "completed", asset_count, promoted_asset_count, progress: { ...ZERO, total: asset_count, annotated: asset_count - skipped, skipped } });
+
   it("reads a completed batch wholly in the trunk as in the dataset", () => {
-    expect(batchPhase({ state: "completed", asset_count: 4, promoted_asset_count: 4 })).toBe("in_dataset");
-    expect(batchPhase({ state: "completed", asset_count: 4, promoted_asset_count: 3 })).toBe("completed");
+    expect(batchPhase(completed(4, 4))).toBe("in_dataset");
+    expect(batchPhase(completed(4, 3))).toBe("completed");
+  });
+
+  it("does not wait for a skipped image, only for the finished ones", () => {
+    expect(batchPhase(completed(4, 3, 1))).toBe("in_dataset");
+    expect(batchPhase(completed(4, 2, 1))).toBe("completed");
+  });
+
+  it("never calls a batch of only skipped images in the dataset", () => {
+    expect(batchPhase(completed(4, 0, 4))).toBe("completed");
   });
 
   it("never calls an empty completed batch in the dataset", () => {
-    expect(batchPhase({ state: "completed", asset_count: 0, promoted_asset_count: 0 })).toBe("completed");
+    expect(batchPhase(completed(0, 0))).toBe("completed");
   });
 });
 

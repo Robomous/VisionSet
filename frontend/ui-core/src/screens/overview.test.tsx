@@ -975,9 +975,11 @@ describe("the cards' pointers", () => {
       expect(sent.filter((request) => request.method !== "GET")).toEqual([]);
     });
 
-    it("is absent once every image is in the dataset, and wherever promote is not declared", async () => {
+    it("is absent once every finished image is in the dataset, and wherever promote is not declared", async () => {
       readinessOf({ stats: statsOf({ asset_count: 48 }), batches: [
           finishedOf("all-in", { promoted_asset_count: 10 }),
+          finishedOf("one-skipped", { promoted_asset_count: 9, progress: progressOf({ total: 10, annotated: 9, skipped: 1 }) }),
+          finishedOf("all-skipped", { promoted_asset_count: 0, progress: progressOf({ total: 10, skipped: 10 }) }),
           finishedOf("bare", { allowed_actions: [] }),
           batchOf({ id: "live", name: "live", state: "in_annotation", allowed_actions: batchActions("in_annotation", { settled: true }) }),
         ] });
