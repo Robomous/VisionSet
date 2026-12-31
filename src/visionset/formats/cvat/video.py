@@ -41,7 +41,8 @@ and a rotated box are both a ``<box>``. Nothing a
 track does not observe is written (``tracked_only``); ``lossy`` besides, for
 confidence, per-vertex visibility, the model behind a label, an attribute's
 ``required`` and an empty-string default; options are written as for
-:mod:`visionset.formats.cvat.images`.
+:mod:`visionset.formats.cvat.images`, and so is a shape reaching past the frame's edge:
+as drawn, and counted by the compatibility report.
 """
 
 from __future__ import annotations
@@ -57,6 +58,7 @@ from xml.etree import ElementTree
 
 from pydantic import ValidationError
 
+from visionset.formats._extent import AS_DRAWN, past_edge_notes
 from visionset.formats._layout import dimensions_of, held_frames, image_suffix, write_image_as
 from visionset.formats._reading import IMAGE_SUFFIXES, REPEATED_TAG, contained, relative
 from visionset.formats._targets import self_target
@@ -411,6 +413,10 @@ class CvatVideoExporter:
     tracked_only = True
 
     targets = self_target(FORMAT_NAME, _SUPPORTED)
+
+    def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
+        """How many shapes reach past their picture's edge, which is where they are written."""
+        return past_edge_notes(manifest, self.supported_geometries, AS_DRAWN)
 
     def export(
         self,

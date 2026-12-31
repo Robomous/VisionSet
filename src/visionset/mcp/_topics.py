@@ -288,7 +288,8 @@ serve, or the format cannot write what the release holds (two overlapping segmen
 `coco-panoptic`), `refusal` carries the sentence `export_release` refuses with whatever
 `allow_lossy` says, and `consent_required` is false. `format_notes` says what every export of the
 format writes in place of something no release holds, such as `kitti`'s placeholder
-calibration; it asks for no consent.
+calibration, and how many labels reach past their picture's edge and whether they are
+cut to it; it asks for no consent.
 
 A class with zero annotations never makes a release incompatible, whatever its
 status; those rows are still listed with their zeros.

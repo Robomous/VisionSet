@@ -1,4 +1,4 @@
-# usage: from visionset.formats._keypoints import labeled_extent, states
+# usage: from visionset.formats._keypoints import labeled_extent, labeled_points, states
 """What the COCO and YOLO pose writers derive from a keypoints label the same way.
 
 The domain keeps a keypoints label as its points alone, so both formats'
@@ -18,6 +18,15 @@ def states(geometry: KeypointsGeometry) -> tuple[VertexVisibility, ...]:
     return tuple(geometry.visibility)
 
 
+def labeled_points(geometry: KeypointsGeometry) -> list[tuple[float, float]]:
+    """The points whose visibility is ``1`` or ``2``."""
+    return [
+        point
+        for point, state in zip(geometry.points, states(geometry), strict=True)
+        if state is not VertexVisibility.UNLABELED
+    ]
+
+
 def labeled_extent(
     geometry: KeypointsGeometry, width: int, height: int
 ) -> tuple[float, float, float, float]:
@@ -26,11 +35,7 @@ def labeled_extent(
     Labeled is visibility ``1`` or ``2``. With no labeled point the box is empty
     at the origin.
     """
-    labeled = [
-        point
-        for point, state in zip(geometry.points, states(geometry), strict=True)
-        if state is not VertexVisibility.UNLABELED
-    ]
+    labeled = labeled_points(geometry)
     if not labeled:
         return (0.0, 0.0, 0.0, 0.0)
     xs = [min(max(x, 0.0), float(width)) for x, _ in labeled]

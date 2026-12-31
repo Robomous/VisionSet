@@ -31,6 +31,12 @@ formats has anywhere to put. The three lane attributes are mapped into each
 format's own vocabulary where one exists (:data:`._core.BDD100K_CATEGORIES`,
 :data:`._core.OPENLANE_CATEGORIES`) and dropped where none does.
 
+**A lane reaching past the picture's edge is written as drawn.** An open path cut at the
+edge can become several, which none of the five can say are one lane, so each writes the
+part outside too and the compatibility report counts such lanes. TuSimple samples only
+rows of the picture, so only what crosses its left or right edge is written there, and
+CULane's mask holds only what is on the picture.
+
 **Per-vertex visibility reaches exactly one of them.** ``PolylineGeometry``
 carries an optional ``visibility``, one ``VertexVisibility`` per point. OpenLane
 2D has a per-point ``visibility`` array and writes it; :func:`_openlane_lines`
@@ -53,6 +59,7 @@ from pathlib import Path
 from typing import Any, Final
 from uuid import UUID
 
+from visionset.formats._extent import AS_DRAWN, past_edge_notes
 from visionset.formats._layout import (
     IMAGES_DIRNAME,
     dimensions_of,
@@ -94,6 +101,7 @@ from visionset.kernel.domain import (
     SplitAssignment,
     VertexVisibility,
 )
+from visionset.kernel.domain.preprocessing_transform import on_canvas
 from visionset.kernel.ports import ContentReader
 
 #: Where per-image label files go, beside ``images/``.
@@ -151,6 +159,26 @@ class TuSimpleExporter:
     #: carry at least one geometry — so it names the polyline this format writes.
     targets = self_target(format_name, frozenset({GeometryType.POLYLINE}))
 
+    def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
+        """How many lanes cross a sampled row past the picture's left or right edge."""
+        past = sum(
+            1
+            for asset in manifest.assets
+            if asset.width is not None and asset.height is not None
+            for lane in lanes_of(asset)
+            if is_y_monotonic(lane.points)
+            and any(
+                x is not None and not on_canvas(x, 0.0, asset.width, asset.height)
+                for x in _tusimple_xs(asset, lane)
+            )
+        )
+        if not past:
+            return ()
+        return (
+            f"{past} label(s) reach past the picture's edge and are sampled as drawn, so a "
+            "row they cross there holds an X outside the picture",
+        )
+
     def export(
         self,
         release: Release,
@@ -187,6 +215,10 @@ class CurveLanesExporter:
 
     targets = self_target(format_name, supported_geometries)
 
+    def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
+        """How many lanes reach past their picture's edge, which is where they are written."""
+        return past_edge_notes(manifest, self.supported_geometries, AS_DRAWN)
+
     def export(
         self,
         release: Release,
@@ -216,6 +248,10 @@ class Bdd100kLaneExporter:
     supported_modalities = frozenset({"image"})
 
     targets = self_target(format_name, supported_geometries)
+
+    def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
+        """How many lanes reach past their picture's edge, which is where they are written."""
+        return past_edge_notes(manifest, self.supported_geometries, AS_DRAWN)
 
     def export(
         self,
@@ -252,6 +288,10 @@ class CuLaneExporter:
     supported_modalities = frozenset({"image"})
 
     targets = self_target(format_name, supported_geometries)
+
+    def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
+        """How many lanes reach past their picture's edge, which is where they are written."""
+        return past_edge_notes(manifest, self.supported_geometries, AS_DRAWN)
 
     def export(
         self,
@@ -332,15 +372,17 @@ class OpenLane2dExporter:
         return frozenset(lost)
 
     def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
-        """The flag a lane recording no visibility is given, when the release holds one."""
+        """The lanes past the edge, and the flag a lane recording no visibility is given."""
+        past = past_edge_notes(manifest, self.supported_geometries, AS_DRAWN)
         if not any(
             isinstance(annotation.geometry, PolylineGeometry)
             and annotation.geometry.visibility is None
             for asset in manifest.assets
             for annotation in asset.annotations
         ):
-            return ()
+            return past
         return (
+            *past,
             "openlane-2d writes every point of a lane that records no per-vertex "
             "visibility as visible (1.0), the flag OpenLane gives a point nobody "
             "marked, and its importer reads that back as visible.",
@@ -427,9 +469,6 @@ def _tusimple_entry(asset: ManifestAsset, raw_file: str) -> dict[str, Any]:
     proportionally, which is the right idea; here the height is *known*, because
     ``dimensions_of`` refuses an asset that has none rather than inventing one.
     """
-    _, height = dimensions_of(asset)
-    start = max(0, round(height * 160 / 720 / TUSIMPLE_ROW_STEP) * TUSIMPLE_ROW_STEP)
-    h_samples = list(range(start, height, TUSIMPLE_ROW_STEP))
 
     lanes = []
     for lane in lanes_of(asset):
@@ -442,10 +481,20 @@ def _tusimple_entry(asset: ManifestAsset, raw_file: str) -> dict[str, Any]:
                 f"carries lane {lane.label_class!r} whose points are not sorted by "
                 f"ascending Y, which TuSimple's row sampling requires",
             )
-        sampled = [interpolate_x(lane.points, float(y)) for y in h_samples]
-        lanes.append([TUSIMPLE_ABSENT if x is None else round(x, 2) for x in sampled])
+        xs = _tusimple_xs(asset, lane)
+        lanes.append([TUSIMPLE_ABSENT if x is None else round(x, 2) for x in xs])
 
-    return {"raw_file": raw_file, "h_samples": h_samples, "lanes": lanes}
+    return {"raw_file": raw_file, "h_samples": _tusimple_rows(asset), "lanes": lanes}
+
+
+def _tusimple_rows(asset: ManifestAsset) -> list[int]:
+    _, height = dimensions_of(asset)
+    start = max(0, round(height * 160 / 720 / TUSIMPLE_ROW_STEP) * TUSIMPLE_ROW_STEP)
+    return list(range(start, height, TUSIMPLE_ROW_STEP))
+
+
+def _tusimple_xs(asset: ManifestAsset, lane: Lane) -> list[float | None]:
+    return [interpolate_x(lane.points, float(y)) for y in _tusimple_rows(asset)]
 
 
 def _bdd_label(index: int, lane: Lane) -> dict[str, Any]:

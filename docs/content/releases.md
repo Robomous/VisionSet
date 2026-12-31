@@ -1020,10 +1020,32 @@ derived by that same rule; a client that ignores it behaves as before.
 `format_notes` lists what every export of the format writes in place of something no release
 holds, in the exporter's own words; it asks for no consent. `kitti` names its placeholder
 calibration there, so `export --check` and `check_export` say it before the files are written.
+It also holds what only some releases earn, such as the count of labels reaching
+[past the picture's edge](#a-label-past-the-pictures-edge).
 
 The refusal carries the report, so a caller can say what it is consenting to without asking
 twice: `LossyExportNotConsented.compatibility` in Python, and `detail.compatibility` on the API's
 409, in the MCP error envelope and in the CLI's `--json` refusal.
+
+### A label past the picture's edge
+
+A label [straddling the edge](annotations.md) is stored as drawn, so each format decides what becomes
+of the part outside. `format_notes` counts the labels it touches and says which way they go. That
+asks for no consent, and nothing is said when no label crosses.
+
+| Formats | What is written |
+| --- | --- |
+| `coco`, `createml` | The box or polygon **cut to the picture**, and noted. COCO keypoints keep their points and only their `bbox` is cut, noted separately |
+| `ultralytics`, `yolov5-yaml`, `darknet`, `voc`, `tfrecord` | Coordinates clamped into the picture, without a note |
+| `segmentation-png`, `coco-panoptic` | The picture's own pixels, so nothing outside it |
+| `cvat-images`, `cvat-video`, `labelme` | The shape **as drawn**, and noted: the file is opened in an annotation tool and edited further, and a rotated box, an open path or an interpolated track cut at the edge is another shape |
+| `yolo-obb`, `dota`, `icdar2015` | The corners as drawn, and noted: cut at the edge, four corners are no longer a rectangle, or no longer four |
+| `open-images`, `mot` | The box as drawn, and noted |
+| `tusimple`, `curvelanes`, `bdd100k-lane`, `culane`, `openlane-2d` | The lane as drawn, and noted: cut at the edge, one path can become several |
+
+A box or a polygon with nothing left on the picture once cut, such as a polygon that only touches
+the edge, is reported `dropped` by `coco` and `createml` and asks for consent. With a recipe the edge is the transformed picture's: a letterbox's padding is part of it,
+and a label its crop already cut is not counted.
 
 ### An export of no labels is refused whatever the consent
 
@@ -1481,7 +1503,7 @@ back through `obb_from_corners`, which takes any start corner in either directio
 canonical box (see [annotations](annotations.md#a-rotated-box-is-a-centre-a-size-and-an-angle)).
 Corners are **not clamped** into the picture: clamping one corner of a box that crosses the edge
 bends it into a quadrilateral that is no longer a rectangle, and Ultralytics' own DOTA converter
-does not clamp either. They are written with enough digits - twelve decimals of a fraction for
+does not clamp either; the report counts the boxes that cross it. They are written with enough digits - twelve decimals of a fraction for
 `yolo-obb`, nine of a pixel for `dota`, trailing zeros dropped - that **a round trip returns every
 corner within `1e-6` of the box's longest side**, and the angle equal modulo the canonical form;
 a box whose canonical angle sits at `-pi/2` may come back a hair inside `pi/2`, which is the same
@@ -1568,7 +1590,8 @@ written with an invented string. What a row cannot say is refused or reported ra
 - Corners are rounded half up to whole pixels, as the format spells them, and `format_notes` says
   so. A `bbox` and an `obb` are written as their four corners and a `polygon` of four vertices as it
   stands; a polygon of any other count is written as its bounding box, which the report counts as
-  degraded for those polygons alone.
+  degraded for those polygons alone. Corners past the picture's edge are written as drawn, and
+  `format_notes` counts those regions.
 - Reading order, every other attribute and the transcription of an unreadable region are not
   written, so a release holding one names `attributes` uncarried and asks for `allow_lossy`. The two
   attributes an import makes, `text` and `legible`, are not a loss: an imported dataset exports
@@ -1611,6 +1634,14 @@ shape by more. That number is not decoration: `pycocotools` buckets detections i
 small/medium/large by it, so every evaluation against such a file reports the wrong breakdown and
 nothing says so.
 
+**A box or a polygon reaching past the picture's edge is cut to the picture.** `bbox` and `area`
+describe what is left, and a polygon the edge cuts into several pieces is written as one ring per
+piece, with `bbox` around them all and `area` their sum. A piece covering no area is left out. A
+shape wholly inside the picture is written as stored. `format_notes` counts the labels cut, and one
+with nothing left is reported dropped ([past the edge](#a-label-past-the-pictures-edge)). A cut label
+therefore reads back as its part on the picture, and one of several pieces as one mask, a
+`geometry` loss on import.
+
 **A mask is written as compressed RLE**, `{"size": [height, width], "counts": "..."}` - the stored
 counts, byte for byte the string `pycocotools` encodes - with `bbox` the smallest pixel-aligned box
 around its pixels and `area` its pixel count, the two numbers `pycocotools` computes from the same
@@ -1626,7 +1657,9 @@ disagree about `N`, because a category names one list. A row carries `keypoints`
 extent of those points, clamped to the image: the domain keeps no box beside the points),
 `area` (that box's), an empty `segmentation` and `iscrowd` `0`. `v` is the stored visibility; a
 label recording none writes `2` for every point, and an unlabeled point is written `0, 0, 0`, so
-its stored position is not kept - nobody judged it. A release may mix classes freely: a box class
+its stored position is not kept - nobody judged it. A labeled point past the picture's edge is
+written where it was drawn, because moving it would falsify it; only `bbox` is cut, and
+`format_notes` counts such labels. A release may mix classes freely: a box class
 and a keypoints class land in the same `instances_<fold>.json`.
 
 Read back, a keypoints row is one keypoints label - class, point order, coordinates to four
@@ -1639,7 +1672,7 @@ point `2`, and a class without a spec reads back with the `kp1` to `kpN` one.
 confidence, provenance, the annotation's own id - rides in a `"visionset"` object on each
 annotation. COCO is JSON and every reader tolerates keys it does not know; one nested object
 cannot collide with a future COCO field the way four top-level keys could. So a release of boxes
-and polygons exports **clean, with no consent at all**, and #65's report is what refuses a release
+and polygons exports **clean, with no consent at all** (one with nothing left on its picture aside), and #65's report is what refuses a release
 holding a classification tag - which COCO genuinely has nowhere to put.
 
 Smaller decisions, each of which a reader can see:
@@ -1836,7 +1869,8 @@ the schema written rather than a tool that wrote it), `flags` (`{}`), `shapes`, 
 picture's file name, relative to the document), `imageData` (`null`: the picture is linked, never
 embedded), `imageHeight` and `imageWidth`. A box is a `rectangle` of its top-left and bottom-right
 corners, `[[x, y], [x + width, y + height]]`, and a polygon a `polygon` of its vertices; every
-coordinate is written as stored, in pixels, unrounded. A shape's `flags` are its boolean attribute
+coordinate is written as stored, in pixels, unrounded, one past the picture's edge included, and
+`format_notes` counts the shapes that have one. A shape's `flags` are its boolean attribute
 values and its `description` its string attribute `description` (empty without one); `group_id`
 and `mask` are `null`.
 
@@ -1872,7 +1906,9 @@ The file is a JSON array with one entry per picture, labelled or not:
 corner, so the centre is `x + width / 2` and `y + height / 2`, rounded to ten decimal places so
 the file holds no float noise such as `12.350000000000001`; the importer subtracts half the extent
 and rounds the same way, so a box stored with at most ten decimals reads back exactly. A box that
-crosses the picture's border is written as it stands, centre and all, never clamped.
+crosses the picture's border is cut to the picture first, so its centre and extent are those of the
+part on it, which is what reads back. `format_notes` counts such boxes, and one with no area on the
+picture is dropped and reported.
 
 `lossy = True` and `supported_geometries` is `{bbox}`, with nothing degraded: polygons, rotated
 boxes, polylines, masks, tags and 3D geometry are dropped and reported, and attributes,
@@ -1905,7 +1941,7 @@ and `YMax` its top and bottom divided by its height, `y` growing downward; the f
 rounded to ten decimal places of a pixel and each fraction written as the shortest decimal that
 reads back as the same float, so the importer, rounding again to ten decimals of a pixel, recovers
 a box stored with at most ten decimals exactly. A box that crosses its picture's border is written
-as it stands, with fractions below `0` or above `1`, never clamped.
+as it stands, with fractions below `0` or above `1`, never clamped, and `format_notes` counts it.
 
 `Source` is blank, because it names how Google drew a box. `Confidence` is the label's confidence,
 or `1` - ground truth - when it has none. `IsOccluded`, `IsTruncated`, `IsGroupOf`, `IsDepiction`
@@ -2100,6 +2136,10 @@ both are the same `ExportSourceUnreadable` the YOLO exporter raises for a class 
 not declare. The refusal comes after the writer has begun, so through `ReleaseService.export` the
 destination is restored to what it was (see [The destination is the caller's](#the-destination-is-the-callers)).
 
+A lane reaching past the picture's edge is written as drawn, and `format_notes` counts it. TuSimple
+samples only rows of the picture, so only a lane crossing the left or right edge on one of them is
+counted, and CULane's mask holds only what is on the picture.
+
 **The YOLO dialects, COCO and VOC carry no polyline at all**, and that is checked rather than
 assumed (`test_the_general_formats_declare_polyline_truthfully`). `yolov5-yaml` and `voc` reduce a
 *polygon* to its bounding box, which is defensible because a polygon encloses an area a box
@@ -2175,6 +2215,7 @@ position. A video source is not listed in the manifest, and a release published 
 lists no source at all, so for a clip, or any sequence of such a release, only the observed frames
 are written. A row is
 `frame,id,bb_left,bb_top,bb_width,bb_height,conf,class,visibility`: the box in pixels as stored,
+past the frame's edge included (`format_notes` counts those),
 `conf` `1` for a label with no confidence and its confidence otherwise, `class` the class's 1-based
 position in the release's schema, which `labels.txt` lists in that order, and visibility `-1`
 (unknown). A track whose imported id is a positive integer written without leading zeros keeps it;
@@ -2316,7 +2357,7 @@ still refuses a `mot` export, because no track observes any of its boxes, and th
 Two formats write CVAT's XML 1.1, one per dialect, and the [`cvat-images` and `cvat-video`
 importers](import.md#formats) read each back. Neither is a generic "CVAT XML": each writes only its
 own dialect. Both write coordinates in pixels as stored, at full precision rather than CVAT's two
-decimals, a box as `xtl = x`, `xbr = x + width`, and polygon and polyline `points` as
+decimals and never cut to the picture ([past the edge](#a-label-past-the-pictures-edge)), a box as `xtl = x`, `xbr = x + width`, and polygon and polyline `points` as
 `x,y;x,y;...`. `<meta><task>` names the release's classes in schema order, each label's `<type>` the
 CVAT name of its one geometry (`rectangle`, `polygon`, `polyline`, `tag`) or `any` when it declares
 several, and its attribute definitions: a `string` attribute as `text`, `number` as `number` with no

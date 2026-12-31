@@ -485,7 +485,8 @@ representation reads: `confidence`, `provenance` and `groups` are reported in `u
 nothing, so a YOLO export of a release holding only those has `consent_required: false`. Attributes,
 tracks, calibration, keypoint names and vertex visibility stay consent-gated. Read `consent_required` to decide whether to ask. The field is additive on the wire, as is
 `format_notes`: sentences about what every export of the format writes in place of something no
-release holds, such as `kitti`'s placeholder calibration, which ask for no consent.
+release holds, such as `kitti`'s placeholder calibration, or about labels of this release, such as how
+many reach past their picture's edge. They ask for no consent.
 
 `include_class` and `exclude_class` are repeatable query parameters, never both, on this route,
 on `POST /releases/{id}/export` and on `POST /releases/{id}/recipe-assessment`; they write only

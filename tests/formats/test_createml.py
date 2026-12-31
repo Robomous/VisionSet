@@ -61,6 +61,19 @@ KNOWN: list[tuple[BboxGeometry, dict[str, float]]] = [
 ]
 WIDE = (40, 10)
 
+#: The boxes of ``KNOWN`` crossing a border, as an export writes them.
+CUT: dict[BboxGeometry, tuple[BboxGeometry, dict[str, float]]] = {
+    KNOWN[1][0]: (
+        BboxGeometry(x=0, y=6, width=6, height=4),
+        {"x": 3.0, "y": 8.0, "width": 6.0, "height": 4.0},
+    ),
+    KNOWN[2][0]: (
+        BboxGeometry(x=31.5, y=0.25, width=8.5, height=2.5),
+        {"x": 35.75, "y": 1.5, "width": 8.5, "height": 2.5},
+    ),
+}
+WRITTEN = [CUT.get(box, (box, centre)) for box, centre in KNOWN]
+
 
 def _box(label: str = "car", **coordinates: Any) -> dict[str, Any]:
     box: dict[str, Any] = {"x": 6, "y": 6, "width": 8, "height": 6}
@@ -406,7 +419,7 @@ def test_known_top_left_boxes_are_written_as_their_centres_and_read_back(
     document = json.loads((tmp_path / ANNOTATIONS_FILENAME).read_text(encoding="utf-8"))
     assert [entry["image"] for entry in document] == [f"{'a' * 64}.png", f"{'b' * 64}.png"]
     assert sorted(document[0]["annotations"], key=lambda one: one["coordinates"]["x"]) == sorted(
-        ({"label": "car", "coordinates": centre} for _, centre in KNOWN),
+        ({"label": "car", "coordinates": centre} for _, centre in WRITTEN),
         key=lambda one: one["coordinates"]["x"],
     )
     assert document[1]["annotations"] == []
@@ -415,7 +428,33 @@ def test_known_top_left_boxes_are_written_as_their_centres_and_read_back(
     assert dataset.losses == ()
     labelled = next(image for image in dataset.images if str(image.path).startswith("a"))
     assert (labelled.width, labelled.height) == WIDE
-    assert {label.geometry for label in labelled.labels} == {box for box, _ in KNOWN}
+    assert {label.geometry for label in labelled.labels} == {box for box, _ in WRITTEN}
+
+
+def test_rounding_never_pushes_a_cut_box_past_the_edge_or_down_to_nothing(tmp_path: Path) -> None:
+    boxes = [
+        BboxGeometry(x=39.12345678915, y=9.00000000005, width=7, height=7),
+        BboxGeometry(x=40 - 1e-11, y=2, width=7, height=7),
+    ]
+    asset = ManifestAsset(
+        asset_id=uuid4(),
+        content_hash="a" * 64,
+        uri="/a.png",
+        width=WIDE[0],
+        height=WIDE[1],
+        annotations=tuple(_annotation(box) for box in boxes),
+    )
+    manifest = Manifest(schema_version=1, classes=(CAR,), assets=(asset,))
+    CreatemlExporter().export(
+        _release(), manifest, tmp_path, content=_content(_png(WIDE)), assignment=None
+    )
+
+    (entry,) = json.loads((tmp_path / ANNOTATIONS_FILENAME).read_text(encoding="utf-8"))
+    (row,) = [one["coordinates"] for one in entry["annotations"]]
+    assert row["x"] + row["width"] / 2 <= WIDE[0] + 1e-12
+    assert row["y"] + row["height"] / 2 <= WIDE[1] + 1e-12
+    dropped = {one.id for one in asset.annotations if one.geometry == boxes[1]}
+    assert CreatemlExporter().drops_in(manifest) == dropped
 
 
 def _stored(workspace: WorkspaceService, project_id: Any) -> dict[str, Counter[tuple[str, str]]]:

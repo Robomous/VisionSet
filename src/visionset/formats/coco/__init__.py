@@ -36,6 +36,12 @@ pixel dimensions that are required rather than defaulted to ``(1, 1)``. See
 counts are the stored ones, so an export read back is the same mask pixel for
 pixel.
 
+**A box or a polygon reaching past the picture's edge is cut to the picture.** A
+polygon is written as one ring per piece the cut leaves, ``bbox`` around them all and
+``area`` the sum of what they cover; an importer reads several rings back as one mask.
+A label with nothing left on the picture is not written. The compatibility report
+counts the first and reports the second dropped.
+
 **Keypoints are COCO's keypoint rows**, written beside the other classes in the
 same file. A class with a keypoint spec carries its ``keypoints`` names and its
 ``skeleton`` as 1-based pairs on its category; a keypoints class without a spec
@@ -44,7 +50,8 @@ gets the names ``kp1`` to ``kpN``, and is refused if its labels disagree about
 the visibility (``2`` for every point of a label that records none), and an
 unlabeled point is written ``0, 0, 0`` as COCO writes one. ``num_keypoints``
 counts the labeled points; ``bbox`` is their tight extent clamped to the image,
-since the domain keeps no box beside the points, and ``area`` is that box's.
+since the domain keeps no box beside the points, and ``area`` is that box's. The
+points themselves are never moved, so one past the edge is written where it was drawn.
 
 **This format is not lossy, and that is the point of having it.**
 ``supported_geometries`` is ``{bbox, polygon, mask, keypoints}``, and everything COCO has no field
@@ -61,9 +68,11 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Final, assert_never
+from typing import Any, Final, NamedTuple, assert_never
+from uuid import UUID
 
 from visionset import __version__
+from visionset.formats._extent import CUT, past_edge_notes, reaches_past_edge
 from visionset.formats._keypoints import labeled_extent, states
 from visionset.formats._layout import (
     FOLDS,
@@ -94,6 +103,8 @@ from visionset.kernel.domain import (
     mask_area,
     mask_enclosing_box,
 )
+from visionset.kernel.domain.geometry import clipped_to_asset
+from visionset.kernel.domain.preprocessing_transform import clip_ring
 from visionset.kernel.domain.ring_area import covered_area
 from visionset.kernel.errors import ExportSourceUnreadable
 from visionset.kernel.ports import ContentReader
@@ -121,6 +132,8 @@ PRECISION: Final = 4
 #: exactly what is known.
 LICENSE_ID: Final = 1
 LICENSE_NAME: Final = "unspecified"
+
+Point = tuple[float, float]
 
 __all__ = ["ANNOTATIONS_DIRNAME", "CocoExporter", "CocoImporter"]
 
@@ -157,6 +170,27 @@ class CocoExporter:
     supported_modalities = frozenset({"image"})
 
     targets = self_target(format_name, supported_geometries)
+
+    def drops_in(self, manifest: Manifest) -> frozenset[UUID]:
+        """The boxes and polygons with nothing left once cut to their picture."""
+        return frozenset(
+            annotation.id
+            for asset in manifest.assets
+            for annotation in asset.annotations
+            if isinstance(annotation.geometry, BboxGeometry | PolygonGeometry)
+            and reaches_past_edge(annotation.geometry, asset)
+            and _outline(annotation.geometry, asset) is None
+        )
+
+    def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
+        """How many labels are cut to their picture, and how many keypoints labels are not."""
+        cut = past_edge_notes(manifest, {GeometryType.BBOX, GeometryType.POLYGON}, CUT)
+        points = past_edge_notes(
+            manifest,
+            {GeometryType.KEYPOINTS},
+            "keep their keypoints as drawn, with the bbox cut to it",
+        )
+        return (*cut, *points)
 
     def export(
         self,
@@ -350,21 +384,24 @@ def _annotation(
     keypoints: dict[str, Any] = {}
     match geometry:
         case BboxGeometry():
-            box = _rounded((geometry.x, geometry.y, geometry.width, geometry.height))
+            outline = _outline(geometry, asset)
+            if outline is None:
+                return None
+            box, area = outline.bbox, outline.area
             # **An empty `segmentation`, deliberately.** COCO allows one, and the
             # alternative — writing the box's own rectangle — would claim the object
             # fills its bounding box, which a mask consumer would take literally. A
             # box says where something is, not what shape it is.
             segmentation: list[list[float]] | dict[str, Any] = []
-            area = round(geometry.width * geometry.height, PRECISION)
         case PolygonGeometry():
-            xs = [x for x, _ in geometry.points]
-            ys = [y for _, y in geometry.points]
-            box = _rounded((min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)))
+            outline = _outline(geometry, asset)
+            if outline is None:
+                return None
+            box, area = outline.bbox, outline.area
             segmentation = [
-                [round(value, PRECISION) for point in geometry.points for value in point]
+                [round(value, PRECISION) for point in ring for value in point]
+                for ring in outline.rings
             ]
-            area = round(covered_area(geometry.points), PRECISION)
         case MaskGeometry():
             if geometry.size != tuple(reversed(dimensions_of(asset))):
                 raise ExportSourceUnreadable(
@@ -381,7 +418,7 @@ def _annotation(
             area = float(mask_area(geometry))
         case KeypointsGeometry():
             extent = labeled_extent(geometry, *dimensions_of(asset))
-            box = _rounded(extent)
+            box = _within(_rounded(extent), *dimensions_of(asset))
             segmentation = []
             area = round(extent[2] * extent[3], PRECISION)
             keypoints = _keypoint_fields(geometry)
@@ -415,6 +452,67 @@ def _annotation(
             "attributes": annotation.attributes,
         },
     }
+
+
+class _Outline(NamedTuple):
+    """What a row says of a box or a polygon; a box has no rings."""
+
+    bbox: tuple[float, ...]
+    rings: list[list[Point]]
+    area: float
+
+
+def _outline(geometry: BboxGeometry | PolygonGeometry, asset: ManifestAsset) -> _Outline | None:
+    """The label cut to its picture, or ``None`` when none of it is on it."""
+    past = reaches_past_edge(geometry, asset)
+    width, height = dimensions_of(asset)
+    rings: list[list[Point]] = []
+    if isinstance(geometry, BboxGeometry):
+        box = clipped_to_asset(geometry, width=width, height=height) if past else geometry
+        if box is None:
+            return None
+        extent = (box.x, box.y, box.width, box.height)
+        area = box.width * box.height
+    else:
+        rings = _pieces(geometry.points, width, height) if past else [geometry.points]
+        if not rings:
+            return None
+        xs = [x for ring in rings for x, _ in ring]
+        ys = [y for ring in rings for _, y in ring]
+        extent = (min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
+        area = sum(covered_area(ring) for ring in rings)
+    bbox = _within(_rounded(extent), width, height)
+    if past and (bbox[2] <= 0.0 or bbox[3] <= 0.0):
+        return None
+    return _Outline(bbox, rings, round(area, PRECISION))
+
+
+def _pieces(points: list[Point], width: int, height: int) -> list[list[Point]]:
+    """The rings a polygon leaves on the picture, rounded, without any that covers nothing."""
+    cut = [
+        [(round(x, PRECISION), round(y, PRECISION)) for x, y in ring]
+        for ring in clip_ring(points, float(width), float(height))
+    ]
+    pieces = [ring for ring in cut if round(covered_area(ring), PRECISION) > 0.0]
+    if len(pieces) < 2:
+        return pieces
+    # Pieces of a ring that crosses itself can overlap, and a reader unions rings where
+    # the ring itself is even-odd. One ring through them all, each link walked both
+    # ways, keeps the even-odd area.
+    heads = [ring[0] for ring in pieces]
+    joined = [point for ring in pieces for point in (*ring, ring[0])] + heads[-2:0:-1]
+    apart = sum(covered_area(ring) for ring in pieces)
+    return pieces if round(apart - covered_area(joined), PRECISION) == 0.0 else [joined]
+
+
+def _within(box: tuple[float, ...], width: int, height: int) -> tuple[float, ...]:
+    """A rounded ``x, y, width, height`` that rounding has not pushed past the picture."""
+    x, y, across, down = box
+    if x + across > width:
+        across = round(width - x, PRECISION)
+    if y + down > height:
+        down = round(height - y, PRECISION)
+    return (x, y, across, down)
 
 
 def _keypoint_fields(geometry: KeypointsGeometry) -> dict[str, Any]:

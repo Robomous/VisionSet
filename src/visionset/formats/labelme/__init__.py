@@ -1,17 +1,17 @@
 # usage: from visionset.formats.labelme import LabelmeExporter, LabelmeImporter
 """LabelMe JSON: one document per picture, beside it, holding its shapes in pixels.
 
-**Out.** Each picture is written as ``<hash>.<ext>`` with ``<hash>.json`` beside
-it, at the top of the export for a release without a split recipe and under
-``<fold>/`` for one with. The document carries every key LabelMe's own loader
-reads: ``version`` (:data:`LABELME_VERSION`, the schema written, not a tool
-that wrote it), ``flags`` (empty), ``shapes``, ``imagePath`` (the picture's
-file name), ``imageData`` (``null``: the picture is linked, not embedded),
-``imageHeight`` and ``imageWidth``. A box is a ``rectangle`` of its top-left and
-bottom-right corners and a polygon a ``polygon`` of its vertices, each
-coordinate written as stored. A shape's ``flags`` are its boolean attribute
-values and its ``description`` its string attribute ``description``;
-``group_id`` and ``mask`` are ``null``.
+**Out.** Each picture is written as ``<hash>.<ext>`` with ``<hash>.json`` beside it, at
+the top of the export for a release without a split recipe and under ``<fold>/`` for one
+with. The document carries every key LabelMe's own loader reads: ``version``
+(:data:`LABELME_VERSION`, the schema written, not a tool that wrote it), ``flags``
+(empty), ``shapes``, ``imagePath`` (the picture's file name), ``imageData`` (``null``:
+the picture is linked, not embedded), ``imageHeight`` and ``imageWidth``. A box is a
+``rectangle`` of its top-left and bottom-right corners and a polygon a ``polygon`` of
+its vertices, each coordinate written as stored, one past the picture's edge included:
+LabelMe is an annotation tool, and the compatibility report counts such shapes. A
+shape's ``flags`` are its boolean attribute values and its ``description`` its string
+attribute ``description``; ``group_id`` and ``mask`` are ``null``.
 
 ``lossy``: confidence, provenance, and attribute values other than booleans and
 ``description`` have nowhere to go. Rotated boxes, polylines, masks, tags and
@@ -25,6 +25,7 @@ import json
 from pathlib import Path
 from typing import Any, Final
 
+from visionset.formats._extent import AS_DRAWN, past_edge_notes
 from visionset.formats._layout import dimensions_of, folds_of, write_image
 from visionset.formats._targets import self_target
 from visionset.formats.labelme.reader import DESCRIPTION
@@ -60,6 +61,10 @@ class LabelmeExporter:
     supported_modalities = frozenset({"image"})
 
     targets = self_target(FORMAT_NAME, supported_geometries)
+
+    def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
+        """How many shapes reach past their picture's edge, which is where they are written."""
+        return past_edge_notes(manifest, self.supported_geometries, AS_DRAWN)
 
     def export(
         self,
