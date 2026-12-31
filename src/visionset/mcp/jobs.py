@@ -556,8 +556,8 @@ def propose_annotations(
 
     Proposals are ephemeral and move no progress. Each carries its class, the model's
     own `label`, a `confidence` and a geometry in the asset's native pixels. `plan` is
-    the plan `pre_label_job` with the same `task`, `prompt` and `geometries` would run
-    under; `regions_discarded` counts answers of no asked class or shape, and
+    what `pre_label_job` with the same `task`, `prompt` and `geometries` would run
+    under, for `classes`; `regions_discarded` counts answers of no asked class or shape;
     `regions_already_tagged` whole-image tags the asset already carries (under
     `single_label`, every tag on an asset that carries any).
 

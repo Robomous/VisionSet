@@ -861,7 +861,8 @@ because a person pointed at that object.
 
 A proposal asks for every class the run can write. `classes` (`--class`, repeated) asks only for
 the ones it names: the rest are not in the prompt, the plan or the answer. A class the pinned
-schema does not declare is refused with `LABEL_CLASS_NOT_IN_SCHEMA`.
+schema does not declare is refused with `LABEL_CLASS_NOT_IN_SCHEMA`; a shape choice, floor or phrase for a class left
+out is refused too.
 
 A `text_detect` proposal can ask a class under words of your own: `phrases` (`--phrase
 PHRASE=CLASS`) maps each phrase to a class of the pinned schema, a class with none is asked

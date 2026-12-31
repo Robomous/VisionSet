@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from tests.inference.test_prelabel import (
+    CAR,
     LANE,
     POST,
     SIGN,
@@ -236,6 +237,24 @@ def test_a_point_prompt_is_refused_for_a_schema_prompted_run(closed_set: Fixture
             pool=closed_set.pool,  # type: ignore[arg-type]
         )
     assert _pool(closed_set).built == 0
+
+
+def test_only_the_classes_named_are_asked(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path, "one-class", classes=(CAR, POST))
+    fixture.pool = OfferedPool(CLOSED_SET)
+    arguments = {
+        "job_id": fixture.job_id,
+        "asset_id": fixture.assets[0],
+        "connection_id": fixture.connection.id,
+        "pool": fixture.pool,
+    }
+    everything = propose(fixture.workspace, **arguments)  # type: ignore[arg-type]
+    narrowed = propose(fixture.workspace, classes=["post"], **arguments)  # type: ignore[arg-type]
+
+    assert everything.plan.asked == ("car", "post")
+    assert narrowed.plan.asked == ("post",)
+    assert fixture.pool.last_prompt == ClassListPrompt(classes=("post",))
+    fixture.close()
 
 
 # --- the plan is the run ---------------------------------------------------------

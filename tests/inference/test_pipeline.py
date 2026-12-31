@@ -427,6 +427,14 @@ def test_every_cheap_refusal_comes_before_a_runner_is_built(tmp_path: Path) -> N
             ),
             ({}, {"classes": ["giraffe"]}, LabelClassNotInSchema),
             ({}, {"classes": ["post"]}, SchemaHasNoDetectableClass),
+            (
+                {},
+                {
+                    "classes": ["car"],
+                    "class_geometries": {"lane": frozenset({GeometryType.POLYGON})},
+                },
+                GeometryNotProduced,
+            ),
             ({}, {"label_policy": LabelPolicy.SINGLE_LABEL}, UnsupportedTask),
             ({}, {"asset_id": "unknown"}, AssetNotInJob),
             ({"detector_family": CLASS_LIST_DETECTOR}, {}, UnsupportedPrompt),

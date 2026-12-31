@@ -43,7 +43,8 @@ def phrase_classes(
         if label_class not in asking:
             raise GeometryNotProduced(
                 f"the phrase {phrase!r} names class {label_class!r}, which this run does not "
-                "ask: it admits none of the shapes the run writes"
+                "ask: it admits none of the shapes the run writes, or the classes asked for "
+                "leave it out"
             )
     mapped = set(phrases.values())
     pairs = [

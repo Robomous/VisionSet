@@ -128,8 +128,9 @@ def propose(
 
     Every refusal but the runner's own comes before a runner is built: the
     connection and its offers, then the job, the asset, the schema and
-    ``class_geometries``. The plan is the one a pre-label run would use. ``classes``
-    asks only the classes it names and leaves the rest out of the plan. ``class_geometries``
+    ``class_geometries``. The plan is the one a pre-label run would use, unless
+    ``classes`` is given: it asks only the classes it names and leaves the
+    rest out of the plan. ``class_geometries``
     narrows named classes to some of their shapes; the rest keep every shape the
     run writes. ``minimum_confidence``, ``class_minimum_confidence`` and
     ``label_policy`` are :func:`pre_label`'s: the model is asked at the lowest floor

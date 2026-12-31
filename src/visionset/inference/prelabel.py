@@ -1024,7 +1024,8 @@ def plan_for(
 
     Raises:
         LabelClassNotInSchema: ``classes`` names a class the schema does not declare.
-        GeometryNotProduced: ``per_class`` names a class or a shape it cannot hold.
+        GeometryNotProduced: ``per_class`` names a class or a shape it cannot hold, or a
+            class ``classes`` leaves out.
         SchemaHasNoDetectableClass: no class is left to ask.
     """
     chosen = per_class_selection(schema, offers.produces, per_class)
@@ -1036,12 +1037,28 @@ def plan_for(
                     f"schema version {schema.version} declares no class {name!r}; ask only "
                     "for classes it declares"
                 )
+        for name in per_class or ():
+            if name not in classes:
+                raise GeometryNotProduced(
+                    f"shapes are chosen for class {name!r}, which is not among the classes "
+                    "asked for; ask for it too, or leave its shapes out"
+                )
         schema = schema.model_copy(
             update={"classes": tuple(one for one in schema.classes if one.name in classes)}
         )
     plan = prompt_plan(
         schema, offers.produces, prompt=offers.prompt, tasks=offers.tasks, per_class=chosen
     )
+    if classes is not None and not plan.asked:
+        reasons = "; ".join(
+            f"{one.name!r}: {', '.join(reason.value for reason in one.reasons)}"
+            for one in plan.excluded
+        )
+        raise SchemaHasNoDetectableClass(
+            f"this run writes {shapes_prose(offers.produces)} and can ask for none of the "
+            f"classes named ({reasons or 'none were'}); name others, or leave classes out to "
+            "ask every class it can"
+        )
     _require_asked(plan)
     return plan
 
