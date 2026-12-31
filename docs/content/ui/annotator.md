@@ -1266,7 +1266,7 @@ armed, absent on a read-only frame, and kept across frames like the hand.
 - **Detail**, once the answer declares it: a chip, `Detail · N pts`, opening a card — see
   *Detail* in [`ui.md`](../ui.md).
 - **The class**, then **the shape** — a Box / Polygon list after it, for a class that admits
-  both.
+  both. Below 48rem of bar both come before the detection controls, so the class stays in sight.
 
 While something is pending with nothing on the canvas to decide about (still asking, found
 nothing, refused), *Clear* `Esc` sits at the bar's far end (below 48rem it keeps only its

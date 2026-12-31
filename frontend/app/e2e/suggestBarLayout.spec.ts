@@ -130,16 +130,26 @@ test("at a tablet held upright, Detect all and the class stay in the bar's visib
     produces: ["bbox"],
     offers: offersFor(["text_detect"], ["bbox"]),
   };
+  const inSight = async (): Promise<void> => {
+    const bar = (await page.getByTestId("tool-options-scroll").boundingBox())!;
+    for (const id of ["suggest-detect", "held-class"]) {
+      const box = (await page.getByTestId(id).boundingBox())!;
+      // Clear of the edge fade too (2.5rem), which would leave it dimmed.
+      expect(box.x + box.width, id).toBeLessThanOrEqual(bar.x + bar.width - 40);
+    }
+  };
+  await arm(page);
+  await expect(page.getByTestId("suggest-detect")).toBeDisabled();
+  await inSight();
+
+  // After the page's own stubs, which would answer instead of this one.
   await page.route("**/api/inference/connections*", (route) =>
     route.fulfill({ json: { items: [READY_SAM, detector], total: 2 } }),
   );
-  await arm(page);
-  const bar = (await page.getByTestId("tool-options-scroll").boundingBox())!;
-  for (const id of ["suggest-detect", "held-class"]) {
-    const box = (await page.getByTestId(id).boundingBox())!;
-    // Clear of the edge fade too (2.5rem), which would leave it dimmed.
-    expect(box.x + box.width, id).toBeLessThanOrEqual(bar.x + bar.width - 40);
-  }
+  await page.reload();
+  await page.getByTestId("tool-suggest").click();
+  await expect(page.getByTestId("suggest-detect")).toBeEnabled();
+  await inSight();
   await expect(page.getByTestId("suggest-detect")).toHaveAccessibleName(/^Detect all/);
   // The invitation leaves the eye and stays the live region's words.
   await expect(page.getByTestId("suggest-status")).toHaveText("Click the thing you want");

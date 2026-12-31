@@ -1037,6 +1037,9 @@ function ShapeChoice({ facts, afterClass }: { readonly facts: Facts; readonly af
   );
 }
 
+/** On a narrow bar the class in hand comes first, so the detection controls are what scrolls away. */
+const AFTER_CLASS_WHEN_NARROW = "@max-[48rem]:order-1";
+
 /**
  * Detect all, beside the phrase, only while nothing is pending: pressing it over
  * a proposal would discard that proposal for a question nobody on screen asked.
@@ -1052,7 +1055,7 @@ function DetectAll({ facts }: { readonly facts: Facts }): JSX.Element | null {
       <Button
         variant="outline"
         size="sm"
-        className="h-8 shrink-0"
+        className={cn("h-8 shrink-0", AFTER_CLASS_WHEN_NARROW)}
         data-testid="suggest-detect"
         title={prompt === null || blocked ? undefined : `Detect all asks for “${prompt}”`}
         disabled={blocked}
@@ -1078,7 +1081,7 @@ function DetectAll({ facts }: { readonly facts: Facts }): JSX.Element | null {
       {detect.blocker !== null && (
         <span
           id={DETECT_REASON_ID}
-          className="shrink-0 text-xs whitespace-nowrap text-muted-foreground"
+          className={cn("shrink-0 text-xs whitespace-nowrap text-muted-foreground", AFTER_CLASS_WHEN_NARROW)}
           data-testid="suggest-detect-reason"
         >
           <span aria-hidden="true">{DETECT_BLOCKER_SHORT[detect.blocker]}</span>
@@ -1103,7 +1106,7 @@ function DetectOutline({ facts }: { readonly facts: Facts }): JSX.Element | null
       <Button
         variant="outline"
         size="sm"
-        className="h-8 shrink-0"
+        className={cn("h-8 shrink-0", AFTER_CLASS_WHEN_NARROW)}
         data-testid="suggest-detect-outline"
         title={
           outliner === null
@@ -1124,27 +1127,29 @@ function DetectOutline({ facts }: { readonly facts: Facts }): JSX.Element | null
         </span>
       )}
       {(outline.outliners.length > 1 || outliner === null) && (
-        <BarSelect
-          value={outliner?.id ?? null}
-          options={outline.outliners.map((one) => ({
-            value: one.id,
-            label: one.name,
-            description: runsLine(one),
-            icon: <OriginLogo origin={one.origin} className="size-3.5" decorative />,
-            testId: `suggest-outliner-${one.id}`,
-          }))}
-          onChange={outline.onChooseOutliner}
-          label={`Outline with: ${outliner?.name ?? "choose one"}`}
-          display={
-            <>
-              <span className="text-muted-foreground @max-[48rem]:sr-only">Outline with</span>
-              <span className="max-w-32 truncate">{outliner?.name ?? "Choose"}</span>
-            </>
-          }
-          testId="suggest-outliner"
-          width="w-64"
-          onReturnFocus={facts.props.onReturnFocus}
-        />
+        <span className={cn("flex shrink-0", AFTER_CLASS_WHEN_NARROW)}>
+          <BarSelect
+            value={outliner?.id ?? null}
+            options={outline.outliners.map((one) => ({
+              value: one.id,
+              label: one.name,
+              description: runsLine(one),
+              icon: <OriginLogo origin={one.origin} className="size-3.5" decorative />,
+              testId: `suggest-outliner-${one.id}`,
+            }))}
+            onChange={outline.onChooseOutliner}
+            label={`Outline with: ${outliner?.name ?? "choose one"}`}
+            display={
+              <>
+                <span className="text-muted-foreground @max-[48rem]:sr-only">Outline with</span>
+                <span className="max-w-32 truncate">{outliner?.name ?? "Choose"}</span>
+              </>
+            }
+            testId="suggest-outliner"
+            width="w-64"
+            onReturnFocus={facts.props.onReturnFocus}
+          />
+        </span>
       )}
     </>
   );
@@ -1253,7 +1258,7 @@ function Decisions({ facts, status }: { readonly facts: Facts; readonly status: 
   const clearable =
     !facts.parked && facts.pending && !proposalOnCanvas(facts.session) && status?.blocker === undefined;
   return (
-    <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
+    <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-2 @max-[48rem]:order-2">
       {clearable && (
         <Button variant="ghost" size="sm" className="h-8" data-testid="suggest-discard" onMouseDown={keepCanvasFocus} onClick={facts.props.onDiscard}>
           <X aria-hidden="true" />
