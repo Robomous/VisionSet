@@ -190,7 +190,9 @@ function Cell({ card }: { readonly card: KpiCard }): JSX.Element {
  * Each is a child of the row itself, never wrapped together, after a `flex-1`
  * spacer: the arrow is the row's last child, so it holds the row's end, and the
  * badge — which arrives with the batches' answer, after the first paint — takes
- * its room from the spacer, so nothing already on the row moves for it.
+ * its room from the spacer, so nothing already on the row moves for it. Where the
+ * cells are narrowest a badge takes the arrow's room, and on a phone it is its dot
+ * alone, so the label stays whole.
  */
 function LabelEnd({ card, door }: { readonly card: KpiCard; readonly door: boolean }): JSX.Element {
   return (
@@ -209,7 +211,10 @@ function LabelEnd({ card, door }: { readonly card: KpiCard; readonly door: boole
         <ArrowUpRight
           aria-hidden="true"
           strokeWidth={1.75}
-          className="size-3.5 shrink-0 opacity-0 group-has-[[data-door]:focus-visible]/kpi:opacity-100 group-has-[[data-door]:hover]/kpi:opacity-100"
+          className={cn(
+            "size-3.5 shrink-0 opacity-0 group-has-[[data-door]:focus-visible]/kpi:opacity-100 group-has-[[data-door]:hover]/kpi:opacity-100",
+            card.attention !== undefined && "max-sm:hidden lg:max-xl:hidden",
+          )}
         />
       )}
     </>
@@ -344,7 +349,7 @@ function Attention({ attention }: { readonly attention: KpiAttention }): JSX.Ele
           )}
         >
           <span aria-hidden="true" className={cn("size-1.5 rounded-full", tone.dot)} />
-          {attention.badge}
+          <span className="max-sm:hidden">{attention.badge}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent
