@@ -283,9 +283,10 @@ but never ask), or when a lossy format does not say
 what it loses; `export_release` then refuses until you pass it. The same report comes
 back with that refusal and is written to the export directory as
 `visionset-export-report.json`, so checking first is a convenience. When the export
-would write none of the release's labels, or `recipe` has a step the target's task cannot
-serve, `refusal` carries the sentence `export_release` refuses with whatever `allow_lossy`
-says, and `consent_required` is false. `format_notes` says what every export of the
+would write none of the release's labels, `recipe` has a step the target's task cannot
+serve, or the format cannot write what the release holds (two overlapping segments in
+`coco-panoptic`), `refusal` carries the sentence `export_release` refuses with whatever
+`allow_lossy` says, and `consent_required` is false. `format_notes` says what every export of the
 format writes in place of something no release holds, such as `kitti`'s placeholder
 calibration; it asks for no consent.
 

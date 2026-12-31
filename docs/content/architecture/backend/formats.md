@@ -143,7 +143,8 @@ of a class designating text and the format does not declare `writes_text`, whate
 `loses`; it asks consent. Only `icdar2015` declares it. An exporter that writes every string and
 boolean attribute whole and reads it back says so with `keeps_text_attributes` (`coco`,
 `cvat-images`): the string survives, so the facet is not reported and a note says the designation is
-not written. `refusal_in` lets a format give the check the sentence its export would raise, and
+not written. `refusal_in` lets a format give the check the sentence its export would raise for the
+files it would be handed, a recipe's included (`icdar2015`, `coco-panoptic`), and
 `reduces_in` names the labels it writes reduced though it supports their geometry. `drops_in` names
 the labels it leaves out though it writes their geometry, such as a polygon with no height in a
 boxes format: the report counts them dropped, and neither a recipe nor the export is handed them.

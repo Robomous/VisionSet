@@ -31,10 +31,14 @@ from visionset.kernel.domain import (
     AssetProgress,
     AugmentOp,
     AugmentStep,
+    ClassSelection,
     GeometryType,
     ImportConsent,
     ImportLossKind,
     LabelClass,
+    Manifest,
+    ManifestAnnotation,
+    ManifestAsset,
     MaskGeometry,
     PolygonGeometry,
     RecipeRefusal,
@@ -353,6 +357,7 @@ def test_the_written_encoding_is_the_one_read_across_all_three_channels(tmp_path
 
 ROAD = LabelClass(name="road", geometries=(GeometryType.MASK,))
 CAR = LabelClass(name="car", geometries=(GeometryType.MASK, GeometryType.POLYGON))
+SIGN = LabelClass(name="sign", geometries=(GeometryType.BBOX,))
 W, H = IMAGE_SIZE
 HOLED = rasterize_rings(
     [
@@ -517,22 +522,104 @@ def test_import_export_reimport_preserves_segment_classes_and_pixels(tmp_path: P
     assert len(annotation["segments_info"]) == len(SEGMENTS)
 
 
-def test_two_overlapping_segments_refuse_the_export_naming_both(tmp_path: Path) -> None:
+class _CountingExporter(CocoPanopticExporter):
+    asked = 0
+
+    def refusal_in(self, manifest: Manifest) -> str | None:
+        self.asked += 1
+        return super().refusal_in(manifest)
+
+
+@pytest.mark.parametrize("second", [HOLED, TRIANGLE])
+def test_two_overlapping_segments_refuse_the_export_naming_both(
+    tmp_path: Path, second: MaskGeometry | PolygonGeometry
+) -> None:
     fixture = Fixture(tmp_path / "origin", images=1, classes=(ROAD, CAR))
-    fixture.label({0: [_annotation("road", HOLED), _annotation("car", HOLED)]})
+    first = HOLED if second is HOLED else rasterize_polygon(TRIANGLE, height=H, width=W)
+    fixture.label({0: [_annotation("road", first), _annotation("car", second)]})
     release_id = fixture.publish()
     manifest = fixture.releases.manifest(release_id)
     road, car = (one.id for one in manifest.assets[0].annotations)
+    exporter = _CountingExporter()
 
-    with pytest.raises(ExportSourceUnreadable, match="claim the same pixels") as refusal:
-        fixture.releases.export(
-            release_id, CocoPanopticExporter(), tmp_path / "out", allow_lossy=True
-        )
+    report = fixture.releases.check_export(release_id, exporter)
+    for allow_lossy in (False, True):
+        with pytest.raises(ExportSourceUnreadable, match="claim the same pixels") as refusal:
+            fixture.releases.export(release_id, exporter, tmp_path / "out", allow_lossy=allow_lossy)
+        assert str(refusal.value) == report.refusal
+    narrowed = fixture.releases.check_export(
+        release_id, exporter, class_selection=ClassSelection.of(exclude=("road",))
+    )
     fixture.close()
 
-    message = str(refusal.value)
+    assert not report.consent_required
+    assert narrowed.refusal is None
+    assert exporter.asked == 2, "one pass per question, however often it is asked"
+    message = report.refusal or ""
+    assert message.startswith("1 image(s) cannot be written")
     assert str(manifest.assets[0].asset_id) in message
     assert str(road) in message and str(car) in message
+
+
+def _picture(
+    *annotations: tuple[str, Any], size: tuple[int | None, int | None] = (W, H)
+) -> ManifestAsset:
+    return ManifestAsset(
+        asset_id=uuid4(),
+        content_hash=uuid4().hex * 2,
+        uri="still.png",
+        width=size[0],
+        height=size[1],
+        annotations=tuple(
+            ManifestAnnotation(
+                id=uuid4(),
+                label_class=name,
+                schema_version=1,
+                geometry=geometry,
+                provenance="human",
+            )
+            for name, geometry in annotations
+        ),
+    )
+
+
+def test_the_check_refuses_exactly_what_the_export_refuses(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path / "origin", images=1, classes=(ROAD, CAR, SIGN))
+    fixture.label({0: [_annotation("car", ISLAND)]})
+    release_id = fixture.publish()
+    release, clean = fixture.releases.get(release_id), fixture.releases.manifest(release_id)
+    overlap = (("road", HOLED), ("car", HOLED))
+    sliver = PolygonGeometry(points=[(5.6, 5.6), (5.9, 5.6), (5.9, 5.9)])
+    small = rasterize_polygon(TRIANGLE, height=H, width=W - 1)
+
+    for assets, count, wording in [
+        ([_picture(("road", HOLED), ("car", ISLAND), ("car", TRIANGLE))], 0, ""),
+        ([_picture(*overlap)], 1, "claim the same pixels"),
+        ([_picture(("car", sliver))], 1, "covers no pixel"),
+        ([_picture(("car", small))], 1, "not the size of its picture"),
+        ([_picture(size=(None, None))], 1, "no recorded pixel size"),
+        ([_picture(size=(40_000, H))], 1, "too large"),
+        ([_picture(("bus", ISLAND))], 1, "'bus', which the release's schema does not declare"),
+        ([_picture(("sign", TRIANGLE))], 1, "a polygon of class 'sign'"),
+        ([_picture(*overlap) for _ in range(5)], 5, "; and 2 more. To export, remove each overlap"),
+    ]:
+        manifest = clean.model_copy(update={"assets": (*clean.assets, *assets)})
+        said = CocoPanopticExporter().refusal_in(manifest)
+        if not count:
+            assert said is None
+            continue
+        assert said is not None and said.startswith(f"{count} image(s) ") and wording in said
+        assert [str(one.asset_id) in said for one in assets] == [at < 3 for at in range(count)]
+        with pytest.raises(ExportSourceUnreadable) as raised:
+            CocoPanopticExporter().export(
+                release,
+                manifest,
+                tmp_path / "out",
+                content=fixture.workspace.blob_store.get,
+                assignment=None,
+            )
+        assert str(raised.value) == said
+    fixture.close()
 
 
 def test_an_overlap_on_any_picture_refuses_before_the_writer_writes_anything(
@@ -811,22 +898,29 @@ def test_a_flip_that_ties_a_polygon_onto_a_mask_s_pixels_refuses_before_writing(
         allow_lossy=True,
         drivers=preprocessing_registry.drivers(),
     )
+    check = partial(
+        fixture.releases.check_export,
+        release_id,
+        CocoPanopticExporter(),
+        drivers=preprocessing_registry.drivers(),
+    )
     export(tmp_path / "vflipped", recipe=_flipped_recipe(AugmentOp.VFLIP))
+    assert check(recipe=_flipped_recipe(AugmentOp.VFLIP)).refusal is None
     dest = tmp_path / "hflipped"
 
     with pytest.raises(ExportSourceUnreadable, match="claim the same pixels") as refusal:
         export(dest, recipe=_flipped_recipe(AugmentOp.HFLIP))
-    # The tie is found by rasterizing every segment of every copy, which only the
-    # export does: the pre-flight cannot see it.
-    preflight = fixture.releases.check_export(
+    preflight = check(recipe=_flipped_recipe(AugmentOp.HFLIP))
+    assessed = fixture.releases.assess_recipe(
         release_id,
         CocoPanopticExporter(),
-        recipe=_flipped_recipe(AugmentOp.HFLIP),
+        _flipped_recipe(AugmentOp.HFLIP),
         drivers=preprocessing_registry.drivers(),
     )
     fixture.close()
 
-    assert preflight.refusal is None
+    assert preflight.refusal == str(refusal.value) and not preflight.consent_required
+    assert assessed.refusal is not None and assessed.refusal.message == preflight.refusal
     assert "drop that step, or redraw the polygon as a mask" in str(refusal.value)
     assert "augmented" in str(refusal.value)
     assert not dest.exists() or list(dest.iterdir()) == []

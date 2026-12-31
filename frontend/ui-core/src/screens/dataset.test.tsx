@@ -2191,6 +2191,26 @@ describe("export, and the recipe beside the target", () => {
     expect(screen.queryByTestId("lossy-consent")).toBeNull();
   });
 
+  it("names the images a format cannot write, and asks for no consent", async () => {
+    baseline();
+    const message = "2 image(s) cannot be written as a panoptic segment map: asset 1234 has annotations a and b, which claim the same pixels";
+    handlers.push((request) =>
+      request.method === "POST" && request.url.includes("/export")
+        ? { status: 409, body: { code: "EXPORT_SOURCE_UNREADABLE", message } }
+        : undefined,
+    );
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openReleaseExport();
+    await userEvent.click(screen.getByTestId("export-target"));
+    await userEvent.click(await screen.findByRole("option", { name: /dummy/ }));
+    await userEvent.click(screen.getByTestId("export-submit"));
+
+    expect((await screen.findByTestId("export-error")).textContent).toBe(message);
+    expect(screen.queryByTestId("lossy-consent")).toBeNull();
+    expect(screen.queryByTestId("lossy-checkbox")).toBeNull();
+    expect(screen.getByTestId("export-submit").textContent).not.toContain("anyway");
+  });
+
   it("renders the geometry refusal as prose", async () => {
     baseline();
     handlers.push((request) =>

@@ -38,6 +38,7 @@ from visionset.kernel.domain.geometry import MaskGeometry, PolygonGeometry, mask
 from visionset.kernel.domain.rle import (
     MaskEncodingError,
     bitmap_from_runs,
+    canonical_runs,
     check_mask_size,
     encode_counts,
     runs_bounds,
@@ -119,15 +120,28 @@ def rasterize_rings(rings: Sequence[Sequence[Point]], *, height: int, width: int
                 t = (y + 0.5 - y0) / (y1 - y0)
                 crossing = x0 + t * (x1 - x0) if isfinite(x1 - x0) else x0 * (1 - t) + x1 * t
                 crossings[y].append(min(max(crossing, -1.0), width + 1.0))
-    row_major = bytearray(height * width)
+    lit: list[tuple[int, int, int]] = []
     for y, xs in enumerate(crossings):
         xs.sort()
         for start, end in zip(xs[0::2], xs[1::2], strict=True):
             left = max(0, ceil(start - 0.5))
             right = min(width, ceil(end - 0.5))
             if right > left:
-                row_major[y * width + left : y * width + right] = b"\x01" * (right - left)
-    return mask_from_bitmap(_transposed(row_major, height, width), height=height, width=width)
+                lit.append((y, left, right))
+    if not lit:
+        return MaskGeometry(size=(height, width), counts=encode_counts((height * width,)))
+    # Only the columns the rings reach are drawn; the rest is background either side of them.
+    first_column = min(left for _, left, _ in lit)
+    columns = max(right for _, _, right in lit) - first_column
+    row_major = bytearray(height * columns)
+    for y, left, right in lit:
+        at = y * columns - first_column
+        row_major[at + left : at + right] = b"\x01" * (right - left)
+    before, *runs = runs_from_bitmap(_transposed(row_major, height, columns))
+    after = height * (width - first_column - columns)
+    ending = (after,) if len(runs) % 2 else (0, after)
+    full = canonical_runs((height * first_column + before, *runs, *ending), height, width)
+    return MaskGeometry(size=(height, width), counts=encode_counts(full))
 
 
 def rasterize_polygon(polygon: PolygonGeometry, *, height: int, width: int) -> MaskGeometry:
