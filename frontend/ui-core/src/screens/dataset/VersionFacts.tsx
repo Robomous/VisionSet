@@ -87,7 +87,7 @@ export function WorkingFactsSkeleton({ projectId }: { readonly projectId: string
   return (
     <div aria-busy="true" className="flex flex-col divide-y divide-border/70" data-testid="dataset-stats-loading">
       <span className="sr-only">Reading the dataset</span>
-      <div aria-hidden="true">
+      <div aria-hidden="true" className="@container">
         <div className="flex min-h-12 items-center gap-2.5 border-b border-border/70 px-4 py-2 md:px-6">
           <Tags className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
           <span className="text-sm font-semibold tracking-tight">Classes</span>
@@ -101,7 +101,7 @@ export function WorkingFactsSkeleton({ projectId }: { readonly projectId: string
             </div>
           </div>
           {/* The legend's own grid, so the rows fall in the columns the real ones do. */}
-          <ol className="-mx-2 grid grid-cols-1 sm:grid-flow-col sm:grid-cols-2 sm:gap-x-6 xl:grid-flow-row xl:grid-cols-1" style={{ gridTemplateRows: `repeat(${Math.ceil(rows / 2)}, auto)` }}>
+          <ol className="-mx-2 grid grid-cols-1 @min-[36rem]:grid-flow-col @min-[36rem]:grid-cols-2 @min-[36rem]:gap-x-6" style={{ gridTemplateRows: `repeat(${Math.ceil(rows / 2)}, auto)` }}>
             {Array.from({ length: rows }, (_, index) => (
               <li key={index} className="flex h-7 items-center px-2">
                 <Skeleton className="h-3.5 w-full" />

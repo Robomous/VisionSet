@@ -398,8 +398,9 @@ async function serveApi(page: Page): Promise<void> {
  * every scenario here lives. The image count rides on the working copy's own
  * row in the version list, so "off the count" is asserted there.
  */
-async function openDataset(page: Page): Promise<void> {
+async function openDataset(page: Page, stub?: () => Promise<unknown>): Promise<void> {
   await serveApi(page);
+  await stub?.();
   await page.goto(`/projects/${PROJECT}/dataset`);
   await page.getByTestId("token-input").fill("a-token");
   await page.getByTestId("token-submit").click();
@@ -702,3 +703,32 @@ test("an operation the lanes cannot take stays in the recipe dialog, dimmed, wit
   await page.keyboard.press("Tab");
   await expect(toggle).not.toBeFocused();
 });
+
+const NAMED = ["vehicle", "pedestrian", "traffic sign", "bicycle"];
+
+for (const width of [1023, 1100, 1279, 1280]) {
+  test(`the class rail shows each class name at ${width} wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openDataset(page, () =>
+      page.route(`**/api/datasets/${DATASET}/stats`, (route) =>
+        route.fulfill({
+          json: {
+            dataset_id: DATASET,
+            asset_count: 3,
+            annotated_asset_count: 3,
+            annotation_count: 100,
+            sequenced_asset_count: 0,
+            group_labelled_asset_count: 0,
+            classes: NAMED.map((label_class, at) => ({ label_class, annotations: 40 - at * 10, assets: 3 })),
+          } satisfies Wire["DatasetStatsOut"],
+        }),
+      ),
+    );
+
+    for (const name of NAMED) {
+      const label = page.getByTestId(`overview-class-${name}`).getByText(name, { exact: true });
+      await expect(label).toBeVisible();
+      expect(await label.evaluate((span) => span.clientWidth > 0 && span.scrollWidth <= span.clientWidth)).toBe(true);
+    }
+  });
+}

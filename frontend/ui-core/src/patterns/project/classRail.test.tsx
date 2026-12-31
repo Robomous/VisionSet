@@ -187,13 +187,15 @@ describe("the class rail's legend", () => {
     expect(schema).toHaveBeenCalledOnce();
   });
 
-  it("lays the legend in one column from xl, and two below it", () => {
+  it("lays the legend in columns by the rail's own width, never the viewport's", () => {
     renderRail(<ClassRail rows={FOUR} totalAnnotations={FOUR_TOTAL} note={NOTE} />);
 
-    const legend = screen.getByTestId("overview-distribution").querySelector("ol");
-    expect(legend?.classList.contains("xl:grid-cols-1")).toBe(true);
-    expect(legend?.classList.contains("sm:grid-cols-2")).toBe(true);
-    expect([...(legend?.classList ?? [])].some((one) => one.startsWith("@2xl"))).toBe(false);
+    const rail = screen.getByTestId("overview-distribution");
+    const classes = [...(rail.querySelector("ol")?.classList ?? [])];
+    expect(rail.classList.contains("@container")).toBe(true);
+    expect(classes).toContain("grid-cols-1");
+    expect(classes).toContain("@min-[36rem]:grid-cols-2");
+    expect(classes.filter((one) => /^(sm|md|lg|xl):/.test(one))).toEqual([]);
   });
 });
 
