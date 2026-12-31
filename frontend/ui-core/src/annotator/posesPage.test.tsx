@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JSX, ReactNode } from "react";
 
 import { TooltipProvider } from "@robomous/ui-core";
+import { encodeMask } from "@visionset/annotator";
 import { AnnotationPage } from "./AnnotationPage";
 import { renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
@@ -211,6 +212,20 @@ describe("poses on the annotation page (#1508)", () => {
     expect(screen.getByTestId("pose-words-3").textContent).toBe("2/3 joints · model");
     // The pose class is an ordinary class row now: the keypoints tool draws it.
     expect(screen.getByTestId("class-row-person").getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("counts poses and masks with the frame's labels, the model's and each class's (#2398)", async () => {
+    const lit = new Uint8Array(640 * 480).fill(1, 0, 50);
+    const mask = { type: "mask", size: [480, 640], counts: encodeMask({ width: 640, height: 480, mask: lit }).counts };
+    extra = [stored("m-1", "blob", mask), stored("m-2", "blob", mask, { provenance: "model", model_ref: "sam", confidence: 0.9 })];
+    renderWithData(mount(<AnnotationPage jobId={JOB} />));
+    await waitFor(() => expect(drawnGroups()).toHaveLength(3));
+
+    expect(screen.getByTestId("class-row-vehicle-count").textContent).toBe(", 1 on this frame");
+    expect(screen.getByTestId("class-row-person-count").textContent).toBe(", 3 on this frame");
+    expect(screen.getByTestId("class-row-blob-count").textContent).toBe(", 2 on this frame");
+    await userEvent.click(screen.getByTestId("frame-info-trigger"));
+    expect((await screen.findByTestId("from-model")).parentElement?.textContent).toBe("6 labels2 from the model");
   });
 
   it("hides them with the rail's hide-all, and shows them again", async () => {

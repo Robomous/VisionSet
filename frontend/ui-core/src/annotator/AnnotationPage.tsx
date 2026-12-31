@@ -2485,8 +2485,10 @@ function Workspace({
   function toggleTracks(): void {
     setPopover((was) => (was?.kind === "tracks" ? null : { kind: "tracks" }));
   }
+  /** The frame's labels held outside the scene's document: its masks and its poses. */
+  const layered = [...(maskDocument?.annotations.values() ?? []), ...(poseDocument?.annotations.values() ?? [])];
   /** How many of the frame's labels a model wrote — what the status tag says beside a pre-label. */
-  const fromModel = [...snapshot.document.annotations.values()].filter(
+  const fromModel = [...snapshot.document.annotations.values(), ...layered].filter(
     (annotation) => annotation.provenance === "model",
   ).length;
   // The scan editor holds every cuboid and polyline; without it they are listed read-only.
@@ -3783,7 +3785,7 @@ function Workspace({
                 position={assetIndex + 1}
                 count={assetCount}
                 Noun={Noun}
-                labels={(scan?.snapshot.document ?? snapshot.document).annotations.size}
+                labels={(scan?.snapshot.document ?? snapshot.document).annotations.size + layered.length}
                 fromModel={fromModel}
                 pinned={schemaVersion}
                 open={infoOpen}
@@ -3988,6 +3990,7 @@ function Workspace({
           store={store}
           readOnly={readOnly}
           labels3D={scanLabels}
+          layerClasses={layered.map((one) => one.label_class)}
           scan={
             scan === null
               ? null

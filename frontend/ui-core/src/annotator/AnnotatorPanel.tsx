@@ -205,6 +205,8 @@ export interface AnnotatorPanelProps {
   readonly tracks?: ReactNode;
   /** The automatic proposal review (`ProposalReviewSection`), composed by the page, above the classes. */
   readonly proposals?: ReactNode;
+  /** The class of each mask and pose on the image, for the classes' counts: their rows are the two sections below. */
+  readonly layerClasses?: readonly string[];
   /** The image's masks (`MaskSection`), composed by the page, under the annotations. */
   readonly masks?: ReactNode;
   /** The image's poses (`PoseSection`), composed by the page, under the masks. */
@@ -232,6 +234,7 @@ export interface AnnotatorPanelProps {
 export type { TrackMark } from "./objectRowModel";
 
 const NO_TRACK_MARKS: ReadonlyMap<string, TrackMark> = new Map();
+const NO_LAYER_CLASSES: readonly string[] = [];
 const NO_CLASS_LOCKS: ReadonlyMap<string, ClassLock> = new Map();
 const NO_SAVED_RECORDS: ReadonlyMap<string, InferenceProvenance> = new Map();
 /** A scan's classes region lists every class it is handed: the scan's own, already chosen. */
@@ -253,6 +256,7 @@ export function AnnotatorPanel({
   onReturnFocus,
   tracks,
   proposals,
+  layerClasses = NO_LAYER_CLASSES,
   masks,
   poses,
   trackMarks = NO_TRACK_MARKS,
@@ -283,7 +287,7 @@ export function AnnotatorPanel({
       ? []
       : schema.classes.filter(listedInPanel);
 
-  const { rows, cuboidRows, rows3D, total, shownCount, perClass } = panelRows(drawn, scanSnapshot?.document ?? null, labels3D, filter);
+  const { rows, cuboidRows, rows3D, total, shownCount, perClass } = panelRows(drawn, scanSnapshot?.document ?? null, labels3D, layerClasses, filter);
 
   const lane =
     snapshot.selection.size === 1
@@ -833,6 +837,7 @@ function panelRows(
   drawn: readonly Annotation[],
   scanDocument: ScanDocument | null,
   labels3D: readonly WireAnnotation[],
+  layerClasses: readonly string[],
   filter: string,
 ) {
   const query = filter.trim().toLowerCase();
@@ -846,6 +851,7 @@ function panelRows(
     ...drawn.map((one) => one.label_class),
     ...cuboids.map((one) => one.label_class),
     ...labels3D.map((one) => one.label_class),
+    ...layerClasses,
   ]) {
     perClass.set(name, (perClass.get(name) ?? 0) + 1);
   }
