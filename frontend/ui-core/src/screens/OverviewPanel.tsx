@@ -393,7 +393,7 @@ function Kpis({
       icon: CircleCheckBig,
       value: done === null ? null : percentOf(done),
       unit: "%",
-      ...(done === null ? {} : { meter: { value: done, total: counted.asset_count } }),
+      ...(done === null ? {} : { meter: { value: done, total: counted.asset_count, unit: "assets" } }),
       // No door: the batches that answer it are the table right below.
       context:
         left === null
@@ -419,7 +419,7 @@ function Kpis({
       label: "In dataset",
       icon: PackageCheck,
       value: inTrunk === undefined ? null : formatCount(inTrunk),
-      ...(inTrunk === undefined ? {} : { meter: { value: inTrunk, total: counted.asset_count } }),
+      ...(inTrunk === undefined ? {} : { meter: { value: inTrunk, total: counted.asset_count, unit: "assets" } }),
       context:
         inTrunk === undefined || releases.data === undefined
           ? undefined

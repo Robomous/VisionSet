@@ -38,11 +38,13 @@ export interface ProgressHoverCardProps {
   readonly total: number;
   readonly tone: ProgressTone;
   readonly complete: boolean;
+  /** The trigger's accessible name, for an indicator that is a drawing alone; one with words is named by them. */
+  readonly name?: string;
   /** The indicator itself: the card's trigger. */
   readonly children: ReactNode;
 }
 
-export function ProgressHoverCard({ detail, value, total, tone, complete, children }: ProgressHoverCardProps): JSX.Element {
+export function ProgressHoverCard({ detail, value, total, tone, complete, name, children }: ProgressHoverCardProps): JSX.Element {
   const [open, setOpen] = useState(false);
   const [instant, setInstant] = useState(false);
   const timer = useRef<number | undefined>(undefined);
@@ -70,6 +72,7 @@ export function ProgressHoverCard({ detail, value, total, tone, complete, childr
         {/* Above a cell's stretched link, so the pointer reaches it; a tab stop, so the keyboard does. */}
         <span
           tabIndex={0}
+          {...(name === undefined ? {} : { role: "img", "aria-label": name })}
           className="relative z-10 inline-flex min-w-0 cursor-default rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           onFocus={() => {
             window.clearTimeout(timer.current);
@@ -96,7 +99,7 @@ export function ProgressHoverCard({ detail, value, total, tone, complete, childr
   );
 }
 
-function Card({ detail, value, total, tone, complete }: Omit<ProgressHoverCardProps, "children">): JSX.Element {
+function Card({ detail, value, total, tone, complete }: Omit<ProgressHoverCardProps, "children" | "name">): JSX.Element {
   const segments = detail.segments ?? [];
   const plain = complete ? "bg-success" : tone === "info" ? "bg-info" : "bg-partway";
   return (

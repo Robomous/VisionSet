@@ -84,7 +84,7 @@ function workingCards(version: DatasetVersion, versions: readonly DatasetVersion
       icon: CircleCheckBig,
       value: images === undefined || labeled === undefined ? null : String(images === 0 ? 0 : Math.round((labeled / images) * 100)),
       unit: "%",
-      ...(images === undefined || labeled === undefined ? {} : { meter: { value: labeled, total: images } }),
+      ...(images === undefined || labeled === undefined ? {} : { meter: { value: labeled, total: images, unit: "assets" } }),
       context: images === undefined || labeled === undefined ? undefined : `${formatCount(labeled)} of ${count(images, "asset", "assets")}`,
       "data-testid": "kpi-labeled",
       ...(images === undefined || images === 0 || unlabeled === 0

@@ -406,6 +406,7 @@ describe("the Overview panel", () => {
     await screen.findByTestId("overview-stats");
     expect(screen.queryByTestId("overview-empty")).toBeNull();
     await waitFor(() => expect(screen.getByTestId("kpi-annotated").textContent).toContain("0 of 40 assets"));
+    expect(within(screen.getByTestId("kpi-annotated")).getByRole("img", { name: "0% done, 0 of 40 assets" })).not.toBeNull();
     expect(screen.getByTestId("kpi-annotated").textContent).toContain("0%");
     // The Classes card says so in words.
     const classes = screen.getByTestId("kpi-annotations");

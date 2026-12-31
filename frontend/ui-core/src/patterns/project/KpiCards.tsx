@@ -101,7 +101,7 @@ export interface KpiCard {
   /** Drawn quieter than the value it follows — `62` and `%`, not four equal characters. */
   readonly unit?: string;
   /** A share of a whole, drawn as a ring after the figure: `progress` while partway, `success` once whole. */
-  readonly meter?: { readonly value: number; readonly total: number };
+  readonly meter?: { readonly value: number; readonly total: number; /** What it counts: "assets". */ readonly unit: string };
   /** One short line under the value. */
   readonly context?: ReactNode;
   /** The section that owns the number. */
@@ -273,7 +273,7 @@ function Figures({ card }: { readonly card: KpiCard }): JSX.Element {
                 value={card.meter.value}
                 total={card.meter.total}
                 className="ml-2.5 size-5 self-center"
-                detail={{ title: card.label }}
+                detail={{ title: card.label, unit: card.meter.unit }}
               />}
           </>
         )}
