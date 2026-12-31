@@ -14711,6 +14711,21 @@
             ],
             "title": "Class Minimum Confidence"
           },
+          "classes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classes"
+          },
           "connection_id": {
             "format": "uuid",
             "title": "Connection Id",

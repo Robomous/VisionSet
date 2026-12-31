@@ -489,6 +489,15 @@ def propose_annotations(
     task: TaskChoice = None,
     prompt: PromptChoice = None,
     geometries: Geometries = None,
+    classes: Annotated[
+        list[str] | None,
+        Field(
+            min_length=1,
+            description=(
+                "Ask only for these schema classes. Omit to ask every class the run can write."
+            ),
+        ),
+    ] = None,
     class_geometries: Annotated[
         dict[str, list[GeometryType]] | None,
         Field(
@@ -595,6 +604,7 @@ def propose_annotations(
                 task=named_task(task),
                 prompt=named_prompt(prompt),
                 geometries=geometry_selection(geometries),
+                classes=classes,
                 class_geometries=narrowed,
                 minimum_confidence=minimum_confidence,
                 class_minimum_confidence=class_minimum_confidence,
@@ -610,6 +620,7 @@ def propose_annotations(
                 task=named_task(task),
                 prompt=named_prompt(prompt),
                 geometries=geometry_selection(geometries),
+                classes=classes,
                 class_geometries=narrowed,
                 minimum_confidence=minimum_confidence,
                 class_minimum_confidence=class_minimum_confidence,
@@ -625,6 +636,7 @@ def propose_annotations(
                 task=named_task(task),
                 prompt=named_prompt(prompt),
                 geometries=geometry_selection(geometries),
+                classes=classes,
                 class_geometries=narrowed,
                 minimum_confidence=minimum_confidence,
                 class_minimum_confidence=class_minimum_confidence,
@@ -639,6 +651,7 @@ def propose_annotations(
                 task=named_task(task),
                 prompt=named_prompt(prompt),
                 geometries=geometry_selection(geometries),
+                classes=classes,
                 class_geometries=narrowed,
                 minimum_confidence=minimum_confidence,
                 class_minimum_confidence=class_minimum_confidence,

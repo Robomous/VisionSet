@@ -29,7 +29,7 @@ judged in this batch.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Final
 from uuid import UUID
@@ -1015,14 +1015,30 @@ def plan_for(
     schema: AnnotationSchema,
     offers: ResolvedOffers,
     per_class: Mapping[str, frozenset[GeometryType]] | None = None,
+    classes: Collection[str] | None = None,
 ) -> PreLabelPlan:
     """The plan a run over ``schema`` asks ``offers`` with — the one derivation plan and run share.
 
+    ``classes`` asks only the classes it names. The rest are in neither ``asked`` nor
+    ``excluded``, which holds only classes the model could not be asked for.
+
     Raises:
+        LabelClassNotInSchema: ``classes`` names a class the schema does not declare.
         GeometryNotProduced: ``per_class`` names a class or a shape it cannot hold.
         SchemaHasNoDetectableClass: no class is left to ask.
     """
     chosen = per_class_selection(schema, offers.produces, per_class)
+    if classes is not None:
+        declared = {label_class.name for label_class in schema.classes}
+        for name in classes:
+            if name not in declared:
+                raise LabelClassNotInSchema(
+                    f"schema version {schema.version} declares no class {name!r}; ask only "
+                    "for classes it declares"
+                )
+        schema = schema.model_copy(
+            update={"classes": tuple(one for one in schema.classes if one.name in classes)}
+        )
     plan = prompt_plan(
         schema, offers.produces, prompt=offers.prompt, tasks=offers.tasks, per_class=chosen
     )

@@ -81,7 +81,7 @@ function shown(...suggestions: readonly Suggestion[]): SuggestionState {
 
 /** The first painted proposal, or `null` where nothing is drawn at all. */
 function first(state: SuggestionState, declared: LabelClass | undefined): PaintedSuggestion | null {
-  return paintSuggestions(state, declared)[0] ?? null;
+  return paintSuggestions(state, declared === undefined ? [] : [declared])[0] ?? null;
 }
 
 function tag(id: string): Annotation {
@@ -304,7 +304,7 @@ describe("a pending suggestion, drawn as a proposal (#424)", () => {
 
   it("carries each shape's choice, so a let-go shape is drawn excluded", () => {
     const state = withChoice(shown(proposal(), proposal()), 1, false);
-    expect(paintSuggestions(state, SIGN).map((one) => one.chosen)).toEqual([true, false]);
+    expect(paintSuggestions(state, SCHEMA.classes).map((one) => one.chosen)).toEqual([true, false]);
     expect(UNCHOSEN_SUGGESTION_OPACITY).toBeLessThan(1);
     // Dots, not a fainter dash: a different line, which is the signal that
     // survived where opacity alone did not.
@@ -314,8 +314,8 @@ describe("a pending suggestion, drawn as a proposal (#424)", () => {
 
   it("marks the candidate the host is reviewing, and only that one", () => {
     const state = shown(proposal(), proposal(), proposal());
-    expect(paintSuggestions(state, SIGN, 1).map((one) => one.focused)).toEqual([false, true, false]);
-    expect(paintSuggestions(state, SIGN).map((one) => one.focused)).toEqual([false, false, false]);
+    expect(paintSuggestions(state, SCHEMA.classes, 1).map((one) => one.focused)).toEqual([false, true, false]);
+    expect(paintSuggestions(state, SCHEMA.classes).map((one) => one.focused)).toEqual([false, false, false]);
   });
 
   it("carries the class and the bare confidence for the tag to set apart", () => {
@@ -324,9 +324,16 @@ describe("a pending suggestion, drawn as a proposal (#424)", () => {
     expect(painted?.confidence).toBe(0.42);
   });
 
+  it("draws a candidate as the class it would be stored under, not the class in hand", () => {
+    const other = SCHEMA.classes.find((declared) => declared.name !== "sign")!;
+    const [own, held] = paintSuggestions(shown({ ...proposal(), labelClass: other.name }, proposal()), SCHEMA.classes);
+    expect([own?.labelClass, own?.color]).toEqual([other.name, classColor(other, other.name)]);
+    expect([held?.labelClass, held?.color]).toEqual(["sign", classColor(SIGN, "sign")]);
+  });
+
   it("says in the label that a let-go shape is left out, and only that one", () => {
     const state = withChoice(shown(proposal(), proposal()), 1, false);
-    const [kept, dropped] = paintSuggestions(state, SIGN);
+    const [kept, dropped] = paintSuggestions(state, SCHEMA.classes);
     expect(kept?.label).not.toContain(UNCHOSEN_SUGGESTION_MARK);
     expect(dropped?.label).toBe(`${kept?.label ?? ""} · ${UNCHOSEN_SUGGESTION_MARK}`);
   });

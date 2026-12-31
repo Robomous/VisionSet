@@ -17,7 +17,7 @@ number neither model expressed.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Final
 from uuid import UUID
 
@@ -96,6 +96,7 @@ def propose_pipeline(
     task: Task | None = Task.SEGMENT,
     prompt: ModelCapability | None = None,
     geometries: frozenset[GeometryType] | None = None,
+    classes: Collection[str] | None = None,
     class_geometries: Mapping[str, frozenset[GeometryType]] | None = None,
     minimum_confidence: float | None = None,
     segmenter_minimum_confidence: float = 0.0,
@@ -123,6 +124,9 @@ def propose_pipeline(
     The origin names the segmenter, whose output is the label, and carries both
     stages in ``components``, so a proposal is stale when either connection's
     model, revision or driver changes or either connection is removed.
+
+    ``classes`` asks the detector only the classes it names, as
+    :func:`~visionset.inference.propose`'s does.
 
     Raises:
         PipelineConnectionReused: one connection was named for both stages.
@@ -155,7 +159,8 @@ def propose_pipeline(
         SegmenterAnswerMisaligned: the segmenter did not answer one segment per box.
         InvalidConfidenceFloor: a per-class floor is not a finite score in [0, 1],
             or names a class the plan does not write.
-        LabelClassNotInSchema: a per-class floor names a class the schema lacks.
+        LabelClassNotInSchema: a per-class floor or ``classes`` names a class the schema
+            lacks.
     """
     if detector_connection_id == segmenter_connection_id:
         raise PipelineConnectionReused(
@@ -171,6 +176,7 @@ def propose_pipeline(
         task=task,
         prompt=prompt,
         geometries=geometries,
+        classes=classes,
         class_geometries=class_geometries,
         minimum_confidence=minimum_confidence,
         segmenter_minimum_confidence=segmenter_minimum_confidence,
@@ -195,6 +201,7 @@ def run_segmentation_pipeline(
     label_policy: LabelPolicy,
     pool: ProviderPool | None,
     class_minimum_confidence: Mapping[str, float] | None = None,
+    classes: Collection[str] | None = None,
 ) -> ProposalSet:
     """:func:`propose_pipeline` for a detector-and-segmenter ``spec``, validated here first.
 
@@ -223,7 +230,7 @@ def run_segmentation_pipeline(
     if asset_id not in job.progress:
         raise AssetNotInJob(f"asset {asset_id} is not in job {job.id}; propose for one it carries")
     schema = require_detectable_schema(workspace, batch, produces, composite.tasks)
-    plan = plan_for(schema, composite, class_geometries)
+    plan = plan_for(schema, composite, class_geometries, classes)
     require_class_floors(schema, plan, class_floors)
     ingest = IngestService(workspace)
     asset = require_image(ingest.asset(batch.project_id, asset_id))

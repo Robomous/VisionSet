@@ -418,6 +418,7 @@ class RestVerbs:
         minimum_confidence: float | None = None,
         second: str | None = None,
         pipeline: str | None = None,
+        classes: list[str] | None = None,
     ) -> Outcome:
         body: dict[str, Any] = {"connection_id": _connection_of(self.world, connection)}
         if task is not None:
@@ -428,6 +429,8 @@ class RestVerbs:
             body[f"{_second_role(second)}_connection_id"] = str(self.world.named[second])
         if pipeline is not None:
             body["pipeline"] = pipeline_document(self.world, pipeline)
+        if classes is not None:
+            body["classes"] = classes
         response = self.client.post(
             f"/jobs/{self.world.job_id}/assets/{_asset_of(self.world, asset)}/proposals",
             json=body,
@@ -496,6 +499,7 @@ class CliVerbs:
         minimum_confidence: float | None = None,
         second: str | None = None,
         pipeline: str | None = None,
+        classes: list[str] | None = None,
     ) -> Outcome:
         named = _connection_of(self.world, connection)
         if pipeline is not None:
@@ -514,6 +518,7 @@ class CliVerbs:
                 else []
             ),
             *(["--pipeline", str(self.scratch / "pipeline.json")] if pipeline is not None else []),
+            *(f"--class={name}" for name in classes or ()),
         ]
         code, body = self._run(
             "inference",
@@ -587,6 +592,7 @@ class McpVerbs:
         minimum_confidence: float | None = None,
         second: str | None = None,
         pipeline: str | None = None,
+        classes: list[str] | None = None,
     ) -> Outcome:
         named = _connection_of(self.world, connection)
         arguments: dict[str, Any] = {
@@ -602,6 +608,8 @@ class McpVerbs:
             arguments[_second_role(second)] = str(self.world.named[second])
         if pipeline is not None:
             arguments["pipeline"] = pipeline_document(self.world, pipeline)
+        if classes is not None:
+            arguments["classes"] = classes
         return self._fold(
             "propose_annotations", lambda found: _proposal_set(self, found), **arguments
         )
@@ -858,6 +866,15 @@ SCENARIOS: tuple[Scenario, ...] = (
         REST_AND_AGENTS,
         prepare=_detector,
         refusal="UNSUPPORTED_TASK",
+    ),
+    Scenario(
+        "proposal-propose-unknown-class",
+        "open",
+        "proposal_propose",
+        {"classes": ["giraffe"]},
+        REST_AND_AGENTS,
+        prepare=_detector,
+        refusal="LABEL_CLASS_NOT_IN_SCHEMA",
     ),
     Scenario(
         "proposal-propose-unknown-connection",

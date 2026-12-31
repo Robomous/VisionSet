@@ -116,6 +116,14 @@ def inference_propose(
     geometry: GeometryOption = None,
     task: TaskOption = None,
     prompt: PromptOption = None,
+    label_class: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--class",
+            help="Ask only for this class; repeat for several. Omit to ask every class the "
+            "run can write.",
+        ),
+    ] = None,
     class_geometry: Annotated[
         list[str] | None,
         typer.Option(
@@ -192,6 +200,7 @@ def inference_propose(
                 task=named_task(task),
                 prompt=named_prompt(prompt),
                 geometries=geometry_selection(geometry),
+                classes=label_class,
                 class_geometries=_class_geometries(class_geometry),
                 minimum_confidence=minimum_confidence,
                 class_minimum_confidence=class_floors,
@@ -207,6 +216,7 @@ def inference_propose(
                 task=named_task(task),
                 prompt=named_prompt(prompt),
                 geometries=geometry_selection(geometry),
+                classes=label_class,
                 class_geometries=_class_geometries(class_geometry),
                 minimum_confidence=minimum_confidence,
                 class_minimum_confidence=class_floors,
@@ -222,6 +232,7 @@ def inference_propose(
                 task=named_task(task),
                 prompt=named_prompt(prompt),
                 geometries=geometry_selection(geometry),
+                classes=label_class,
                 class_geometries=_class_geometries(class_geometry),
                 minimum_confidence=minimum_confidence,
                 class_minimum_confidence=class_floors,
@@ -236,6 +247,7 @@ def inference_propose(
                 task=named_task(task),
                 prompt=named_prompt(prompt),
                 geometries=geometry_selection(geometry),
+                classes=label_class,
                 class_geometries=_class_geometries(class_geometry),
                 minimum_confidence=minimum_confidence,
                 class_minimum_confidence=class_floors,

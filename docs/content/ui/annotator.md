@@ -1251,7 +1251,7 @@ armed, absent on a read-only frame, and kept across frames like the hand.
   (`detect`, `text_detect`, `bbox`) and a different one offering (`segment`, `box_suggest`,
   `polygon`), and the held class admits a polygon. More than one outline model adds an
   *Outline with* list, remembered per project. It asks `POST /jobs/{job_id}/assets/{asset_id}/proposals`
-  with `segmenter_connection_id`; each outline is a candidate shown at the detector's
+  with `segmenter_connection_id` and the held class alone in `classes`; each outline is a candidate shown at the detector's
   confidence, with the segmenter's score in the candidate list. Local edits are saved before the
   ask, and an outline that [restates a label already on the frame](../batches.md#proposing-before-writing)
   reads *Already labeled* and starts left out; only choosing it stores it. Accepting sends the chosen

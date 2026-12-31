@@ -183,7 +183,7 @@ visionset inference download NAME_OR_ID [--repair]          # --repair: re-fetch
 visionset inference check-integrity NAME_OR_ID
 visionset inference test-endpoint NAME_OR_ID             # http only: what it answers
 visionset inference plan BATCH_ID CONNECTION [--geometry SHAPE]... [--task TASK] [--prompt KIND]
-visionset inference propose JOB_ID ASSET_ID CONNECTION [--geometry SHAPE]... [--class-geometry CLASS=SHAPES]... [--minimum-confidence FLOAT] [--class-minimum-confidence CLASS=FLOOR]... [--task TASK] [--prompt KIND] [--label-policy POLICY] [--segmenter NAME_OR_ID | --pose NAME_OR_ID | --pipeline FILE|-]
+visionset inference propose JOB_ID ASSET_ID CONNECTION [--class CLASS]... [--geometry SHAPE]... [--class-geometry CLASS=SHAPES]... [--minimum-confidence FLOAT] [--class-minimum-confidence CLASS=FLOOR]... [--task TASK] [--prompt KIND] [--label-policy POLICY] [--segmenter NAME_OR_ID | --pose NAME_OR_ID | --pipeline FILE|-]
 visionset inference pipeline validate FILE|- [--prompt KIND]   # runs no model; prints the pipeline id
 visionset inference accept FILE|- [--only PROPOSAL_ID]... [--reviewed]
 visionset settings                                       # no --workspace: version, tracking, executor
@@ -1352,7 +1352,7 @@ such as `detect/text_detect:bbox;segment/text_detect:polygon`; `--json` prints t
 with the offers under `offers`. A local connection is refused: there is no endpoint to ask.
 
 `plan BATCH_ID CONNECTION` prints the plan a `batch pre-label` with the same `--geometry`,
-`--task` and `--prompt` runs under, and runs no model. `propose JOB_ID ASSET_ID CONNECTION [--class-geometry CLASS=SHAPE[,SHAPE]]...` asks
+`--task` and `--prompt` runs under, and runs no model. `propose JOB_ID ASSET_ID CONNECTION [--class CLASS]... [--class-geometry CLASS=SHAPE[,SHAPE]]...` asks
 the model about one asset and prints what it would write - class, the model's own label,
 confidence and shape, geometry in the asset's native pixels - and **writes nothing**. Its `--json`
 document is what `accept FILE` (or `-` for stdin) reads back: every proposal in it, or only the

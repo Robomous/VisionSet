@@ -12230,6 +12230,8 @@ export interface components {
             class_minimum_confidence?: {
                 [key: string]: number;
             } | null;
+            /** Classes */
+            classes?: string[] | null;
             /**
              * Connection Id
              * Format: uuid
