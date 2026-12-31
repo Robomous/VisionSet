@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 import time
+from itertools import combinations
 from uuid import uuid4
 
 import pytest
@@ -561,6 +562,20 @@ def test_a_spelling_whose_canonical_form_outgrows_the_limit_is_refused(
     monkeypatch.setattr(geometry, "MAX_MASK_COUNTS_LENGTH", len(canonical) - 1)
     with pytest.raises(ValidationError, match="canonical counts"):
         MaskGeometry(size=(31, 1), counts=spelled)
+
+
+def test_a_box_anywhere_on_the_frame_lights_exactly_its_own_pixels() -> None:
+    height, width = 4, 5
+    for left, right in combinations(range(-1, width + 2), 2):
+        for top, bottom in combinations(range(-1, height + 2), 2):
+            corners = [(left, top), (right, top), (right, bottom), (left, bottom)]
+            box = PolygonGeometry(points=[(float(x), float(y)) for x, y in corners])
+            assert rasterize_polygon(box, height=height, width=width) == mask_from_rows(
+                [
+                    [int(left <= x < right and top <= y < bottom) for x in range(width)]
+                    for y in range(height)
+                ]
+            )
 
 
 def test_an_extreme_vertex_rasterizes_without_overflowing() -> None:
