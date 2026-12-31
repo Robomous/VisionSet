@@ -20,6 +20,7 @@ from visionset.inference.masks import (
     MAXIMUM_CLOSING_RADIUS,
     MINIMUM_FRAGMENT_SHARE,
     MINIMUM_TOLERANCE,
+    Shaped,
     bbox_from,
     closing_radius,
     components,
@@ -181,19 +182,17 @@ def test_nearest_piece_compares_squared_distances_without_a_square_root_tie() ->
     assert (pieces[0].x, pieces[0].y) == (44, 26)
 
 
-def test_several_points_spanning_pieces_prefer_the_largest_of_them() -> None:
-    """Two positives can straddle two pieces; the bigger one is the better answer."""
+def test_a_speck_under_a_second_point_stays_dropped() -> None:
     pieces = components(speckled(), at=[(9.0, 0.0), (3.0, 5.0)])
-    assert (pieces[0].x, pieces[0].y) == (1, 3), "the 36-px object beats the 1-px speck"
+    assert (pieces[0].x, pieces[0].y) == (1, 3)
+    assert lit(pieces[0].mask) == 36
 
 
 def tied() -> list[list[int]]:
     """Two five-pixel components, rooted at run indices 3 and 8.
 
-    The row of specks is what puts the roots at those indices, and 3 and 8 are
-    what make the tie visible: a set holding them iterates ``[8, 3]``, because
-    ``8 & 7`` is 0 and lands in an earlier bucket, so ``max`` over the set used
-    to answer with the *later* component.
+    The row of specks is what puts the roots at those indices, and a set holding
+    them iterates ``[8, 3]``, so an answer that leaned on set order would show.
     """
     mask = [[0] * 30 for _ in range(7)]
     for x in (0, 4, 8, 12, 16, 20, 24):
@@ -207,18 +206,45 @@ def tied() -> list[list[int]]:
     return mask
 
 
-def test_two_equally_large_pointed_pieces_are_settled_by_reading_order() -> None:
-    """The tie the module never stated, and the one a port cannot guess.
+def test_the_order_of_the_points_does_not_change_the_joined_piece() -> None:
+    one = components(tied(), at=[(12.0, 2.0), (2.0, 3.0)])
+    assert (one[0].x, one[0].y) == (2, 0)
+    assert components(tied(), at=[(2.0, 3.0), (12.0, 2.0)]) == one
 
-    A set's iteration order is an interpreter's hash-table layout, not a rule, so
-    the answer here is fixed the way `components` already fixes it for every
-    other piece: biggest first, ties by the lowest label — the piece whose
-    earliest run comes first.
-    """
-    pieces = components(tied(), at=[(12.0, 2.0), (2.0, 3.0)])
-    assert pieces[0].x == 12, "the earlier component leads when the areas are equal"
-    # Point order is not a tie-break either: only the pieces decide.
-    assert components(tied(), at=[(2.0, 3.0), (12.0, 2.0)])[0].x == 12
+
+def crossed() -> list[list[bool]]:
+    """Two 40 px squares with a 10 px strip between them, as a rail leaves an object."""
+    return [
+        [20 <= x < 60 and (10 <= y < 50 or 60 <= y < 100) for x in range(80)] for y in range(110)
+    ]
+
+
+def rows_of(shaped: list[Shaped]) -> tuple[float, float]:
+    (shape,) = shaped
+    assert isinstance(shape.geometry, PolygonGeometry)
+    ys = [y for _, y in shape.geometry.points]
+    return min(ys), max(ys)
+
+
+@pytest.mark.parametrize(
+    ("at", "rows"),
+    [
+        ([(40.0, 30.0)], (10, 50)),
+        ([(40.0, 80.0)], (60, 100)),
+        ([(40.0, 30.0), (40.0, 80.0)], (10, 100)),
+    ],
+)
+def test_a_polygon_covers_every_piece_that_was_clicked(
+    at: list[tuple[float, float]], rows: tuple[int, int]
+) -> None:
+    shaped = shapes_from(crossed(), allowed=POLYGON_ONLY, at=at)
+    assert rows_of(shaped) == pytest.approx(rows, abs=0.5)
+
+
+def test_joining_fills_the_strip_and_nothing_beside_it() -> None:
+    (piece,) = components(crossed(), at=[(40.0, 30.0), (40.0, 80.0)])
+    assert (piece.x, piece.y) == (20, 10)
+    assert lit(piece.mask) == 40 * 90
 
 
 def test_without_a_point_the_noise_filter_still_answers_with_the_object() -> None:

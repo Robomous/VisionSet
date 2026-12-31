@@ -5,11 +5,13 @@
  * at the end is the whole difference between the two geometries: a polygon
  * takes the head of this list because a click asks about one object, and a
  * box takes the union of all of it because a mask arriving in several pieces
- * is nearly always one object seen around an occlusion.
+ * is nearly always one object seen around an occlusion. Pieces with a click
+ * inside each are joined first (`bridges.ts`).
  */
 
 import type { Point } from "../types";
 import { pythonRound, type BinaryMask, type Piece } from "./binaryMask";
+import { bridgesBetween, type Block } from "./bridges";
 import { runs, type Run } from "./runs";
 
 /**
@@ -83,23 +85,20 @@ function areas(found: readonly Run[], labels: readonly number[]): Map<number, nu
 }
 
 /**
- * The label of the piece the prompt asks about.
+ * The labels of the pieces the prompt asks about.
  *
- * A point inside a piece picks that piece; several points inside several pieces
- * pick the largest of them, and two of the same size pick the lowest label —
- * the piece whose earliest run comes first, which is the `(-size, label)` order
- * applied to the rest of the list below. A point inside none of them picks the
- * piece nearest the point. Without any point the topmost-leftmost piece wins.
- * Negatives never select: they say what the shape is not, and a piece is chosen
- * before its shape is known.
+ * Every piece with a point inside it: two positives describe one object, so
+ * `components` joins them. A point inside none of them picks the piece nearest
+ * the point. Without any point the topmost-leftmost piece wins. Negatives never
+ * select: they say what the shape is not, and a piece is chosen before its shape
+ * is known.
  */
 function pointedAt(
   found: readonly Run[],
   labels: readonly number[],
-  size: ReadonlyMap<number, number>,
   at: readonly Point[],
-): number {
-  if (at.length === 0) return labels[0]!;
+): ReadonlySet<number> {
+  if (at.length === 0) return new Set([labels[0]!]);
 
   const under = new Set<number>();
   for (const point of at) {
@@ -109,19 +108,7 @@ function pointedAt(
       if (run[0] === y && run[1] <= x && x <= run[2]) under.add(labels[index]!);
     });
   }
-  if (under.size > 0) {
-    let best = -1;
-    for (const label of under) {
-      if (best < 0) {
-        best = label;
-        continue;
-      }
-      const ours = size.get(label)!;
-      const theirs = size.get(best)!;
-      if (ours > theirs || (ours === theirs && label < best)) best = label;
-    }
-    return best;
-  }
+  if (under.size > 0) return under;
 
   let nearest = 0;
   let closest = Infinity;
@@ -136,12 +123,17 @@ function pointedAt(
       nearest = index;
     }
   });
-  return labels[nearest]!;
+  return new Set([labels[nearest]!]);
 }
 
-/** That label's runs, painted into a mask the size of their own extent. */
-function cropped(label: number, found: readonly Run[], labels: readonly number[]): Piece {
-  const mine = found.filter((_, index) => labels[index] === label);
+/** Those labels' runs and the bridges between them, in a mask of their own extent. */
+function cropped(
+  wanted: ReadonlySet<number>,
+  found: readonly Run[],
+  labels: readonly number[],
+  bridges: readonly Block[] = [],
+): Piece {
+  const mine = found.filter((_, index) => wanted.has(labels[index]!));
   const top = mine[0]![0];
   const bottom = mine[mine.length - 1]![0];
   let left = Infinity;
@@ -157,6 +149,9 @@ function cropped(label: number, found: readonly Run[], labels: readonly number[]
     const base = (row - top) * width;
     for (let x = first - left; x <= last - left; x += 1) data[base + x] = 1;
   }
+  for (const [x0, y0, x1, y1] of bridges) {
+    for (let y = y0 - top; y <= y1 - top; y += 1) data.fill(1, y * width + x0 - left, y * width + x1 - left + 1);
+  }
   return { x: left, y: top, mask: { width, height, mask: data } };
 }
 
@@ -167,6 +162,9 @@ function cropped(label: number, found: readonly Run[], labels: readonly number[]
  * dropped as noise, first and unconditionally. What survives is ordered with the
  * piece the prompt points at at the head and the rest biggest-first behind it,
  * ties by the lowest label, so the answer is stable for a given mask.
+ *
+ * Several pieces with a point inside each are one object that something crosses,
+ * so they are joined and the joined piece is the head.
  *
  * An empty mask answers with no pieces, which is an ordinary answer and not an
  * error — the click landed on sky.
@@ -193,9 +191,13 @@ export function components(mask: BinaryMask, at: readonly Point[] = []): Piece[]
     }
   });
 
-  const first = pointedAt(keptRuns, keptLabels, size, at);
+  const pointed = pointedAt(keptRuns, keptLabels, at);
+  const bridges = pointed.size > 1 ? bridgesBetween(keptRuns, keptLabels, pointed) : [];
   const rest = [...survived]
-    .filter((label) => label !== first)
+    .filter((label) => !pointed.has(label))
     .sort((one, other) => size.get(other)! - size.get(one)! || one - other);
-  return [first, ...rest].map((label) => cropped(label, found, labels));
+  return [
+    cropped(pointed, found, labels, bridges),
+    ...rest.map((label) => cropped(new Set([label]), found, labels)),
+  ];
 }

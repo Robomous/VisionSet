@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_TOLERANCE, MINIMUM_TOLERANCE } from "../geometry/simplify";
 import type { Point } from "../types";
+import { BRIDGE_REACH } from "./bridges";
 import { CLOSING_REACH, MAXIMUM_CLOSING_RADIUS } from "./closing";
 import { MINIMUM_FRAGMENT_SHARE } from "./components";
 import { maskOf, type Run } from "./runs";
@@ -32,6 +33,7 @@ interface Case {
 
 interface Fixture {
   readonly minimum_fragment_share: number;
+  readonly bridge_reach: number;
   readonly closing_reach: number;
   readonly maximum_closing_radius: number;
   readonly minimum_tolerance: number;
@@ -56,6 +58,7 @@ const points = (rows: readonly (readonly number[])[]): Point[] =>
 describe("the constants travel rather than being restated", () => {
   it("holds the noise floor, the reach, the cap and the tolerances where the kernel does", () => {
     expect(MINIMUM_FRAGMENT_SHARE).toBe(fixture.minimum_fragment_share);
+    expect(BRIDGE_REACH).toBe(fixture.bridge_reach);
     expect(CLOSING_REACH).toBe(fixture.closing_reach);
     expect(MAXIMUM_CLOSING_RADIUS).toBe(fixture.maximum_closing_radius);
     expect(MINIMUM_TOLERANCE).toBe(fixture.minimum_tolerance);

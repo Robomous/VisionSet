@@ -1449,15 +1449,20 @@ before anything else looks at the mask.
 
 **A polygon is the piece you pointed at, not the biggest one on the frame.** Which of the
 survivors you meant is a question only the points can answer, so the choice is made from the
-prompt: a point inside a piece picks that piece; several points inside several pieces pick the
-largest of *those*, because two positives describe one object rather than propose two, and two
-pieces of exactly the same size answer with the one whose earliest run comes first; and a
+prompt: a point inside a piece picks that piece; points inside several pieces join *those* into
+one, because two positives describe one object rather than propose two; and a
 point inside none of them picks the piece nearest to it, since a mask need not cover the exact
 pixel you clicked. Negative points never select - they say what the shape is not, and a piece is
 chosen before its shape is known.
 
 Picking whichever piece happened to own the topmost-leftmost lit pixel would be a different rule
 and a worse one: that is a fact about where the speckle fell, not about what you asked for.
+
+**Joining fills what crossed the object, not the space beside it.** The straight gaps between two
+clicked pieces, along rows and columns, are filled up to twice their typical length, and the
+outline is traced round the result. A piece nobody clicked is not added; it is only crossed when
+there is no way round it. Pieces that share no row and no column get a narrow band between their
+nearest corners. The server and the in-browser model join the same way.
 
 **A box is one box over every surviving piece.** A point prompt means *this object*, and a mask
 that arrives in several pieces is nearly always one object seen around an occlusion - a railing

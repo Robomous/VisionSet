@@ -22,6 +22,7 @@ from typing import Any
 from scripts.export_mask_geometry_fixtures import ALLOWED, OUTPUT_PATH, TOLERANCES, build_fixture
 
 from visionset.inference.masks import (
+    BRIDGE_REACH,
     CLOSING_REACH,
     MAXIMUM_CLOSING_RADIUS,
     MINIMUM_FRAGMENT_SHARE,
@@ -51,6 +52,7 @@ def test_the_fixture_carries_the_constants_the_port_needs() -> None:
     """The TypeScript reads these rather than restating them, so they have to travel."""
     payload = committed()
     assert payload["minimum_fragment_share"] == MINIMUM_FRAGMENT_SHARE
+    assert payload["bridge_reach"] == BRIDGE_REACH
     assert payload["closing_reach"] == CLOSING_REACH
     assert payload["maximum_closing_radius"] == MAXIMUM_CLOSING_RADIUS
     assert payload["minimum_tolerance"] == MINIMUM_TOLERANCE
@@ -82,11 +84,31 @@ def test_a_case_points_at_something_other_than_the_default_head() -> None:
     assert moved, "no case proves the prompt moves the head"
 
 
-def test_a_case_has_two_pointed_components_of_equal_area() -> None:
-    """The tie `_pointed_at` settles by reading order — an interpreter cannot decide it."""
-    case = named("equal-area-tie")
-    assert case["components"][0]["x"] == 12
-    assert named("equal-area-tie-reversed")["components"][0]["x"] == 12
+def _lit(case: dict[str, Any], piece: int) -> set[tuple[int, int]]:
+    found = case["components"][piece]
+    return {
+        (x + found["x"], y + found["y"])
+        for y, first, last in found["runs"]
+        for x in range(first, last + 1)
+    }
+
+
+def test_the_cases_reach_every_way_two_clicked_pieces_are_joined() -> None:
+    once, twice = named("crossed-clicked-once"), named("crossed-clicked-twice")
+    assert len(once["components"]) == 2
+    assert len(twice["components"]) == 1
+    assert (5, 6) in _lit(twice, 0), "the strip the rail hid"
+    assert (10, 9) not in _lit(twice, 0), "the bay beside it"
+
+    assert len(named("three-clicked")["components"]) == 1
+
+    beside = named("round-an-unclicked-piece")
+    assert len(beside["components"]) == 2
+    assert not _lit(beside, 0) & _lit(beside, 1)
+
+    assert (5, 6) in _lit(named("across-an-unclicked-piece"), 0)
+    for name in ("no-shared-row-or-column", "no-shared-row-or-column-mirrored"):
+        assert len(named(name)["components"]) == 1
 
 
 def _head_runs(case: dict[str, Any]) -> list[list[int]]:
