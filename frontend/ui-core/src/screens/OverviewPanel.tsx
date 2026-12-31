@@ -101,7 +101,7 @@ import { FirstRunSteps } from "./firstRun/FirstRunSteps";
 import { useAnnotateTargets } from "./useAnnotateTargets";
 import { imbalanceNote } from "./imbalance";
 import { batchRows, classRows } from "./overviewRows";
-import { batchPhase } from "./overviewView";
+import { batchPhase, hasFinishedImages } from "./overviewView";
 import {
   useBatches,
   useDatasetStats,
@@ -342,7 +342,7 @@ function Kpis({
   // What needs somebody, labelled from what each batch declares — never from its state.
   const reviewable = items?.filter((batch) => declares(batch, BATCH_ACTION.approve)) ?? [];
   const startable = items?.filter((batch) => declares(batch, BATCH_ACTION.start)) ?? [];
-  const promotable = items?.filter((batch) => batchPhase(batch) === "completed" && declares(batch, BATCH_ACTION.promote)) ?? [];
+  const promotable = items?.filter((batch) => batchPhase(batch) === "completed" && hasFinishedImages(batch) && declares(batch, BATCH_ACTION.promote)) ?? [];
   const inTrunk = trunk.data?.asset_count;
   const unreleased = inTrunk === undefined || latest === undefined ? 0 : Math.max(0, inTrunk - latest.asset_count);
   const releasable = inTrunk !== undefined && inTrunk > 0 && releases.data !== undefined && (latest === undefined || unreleased > 0);
@@ -522,7 +522,7 @@ function pointerFor(
   if (declares(batch, BATCH_ACTION.start)) return { key: "start", label: "Review and start", Icon: Play, onGo: open };
   // `promote` stays declared once everything is promoted — it is an idempotent
   // union — so a batch with nothing left to add is not offered it.
-  if (declares(batch, BATCH_ACTION.promote) && phase !== "in_dataset") return { key: "promote", label: "Review and add to dataset", Icon: Upload, onGo: open };
+  if (declares(batch, BATCH_ACTION.promote) && phase !== "in_dataset" && hasFinishedImages(batch)) return { key: "promote", label: "Review and add to dataset", Icon: Upload, onGo: open };
   if (phase === "annotating") {
     const only = jobs?.length === 1 ? jobs[0] : undefined;
     return { key: "annotate", label: "Annotate", Icon: Pencil, onGo: only !== undefined && onOpenJob !== undefined ? () => onOpenJob(only.id) : open };

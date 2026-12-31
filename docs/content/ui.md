@@ -574,7 +574,8 @@ settled, so while frames are still to do *Complete* is withheld and its tooltip 
 reopened - with one switch, *Add the labeled images to the dataset*, on by default and keeping
 the person's last answer; its button says *Complete* whatever the switch says. On, it completes
 and adds in one go; off, it completes and says *Nothing is in the dataset yet*, and *Add to
-dataset* appears beside it. A completed batch wholly in the dataset has no forward step: its
+dataset* appears beside it. A completed batch whose finished images are all in the
+dataset (a skipped image is never added) has no forward step: its
 State says *In dataset*, with *Open the dataset ↗* beside it, instead of offering a press that
 could only report that nothing moved - a curator taking one of its images out puts *Add to
 dataset* back, and that press is how it is restored. What the panel does not do is draw frames:
