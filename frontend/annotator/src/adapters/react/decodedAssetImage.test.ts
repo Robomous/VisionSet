@@ -1,8 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createDecodedAssetImage, rgbPixelsFromDecodedImage } from "./decodedAssetImage";
 
 describe("decoded asset image", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it("refuses a retained A source once its image generation is replaced by B", () => {
     let current = 1;
     const image = {} as HTMLImageElement;
@@ -36,6 +38,32 @@ describe("decoded asset image", () => {
     // transposed pair either.
     expect(drawImage).toHaveBeenCalledWith(image, 0, 0, 2, 1);
     expect(getImageData).toHaveBeenCalledWith(0, 0, 2, 1);
-    vi.unstubAllGlobals();
+  });
+
+  function reading(rgba: number[]) {
+    const getContext = vi.fn(() => ({
+      drawImage: vi.fn(),
+      getImageData: () => ({ data: new Uint8ClampedArray(rgba) }),
+    }));
+    vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, getContext }) });
+    return { getContext, read: () => rgbPixelsFromDecodedImage({} as HTMLImageElement, 2, 1) };
+  }
+
+  it("asks for a canvas meant to be read back", () => {
+    const { getContext, read } = reading([0, 0, 0, 255, 0, 0, 0, 255]);
+    read();
+    expect(getContext).toHaveBeenCalledWith("2d", { willReadFrequently: true });
+  });
+
+  it("throws when every pixel read is transparent", () => {
+    expect(reading([0, 0, 0, 0, 0, 0, 0, 0]).read).toThrow("transparent");
+  });
+
+  it("accepts an opaque black image", () => {
+    expect(reading([0, 0, 0, 255, 0, 0, 0, 255]).read().rgb).toEqual(new Uint8Array(6));
+  });
+
+  it("accepts one opaque pixel among transparent ones", () => {
+    expect(reading([0, 0, 0, 0, 0, 0, 0, 255]).read().rgb).toEqual(new Uint8Array(6));
   });
 });

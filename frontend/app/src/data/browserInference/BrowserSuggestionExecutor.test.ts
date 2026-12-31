@@ -507,4 +507,31 @@ describe("createBrowserSuggestionExecutor", () => {
 
     expect(prepareImage).toHaveBeenCalledWith({ width: 4, height: 4, rgb });
   });
+
+  it("refuses in this device's words when the pixels cannot be read, and reads again on the next click", async () => {
+    const readRgb = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw new Error("every pixel read from the image is transparent");
+      })
+      .mockReturnValue({ ...SMALL, rgb: new Uint8Array(SMALL.width * SMALL.height * 3) });
+    const source: BrowserSuggestionAssetSource = { assetId: "a1", ...SMALL, readRgb };
+    const prepareImage = vi.fn().mockResolvedValue(SMALL);
+    const executor = createBrowserSuggestionExecutor({
+      modelRef: "efficient-sam-ti@rev",
+      runtime: runtimeWith({
+        prepareImage,
+        suggest: vi.fn().mockResolvedValue(segmentationOf(SMALL, solid(SMALL), 0.9)),
+      }),
+      getActiveSource: () => source,
+    });
+
+    const refused: unknown = await executor.suggest(requestFor("a1")).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(ApiError);
+    expect((refused as ApiError).code).toBe("BROWSER_INFERENCE_FAILED");
+    expect(prepareImage).not.toHaveBeenCalled();
+
+    await executor.suggest(requestFor("a1"));
+    expect(prepareImage).toHaveBeenCalledTimes(1);
+  });
 });

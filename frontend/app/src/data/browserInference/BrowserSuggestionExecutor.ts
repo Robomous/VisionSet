@@ -98,6 +98,17 @@ function asRefusal(error: unknown): unknown {
   return new ApiError({ code: REFUSAL_FOR[error.code], message: error.message });
 }
 
+function pixelsOf(source: BrowserSuggestionAssetSource) {
+  try {
+    return source.readRgb();
+  } catch (error) {
+    throw new ApiError({
+      code: INFERENCE_FAILED,
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 export function createBrowserSuggestionExecutor(deps: Deps): SuggestionExecutor {
   // The runtime's one embedding, and which source leased the pixels behind it. One slot, because
   // the runtime has one slot; see the note at the top of the file.
@@ -150,7 +161,7 @@ export function createBrowserSuggestionExecutor(deps: Deps): SuggestionExecutor 
           .prepareImage({
             width: source.width,
             height: source.height,
-            rgb: source.readRgb().rgb,
+            rgb: pixelsOf(source).rgb,
           })
           .catch((error: unknown) => {
             if (currentPrepared === started) {
