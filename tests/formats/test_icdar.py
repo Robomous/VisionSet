@@ -401,14 +401,15 @@ def test_a_quadrilateral_is_kept_as_written_and_never_fitted_to_a_rectangle(
 ) -> None:
     source = _source(
         tmp_path,
-        {"gt/gt_a.txt": "10,8,40,12,38,30,9,26,skew\n"},
+        {"gt/gt_a.txt": "10,8,40,12,38,30,9,26,skew\n10,10,30,30,30,10,10,30,crossed\n"},
         pictures=["images/a.png"],
     )
 
     labels, _ = _read_back(tmp_path, source)
 
     assert [points for _, points, _ in labels] == [
-        [(10.0, 8.0), (40.0, 12.0), (38.0, 30.0), (9.0, 26.0)]
+        [(10.0, 8.0), (40.0, 12.0), (38.0, 30.0), (9.0, 26.0)],
+        [(10.0, 10.0), (30.0, 30.0), (30.0, 10.0), (10.0, 30.0)],
     ]
 
 

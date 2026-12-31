@@ -103,6 +103,12 @@ def test_what_the_kernel_cannot_represent_is_reported_by_kind(tmp_path: Path) ->
             ({"category_id": 2, "segmentation": [[0, 0, 4, 0]]}, "label", 0),
             ({"category_id": 1, "bbox": [1, 1, 0, 4]}, "label", 0),
             ({"category_id": 2, "segmentation": [[0, 0, 4, 4, 8, 8]]}, "label", 0),
+            ({"category_id": 2, "segmentation": [[0, 0, 4, 4, 8, 8, 2, 2]]}, "label", 0),
+            (
+                {"category_id": 2, "segmentation": [[0, 0, 9, 9, 9, 0, 0, 9], [1, 1, 5, 1, 1, 5]]},
+                "geometry",
+                1,
+            ),
             ({"category_id": 2, "segmentation": [[3, 3, 3, 3, 3, 3]]}, "label", 0),
             ({"category_id": 2, "segmentation": [[0, 0, 4, 0, 8, 0, 2, 0]]}, "label", 0),
             ({"category_id": 9, "bbox": [1, 1, 4, 4]}, "label", 0),
@@ -209,17 +215,25 @@ def _content(workspace: WorkspaceService, project_id: Any) -> dict[str, Counter[
         }
 
 
+def _bow_tie() -> Annotation:
+    crossed = [(100.0, 100.0), (200.0, 200.0), (200.0, 100.0), (100.0, 200.0)]
+    return _polygon().model_copy(update={"geometry": PolygonGeometry(points=crossed)})
+
+
 def test_a_coco_export_of_boxes_and_polygons_imports_back_without_loss(tmp_path: Path) -> None:
     classes = CLASSES[:2]
-    fixture = Fixture(tmp_path / "origin", classes=classes)
+    fixture = Fixture(tmp_path / "origin", classes=classes, size=(256, 256))
     fixture.label(
         {
             0: [_box(x=8, y=12, width=16, height=24)],
-            1: [_polygon(), _box(x=1.5, y=2.25, width=10, height=8)],
+            1: [_polygon(), _bow_tie(), _box(x=1.5, y=2.25, width=10, height=8)],
         }
     )
     exported = tmp_path / "exported"
     fixture.releases.export(fixture.publish(), CocoExporter(), exported)
+    (document,) = (exported / "annotations").glob("instances_*.json")
+    areas = [row["area"] for row in json.loads(document.read_text())["annotations"]]
+    assert sorted(areas) == [80.0, 192.0, 384.0, 5000.0]
     original = _content(fixture.workspace, fixture.project.id)
     fixture.close()
 

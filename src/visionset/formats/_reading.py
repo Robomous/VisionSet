@@ -27,6 +27,7 @@ from visionset.kernel.domain import (
     ImportLossKind,
     require_relative_path,
 )
+from visionset.kernel.domain.ring_area import covered_area, shoelace_area
 from visionset.kernel.errors import ImportSourceUnreadable
 
 Losses = Counter[tuple[ImportLossKind, str, str]]
@@ -43,6 +44,9 @@ REPEATED_TAG: Final = "a picture carries one tag of a class; the repeat cannot b
 _NUMBER: Final = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", re.ASCII)
 _NON_FINITE: Final = re.compile(r"[+-]?(?:nan|inf|infinity)", re.ASCII | re.IGNORECASE)
 _INDEX: Final = re.compile(r"\d{1,9}", re.ASCII)
+
+#: At or below this many square pixels a ring is a line or a point, not a shape.
+_DEGENERATE_AREA: Final = 1e-9
 
 #: EXIF orientations that turn the picture a quarter, so width and height swap.
 _TRANSPOSED: Final = frozenset({5, 6, 7, 8})
@@ -178,12 +182,9 @@ def pixels(value: float) -> float:
     return round(value, 6) + 0.0
 
 
-def shoelace(points: list[tuple[float, float]]) -> float:
-    total = 0.0
-    for position, (x1, y1) in enumerate(points):
-        x2, y2 = points[(position + 1) % len(points)]
-        total += x1 * y2 - x2 * y1
-    return abs(total) / 2
+def encloses_nothing(points: list[tuple[float, float]]) -> bool:
+    """Whether a ring is a line or a point; one that crosses itself still covers its lobes."""
+    return shoelace_area(points) <= _DEGENERATE_AREA and covered_area(points) <= _DEGENERATE_AREA
 
 
 @functools.cache

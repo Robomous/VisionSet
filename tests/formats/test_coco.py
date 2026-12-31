@@ -171,6 +171,21 @@ def test_a_polygons_area_is_its_own_and_not_its_bounding_box_s(tmp_path: Path) -
     assert row["segmentation"] == [[8.0, 12.0, 24.0, 12.0, 8.0, 36.0]]
 
 
+def test_a_self_crossing_polygons_area_is_what_its_lobes_cover(tmp_path: Path) -> None:
+    lopsided = _polygon().model_copy(
+        update={
+            "geometry": PolygonGeometry(points=[(0.0, 0.0), (10.0, 10.0), (10.0, 5.0), (0.0, 15.0)])
+        }
+    )
+    fixture = Fixture(tmp_path)
+    fixture.label({0: [lopsided]})
+    out = _export(fixture, fixture.publish(), tmp_path / "out")
+    fixture.close()
+
+    (row,) = _instances(out)["annotations"]
+    assert row["area"] == 62.5
+
+
 def test_a_box_gets_an_empty_segmentation_rather_than_its_own_rectangle(
     tmp_path: Path,
 ) -> None:

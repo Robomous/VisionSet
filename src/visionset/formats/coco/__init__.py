@@ -19,8 +19,9 @@ a required field on every annotation whether or not it also has a
 for a segmentation, which overstates a triangle by a factor of two and any
 concave shape by more. That number is not decoration: ``pycocotools`` buckets
 detections into small/medium/large by it, so every evaluation run against such a
-file reports the wrong breakdown and nothing says so. Here a polygon's area is the
-shoelace formula and a box's is its width times its height.
+file reports the wrong breakdown and nothing says so. Here a polygon's area is
+what its ring covers under the even-odd rule, the shoelace formula unless the ring
+crosses itself, and a box's is its width times its height.
 
 Three faults are inherited from v1's shared base class and fixed the same way the
 YOLO exporter fixes them — categories from the frozen schema rather than from the
@@ -59,7 +60,6 @@ to put.
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Final, assert_never
 
@@ -94,6 +94,7 @@ from visionset.kernel.domain import (
     mask_area,
     mask_enclosing_box,
 )
+from visionset.kernel.domain.ring_area import covered_area
 from visionset.kernel.errors import ExportSourceUnreadable
 from visionset.kernel.ports import ContentReader
 
@@ -149,7 +150,7 @@ class CocoExporter:
     )
 
     #: Empty, and it is the interesting empty set of the four: COCO writes a
-    #: polygon *as a polygon*, with the shoelace area rather than the box's, and a
+    #: polygon *as a polygon*, with its own area rather than the box's, and a
     #: mask as its own RLE, so it reduces nothing.
     degraded_geometries: frozenset[GeometryType] = frozenset()
 
@@ -363,7 +364,7 @@ def _annotation(
             segmentation = [
                 [round(value, PRECISION) for point in geometry.points for value in point]
             ]
-            area = round(_shoelace(geometry.points), PRECISION)
+            area = round(covered_area(geometry.points), PRECISION)
         case MaskGeometry():
             if geometry.size != tuple(reversed(dimensions_of(asset))):
                 raise ExportSourceUnreadable(
@@ -427,22 +428,6 @@ def _keypoint_fields(geometry: KeypointsGeometry) -> dict[str, Any]:
         labeled += 1
         flat.extend((round(x, PRECISION), round(y, PRECISION), int(state)))
     return {"keypoints": flat, "num_keypoints": labeled}
-
-
-def _shoelace(points: Sequence[tuple[float, float]]) -> float:
-    """The polygon's own area, by the shoelace formula.
-
-    Absolute, so winding order does not matter — the domain does not constrain
-    it, and a clockwise ring is not a negative object. This is the number
-    ``pycocotools`` buckets detections by, which is why writing the bounding box's
-    area here (v1 did) silently corrupts every small/medium/large breakdown a
-    dataset is evaluated with.
-    """
-    total = 0.0
-    for index, (x1, y1) in enumerate(points):
-        x2, y2 = points[(index + 1) % len(points)]
-        total += x1 * y2 - x2 * y1
-    return abs(total) / 2
 
 
 def _rounded(values: tuple[float, ...]) -> tuple[float, ...]:

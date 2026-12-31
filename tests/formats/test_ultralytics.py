@@ -72,6 +72,7 @@ class Fixture:
         *,
         images: int = 3,
         classes: Sequence[LabelClass] = CLASSES,
+        size: tuple[int, int] = IMAGE_SIZE,
     ) -> None:
         self.root = tmp_path / "ws"
         self.workspace = WorkspaceService.init(self.root)
@@ -90,7 +91,7 @@ class Fixture:
         incoming = tmp_path / "incoming"
         incoming.mkdir()
         for index in range(images):
-            write_image(incoming / f"still-{index}.png", size=IMAGE_SIZE, seed=index)
+            write_image(incoming / f"still-{index}.png", size=size, seed=index)
         source = self.sources.register_images(self.project.id, incoming)
         run = self.ingest.ingest(source.id, batch_name="first")
         assert run.failed == 0

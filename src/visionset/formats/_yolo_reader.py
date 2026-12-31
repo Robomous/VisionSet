@@ -33,6 +33,7 @@ from visionset.formats._reading import (
     IMAGE_SUFFIXES,
     Losses,
     contained,
+    encloses_nothing,
     files_under,
     index,
     measure,
@@ -40,7 +41,6 @@ from visionset.formats._reading import (
     pixels,
     read_text,
     relative,
-    shoelace,
     to_dataset,
 )
 from visionset.formats._yolo_writer import LABELS_DIRNAME
@@ -61,7 +61,6 @@ from visionset.kernel.domain import (
 from visionset.kernel.domain.geometry import geometry_intersects_asset
 from visionset.kernel.errors import ImportSourceUnreadable
 
-_DEGENERATE_AREA: Final = 1e-9
 _LABEL_SUFFIX: Final = ".txt"
 _YAML_SUFFIXES: Final = (".yaml", ".yml")
 _POSE_BOX: Final = "its keypoints are kept; its box is not"
@@ -365,7 +364,7 @@ def _geometry(coordinates: list[float], width: int, height: int) -> tuple[Geomet
         (pixels(x * width), pixels(y * height))
         for x, y in zip(coordinates[::2], coordinates[1::2], strict=True)
     ]
-    if shoelace(points) <= _DEGENERATE_AREA:
+    if encloses_nothing(points):
         return None, "its polygon encloses no area"
     return PolygonGeometry(points=points), ""
 
