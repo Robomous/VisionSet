@@ -367,6 +367,9 @@ async function serveApi(page: Page): Promise<void> {
       }
       return route.fulfill({ status: 202, json: EXPORT_JOB });
     }
+    if (path === `/releases/${RELEASE.id}/export-compatibility`) {
+      return route.fulfill({ json: LOSSY_REFUSAL.detail.compatibility });
+    }
     if (path === `/releases/${RELEASE.id}/recipe-assessment` && request.method() === "POST") {
       const target = new URL(request.url()).searchParams.get("target");
       return route.fulfill({ json: assessment(request.postDataJSON() as Wire["RecipeSpecBody"], target) });

@@ -19,7 +19,7 @@ import { consentTitle, describeClassCount, describeLossSummary, describeLostDeta
 import { EmptyState, ErrorState } from "../../patterns/AsyncStates";
 import { ExportTargetSelect } from "../../patterns/ExportTargetSelect";
 import { saveBlob } from "../download";
-import { recipeKeys, useBackgroundJob, useExportRelease, useExportTargets, useFormats, useJobArtifact, type BackgroundJob, type ExportTarget } from "../queries";
+import { recipeKeys, useBackgroundJob, useExportCheck, useExportRelease, useExportTargets, useFormats, useJobArtifact, usePreprocessingRecipes, type BackgroundJob, type ExportTarget } from "../queries";
 
 /** The 409 that means "say you meant it". Not `confirm`, and not destructive. */
 const LOSSY = "LOSSY_EXPORT_NOT_CONSENTED";
@@ -66,6 +66,8 @@ export interface ExportParts {
   readonly total: number | null;
   /** What the chosen model's format says about losing shapes, when it says anything: a warning beside the field. */
   readonly warning: ExportWarning | null;
+  /** The export check's `format_notes`, as the server wrote them; empty until it answers. */
+  readonly notes: readonly string[];
   readonly consent: ReactNode;
   /** Every row the consent sums up; placed after the button, so a long list never pushes it away. */
   readonly consentDetails: ReactNode;
@@ -98,6 +100,15 @@ export function ExportForm({ projectId, releaseId, tag, render }: { readonly pro
   // cleared by `run`, not by the poll.
   const [outcome, setOutcome] = useState<string | null>(null);
   const job = useBackgroundJob(jobId);
+  const recipes = usePreprocessingRecipes(projectId);
+  const chosenRecipe = recipes.data?.items.find((one) => one.name === recipe);
+  // Informational only: it never gates the export, and its failure is not reported.
+  const check = useExportCheck(releaseId, {
+    target,
+    recipe: recipe === NO_RECIPE ? null : recipe,
+    recipeVersion: chosenRecipe?.updated_at ?? null,
+    enabled: target !== "" && (recipe === NO_RECIPE || chosenRecipe !== undefined),
+  });
 
   const chosen = (targets.data?.items ?? []).find((one) => one.name === target);
   // **The refusals still arrive on the launch.** An unknown target is a 404 and a
@@ -180,6 +191,7 @@ export function ExportForm({ projectId, releaseId, tag, render }: { readonly pro
           // the archive has been handed over and the poll has stopped.
           shownState: job.data?.state ?? outcome,
           job: job.data,
+          notes: check.data?.format_notes ?? [],
           failure,
           refusal: exportRelease.error,
           presented,
@@ -210,12 +222,13 @@ function exportParts(input: {
   readonly run: (allowLossy: boolean) => void;
   readonly shownState: string | null;
   readonly job: BackgroundJob | undefined;
+  readonly notes: readonly string[];
   readonly failure: ReturnType<typeof asApiError> | null;
   readonly refusal: unknown;
   readonly presented: RefObject<unknown>;
   readonly artifact: ReturnType<typeof useJobArtifact>;
 }): ExportParts {
-  const { targets, formats, chosen, target, setTarget, recipe, setRecipe, running, needsConsent, consented, setConsented, run, shownState, job, failure, refusal, presented, artifact } = input;
+  const { targets, formats, chosen, target, setTarget, recipe, setRecipe, running, needsConsent, consented, setConsented, run, shownState, job, notes, failure, refusal, presented, artifact } = input;
   const stopped = job !== undefined && isSettled(job) && job.state !== "succeeded" ? job : null;
   const lost = failure !== null && needsConsent ? lostClasses(failure.detail) : null;
   return {
@@ -231,6 +244,7 @@ function exportParts(input: {
     processed: job?.processed ?? null,
     total: job?.total ?? null,
     warning: lossyWarning(formats, chosen),
+    notes,
     consent: needsConsent ? (
       <Consent chosen={chosen} lost={lost} failure={failure} consented={consented} onConsented={setConsented} refusal={refusal} presented={presented} />
     ) : null,

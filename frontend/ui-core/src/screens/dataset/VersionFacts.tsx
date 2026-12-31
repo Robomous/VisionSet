@@ -31,7 +31,7 @@
  * sentence under its row, and a stale report never stays under a failed one.
  */
 
-import { ChevronRight, Cpu, Fingerprint, History, ListChecks, PackageCheck, ShieldCheck, Tags } from "lucide-react";
+import { ChevronRight, Cpu, Fingerprint, History, Info, ListChecks, PackageCheck, ShieldCheck, Tags } from "lucide-react";
 import type { JSX } from "react";
 
 import { Button, FieldError, Skeleton } from "@robomous/ui-core";
@@ -204,8 +204,8 @@ function ReleaseFacts({ projectId, release, parts, onOpenSection }: { readonly p
 
 /**
  * The export's fields: the model — with what its format cannot carry as a
- * warning beside it — the recipe, the consent a lossy export asks for, what
- * went wrong, and the button.
+ * warning beside it — the recipe, what the server notes about the export, the
+ * consent a lossy export asks for, what went wrong, and the button.
  */
 function ExportFields({ projectId, release, parts }: { readonly projectId: string; readonly release: Release; readonly parts: ExportParts }): JSX.Element {
   const warning = parts.warning;
@@ -226,6 +226,20 @@ function ExportFields({ projectId, release, parts }: { readonly projectId: strin
         <div className="w-full min-w-0">{parts.target}</div>
       </Field>
       <RecipeChoice projectId={projectId} release={release} target={parts.targetName} value={parts.recipe} onChange={parts.onRecipe} />
+      {parts.notes.length > 0 && (
+        <div data-testid="export-notes">
+          <Field icon={Info} label="Notes">
+            {null}
+          </Field>
+          <ul className="list-disc pl-5 text-xs/relaxed text-muted-foreground" aria-label="Export notes">
+            {parts.notes.map((note) => (
+              <li key={note} className="break-words">
+                {note}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="flex flex-col gap-1" data-export-action>
         {parts.consent}
         {parts.failures}
