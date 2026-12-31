@@ -10,13 +10,13 @@ as ``<split>/<hash>.<ext>``; the hash is the ``ImageID``. ``train`` holds
 everything for a release without a split recipe; ``val`` is written
 ``validation``, as Open Images names it.
 
-A box is one row: ``XMin``, ``XMax``, ``YMin`` and ``YMax`` its corners
-divided by the picture's recorded size (the far corner first rounded to
-:data:`~visionset.formats.open_images.reader.PRECISION` decimals of a pixel),
-written as the shortest decimal that reads back as that float, never clamped.
-``Source`` is blank, ``Confidence`` the label's or ``1``, and each ``Is*``
-flag ``1`` or ``0`` from a boolean attribute of that name, ``-1`` (unknown)
-without one.
+A box is one row: ``XMin``, ``XMax``, ``YMin`` and ``YMax`` its corners divided by the
+picture's recorded size (the far corner first rounded to
+:data:`~visionset.formats.open_images.reader.PRECISION` decimals of a pixel), written as
+the shortest decimal that reads back as that float, never clamped: a box reaching past
+the picture's edge has fractions below 0 or above 1, and the compatibility report counts
+it. ``Source`` is blank, ``Confidence`` the label's or ``1``, and each ``Is*`` flag
+``1`` or ``0`` from a boolean attribute of that name, ``-1`` (unknown) without one.
 
 ``lossy``: other attributes and provenance have nowhere to go. Polygons,
 rotated boxes, polylines, masks, tags and 3D geometry are dropped, and the
@@ -29,6 +29,7 @@ import csv
 from pathlib import Path
 from typing import Final
 
+from visionset.formats._extent import AS_DRAWN, past_edge_notes
 from visionset.formats._layout import dimensions_of, folds_of, write_image
 from visionset.formats._targets import self_target
 from visionset.formats.open_images.reader import (
@@ -71,6 +72,10 @@ class OpenImagesExporter:
     supported_modalities = frozenset({"image"})
 
     targets = self_target(FORMAT_NAME, supported_geometries)
+
+    def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
+        """How many boxes reach past their picture's edge, which is where they are written."""
+        return past_edge_notes(manifest, self.supported_geometries, AS_DRAWN)
 
     def export(
         self,

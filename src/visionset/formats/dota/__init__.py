@@ -2,10 +2,11 @@
 """DOTA: ``x1 y1 x2 y2 x3 y3 x4 y4 category difficult`` per rotated box, in pixels.
 
 The layout of the DOTA benchmark: ``<fold>/images/<picture>`` and
-``<fold>/labelTxt/<picture stem>.txt``, one label file per picture (empty when it
-holds nothing), with no class list — a row names its class by the category
-token. Corners are in pixels, in order round the rectangle, written to nine
-decimals and never clamped into the picture. No ``imagesource:`` or ``gsd:``
+``<fold>/labelTxt/<picture stem>.txt``, one label file per picture (empty when it holds
+nothing), with no class list — a row names its class by the category token. Corners are
+in pixels, in order round the rectangle, written to nine decimals and never clamped into
+the picture, since a rotated box cut at the edge is no longer a rectangle; the
+compatibility report counts the boxes that cross it. No ``imagesource:`` or ``gsd:``
 header is written.
 
 **Rotated boxes only.** Every other geometry is dropped and the export report
@@ -25,6 +26,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Final
 
+from visionset.formats._extent import AS_DRAWN, past_edge_notes
 from visionset.formats._layout import folds_of, write_image
 from visionset.formats._obb import decimal, obb_of
 from visionset.formats._targets import self_target
@@ -73,6 +75,10 @@ class DotaExporter:
     supported_modalities = frozenset({"image"})
 
     targets = self_target("dota", frozenset({GeometryType.OBB}))
+
+    def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
+        """How many boxes reach past their picture's edge, which is where they are written."""
+        return past_edge_notes(manifest, self.supported_geometries, AS_DRAWN)
 
     def export(
         self,

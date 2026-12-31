@@ -28,6 +28,11 @@ values, and the release's classes and attribute definitions become ``<meta>``.
 label, an attribute's ``required`` and an empty-string default have nowhere to
 go, and provenance survives only as CVAT's ``source``. An option that is empty
 or spans lines cannot be a line of ``<values>`` and refuses the export.
+
+A shape reaching past the picture's edge is written as drawn, never cut to it: the
+document is read back into an annotation tool and edited further, and a rotated box, an
+open path or an interpolated track cut at the edge is another shape. The compatibility
+report counts such shapes.
 """
 
 from __future__ import annotations
@@ -37,6 +42,7 @@ from pathlib import Path, PurePosixPath
 from typing import Final
 from xml.etree import ElementTree
 
+from visionset.formats._extent import AS_DRAWN, past_edge_notes
 from visionset.formats._layout import (
     dimensions_of,
     folds_of,
@@ -209,6 +215,10 @@ class CvatImagesExporter:
     supported_modalities = frozenset({"image"})
 
     targets = self_target(FORMAT_NAME, supported_geometries)
+
+    def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
+        """How many shapes reach past their picture's edge, which is where they are written."""
+        return past_edge_notes(manifest, self.supported_geometries, AS_DRAWN)
 
     def export(
         self,

@@ -22,13 +22,16 @@ from uuid import UUID, uuid4
 import pytest
 from tests.formats.test_ultralytics import CLASSES, Fixture, _box
 
-from visionset.formats.coco import ANNOTATIONS_DIRNAME, CocoExporter
+from visionset.formats.coco import ANNOTATIONS_DIRNAME, CocoExporter, CocoImporter
 from visionset.kernel import ExportSourceUnreadable
 from visionset.kernel.domain import (
     Annotation,
     ClassificationGeometry,
+    ImportLossKind,
+    MaskGeometry,
     PolygonGeometry,
     SplitRecipe,
+    rasterize_polygon,
 )
 
 
@@ -184,6 +187,76 @@ def test_a_self_crossing_polygons_area_is_what_its_lobes_cover(tmp_path: Path) -
 
     (row,) = _instances(out)["annotations"]
     assert row["area"] == 62.5
+
+
+def test_rounding_never_pushes_a_box_past_the_picture(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    fixture.label(
+        {
+            0: [
+                _box(x=50.00006, y=30.00006, width=30, height=30),
+                _box(x=50.00006, y=30.00006, width=13.99994, height=17.99994),
+            ]
+        }
+    )
+    out = _export(fixture, fixture.publish(), tmp_path / "out")
+    fixture.close()
+
+    assert [row["bbox"] for row in _instances(out)["annotations"]] == [
+        [50.0001, 30.0001, 13.9999, 17.9999]
+    ] * 2
+
+
+#: A polygon crossing the 64 by 48 picture's right edge, the area left on the picture
+#: worked by hand, and how many rings hold it.
+STRADDLING = {
+    "one-piece": ([(56, 10), (72, 10), (56, 26)], [56, 10, 8, 16], 96, 1),
+    "two-pieces": (
+        [(50, 10), (80, 10), (80, 40), (50, 40), (50, 30), (70, 30), (70, 20), (50, 20)],
+        [50, 10, 14, 30],
+        280,
+        2,
+    ),
+    "bow-tie": ([(40, 0), (70, 30), (70, 0), (40, 30)], [40, 0, 24, 30], 306, 1),
+    "pieces-overlapping": (
+        [
+            *((80, 5), (30, 5), (30, 30), (50, 30), (50, 15), (80, 15)),
+            *((80, 20), (40, 20), (40, 40), (90, 40), (90, 5)),
+        ],
+        [30, 5, 34, 35],
+        920,
+        1,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", STRADDLING)
+def test_a_polygon_past_the_edge_is_written_as_its_pieces_on_the_picture(
+    tmp_path: Path, name: str
+) -> None:
+    points, bbox, area, rings = STRADDLING[name]
+    polygon = PolygonGeometry(points=points)
+    fixture = Fixture(tmp_path)
+    fixture.label({0: [_polygon().model_copy(update={"geometry": polygon})]})
+    out = _export(fixture, fixture.publish(), tmp_path / "out")
+    fixture.close()
+
+    (row,) = _instances(out)["annotations"]
+    assert row["bbox"] == bbox
+    assert row["area"] == area
+    assert len(row["segmentation"]) == rings
+    assert all(0 <= x <= 64 for ring in row["segmentation"] for x in ring[::2])
+
+    dataset = CocoImporter().read(out)
+    (label,) = [label for image in dataset.images for label in image.labels]
+    assert isinstance(label.geometry, PolygonGeometry if rings == 1 else MaskGeometry)
+    assert [loss.kind for loss in dataset.losses] == [ImportLossKind.GEOMETRY] * (rings - 1)
+    read = (
+        label.geometry
+        if isinstance(label.geometry, MaskGeometry)
+        else rasterize_polygon(label.geometry, width=64, height=48)
+    )
+    assert read == rasterize_polygon(polygon, width=64, height=48)
 
 
 def test_a_box_gets_an_empty_segmentation_rather_than_its_own_rectangle(

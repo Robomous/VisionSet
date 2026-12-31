@@ -641,7 +641,7 @@ def _on_canvas_box(box: ObjectBox | None, width: int, height: int) -> ObjectBox 
     if box is None:
         return None
     left, top, right, bottom = box
-    if not (_on_canvas(left, top, width, height) and _on_canvas(right, bottom, width, height)):
+    if not (on_canvas(left, top, width, height) and on_canvas(right, bottom, width, height)):
         return None
     return (
         min(max(left, 0.0), width),
@@ -1091,7 +1091,7 @@ def _occluded(
 def _area_survives(
     ring: list[Point], rects: Sequence[Rect], canvas: tuple[int, int]
 ) -> tuple[bool, bool]:
-    shown = _clip_ring(ring, float(canvas[0]), float(canvas[1]))
+    shown = clip_ring(ring, float(canvas[0]), float(canvas[1]))
     area = sum(abs(_ring_area(piece)) for piece in shown)
     covered = sum(_covered_area(piece, rects) for piece in shown)
     if area <= _DEGENERATE_AREA or covered <= _DEGENERATE_AREA:
@@ -1128,7 +1128,7 @@ def _covered_area(ring: list[Point], rects: Sequence[Rect]) -> float:
             shifted = [(x - left, y - top) for x, y in ring]
             covered += sum(
                 abs(_ring_area(piece))
-                for piece in _clip_ring(shifted, float(right - left), float(bottom - top))
+                for piece in clip_ring(shifted, float(right - left), float(bottom - top))
             )
     return covered
 
@@ -1319,7 +1319,8 @@ def _cropped(geometry: Geometry, width: float, height: float) -> tuple[Geometry 
             assert_never(geometry)
 
 
-def _on_canvas(x: float, y: float, width: float, height: float) -> bool:
+def on_canvas(x: float, y: float, width: float, height: float) -> bool:
+    """Whether a point is on the canvas or its edge, float noise aside."""
     return (
         -_EDGE_TOLERANCE <= x <= width + _EDGE_TOLERANCE
         and -_EDGE_TOLERANCE <= y <= height + _EDGE_TOLERANCE
@@ -1330,7 +1331,7 @@ def _cropped_box(
     box: BboxGeometry, width: float, height: float
 ) -> tuple[BboxGeometry | None, bool]:
     right, bottom = box.x + box.width, box.y + box.height
-    if _on_canvas(box.x, box.y, width, height) and _on_canvas(right, bottom, width, height):
+    if on_canvas(box.x, box.y, width, height) and on_canvas(right, bottom, width, height):
         return box, False
     left, top = max(box.x, 0.0), max(box.y, 0.0)
     right, bottom = min(right, width), min(bottom, height)
@@ -1344,11 +1345,11 @@ def _cropped_box(
 def _cropped_polygon(
     polygon: PolygonGeometry, width: float, height: float
 ) -> tuple[PolygonGeometry | None, bool]:
-    if all(_on_canvas(x, y, width, height) for x, y in polygon.points):
+    if all(on_canvas(x, y, width, height) for x, y in polygon.points):
         return polygon, False
     pieces = [
         piece
-        for piece in _clip_ring(list(polygon.points), width, height)
+        for piece in clip_ring(list(polygon.points), width, height)
         if abs(_ring_area(piece)) > _DEGENERATE_AREA
     ]
     if not pieces:
@@ -1367,7 +1368,7 @@ def _ring_area(points: Sequence[Point]) -> float:
     )
 
 
-def _clip_ring(points: list[Point], width: float, height: float) -> list[list[Point]]:
+def clip_ring(points: list[Point], width: float, height: float) -> list[list[Point]]:
     """The separate pieces of a ring that lie on the ``width × height`` canvas.
 
     The ring is split against each canvas edge in turn. Each split pairs the
@@ -1665,7 +1666,7 @@ def _carried(geometry: Geometry, mapped: SpatialMap) -> tuple[Geometry | None, b
                 height=geometry.height * scale,
                 angle=geometry.angle - radians_turned,
             )
-            if all(_on_canvas(x, y, width, height) for x, y in obb_corners(turned)):
+            if all(on_canvas(x, y, width, height) for x, y in obb_corners(turned)):
                 return turned, False
             return None, True
         case PolygonGeometry():
@@ -1685,7 +1686,7 @@ def _carried(geometry: Geometry, mapped: SpatialMap) -> tuple[Geometry | None, b
                     if seen is not VertexVisibility.UNLABELED
                 ]
             )
-            if not all(_on_canvas(x, y, width, height) for x, y in judged):
+            if not all(on_canvas(x, y, width, height) for x, y in judged):
                 return None, True
             return geometry.through(_clamped(points, width, height)), False
         case MaskGeometry():
@@ -1725,7 +1726,7 @@ def _turned_box(
     ]
     left, right = min(x for x, _ in corners), max(x for x, _ in corners)
     top, bottom = min(y for _, y in corners), max(y for _, y in corners)
-    cut = not (_on_canvas(left, top, width, height) and _on_canvas(right, bottom, width, height))
+    cut = not (on_canvas(left, top, width, height) and on_canvas(right, bottom, width, height))
     full = (right - left) * (bottom - top)
     left, top = max(left, 0.0), max(top, 0.0)
     right, bottom = min(right, width), min(bottom, height)

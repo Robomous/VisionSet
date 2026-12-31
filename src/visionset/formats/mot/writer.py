@@ -11,12 +11,14 @@ is the last written position over its timestamp; timing that was not uniform
 keeps its frame numbers and loses its spacing. Timing the source never recorded
 is refused, and so is timing all at the first frame.
 
-A row is one observation of a box: ``frame``, the track's id, the box, ``conf``
-``1`` for a label with no confidence and the confidence otherwise, the class's
-1-based index in the release's schema, which ``labels.txt`` lists, and
-visibility ``-1``. A track whose imported id is a positive integer keeps it;
-any other track is numbered after the largest such id in its sequence, so no
-two tracks of a sequence share one and none crosses into another sequence.
+A row is one observation of a box: ``frame``, the track's id, the box, ``conf`` ``1``
+for a label with no confidence and the confidence otherwise, the class's 1-based index
+in the release's schema, which ``labels.txt`` lists, and visibility ``-1``. A box
+reaching past the frame's edge is written as drawn, so a track leaving the frame keeps
+its size, and the compatibility report counts it. A track whose imported id is a
+positive integer keeps it; any other track is numbered after the largest such id in its
+sequence, so no two tracks of a sequence share one and none crosses into another
+sequence.
 
 The format holds nothing a track does not observe: the kernel reports every
 untracked label dropped, through ``tracked_only``. ``lossy`` besides, because
@@ -32,6 +34,7 @@ from pathlib import Path
 from typing import Final
 from uuid import UUID
 
+from visionset.formats._extent import AS_DRAWN, past_edge_notes
 from visionset.formats._layout import dimensions_of, held_frames, image_suffix, write_image_as
 from visionset.formats._targets import self_target
 from visionset.formats.mot.reader import (
@@ -76,6 +79,10 @@ class MotExporter:
     tracked_only = True
 
     targets = self_target("mot", frozenset({GeometryType.BBOX}))
+
+    def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
+        """How many boxes reach past their picture's edge, which is where they are written."""
+        return past_edge_notes(manifest, self.supported_geometries, AS_DRAWN)
 
     def export(
         self,

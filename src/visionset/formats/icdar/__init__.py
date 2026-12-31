@@ -25,6 +25,8 @@ dropped and the export report says so, never written with an invented string.
   report notes it. A ``bbox`` and an ``obb`` are written as their four corners; a
   ``polygon`` of four vertices as it stands, and one of any other count as its
   bounding box, which the report counts as degraded for those polygons alone.
+- Corners past the picture's edge are written as drawn, since a quadrilateral cut at the
+  edge may have more than four; the report notes how many regions have one.
 - Reading order and every attribute but the transcription and legibility are not
   written, nor is the transcription of an unreadable region; the report says so as
   ``attributes`` uncarried, and only for a release with such a region: the two
@@ -54,6 +56,7 @@ from pathlib import Path
 from typing import Final
 from uuid import UUID
 
+from visionset.formats._extent import AS_DRAWN, past_edge_notes
 from visionset.formats._layout import folds_of, write_image
 from visionset.formats._targets import self_target
 from visionset.formats.icdar.reader import (
@@ -171,6 +174,7 @@ class IcdarExporter:
             "corners are written in whole pixels, rounded half up; reading order and every "
             "attribute but the transcription and legibility are not written"
         ]
+        notes.extend(past_edge_notes(manifest, _REGION_GEOMETRIES, AS_DRAWN))
         silenced = sum(
             1 for one in regions if one.reading.unreadable and one.reading.transcription is not None
         )

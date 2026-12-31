@@ -13,6 +13,9 @@ box an annotation ``{"label": <class>, "coordinates": {"x", "y", "width",
 rounded to :data:`~visionset.formats.createml.reader.PRECISION` decimals so
 the file holds no float noise and the importer recovers the stored corner.
 
+A box reaching past the picture's edge is cut to the picture, and the compatibility
+report counts such boxes. One with no area on the picture is dropped and reported.
+
 ``lossy``: attributes, confidence and provenance have nowhere to go. Polygons,
 rotated boxes, polylines, masks, tags and 3D geometry are dropped, and the
 compatibility report says so before anything is written.
@@ -23,7 +26,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any, Final
+from uuid import UUID
 
+from visionset.formats._extent import CUT, past_edge_notes, reaches_past_edge
 from visionset.formats._layout import folds_of, write_image
 from visionset.formats._targets import self_target
 from visionset.formats.createml.reader import PRECISION
@@ -36,6 +41,7 @@ from visionset.kernel.domain import (
     Release,
     SplitAssignment,
 )
+from visionset.kernel.domain.geometry import clipped_to_asset
 from visionset.kernel.errors import ExportSourceUnreadable
 from visionset.kernel.ports import ContentReader
 
@@ -57,6 +63,20 @@ class CreatemlExporter:
     supported_modalities = frozenset({"image"})
 
     targets = self_target(FORMAT_NAME, supported_geometries)
+
+    def drops_in(self, manifest: Manifest) -> frozenset[UUID]:
+        """The boxes with nothing left once cut to their picture."""
+        return frozenset(
+            annotation.id
+            for asset in manifest.assets
+            for annotation in asset.annotations
+            if isinstance(annotation.geometry, BboxGeometry)
+            and _coordinates(annotation.geometry, asset) is None
+        )
+
+    def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
+        """How many boxes are written cut to their picture."""
+        return past_edge_notes(manifest, self.supported_geometries, CUT)
 
     def export(
         self,
@@ -96,18 +116,35 @@ def _annotations(asset: ManifestAsset, declared: set[str]) -> list[dict[str, Any
         geometry = annotation.geometry
         if not isinstance(geometry, BboxGeometry):
             continue
-        written.append(
-            {
-                "label": annotation.label_class,
-                "coordinates": {
-                    "x": round(geometry.x + geometry.width / 2, PRECISION) + 0.0,
-                    "y": round(geometry.y + geometry.height / 2, PRECISION) + 0.0,
-                    "width": geometry.width,
-                    "height": geometry.height,
-                },
-            }
-        )
+        coordinates = _coordinates(geometry, asset)
+        if coordinates is not None:
+            written.append({"label": annotation.label_class, "coordinates": coordinates})
     return written
+
+
+def _coordinates(box: BboxGeometry, asset: ManifestAsset) -> dict[str, float] | None:
+    """The box's centre and extent, cut to the picture, or ``None`` when none of it is on it."""
+    if not reaches_past_edge(box, asset):
+        x, y = _centre(box.x, box.width), _centre(box.y, box.height)
+        return {"x": x, "y": y, "width": box.width, "height": box.height}
+    shown = clipped_to_asset(box, width=asset.width, height=asset.height)
+    if shown is None or asset.width is None or asset.height is None:
+        return None
+    x, y = _centre(shown.x, shown.width), _centre(shown.y, shown.height)
+    width = _extent_within(x, shown.width, asset.width)
+    height = _extent_within(y, shown.height, asset.height)
+    if width <= 0.0 or height <= 0.0:
+        return None
+    return {"x": x, "y": y, "width": width, "height": height}
+
+
+def _centre(start: float, extent: float) -> float:
+    return round(start + extent / 2, PRECISION) + 0.0
+
+
+def _extent_within(centre: float, extent: float, limit: int) -> float:
+    """The rounded extent, no wider than its rounded centre leaves room for."""
+    return round(min(extent, 2 * centre, 2 * (limit - centre)), PRECISION)
 
 
 __all__ = ["ANNOTATIONS_FILENAME", "CreatemlExporter", "CreatemlImporter"]

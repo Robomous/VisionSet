@@ -47,18 +47,26 @@ from visionset.formats.ultralytics import DATA_FILENAME, LABELS_DIRNAME
 from visionset.formats.voc import ANNOTATIONS_DIRNAME as VOC_ANNOTATIONS_DIRNAME
 from visionset.kernel.domain import (
     Annotation,
+    BboxGeometry,
     ClassExportStatus,
     ClassificationGeometry,
     ExportCompatibility,
     GeometryType,
+    KeypointsGeometry,
     LabelClass,
+    Manifest,
+    ManifestAnnotation,
+    ManifestAsset,
+    ObbGeometry,
     PolygonGeometry,
     PolylineGeometry,
     RecipeSpec,
     ResizeStep,
     ResizeStrategy,
+    TextSpec,
 )
-from visionset.kernel.errors import ExportSourceUnreadable
+from visionset.kernel.domain.schema import Attribute
+from visionset.kernel.errors import ExportSourceUnreadable, LossyExportNotConsented
 from visionset.kernel.ports import Exporter, resolve_target
 from visionset.kernel.services import annotation_service
 from visionset.preprocessing import registry as preprocessing_registry
@@ -1068,3 +1076,210 @@ def test_an_export_of_only_a_flat_polygon_is_refused_saying_why(
 
     assert report.refusal is not None
     assert "1 of them have no width or no height" in report.refusal
+
+
+# --- labels reaching past the picture's edge ----------------------------------
+
+#: How each installed format's report counts one label of each 2D shape crossing the edge.
+#: A format joins ``INSIDE`` only by never writing a coordinate outside its picture.
+PAST_EDGE = {
+    "coco": (
+        "2 label(s) reach past the picture's edge and are written cut to it",
+        "1 label(s) reach past the picture's edge and keep their keypoints as drawn, "
+        "with the bbox cut to it",
+    ),
+    "createml": ("1 label(s) reach past the picture's edge and are written cut to it",),
+    "tusimple": (
+        "1 label(s) reach past the picture's edge and are sampled as drawn, so a row they "
+        "cross there holds an X outside the picture",
+    ),
+} | {
+    name: (f"{count} label(s) reach past the picture's edge and are written as drawn",)
+    for name, count in {
+        "bdd100k-lane": 1,
+        "culane": 1,
+        "curvelanes": 1,
+        "cvat-images": 4,
+        "cvat-video": 4,
+        "dota": 1,
+        "icdar2015": 3,
+        "labelme": 2,
+        "mot": 1,
+        "open-images": 1,
+        "openlane-2d": 1,
+        "yolo-obb": 1,
+    }.items()
+}
+INSIDE = {
+    *("ultralytics", "yolov5-yaml", "darknet", "voc", "tfrecord"),
+    *("coco-panoptic", "segmentation-png", "classification", "classification-dir"),
+    *SCAN_COUNTERS,
+    *NON_WRITING,
+    *DEPTH_ONLY,
+}
+
+SHAPES = {
+    "inside": (
+        BboxGeometry(x=44, y=28, width=20, height=20),
+        ObbGeometry(cx=30, cy=20, width=20, height=10, angle=0.3),
+        PolygonGeometry(points=[(0, 0), (64, 0), (64, 48)]),
+        PolylineGeometry(points=[(10, 5), (64, 48)]),
+        KeypointsGeometry(points=[(0, 0), (64, 48), (99, 99)], visibility=(2, 1, 0)),
+    ),
+    "past": (
+        BboxGeometry(x=50, y=20, width=30, height=12),
+        ObbGeometry(cx=60, cy=20, width=20, height=10, angle=0.3),
+        PolygonGeometry(points=[(50, 10), (80, 10), (50, 40)]),
+        PolylineGeometry(points=[(50, 5), (80, 45)]),
+        KeypointsGeometry(points=[(10, 10), (70, 20)]),
+    ),
+}
+
+
+def _shapes(name: str) -> Manifest:
+    word = LabelClass(
+        name="word",
+        geometries=(GeometryType.BBOX, GeometryType.OBB, GeometryType.POLYGON),
+        attributes=(Attribute(name="text", kind="string"),),
+        text=TextSpec(transcription="text"),
+    )
+    path = LabelClass(name="path", geometries=(GeometryType.POLYLINE, GeometryType.KEYPOINTS))
+    asset = ManifestAsset(
+        asset_id=uuid4(),
+        content_hash="a" * 64,
+        uri="/a.png",
+        width=64,
+        height=48,
+        annotations=tuple(
+            ManifestAnnotation(
+                id=uuid4(),
+                label_class="word" if geometry.type in word.geometries else "path",
+                schema_version=1,
+                geometry=geometry,
+                provenance="human",
+            )
+            for geometry in SHAPES[name]
+        ),
+    )
+    return Manifest(schema_version=1, classes=(word, path), assets=(asset,))
+
+
+@pytest.mark.parametrize("name", SHAPES)
+def test_every_format_reports_the_labels_it_cuts_or_writes_past_the_edge(name: str) -> None:
+    assert set(PAST_EDGE) | INSIDE == set(_installed())
+    found = {
+        format_name: tuple(note for note in notes_in(_shapes(name)) if "past the picture" in note)
+        for format_name, plugin in _installed().items()
+        if (notes_in := getattr(plugin, "notes_in", None)) is not None
+    }
+    expected = PAST_EDGE if name == "past" else {}
+    assert {key: notes for key, notes in found.items() if notes} == expected
+
+
+def test_a_box_past_the_edge_is_cut_or_written_as_drawn_and_counted_either_way(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path, images=1, size=(1280, 720))
+    fixture.label({0: [_box(x=1200, y=500, width=300, height=120)]})
+    release_id = fixture.publish()
+    notes = {}
+    for name in ("coco", "createml", "cvat-images", "mot"):
+        dest = tmp_path / name
+        report = fixture.releases.check_export(release_id, _installed()[name])
+        notes[name] = report.format_notes
+        if report.refusal is None:
+            assert report.consent_required is (name != "coco")
+            _export(fixture, release_id, _installed()[name], dest)
+    fixture.close()
+
+    cut = ("1 label(s) reach past the picture's edge and are written cut to it",)
+    drawn = ("1 label(s) reach past the picture's edge and are written as drawn",)
+    # No track observes the box, so a MOT export would not write it.
+    assert notes == {"coco": cut, "createml": cut, "cvat-images": drawn, "mot": ()}
+
+    (coco,) = json.loads(
+        (tmp_path / "coco" / COCO_ANNOTATIONS_DIRNAME / "instances_train.json").read_text()
+    )["annotations"]
+    assert (coco["bbox"], coco["area"]) == ([1200, 500, 80, 120], 9600)
+    (entry,) = json.loads((tmp_path / "createml" / CREATEML_ANNOTATIONS).read_text())
+    assert [one["coordinates"] for one in entry["annotations"]] == [
+        {"x": 1240, "y": 560, "width": 80, "height": 120}
+    ]
+    (box,) = ElementTree.parse(tmp_path / "cvat-images" / "annotations.xml").iter("box")
+    assert [float(box.attrib[key]) for key in ("xtl", "ytl", "xbr", "ybr")] == [
+        *(1200, 500),
+        *(1500, 620),
+    ]
+
+
+def test_a_recipe_is_judged_by_the_canvas_it_makes(tmp_path: Path) -> None:
+    """A 64 by 48 picture letterboxed to 96 by 48 has 16 pixels of padding a side."""
+    fixture = Fixture(tmp_path)
+    fixture.label(
+        {
+            0: [
+                _box(x=50, y=6, width=20, height=8),
+                _box(x=50, y=20, width=40, height=8),
+            ]
+        }
+    )
+    release_id = fixture.publish()
+    drivers = preprocessing_registry.drivers()
+    dest = tmp_path / "out"
+    report = fixture.releases.export(
+        release_id, _installed()["coco"], dest, recipe=_letterboxed(), drivers=drivers
+    ).compatibility
+    checked = fixture.releases.check_export(
+        release_id, _installed()["coco"], recipe=_letterboxed(), drivers=drivers
+    )
+    cropped = fixture.releases.check_export(
+        release_id,
+        _installed()["cvat-images"],
+        recipe=RecipeSpec(
+            target=None,
+            steps=(ResizeStep(strategy=ResizeStrategy.CENTER_CROP, width=60, height=48),),
+        ),
+    )
+    fixture.close()
+
+    document = json.loads(
+        (dest / COCO_ANNOTATIONS_DIRNAME / "instances_train.json").read_text(encoding="utf-8")
+    )
+    assert sorted(row["bbox"] for row in document["annotations"]) == [
+        [66, 6, 20, 8],
+        [66, 20, 30, 8],
+    ]
+    assert checked == report
+    assert report.format_notes == (
+        "1 label(s) reach past the picture's edge and are written cut to it",
+    )
+    # The crop has already cut both, so nothing it leaves reaches past the canvas.
+    assert cropped.format_notes == ()
+
+
+@pytest.mark.parametrize("recipe", [None, _letterboxed()], ids=["as-is", "letterboxed"])
+def test_coco_drops_and_reports_a_polygon_whose_extent_alone_is_on_the_picture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recipe: RecipeSpec | None
+) -> None:
+    fixture = Fixture(tmp_path)
+    beside = _polygon([(60.0, -20.0), (90.0, -20.0), (90.0, 20.0)])
+    _label_as_before_the_refusal(fixture, {0: [beside, _polygon()]}, monkeypatch)
+    release_id = fixture.publish()
+    coco = _installed()["coco"]
+    drivers = preprocessing_registry.drivers()
+    with pytest.raises(LossyExportNotConsented):
+        fixture.releases.export(
+            release_id, coco, tmp_path / "refused", recipe=recipe, drivers=drivers
+        )
+    dest = tmp_path / "out"
+    report = fixture.releases.export(
+        release_id, coco, dest, allow_lossy=True, recipe=recipe, drivers=drivers
+    ).compatibility
+    assert fixture.releases.check_export(release_id, coco, recipe=recipe) == report
+    fixture.close()
+
+    assert _coco_counts(dest) == Counter({"lane": 1})
+    assert report.excluded_annotations == 1
+    assert report.format_notes == ()
+    (lane,) = report.excluded
+    assert lane.reason is not None and "cover no area of the picture" in lane.reason

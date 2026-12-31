@@ -15,6 +15,7 @@ rectangle is a polygon, and is dropped like any other. Corners are written to
 twelve decimals and are not clamped into the picture, because clamping one
 corner of a rotated box that crosses the edge bends it into a shape that is no
 longer a rectangle; Ultralytics' own DOTA converter does not clamp either.
+The compatibility report counts the boxes that cross it.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Final
 
+from visionset.formats._extent import AS_DRAWN, past_edge_notes
 from visionset.formats._layout import dimensions_of
 from visionset.formats._obb import decimal, obb_of
 from visionset.formats._targets import self_target, ultralytics_target
@@ -86,6 +88,10 @@ class YoloObbExporter:
     supported_modalities = frozenset({"image"})
 
     targets = TARGETS
+
+    def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
+        """How many boxes reach past their picture's edge, which is where they are written."""
+        return past_edge_notes(manifest, self.supported_geometries, AS_DRAWN)
 
     def export(
         self,

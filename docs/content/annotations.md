@@ -46,7 +46,7 @@ before anything is stored, and the whole call rolls back on the first refusal.
 | `DuplicateClassificationTag` | A second whole-asset tag of a class the asset already carries — see below. |
 | `KeypointCountMismatch` | A keypoints label whose points are not the class's spec in count and order (`KEYPOINT_COUNT_MISMATCH`). |
 | `InvalidAnnotation` | A polygon with no width or no height, which covers nothing (`INVALID_ANNOTATION`). A thin or self-crossing polygon is stored, and what a self-crossing one covers is decided by the even-odd rule. |
-| `AnnotationGeometryOutOfBounds` | A shape with no overlap at all with its asset's frame, a box that only touches the frame's border, or a mask that is not the asset's size (`ANNOTATION_GEOMETRY_OUT_OF_BOUNDS`). A shape straddling the edge is stored as drawn; clipping is the exporter's job. A tag has no frame to fall outside of. |
+| `AnnotationGeometryOutOfBounds` | A shape with no overlap at all with its asset's frame, a box that only touches the frame's border, or a mask that is not the asset's size (`ANNOTATION_GEOMETRY_OUT_OF_BOUNDS`). A shape straddling the edge is stored as drawn; each export format [cuts it to the picture or writes it as drawn](releases.md#a-label-past-the-pictures-edge), and the export check says which. A tag has no frame to fall outside of. |
 
 All of them are, or derive from, `InvalidAnnotation`, so a delivery surface answers 422 without enumerating
 them. Catching the base is safe here in a way catching `DestructiveSchemaChange` is not: no

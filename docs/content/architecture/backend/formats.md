@@ -148,6 +148,10 @@ files it would be handed, a recipe's included (`icdar2015`, `coco-panoptic`), an
 `reduces_in` names the labels it writes reduced though it supports their geometry. `drops_in` names
 the labels it leaves out though it writes their geometry, such as a polygon with no height in a
 boxes format: the report counts them dropped, and neither a recipe nor the export is handed them.
+`notes_in` adds sentences to `format_notes` for what only some releases earn, such as labels reaching
+past their picture's edge; it is handed the labels the export writes, on a recipe's base images. A new
+2D format either keeps every coordinate on the picture or counts the labels it does not
+(`past_edge_notes`), and a test holds every installed format to one or the other.
 
 Three formats ship. Two are the shapes depth ground truth is exchanged in: a lossless float
 raster, and KITTI depth completion's 16-bit PNG, the encoding most depth benchmarks and loaders
