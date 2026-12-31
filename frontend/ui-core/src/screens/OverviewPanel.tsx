@@ -19,7 +19,7 @@
  *
  * `navigation.md`: *Overview never duplicates a section's full function.* A
  * number opens the section that owns it. What needs somebody is a badge in its
- * cell — *2 to review*, *1 to promote* — whose popover holds one pointer per
+ * cell — *2 drafts to review*, *1 batch to add* — whose popover holds one pointer per
  * batch, labelled from what the wire declares (*Review and approve* into the
  * draft's panel, *Review and add to dataset* into the finished batch's). A batch
  * opens in a panel beside the sheet; its row carries a pointer labelled from
@@ -364,6 +364,7 @@ function Kpis({
       ? [{ key: "release", subject: "The dataset", label: "Publish a release", Icon: Tag, onGo: onOpenReleases, "data-testid": "kpi-publish" }]
       : [];
   const batchesWord = (n: number): string => `${formatCount(n)} ${n === 1 ? "batch" : "batches"}`;
+  const draftsWord = (n: number): string => `${formatCount(n)} ${n === 1 ? "draft" : "drafts"}`;
 
   const sourceCount = sources.data === undefined ? undefined : sources.data.total - sources.data.items.filter((one) => !holdsAssets(one)).length;
   const cards: KpiCard[] = [
@@ -379,8 +380,8 @@ function Kpis({
         ? {}
         : {
             attention: {
-              badge: `${formatCount(reviewSteps.length)} to review`,
-              title: `${reviewSteps.length === 1 ? "1 draft" : `${formatCount(reviewSteps.length)} drafts`} waiting for review`,
+              badge: `${draftsWord(reviewSteps.length)} to review`,
+              title: `${draftsWord(reviewSteps.length)} waiting for review`,
               tone: "warning",
               steps: reviewSteps,
               "data-testid": "kpi-attention-images",
@@ -406,7 +407,7 @@ function Kpis({
         ? {}
         : {
             attention: {
-              badge: `${formatCount(startSteps.length)} to start`,
+              badge: `${batchesWord(startSteps.length)} to start`,
               title: `${batchesWord(startSteps.length)} approved, not started`,
               tone: "info",
               steps: startSteps,
@@ -436,7 +437,7 @@ function Kpis({
         ? {}
         : {
             attention: {
-              badge: promoteSteps.length > 0 ? `${formatCount(promoteSteps.length)} to add` : "Unreleased",
+              badge: promoteSteps.length > 0 ? `${batchesWord(promoteSteps.length)} to add` : "Unreleased",
               title:
                 promoteSteps.length > 0
                   ? `${batchesWord(promoteSteps.length)} ready to add to the dataset`

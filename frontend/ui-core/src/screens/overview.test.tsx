@@ -887,7 +887,7 @@ describe("the cards' pointers", () => {
       renderWithData(<OverviewPanel projectId={PROJECT} onOpenBatchChange={open} />);
 
       const badge = await screen.findByTestId("kpi-attention-images");
-      expect(badge.textContent).toBe("2 to review");
+      expect(badge.textContent).toBe("2 drafts to review");
       expect(within(screen.getByTestId("kpi-images")).getByTestId("kpi-attention-images")).toBe(badge);
       expect(screen.queryByTestId("kpi-step-approve-d1")).toBeNull();
       await userEvent.click(badge);
@@ -913,7 +913,7 @@ describe("the cards' pointers", () => {
 
       const badge = await screen.findByTestId("kpi-attention-labeled");
       expect(within(screen.getByTestId("kpi-annotated")).getByTestId("kpi-attention-labeled")).toBe(badge);
-      expect(badge.textContent).toBe("2 to start");
+      expect(badge.textContent).toBe("2 batches to start");
       await userEvent.click(badge);
 
       const step = await screen.findByTestId("kpi-step-start-ok2");
@@ -938,7 +938,7 @@ describe("the cards' pointers", () => {
       await settled();
       expect(screen.queryByTestId("kpi-attention-images")).toBeNull();
       // The approved batch does declare start, so that card — and only that card — has its own badge.
-      expect(screen.getByTestId("kpi-attention-labeled").textContent).toBe("1 to start");
+      expect(screen.getByTestId("kpi-attention-labeled").textContent).toBe("1 batch to start");
     });
 
     it("needs no host to open a batch: the step opens the panel itself", async () => {
@@ -962,7 +962,7 @@ describe("the cards' pointers", () => {
       renderWithData(<OverviewPanel projectId={PROJECT} onOpenBatchChange={open} />);
 
       const badge = await screen.findByTestId("kpi-attention-dataset");
-      expect(badge.textContent).toBe("2 to add");
+      expect(badge.textContent).toBe("2 batches to add");
       expect(within(screen.getByTestId("kpi-dataset")).getByTestId("kpi-attention-dataset")).toBe(badge);
       await userEvent.click(badge);
 
@@ -1065,7 +1065,7 @@ describe("the cards' pointers", () => {
 
       const badge = await screen.findByTestId("kpi-attention-dataset");
       // The batch to promote speaks first; the release is a step inside, not a second badge.
-      expect(badge.textContent).toBe("1 to add");
+      expect(badge.textContent).toBe("1 batch to add");
       await userEvent.click(badge);
 
       const promote = await screen.findByTestId("kpi-step-promote-waiting");
