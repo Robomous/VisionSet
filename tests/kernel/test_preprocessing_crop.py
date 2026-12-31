@@ -36,7 +36,7 @@ from visionset.kernel.domain import (
     canvas_fit,
     transform_manifest,
 )
-from visionset.kernel.domain.preprocessing_transform import _clip_ring, _cropped, _ring_area
+from visionset.kernel.domain.preprocessing_transform import _cropped, _ring_area, clip_ring
 from visionset.kernel.errors import PreprocessingStepUnsupportedGeometry
 
 CROPPING = (ResizeStrategy.FILL, ResizeStrategy.CENTER_CROP)
@@ -303,7 +303,7 @@ def test_the_pieces_cover_exactly_the_clipped_area_and_stay_on_the_canvas() -> N
         ring = _star(seed)
         sign = math.copysign(1.0, _ring_area(ring))
 
-        pieces = _clip_ring(ring, 100.0, 100.0)
+        pieces = clip_ring(ring, 100.0, 100.0)
 
         assert sum(abs(_ring_area(piece)) for piece in pieces) == pytest.approx(
             _sutherland_hodgman_area(ring, 100.0), abs=1e-6
@@ -365,7 +365,7 @@ def test_the_pieces_span_exactly_the_clipped_region() -> None:
             for y in range(100)
             if _inside((x + 0.5, y + 0.5), ring)
         ]
-        pieces = _clip_ring(ring, 100.0, 100.0)
+        pieces = clip_ring(ring, 100.0, 100.0)
         points = [point for piece in pieces for point in piece]
 
         if not inside:
@@ -402,7 +402,7 @@ def test_a_ring_dipping_out_and_back_in_splits_into_its_pieces() -> None:
     ring = [(10.0, -30.0), (90.0, -30.0), (90.0, 50.0), (70.0, 50.0)]
     ring += [(70.0, -10.0), (30.0, -10.0), (30.0, 40.0), (10.0, 40.0)]
 
-    pieces = _clip_ring(ring, 100.0, 100.0)
+    pieces = clip_ring(ring, 100.0, 100.0)
 
     assert sorted(sorted(piece) for piece in pieces) == [
         [(10.0, 0.0), (10.0, 40.0), (30.0, 0.0), (30.0, 40.0)],

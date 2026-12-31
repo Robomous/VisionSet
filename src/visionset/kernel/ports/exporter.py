@@ -156,7 +156,10 @@ class Exporter(Protocol):
     # sentences the compatibility report carries as ``format_notes``, for what
     # every export of the format writes in place of something no release holds.
     # ``notes_in(manifest: Manifest) -> tuple[str, ...]`` adds the ones only
-    # some releases earn, after ``export_notes``.
+    # some releases earn, after ``export_notes``: a label written past its
+    # picture's edge, say. It is handed the release as the export writes it,
+    # without the labels the report counts dropped and with a recipe's base
+    # images in place of the stored ones, so a count it makes is of the output.
 
     # Optional, read with ``getattr``: ``tracked_only: bool`` says the format
     # writes a label only as an observation of a released track, as a MOT

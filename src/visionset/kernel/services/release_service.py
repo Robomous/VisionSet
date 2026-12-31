@@ -761,6 +761,7 @@ class ReleaseService:
                 chosen,
                 cropping=_cropping_of(recipe, view),
                 recipe=recipe,
+                view=view,
             ),
             _unwritable(
                 release, manifest, exporter, target, chosen, recipe=recipe, view=view, cache=cache
@@ -2001,10 +2002,13 @@ def _judged(
     *,
     cropping: _Cropping | None = None,
     recipe: RecipeSpec | None = None,
+    view: TransformedView | None = None,
 ) -> ExportCompatibility:
     """:func:`_compatibility` of the narrowed ``manifest``, carrying the selection's record."""
     if chosen is None:
-        return _compatibility(release, manifest, exporter, target, cropping=cropping, recipe=recipe)
+        return _compatibility(
+            release, manifest, exporter, target, cropping=cropping, recipe=recipe, view=view
+        )
     return _compatibility(
         release,
         manifest,
@@ -2013,6 +2017,7 @@ def _judged(
         cropping=cropping,
         excused=chosen.cleared,
         recipe=recipe,
+        view=view,
     ).model_copy(update={"class_selection": chosen.accounting})
 
 
@@ -2074,7 +2079,7 @@ def _consented(
         raise ExportSourceUnreadable(unwritable)
     cropping = _cropping_of(recipe, view)
     compatibility = _judged(
-        release, manifest, exporter, target, chosen, cropping=cropping, recipe=recipe
+        release, manifest, exporter, target, chosen, cropping=cropping, recipe=recipe, view=view
     )
     _require_consent(release, exporter, compatibility, allow_lossy, cropping)
     return compatibility, view
@@ -3585,10 +3590,18 @@ def _compatibility(
     cropping: _Cropping | None = None,
     excused: frozenset[UUID] = frozenset(),
     recipe: RecipeSpec | None = None,
+    view: TransformedView | None = None,
 ) -> ExportCompatibility:
     """The report of :func:`_weighed`."""
     return _weighed(
-        release, manifest, exporter, target, cropping=cropping, excused=excused, recipe=recipe
+        release,
+        manifest,
+        exporter,
+        target,
+        cropping=cropping,
+        excused=excused,
+        recipe=recipe,
+        view=view,
     ).report
 
 
@@ -3601,6 +3614,7 @@ def _weighed(
     cropping: _Cropping | None = None,
     excused: frozenset[UUID] = frozenset(),
     recipe: RecipeSpec | None = None,
+    view: TransformedView | None = None,
 ) -> _Weighed:
     """Judge one manifest against one format's declared capabilities.
 
@@ -3989,7 +4003,9 @@ def _weighed(
         if annotation.id not in unwritten
     )
     notes_here = getattr(exporter, "notes_in", None)
-    notes: tuple[str, ...] = () if notes_here is None else tuple(notes_here(manifest))
+    notes: tuple[str, ...] = (
+        () if notes_here is None else tuple(notes_here(_as_written(manifest, written, view)))
+    )
     uncarried: tuple[ExportFacet, ...] = ()
     if exporter.lossy and loses is not None:
         loses_here = getattr(exporter, "loses_in", None)
@@ -4033,6 +4049,27 @@ def _weighed(
         format_notes=(*getattr(exporter, "export_notes", ()), *notes),
     )
     return _Weighed(report, written, frozenset(untagged))
+
+
+def _as_written(
+    manifest: Manifest, written: frozenset[UUID], view: TransformedView | None
+) -> Manifest:
+    """The labels an export writes, on the base image a recipe makes of each asset."""
+    bases = (
+        {} if view is None else {file.asset_id: file for file in view.files if file.variant == 0}
+    )
+    placed = {UUID(one.id): one.geometry for file in bases.values() for one in file.annotations}
+    assets = []
+    for asset in manifest.assets:
+        base = bases.get(asset.asset_id)
+        kept = tuple(
+            one if base is None else one.model_copy(update={"geometry": placed[one.id]})
+            for one in asset.annotations
+            if one.id in written and (base is None or one.id in placed)
+        )
+        size = {} if base is None else {"width": base.width, "height": base.height}
+        assets.append(asset.model_copy(update={"annotations": kept, **size}))
+    return manifest_within(manifest, tuple(assets))
 
 
 def _depth_uncarried(
