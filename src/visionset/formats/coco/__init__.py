@@ -72,7 +72,15 @@ from typing import Any, Final, NamedTuple, assert_never
 from uuid import UUID
 
 from visionset import __version__
-from visionset.formats._extent import CUT, past_edge_notes, reaches_past_edge
+from visionset.formats._extent import (
+    CUT,
+    PRECISION,
+    Point,
+    joined,
+    past_edge_notes,
+    pieces_on_picture,
+    reaches_past_edge,
+)
 from visionset.formats._keypoints import labeled_extent, states
 from visionset.formats._layout import (
     FOLDS,
@@ -104,7 +112,6 @@ from visionset.kernel.domain import (
     mask_enclosing_box,
 )
 from visionset.kernel.domain.geometry import clipped_to_asset
-from visionset.kernel.domain.preprocessing_transform import clip_ring
 from visionset.kernel.domain.ring_area import covered_area
 from visionset.kernel.errors import ExportSourceUnreadable
 from visionset.kernel.ports import ContentReader
@@ -116,13 +123,6 @@ from visionset.kernel.ports import ContentReader
 #: usable without a README.
 ANNOTATIONS_DIRNAME: Final = "annotations"
 
-#: How many digits a coordinate keeps.
-#:
-#: Four, v1's, and enough: the domain stores pixel coordinates, so this is a ten
-#: thousandth of a pixel. Rounded at all because a float repr like
-#: ``11.399999999999999`` in a document somebody diffs is noise, not precision.
-PRECISION: Final = 4
-
 #: The single license entry, and it is honest rather than decorative.
 #:
 #: COCO's ``licenses`` block exists so an image can name its terms. VisionSet
@@ -132,8 +132,6 @@ PRECISION: Final = 4
 #: exactly what is known.
 LICENSE_ID: Final = 1
 LICENSE_NAME: Final = "unspecified"
-
-Point = tuple[float, float]
 
 __all__ = ["ANNOTATIONS_DIRNAME", "CocoExporter", "CocoImporter"]
 
@@ -488,21 +486,15 @@ def _outline(geometry: BboxGeometry | PolygonGeometry, asset: ManifestAsset) -> 
 
 
 def _pieces(points: list[Point], width: int, height: int) -> list[list[Point]]:
-    """The rings a polygon leaves on the picture, rounded, without any that covers nothing."""
-    cut = [
-        [(round(x, PRECISION), round(y, PRECISION)) for x, y in ring]
-        for ring in clip_ring(points, float(width), float(height))
-    ]
-    pieces = [ring for ring in cut if round(covered_area(ring), PRECISION) > 0.0]
+    """The rings a cut polygon is written as."""
+    pieces = pieces_on_picture(points, width, height)
     if len(pieces) < 2:
         return pieces
     # Pieces of a ring that crosses itself can overlap, and a reader unions rings where
-    # the ring itself is even-odd. One ring through them all, each link walked both
-    # ways, keeps the even-odd area.
-    heads = [ring[0] for ring in pieces]
-    joined = [point for ring in pieces for point in (*ring, ring[0])] + heads[-2:0:-1]
-    overlap = sum(covered_area(ring) for ring in pieces) - covered_area(joined)
-    return [joined] if round(overlap, PRECISION) > 0.0 else pieces
+    # the ring itself is even-odd.
+    whole = joined(pieces)
+    overlap = sum(covered_area(ring) for ring in pieces) - covered_area(whole)
+    return [whole] if round(overlap, PRECISION) > 0.0 else pieces
 
 
 def _within(box: tuple[float, ...], width: int, height: int) -> tuple[float, ...]:

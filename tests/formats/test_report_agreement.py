@@ -1258,27 +1258,28 @@ def test_a_recipe_is_judged_by_the_canvas_it_makes(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("recipe", [None, _letterboxed()], ids=["as-is", "letterboxed"])
-def test_coco_drops_and_reports_a_polygon_whose_extent_alone_is_on_the_picture(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recipe: RecipeSpec | None
+@pytest.mark.parametrize("format_name", ["coco", "ultralytics"])
+def test_a_polygon_whose_extent_alone_is_on_the_picture_is_dropped_and_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, format_name: str, recipe: RecipeSpec | None
 ) -> None:
     fixture = Fixture(tmp_path)
     beside = _polygon([(60.0, -20.0), (90.0, -20.0), (90.0, 20.0)])
     _label_as_before_the_refusal(fixture, {0: [beside, _polygon()]}, monkeypatch)
     release_id = fixture.publish()
-    coco = _installed()["coco"]
+    plugin = _installed()[format_name]
     drivers = preprocessing_registry.drivers()
     with pytest.raises(LossyExportNotConsented):
         fixture.releases.export(
-            release_id, coco, tmp_path / "refused", recipe=recipe, drivers=drivers
+            release_id, plugin, tmp_path / "refused", recipe=recipe, drivers=drivers
         )
     dest = tmp_path / "out"
     report = fixture.releases.export(
-        release_id, coco, dest, allow_lossy=True, recipe=recipe, drivers=drivers
+        release_id, plugin, dest, allow_lossy=True, recipe=recipe, drivers=drivers
     ).compatibility
-    assert fixture.releases.check_export(release_id, coco, recipe=recipe) == report
+    assert fixture.releases.check_export(release_id, plugin, recipe=recipe) == report
     fixture.close()
 
-    assert _coco_counts(dest) == Counter({"lane": 1})
+    assert COUNTERS[format_name](dest) == Counter({"lane": 1})
     assert report.excluded_annotations == 1
     assert report.format_notes == ()
     (lane,) = report.excluded
