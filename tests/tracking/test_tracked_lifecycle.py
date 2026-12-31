@@ -20,7 +20,7 @@ from tests.fixtures.tracking import runner_for, settled
 from visionset.jobs import _tracking, export
 from visionset.jobs.context import close_workspaces
 from visionset.kernel.domain import BackgroundJobSpec, BackgroundJobState
-from visionset.kernel.services import AnalyticsRefreshService
+from visionset.kernel.services import EXPORTS_DIRNAME, AnalyticsRefreshService
 from visionset.kernel.services._analytics_answers import KEPT_QUERIES
 from visionset.tracking import tracking_settings
 
@@ -70,7 +70,7 @@ def _run_jobs(released: Lifecycle, root: Path) -> Outcome:
             world.query(metric, group_by=grouping).model_dump(exclude={"scope": {"computed_at"}})
             for metric, grouping in KEPT_QUERIES
         ]
-        written = export.archive_path(root, release_id, EXPORT_FORMAT).with_suffix("")
+        written = root / EXPORTS_DIRNAME / str(release_id) / EXPORT_FORMAT
         files = {
             str(path.relative_to(written)): path.read_bytes()
             for path in written.rglob("*")

@@ -14,14 +14,22 @@ needs a plugin therefore cannot be a kernel module, and that single fact places
 ``visionset.jobs`` where it is.
 
 **Idempotent, and atomic where it matters.** The release is immutable, so a re-run
-writes the same bytes. It never writes at the advertised paths: the output directory
+writes the same files. It never writes at the advertised paths: the output directory
 and the zip are built under unique ``.tmp-`` names beside them. The directory is
 swapped in first, keeping the old one aside until the new one is in place, and the
-zip is renamed into place **last**, as the commit point. The zip is what the job
-result names and the download serves, so it is always a whole archive, and a failed
-run leaves the previous zip and directory. Two exports of one release and format
-need no lock: their temp names differ and the last rename wins. If they differ in
-target or recipe, the directory and the zip may come from different runs, each whole.
+zip is renamed into place **last**, as the commit point. A failed run leaves the
+earlier zips and the directory.
+
+**The zip is named by what it holds**: ``<format>-<digest>.zip``, the digest taken over
+the staged files (:func:`content_digest`). The job result names it and the download
+serves it, so a later export with another target, recipe or class selection never
+changes what an earlier job hands out, while repeating an export replaces its zip with
+an equal one. Nothing deletes a zip, and a job whose zip was deleted answers that it is
+no longer on disk. The ``<format>/`` directory is shared by every export of the format:
+the last run wins and nothing serves it. Concurrent exports need no lock, since their
+temp names differ. Builds before this named the zip ``<format>.zip``; those jobs still
+serve it, and no run writes that name any more.
+
 A process killed between the directory's two renames leaves no directory at the final
 path, the old one surviving as ``.tmp-<format>-<token>.old``; a kill anywhere leaves
 ``.tmp-`` leftovers that nothing lists or serves. A server removes those a day
@@ -38,11 +46,13 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import hashlib
 import logging
 import os
 import re
 import shutil
 import time
+from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -99,15 +109,43 @@ def payload_for(
     )
 
 
-def archive_path(workspace_root: Path, release_id: UUID, format_name: str) -> Path:
-    """Where this export's archive ends up. Shared with the route that serves it.
+_DIGEST_CHARS = 32
+
+
+def archive_path(workspace_root: Path, release_id: UUID, format_name: str, digest: str) -> Path:
+    """Where the archive of an export whose :func:`content_digest` is ``digest`` ends up.
 
     A **sibling** of the output directory rather than a file inside it, so that a
-    re-export cannot sweep the previous archive into the new one — the rule the
-    synchronous route already followed, kept here because this is now the only
-    place that knows the layout.
+    re-export cannot sweep the previous archive into the new one.
     """
-    return workspace_root / EXPORTS_DIRNAME / str(release_id) / f"{format_name}.zip"
+    name = f"{format_name}-{digest[:_DIGEST_CHARS]}.zip"
+    return workspace_root / EXPORTS_DIRNAME / str(release_id) / name
+
+
+def content_digest(root: Path, before_each: Callable[[], None]) -> str:
+    """The SHA-256 of every path under ``root`` and every file's bytes, times left out.
+
+    Covers what ``shutil.make_archive`` puts in a zip, empty directories included.
+    ``before_each`` runs before each file is read, and may raise to stop.
+    """
+    entries: list[tuple[bytes, Path, bool]] = []
+    for base, dirs, files in os.walk(root):
+        for names, is_file in ((dirs, False), (files, True)):
+            for name in names:
+                path = Path(base, name)
+                if is_file and not path.is_file():
+                    continue
+                entries.append((os.fsencode(path.relative_to(root).as_posix()), path, is_file))
+    digest = hashlib.sha256()
+    for relative, path, is_file in sorted(entries):
+        digest.update(b"f" if is_file else b"d")
+        digest.update(len(relative).to_bytes(8, "big"))
+        digest.update(relative)
+        if is_file:
+            before_each()
+            with path.open("rb") as stream:
+                digest.update(hashlib.file_digest(stream, "sha256").digest())
+    return digest.hexdigest()
 
 
 TEMP_PREFIX = ".tmp-"
@@ -168,7 +206,7 @@ def sweep_stale_temporaries(
     """Remove ``.tmp-`` staging directories, archives and retired directories nobody has touched.
 
     Looks only at the direct children of each ``exports/<release>/`` directory, so a
-    published ``<format>/`` and ``<format>.zip`` are never examined. Before anything is
+    published ``<format>/`` and its zips are never examined. Before anything is
     removed, a retired ``.old`` directory whose ``<format>/`` is missing is renamed back:
     it is the only copy of that export. Age is the latest change time of the entry or
     anything inside it. An entry that cannot be removed is logged and skipped. Returns
@@ -248,8 +286,9 @@ def run(
 ) -> dict[str, JsonValue]:
     """Export the release named in ``payload`` and return where the archive is.
 
-    ``reporter`` is asked whether to stop before starting and again before every
-    file the format reads, and is told how many it has read. The ``Exporter`` port
+    ``reporter`` is asked whether to stop before starting, before every file the
+    format reads and before every file written is hashed, and is told how many files
+    the format has read. The ``Exporter`` port
     has no progress channel, so the kernel's own content reader is the checkpoint:
     a plugin is not asked to change. A cancelled export returns ``{}`` with
     nothing left behind, because only the staging directory was ever written.
@@ -293,15 +332,17 @@ def run(
     target = None if target_name is None else resolve_target(installed, target_name)[1]
 
     destination = workspace_root / EXPORTS_DIRNAME / str(release_id) / format_name
-    archive = archive_path(workspace_root, release_id, format_name)
     token = uuid4().hex
     staging = destination.with_name(f"{TEMP_PREFIX}{format_name}-{token}")
     staged_archive = destination.with_name(f"{TEMP_PREFIX}{format_name}-{token}.zip")
     retired = destination.with_name(f"{TEMP_PREFIX}{format_name}-{token}.old")
 
-    def checkpoint(done: int, total: int) -> None:
+    def stop_if_cancelled() -> None:
         if reporter.is_cancelled():
             raise ExportInterrupted
+
+    def checkpoint(done: int, total: int) -> None:
+        stop_if_cancelled()
         reporter.report(processed=done, total=total)
 
     try:
@@ -318,13 +359,13 @@ def run(
             checkpoint=checkpoint,
             class_selection=class_selection,
         )
-        if reporter.is_cancelled():
-            raise ExportInterrupted
+        stop_if_cancelled()
         with storage_faults("archiving the export", "exports directory"):
+            digest = content_digest(staging, stop_if_cancelled)
+            archive = archive_path(workspace_root, release_id, format_name, digest)
             # ``make_archive`` wants the name without the suffix and appends one.
             shutil.make_archive(str(staged_archive.with_suffix("")), "zip", root_dir=staging)
-            if reporter.is_cancelled():
-                raise ExportInterrupted
+            stop_if_cancelled()
             _swap_directory(staging, destination, retired)
             os.replace(staged_archive, archive)
     except ExportInterrupted:
