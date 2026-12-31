@@ -1,5 +1,8 @@
 """Format dry runs for recipe assessments, kept so a repeat does not run the format again.
 
+A format's ``refusal_in`` answer is kept here too, under a key of its own, as a dry
+run holding the refusal or nothing.
+
 Keyed by everything the dry run reads: the release and its manifest, the split,
 the recipe's canonical hash, the format and the target. A release is immutable
 and a recipe is named by its content, so an entry can only describe the inputs

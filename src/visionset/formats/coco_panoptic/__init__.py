@@ -20,9 +20,10 @@ void, where no segment is. ``segments_info`` gives each segment its
 boxes, tags and every other geometry are dropped, and attributes, confidence
 and provenance have nowhere to go, so the format is lossy.
 
-Refused by asset, over the whole manifest before anything is written: two
-segments claiming one pixel, since a panoptic map gives each pixel one owner; a
-mask or polygon covering no pixel; a mask not the size of its picture.
+Refused by asset, over the whole manifest before anything is written, and by the
+compatibility check in the same sentence (``refusal_in``): two segments claiming
+one pixel, since a panoptic map gives each pixel one owner; a mask or polygon
+covering no pixel; a mask not the size of its picture.
 
 A recipe's steps are judged over every geometry written as a segment - masks
 and polygons alike - as over panoptic segments (``judged_as``): only the
@@ -33,9 +34,10 @@ from __future__ import annotations
 
 import json
 from array import array
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from itertools import pairwise
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
 from visionset import __version__
 from visionset.formats._layout import FOLDS, IMAGES_DIRNAME, dimensions_of, folds_of, write_image
@@ -60,19 +62,17 @@ from visionset.kernel.domain import (
     PolygonGeometry,
     Release,
     SplitAssignment,
-    mask_area,
-    mask_bitmap,
-    mask_enclosing_box,
     rasterize_polygon,
 )
 from visionset.kernel.domain.geometry import mask_runs
 from visionset.kernel.domain.preprocessing_transform import VARIANT_MARKER
-from visionset.kernel.domain.rle import check_mask_size
+from visionset.kernel.domain.rle import check_mask_size, runs_area, runs_bounds
 from visionset.kernel.errors import ExportSourceUnreadable
 from visionset.kernel.ports import ContentReader
 
 ISTHING: Final = 1
 _WRITTEN: Final = frozenset({GeometryType.MASK, GeometryType.POLYGON})
+_NAMED_IMAGES: Final = 3
 
 __all__ = [
     "ANNOTATIONS_DIRNAME",
@@ -105,6 +105,29 @@ class CocoPanopticExporter:
 
     judged_as = dict.fromkeys(_WRITTEN, LabelKind.PANOPTIC)
 
+    def refusal_in(self, manifest: Manifest) -> str | None:
+        """Why some picture has no segment map, the sentence :meth:`export` raises."""
+        ids, declared = _categories(manifest)
+        named: list[str] = []
+        remedies: dict[str, None] = {}
+        refused = 0
+        for asset in manifest.assets:
+            try:
+                _segments_of(asset, ids, declared)
+            except _Unmappable as fault:
+                refused += 1
+                remedies.setdefault(fault.remedy)
+                if len(named) < _NAMED_IMAGES:
+                    named.append(f"{_subject(asset)} {fault.problem}")
+        if not refused:
+            return None
+        if refused > len(named):
+            named.append(f"and {refused - len(named)} more")
+        return (
+            f"{refused} image(s) cannot be written as a panoptic segment map: "
+            f"{'; '.join(named)}. To export, {'; '.join(remedies)}"
+        )
+
     def export(
         self,
         release: Release,
@@ -114,15 +137,14 @@ class CocoPanopticExporter:
         content: ContentReader,
         assignment: SplitAssignment | None,
     ) -> None:
-        written = [one.name for one in manifest.classes if _WRITTEN & set(one.geometries)]
-        ids = {name: index for index, name in enumerate(written, start=1)}
-        declared = {one.name for one in manifest.classes}
+        refusal = self.refusal_in(manifest)
+        if refusal is not None:
+            raise ExportSourceUnreadable(refusal)
+        ids, declared = _categories(manifest)
         categories = [
             {"id": category_id, "name": name, "supercategory": name, "isthing": ISTHING}
             for name, category_id in ids.items()
         ]
-        for asset in manifest.assets:
-            _segment_map(asset, ids, declared)
         folds = folds_of(manifest, assignment)
         present = set(folds.values())
         documents: dict[str, dict[str, Any]] = {
@@ -206,65 +228,22 @@ def _write_segments(
 def _segment_map(
     asset: ManifestAsset, ids: dict[str, int], declared: set[str]
 ) -> tuple[array[int], list[dict[str, Any]]]:
-    """One picture's segment id per pixel, column-major, and its ``segments_info``; or refuse."""
+    """One picture's segment id per pixel, column-major, and its ``segments_info``."""
     width, height = dimensions_of(asset)
-    try:
-        total = check_mask_size(height, width)
-    except MaskEncodingError as exc:
-        raise ExportSourceUnreadable(
-            f"asset {asset.asset_id} cannot have a segment map: {exc}"
-        ) from None
-    owner = array("I", [0]) * total
-    occupied = 0
-    drawn: list[tuple[int, ManifestAnnotation]] = []
+    owner = array("I", [0]) * (width * height)
     segments: list[dict[str, Any]] = []
-    for annotation in asset.annotations:
-        mask = _mask_of(asset, annotation, ids, declared, width=width, height=height)
-        if mask is None:
-            continue
-        area = mask_area(mask)
-        if area == 0:
-            raise ExportSourceUnreadable(
-                f"asset {asset.asset_id}: annotation {annotation.id} ({annotation.label_class!r}) "
-                "covers no pixel, and a panoptic segment holds at least one; remove it or "
-                "redraw it"
-            )
-        bits = int.from_bytes(mask_bitmap(mask), "big")
-        if bits & occupied:
-            other = next(one for held, one in drawn if held & bits)
-            remedy = (
-                "on this augmented copy, a polygon edge through pixel centres rasterizes to "
-                "its other side after the flip or turn; drop that step, or redraw the polygon "
-                "as a mask"
-                if VARIANT_MARKER in asset.content_hash
-                else "remove the overlap, or export to coco, which keeps overlapping masks"
-            )
-            raise ExportSourceUnreadable(
-                f"asset {asset.asset_id}: annotations {other.id} ({other.label_class!r}) and "
-                f"{annotation.id} ({annotation.label_class!r}) claim the same pixels, and a "
-                f"panoptic segment map gives each pixel one segment; {remedy}"
-            )
-        occupied |= bits
-        drawn.append((bits, annotation))
-        segment_id = len(segments) + 1
-        if segment_id > MAX_SEGMENT_ID:
-            raise ExportSourceUnreadable(
-                f"asset {asset.asset_id} has more than {MAX_SEGMENT_ID} segments, more than "
-                "an RGB segment map holds"
-            )
-        start = 0
-        for index, run in enumerate(mask_runs(mask)):
-            if index % 2:
-                owner[start : start + run] = array("I", [segment_id]) * run
-            start += run
-        box = mask_enclosing_box(mask)
-        assert box is not None
+    for segment_id, (annotation, runs) in enumerate(_segments_of(asset, ids, declared), start=1):
+        for start, end in _spans(runs):
+            owner[start:end] = array("I", [segment_id]) * (end - start)
+        bounds = runs_bounds(runs, height)
+        assert bounds is not None
+        left, top, right, bottom = bounds
         segments.append(
             {
                 "id": segment_id,
                 "category_id": ids[annotation.label_class],
-                "area": area,
-                "bbox": [int(box.x), int(box.y), int(box.width), int(box.height)],
+                "area": runs_area(runs),
+                "bbox": [left, top, right - left, bottom - top],
                 "iscrowd": 0,
             }
         )
@@ -280,8 +259,104 @@ def rgb_of(ids: Sequence[int]) -> bytes:
     return bytes(pixels)
 
 
+def _categories(manifest: Manifest) -> tuple[dict[str, int], set[str]]:
+    """The category id of each class written, and the name of every class declared."""
+    written = [one.name for one in manifest.classes if _WRITTEN & set(one.geometries)]
+    ids = {name: index for index, name in enumerate(written, start=1)}
+    return ids, {one.name for one in manifest.classes}
+
+
+class _Unmappable(Exception):
+    """A picture no segment map can hold."""
+
+    def __init__(self, problem: str, remedy: str) -> None:
+        super().__init__(problem)
+        self.problem = problem
+        self.remedy = remedy
+
+
+class _Segment(NamedTuple):
+    annotation: ManifestAnnotation
+    runs: tuple[int, ...]
+
+
+def _segments_of(asset: ManifestAsset, ids: dict[str, int], declared: set[str]) -> list[_Segment]:
+    """One picture's segments in the order they are numbered, as column-major runs.
+
+    Raises:
+        _Unmappable: no segment map can hold this picture's labels.
+    """
+    if asset.width is None or asset.height is None:
+        raise _Unmappable(
+            "has no recorded pixel size", "leave out each image with no recorded pixel size"
+        )
+    width, height = asset.width, asset.height
+    try:
+        check_mask_size(height, width)
+    except MaskEncodingError as exc:
+        raise _Unmappable(
+            f"is too large: {exc}", "leave out each image that is too large"
+        ) from None
+    segments: list[_Segment] = []
+    for annotation in asset.annotations:
+        mask = _mask_of(annotation, ids, declared, width=width, height=height)
+        if mask is None:
+            continue
+        runs = mask_runs(mask)
+        if not runs_area(runs):
+            raise _Unmappable(
+                f"has annotation {_named(annotation)}, which covers no pixel",
+                "remove or redraw each label that covers no pixel",
+            )
+        segments.append(_Segment(annotation, runs))
+    if len(segments) > MAX_SEGMENT_ID:
+        raise _Unmappable(
+            f"has more than {MAX_SEGMENT_ID} segments",
+            f"keep at most {MAX_SEGMENT_ID} segments on an image",
+        )
+    _require_one_owner(asset, segments)
+    return segments
+
+
+def _require_one_owner(asset: ManifestAsset, segments: Sequence[_Segment]) -> None:
+    claimed = sorted(
+        (start, end, index)
+        for index, segment in enumerate(segments)
+        for start, end in _spans(segment.runs)
+    )
+    for (_, end, one), (start, _, other) in pairwise(claimed):
+        if start < end:
+            first, second = (segments[index].annotation for index in sorted((one, other)))
+            raise _Unmappable(
+                f"has annotations {_named(first)} and {_named(second)}, which claim the same "
+                "pixels",
+                "on each augmented copy, a polygon edge through pixel centres rasterizes to its "
+                "other side after the flip or turn, so drop that step, or redraw the polygon as "
+                "a mask"
+                if VARIANT_MARKER in asset.content_hash
+                else "remove each overlap, or export to coco, which keeps overlapping masks",
+            )
+
+
+def _spans(runs: Sequence[int]) -> Iterator[tuple[int, int]]:
+    """Each foreground run's first pixel and the one after its last."""
+    start = 0
+    for index, run in enumerate(runs):
+        if index % 2:
+            yield start, start + run
+        start += run
+
+
+def _subject(asset: ManifestAsset) -> str:
+    copy = " (an augmented copy)" if VARIANT_MARKER in asset.content_hash else ""
+    return f"asset {asset.asset_id}{copy}"
+
+
+def _named(annotation: ManifestAnnotation) -> str:
+    return f"{annotation.id} ({annotation.label_class!r})"
+
+
 def _mask_of(
-    asset: ManifestAsset,
     annotation: ManifestAnnotation,
     ids: dict[str, int],
     declared: set[str],
@@ -291,23 +366,25 @@ def _mask_of(
 ) -> MaskGeometry | None:
     name = annotation.label_class
     if name not in declared:
-        raise ExportSourceUnreadable(
-            f"asset {asset.asset_id} carries class {name!r}, "
-            "which the release's schema does not declare"
+        raise _Unmappable(
+            f"carries class {name!r}, which the release's schema does not declare",
+            "declare each class in the schema and publish again",
         )
     geometry = annotation.geometry
     if not isinstance(geometry, MaskGeometry | PolygonGeometry):
         return None
     if name not in ids:
-        raise ExportSourceUnreadable(
-            f"asset {asset.asset_id} carries a {geometry.type.value} of class {name!r}, "
-            "which the release's schema does not declare one for"
+        raise _Unmappable(
+            f"carries a {geometry.type.value} of class {name!r}, which the release's schema "
+            "does not declare one for",
+            "declare the geometry for each class in the schema and publish again",
         )
     if isinstance(geometry, PolygonGeometry):
         return rasterize_polygon(geometry, height=height, width=width)
     if geometry.size != (height, width):
-        raise ExportSourceUnreadable(
-            f"asset {asset.asset_id} carries a {geometry.size[0]} by {geometry.size[1]} "
-            "mask, which is not the size of its picture"
+        raise _Unmappable(
+            f"carries a {geometry.size[0]} by {geometry.size[1]} mask, which is not the size of "
+            "its picture",
+            "redraw each mask that is not the size of its picture",
         )
     return geometry

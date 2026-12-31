@@ -508,9 +508,9 @@ def check_export(
     when `uncarried` names a task-relevant facet (not confidence, provenance or groups) that
     a lossy format does not write, or
     when a lossy format does not say what it loses. `refusal` is set, and
-    `consent_required` false, when the export would write none of the release's labels
-    or `recipe` has a step the target's task cannot serve: `export_release` refuses that
-    whatever `allow_lossy` says.
+    `consent_required` false, when the export would write none of the release's labels,
+    `recipe` has a step the target's task cannot serve, or the format cannot write what
+    the release holds: `export_release` refuses that whatever `allow_lossy` says.
     `recipe` also checks what the export would refuse for that pre-processing recipe,
     and counts the labels a `fill` or `center_crop` resize would cut down or away.
     `include_classes` or `exclude_classes` narrows the export; `class_selection` then

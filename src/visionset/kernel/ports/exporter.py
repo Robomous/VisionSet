@@ -208,8 +208,10 @@ class Exporter(Protocol):
     # text designation does not: the report notes that and asks nothing.
 
     # Optional, read with ``getattr``: ``refusal_in(manifest: Manifest) -> str | None``
-    # is the sentence ``export`` would raise as ``ExportSourceUnreadable`` for this
-    # release whatever the consent, so the check reports it as ``refusal`` first.
+    # is the sentence ``export`` would raise as ``ExportSourceUnreadable`` for the
+    # manifest it is handed, whatever the consent, so the check reports it as
+    # ``refusal`` first. The caller keeps the answer, so it must depend on the
+    # manifest alone.
     # ``reduces_in(manifest: Manifest) -> Collection[UUID]`` names labels written
     # reduced though their geometry is supported, which the report counts degraded.
     # ``drops_in(manifest: Manifest) -> Collection[UUID]`` names labels left out

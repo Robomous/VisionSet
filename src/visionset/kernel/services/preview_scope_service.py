@@ -543,6 +543,7 @@ class PreviewScopeService:
             class_selection=request.class_selection,
             budget=self._export_budget,
             blobs=self._workspace.blob_store,
+            cache=self._workspace.recipe_assessments,
         )
         folds = {} if plan.assignment is None else _folds(plan.assignment)
         placed: list[OccurrenceRef] = []

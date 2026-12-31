@@ -664,7 +664,8 @@ class ReleaseService:
         is judged.
 
         An export that would write none of the release's labels, or a recipe
-        whose step the target's task cannot serve, is answered with the report
+        whose step the target's task cannot serve, or files the format cannot
+        write (its optional ``refusal_in``), is answered with the report
         :meth:`export` refuses by, whatever the consent: ``refusal`` carries
         that refusal's sentence and ``consent_required`` is false. The other
         refusals of a recipe are raised.
@@ -733,13 +734,12 @@ class ReleaseService:
         if refused is not None:
             return refused
         compatibility = _judged(release, manifest, exporter, target, chosen)
-        unwritable = _unwritable(manifest, exporter)
-        if unwritable is not None:
-            return compatibility.model_copy(
-                update={"consent_required": False, "refusal": unwritable}
-            )
+        cache = self._workspace.recipe_assessments
         if recipe is None:
-            return compatibility
+            return _refused_if(
+                compatibility,
+                _unwritable(release, manifest, exporter, target, chosen, cache=cache),
+            )
         try:
             view = _transformed(
                 manifest,
@@ -751,17 +751,20 @@ class ReleaseService:
                 self._budgeted(),
             )
         except AugmentationIncompatible as incompatible:
-            return compatibility.model_copy(
-                update={"consent_required": False, "refusal": str(incompatible)}
-            )
-        return _judged(
-            release,
-            manifest,
-            exporter,
-            target,
-            chosen,
-            cropping=_cropping_of(recipe, view),
-            recipe=recipe,
+            return _refused_if(compatibility, str(incompatible))
+        return _refused_if(
+            _judged(
+                release,
+                manifest,
+                exporter,
+                target,
+                chosen,
+                cropping=_cropping_of(recipe, view),
+                recipe=recipe,
+            ),
+            _unwritable(
+                release, manifest, exporter, target, chosen, recipe=recipe, view=view, cache=cache
+            ),
         )
 
     def recipe_compatibility(
@@ -918,6 +921,7 @@ class ReleaseService:
             recipe,
             drivers,
             self._budgeted(),
+            self._workspace.recipe_assessments,
             chosen=chosen,
         )[0]
 
@@ -1083,6 +1087,7 @@ class ReleaseService:
             recipe,
             {} if drivers is None else drivers,
             self._budgeted(),
+            self._workspace.recipe_assessments,
             chosen=chosen,
         )
         addressed = _handed(manifest, exporter, target)
@@ -2035,6 +2040,7 @@ def _consented(
     recipe: RecipeSpec | None,
     drivers: Mapping[str, PreprocessingDriver] | None,
     budgeted: _Budgeted,
+    cache: AssessmentCache,
     *,
     chosen: _Chosen | None = None,
 ) -> tuple[ExportCompatibility, TransformedView | None]:
@@ -2047,16 +2053,25 @@ def _consented(
     resize's and a lossy augmentation's together — so the report a refusal carries is the report the
     export writes. A recipe the transform refuses outright is answered before
     consent: no consent accepts it, so asking for one first would be asking for
-    nothing. Nothing is written either way.
+    nothing. The same holds for files the format cannot write (:func:`_unwritable`).
+    Nothing is written either way.
     """
     _refuse_writing_no_label(release, manifest, exporter, target, chosen)
     compatibility = _judged(release, manifest, exporter, target, chosen)
     if recipe is None:
+        unwritable = _unwritable(release, manifest, exporter, target, chosen, cache=cache)
+        if unwritable is not None:
+            raise ExportSourceUnreadable(unwritable)
         _require_consent(release, exporter, compatibility, allow_lossy)
         return compatibility, None
     view = _transformed(
         manifest, exporter, target, recipe, _split_of(release, manifest), drivers, budgeted
     )
+    unwritable = _unwritable(
+        release, manifest, exporter, target, chosen, recipe=recipe, view=view, cache=cache
+    )
+    if unwritable is not None:
+        raise ExportSourceUnreadable(unwritable)
     cropping = _cropping_of(recipe, view)
     compatibility = _judged(
         release, manifest, exporter, target, chosen, cropping=cropping, recipe=recipe
@@ -2093,6 +2108,7 @@ def planned_export(
     class_selection: ClassSelection | None,
     budget: ExportBudget,
     blobs: BlobStore,
+    cache: AssessmentCache,
 ) -> PlannedExport:
     """What :meth:`ReleaseService.export` would write with consent given, running no plugin.
 
@@ -2123,6 +2139,7 @@ def planned_export(
             recipe,
             drivers,
             _Budgeted(budget, blobs),
+            cache,
             chosen=chosen,
         )
     except _RECIPE_REFUSALS as refused:
@@ -2174,9 +2191,6 @@ def _refuse_writing_no_label(
     if refused is not None:
         assert refused.refusal is not None
         raise ExportSourceUnreadable(refused.refusal)
-    unwritable = _unwritable(manifest, exporter)
-    if unwritable is not None:
-        raise ExportSourceUnreadable(unwritable)
 
 
 def _writing_no_label(
@@ -4100,10 +4114,42 @@ def _textless(manifest: Manifest, exporter: Exporter) -> frozenset[UUID]:
     )
 
 
-def _unwritable(manifest: Manifest, exporter: Exporter) -> str | None:
-    """Why the format would refuse to write this release whatever the consent, or ``None``."""
+def _unwritable(
+    release: Release,
+    manifest: Manifest,
+    exporter: Exporter,
+    target: ExportTarget | None,
+    chosen: _Chosen | None,
+    *,
+    recipe: RecipeSpec | None = None,
+    view: TransformedView | None = None,
+    cache: AssessmentCache,
+) -> str | None:
+    """Why the format would refuse to write this export whatever the consent, or ``None``.
+
+    Asked of what the plugin would be handed, a recipe's files included, and kept in ``cache``:
+    the answer can cost a pass over every pixel, and a preview asks again for each page.
+    """
     refuses = getattr(exporter, "refusal_in", None)
-    return None if refuses is None else refuses(_openable(manifest, exporter))
+    if refuses is None:
+        return None
+
+    def ask() -> DryRun:
+        handed = _handed(manifest, exporter, target)
+        sentence = refuses(handed if view is None else plugin_manifest(handed, view))
+        if sentence is None:
+            return DryRun()
+        return DryRun(refusal=RecipeRefusal(code="EXPORT_SOURCE_UNREADABLE", message=sentence))
+
+    key = _assessment_key(release, exporter, recipe, target, _selection_of(chosen))
+    refusal = cache.get_or_run(("refusal_in", *key), ask).refusal
+    return None if refusal is None else refusal.message
+
+
+def _refused_if(compatibility: ExportCompatibility, refusal: str | None) -> ExportCompatibility:
+    if refusal is None:
+        return compatibility
+    return compatibility.model_copy(update={"consent_required": False, "refusal": refusal})
 
 
 def _reshaped(manifest: Manifest, exporter: Exporter) -> frozenset[UUID]:
