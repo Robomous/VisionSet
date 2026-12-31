@@ -74,7 +74,7 @@ export interface KpiStep {
 }
 
 export interface KpiAttention {
-  /** The badge, short: "2 to review", "Unreleased". */
+  /** The badge, short: "2 drafts to review", "Unreleased". */
   readonly badge: string;
   /** The popover's heading, whole: "2 drafts waiting for review". */
   readonly title: string;

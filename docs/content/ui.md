@@ -480,8 +480,8 @@ how many are left and in how many open batches, so the two always add up; neithe
 project statistics' `annotated_pct`, which counts model drafts nobody has reviewed. The In
 dataset cell's context line says how many images have arrived since the latest release (*120 since
 v2*), or *all in v2*. **What needs somebody is a badge in a cell's label row**, never a row of its
-own, so the cells stay compact and level: *N to review* on Images when batches declare `approve`,
-*N to start* on Done when they declare `start`, *N to promote* on In dataset when finished
+own, so the cells stay compact and level: *N drafts to review* on Assets when batches declare `approve`,
+*N batches to start* on Done when they declare `start`, *N batches to add* on In dataset when finished
 batches declare `promote` (or *Unreleased* when the trunk holds images no release has). The badge
 opens its steps in a popover - on hover after a short delay, on click, and on Enter - one per
 batch, each a pointer labelled from what the batch declares (*Review and approve*, *Review and
