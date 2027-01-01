@@ -2239,7 +2239,9 @@ class ExportCompatibility(BaseModel):
     consent_required: bool
     #: The sentence ``export_release`` refuses with whatever the consent, or
     #: ``None``. Set when the export would write none of the labels the release
-    #: holds; ``consent_required`` is then false, as no ``allow_lossy`` accepts it.
+    #: holds, a recipe step does not suit the target, or the format cannot write
+    #: what the release holds; ``consent_required`` is then false, as no
+    #: ``allow_lossy`` accepts it.
     refusal: str | None = None
     #: Annotations that will be **absent** from the output.
     #:
