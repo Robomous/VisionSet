@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from visionset.inference.masks import (
+    BRIDGE_REACH,
     CLOSING_REACH,
     MAXIMUM_CLOSING_RADIUS,
     MINIMUM_FRAGMENT_SHARE,
@@ -132,20 +133,6 @@ def islands() -> Mask:
     return mask
 
 
-def tied() -> Mask:
-    """Two five-pixel components rooted at run indices 3 and 8."""
-    mask = blank(30, 7)
-    for x in (0, 4, 8, 12, 16, 20, 24):
-        mask[0][x] = 1
-    mask[1][0] = 1
-    mask[1][2] = 1
-    for y in (1, 2, 3, 4):
-        mask[y][12] = 1
-    for y in (2, 3, 4, 5):
-        mask[y][2] = 1
-    return mask
-
-
 def halved() -> Mask:
     """The half-pixel rounding case, and it takes two points to be one.
 
@@ -156,11 +143,39 @@ def halved() -> Mask:
 
     So there are two points. ``A`` is 12 px, ``B`` is 4 px and far away. The
     first point sits at ``y = 2.5``: Python reads row 2, which is ``A``, so both
-    labels are under the prompt and the larger wins. `Math.round` reads row 3,
+    labels are under the prompt and are joined. `Math.round` reads row 3,
     which is empty, so only ``B`` is under it and ``B`` is the answer. Two
     different pieces, and therefore two different shapes.
     """
     return painted(12, 8, [(1, 0, 5), (2, 0, 5), (1, 8, 9), (2, 8, 9)])
+
+
+def crossed() -> Mask:
+    """One object behind a rail, in two pieces, the lower one with a bay in its top.
+
+    The rail hides two rows. Over the bay the gap is six, which is not the rail.
+    """
+    lit = [(y, 1, 12) for y in range(1, 6)] + [(y, 1, 12) for y in range(12, 15)]
+    return painted(14, 16, lit + [(y, 1, 7) for y in range(8, 12)])
+
+
+def stacked(middle: tuple[int, int]) -> Mask:
+    """Three pieces in a column, the middle one as wide as asked."""
+    lit = [(y, 1, 10) for y in (1, 2, 3, 10, 11, 12)]
+    return painted(12, 14, sorted(lit + [(y, *middle) for y in (6, 7)]))
+
+
+def apart() -> Mask:
+    """Two small pieces with more space between them than either is long."""
+    return painted(6, 13, [(y, 1, 4) for y in (0, 1, 2, 9, 10, 11, 12)])
+
+
+def stepped(*, mirrored: bool = False) -> Mask:
+    """Two pieces that share no row and no column."""
+    lit = [(0, 0, 2), (1, 0, 1), (4, 6, 7), (5, 5, 7)]
+    if mirrored:
+        lit = [(y, 7 - last, 7 - first) for y, first, last in lit]
+    return painted(8, 6, lit)
 
 
 def bayed() -> Mask:
@@ -196,8 +211,6 @@ CASES: list[tuple[str, Mask, list[tuple[float, float]]]] = [
     ("two-islands", islands(), [(3.0, 4.0)]),
     ("point-picks-the-smaller-island", islands(), [(15.0, 4.0)]),
     ("points-across-components", islands(), [(15.0, 4.0), (3.0, 4.0)]),
-    ("equal-area-tie", tied(), [(12.0, 2.0), (2.0, 3.0)]),
-    ("equal-area-tie-reversed", tied(), [(2.0, 3.0), (12.0, 2.0)]),
     ("click-outside", islands(), [(20.0, 4.0)]),
     ("half-pixel-click", halved(), [(2.0, 2.5), (8.0, 1.0)]),
     (
@@ -205,6 +218,14 @@ CASES: list[tuple[str, Mask, list[tuple[float, float]]]] = [
         squared_distance_near_tie(),
         [(27.660028289416932, 18.62279046066009)],
     ),
+    ("crossed-clicked-once", crossed(), [(3.0, 3.0)]),
+    ("crossed-clicked-twice", crossed(), [(3.0, 3.0), (3.0, 9.0)]),
+    ("three-clicked", stacked((1, 10)), [(5.0, 11.0), (5.0, 6.0), (5.0, 2.0)]),
+    ("round-an-unclicked-piece", stacked((3, 7)), [(5.0, 2.0), (5.0, 11.0)]),
+    ("across-an-unclicked-piece", stacked((0, 11)), [(5.0, 2.0), (5.0, 11.0)]),
+    ("too-far-apart", apart(), [(2.0, 1.0), (2.0, 11.0)]),
+    ("no-shared-row-or-column", stepped(), [(1.0, 0.0), (6.0, 5.0)]),
+    ("no-shared-row-or-column-mirrored", stepped(mirrored=True), [(6.0, 0.0), (1.0, 5.0)]),
     ("diagonal-touch", diagonal(), []),
     ("narrow-notch", notched(2), []),
     ("deep-one-row-notch", notched(40), []),
@@ -268,6 +289,7 @@ def _case(name: str, mask: Mask, at: list[tuple[float, float]]) -> dict[str, Any
 def build_fixture() -> dict[str, Any]:
     return {
         "minimum_fragment_share": MINIMUM_FRAGMENT_SHARE,
+        "bridge_reach": BRIDGE_REACH,
         "closing_reach": CLOSING_REACH,
         "maximum_closing_radius": MAXIMUM_CLOSING_RADIUS,
         "minimum_tolerance": MINIMUM_TOLERANCE,

@@ -19,7 +19,7 @@ const islands = () => {
   return maskOf(24, 12, lit);
 };
 
-/** Two five-pixel components rooted at run indices 3 and 8 — the tie case. */
+/** Two five-pixel components rooted at run indices 3 and 8. */
 const tied = () => {
   const lit: Run[] = [];
   for (const x of [0, 4, 8, 12, 16, 20, 24]) lit.push([0, x, x]);
@@ -65,18 +65,19 @@ describe("components", () => {
     expect([pieces[0]!.x, pieces[0]!.y]).toEqual([44, 26]);
   });
 
-  it("prefers the largest of the pieces several points land in", () => {
-    expect(
-      components(islands(), [
-        [15, 4],
-        [3, 4],
-      ])[0]!.x,
-    ).toBe(1);
+  it("settles equal pieces that stay apart by reading order, whichever way the points arrive", () => {
+    const first = components(tied(), [[12, 2], [2, 3]]);
+    expect(first[0]!.x).toBe(12);
+    expect(components(tied(), [[2, 3], [12, 2]])).toEqual(first);
   });
 
-  it("settles an equal-area tie by reading order, whichever way the points arrive", () => {
-    expect(components(tied(), [[12, 2], [2, 3]])[0]!.x).toBe(12);
-    expect(components(tied(), [[2, 3], [12, 2]])[0]!.x).toBe(12);
+  it("leaves a piece nobody clicked out of the join", () => {
+    const pieces = components(
+      maskOf(9, 9, [[0, 0, 8], [1, 0, 8], [4, 3, 5], [7, 0, 8], [8, 0, 8]]),
+      [[4, 0], [4, 8]],
+    );
+    expect(pieces.map((piece) => [piece.x, piece.y])).toEqual([[0, 0], [3, 4]]);
+    expect(pieces[0]!.mask.mask[4 * 9 + 4]).toBe(0);
   });
 
   it("returns every survivor biggest-first behind the pointed one", () => {
@@ -96,12 +97,12 @@ describe("components", () => {
     // A single half-pixel click cannot tell the two roundings apart: the two
     // candidate pixels are either one run or 8-connected, so they share a
     // component, and a rounding that lands on nothing falls back to the piece
-    // the click is nearly inside anyway. It takes a *second* point, so that the
-    // largest-wins rule has something to choose between.
+    // the click is nearly inside anyway. It takes a *second* point, so that
+    // there is something to join.
     //
     // A is 12 px across rows 1-2; B is 4 px, well away. The first point sits at
     // y = 2.5: Python's half-to-even reads row 2, which is A, so `under` holds
-    // both and the larger wins. Math.round reads row 3, which is empty, so
+    // both and they are joined. Math.round reads row 3, which is empty, so
     // `under` holds only B and the answer is B.
     const two = maskOf(12, 8, [
       [1, 0, 5],

@@ -1435,7 +1435,9 @@ vanishes.
 
 **A click proposes one shape.** A mask that comes back in several pieces is one
 object seen around an occlusion, not several objects, so a point answer never
-splits into several proposals.
+splits into several proposals. For a polygon, one click outlines the piece under
+it; click the other pieces too, and one outline covers them all, unless they are
+far apart or a piece you did not click is in the way.
 
 **Detect all proposes every instance, and you choose which to keep.** Beside the
 state, *Detect all* asks a text-detection model connection - one declaring

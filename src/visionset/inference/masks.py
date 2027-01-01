@@ -17,7 +17,8 @@ for every segmenter there will ever be.
 
 **The pipeline is fixed and its order is not configurable.**
 
-1. :func:`components` — which pieces of the mask survive the noise filter.
+1. :func:`components` — which pieces of the mask survive the noise filter, with
+   the ones the prompt points at joined into one.
 2. :func:`filled` — the gaps in them narrower than a reach, closed.
 3. :func:`contour` — the boundary of what is left: traced along the pixels' edges,
    smoothed once, and reduced at :data:`MINIMUM_TOLERANCE`.
@@ -57,8 +58,9 @@ a client, and :func:`polygon_at` takes it rather than a raw trace.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from itertools import combinations
 from typing import Final
 
 from visionset.kernel.domain import (
@@ -74,6 +76,8 @@ from visionset.kernel.domain import (
 
 Point = tuple[float, float]
 Corner = tuple[int, int]
+Block = tuple[int, int, int, int]
+"""``(first_x, first_y, last_x, last_y)``, inclusive."""
 
 MINIMUM_FRAGMENT_SHARE: Final = 0.05
 """How big a piece has to be, against the biggest one, to survive the noise filter.
@@ -114,6 +118,14 @@ object eventually closes a real bay somebody wanted; and the close costs a pass
 per unit of radius, on the path somebody is waiting on after a click — an
 unbounded reach worked out at 22 on a 4K frame, which is 44 passes to bridge
 gaps that were never there.
+"""
+
+BRIDGE_REACH: Final = 2
+"""How much longer than the typical gap between two clicked pieces is still filled.
+
+Whatever crosses an object hides a strip of roughly even width, so the median gap
+is that strip and one twice as long is already something else: the space beside a
+narrower piece, or a bay in one of them.
 """
 
 
@@ -291,36 +303,25 @@ def _areas(found: Sequence[tuple[int, int, int]], labels: Sequence[int]) -> dict
 def _pointed_at(
     found: Sequence[tuple[int, int, int]],
     labels: Sequence[int],
-    size: Mapping[int, int],
     at: Sequence[Point],
-) -> int:
-    """The label of the piece the prompt asks about.
+) -> set[int]:
+    """The labels of the pieces the prompt asks about.
 
     A point-prompted segmenter is asked *about a place*, so the piece that
     answers is the one under the point — not the one that happens to own the
     topmost-leftmost lit pixel, which is a property of where the speckle fell
     rather than of what was clicked.
 
-    Three cases, in order. A point inside a piece picks that piece; several
-    points inside several pieces pick the largest of them, because two
-    positives are a caller describing one object rather than proposing two —
-    and two of the same size pick the lowest label, which is the piece whose
-    earliest run comes first. That last clause is not a new preference: it is
-    the ``(-size, label)`` order :func:`components` already applies to every
-    piece behind the head, written where it was missing. It has to be written
-    somewhere, because the alternative was ``max`` over a *set* of labels, and a
-    set's iteration order is an interpreter's hash-table layout rather than a
-    rule a second implementation could hold to. A point inside
-    none of them — the model's mask need not cover the exact pixel clicked —
-    picks the piece nearest the point, which is still an answer about where the
-    user pointed. Negatives never select: they say what the shape is not, and a
-    piece is chosen before its shape is known.
-
-    Without any point at all the topmost-leftmost piece still wins. Nothing but a
-    point prompt has an opinion about which piece was meant.
+    Three cases, in order. Every piece with a point inside it is chosen: two
+    positives are a caller describing one object rather than proposing two, so
+    :func:`components` joins them. A point inside none of them — the model's mask
+    need not cover the exact pixel clicked — picks the piece nearest the point,
+    which is still an answer about where the user pointed. Without any point at
+    all the topmost-leftmost piece wins. Negatives never select: they say what
+    the shape is not, and a piece is chosen before its shape is known.
     """
     if not at:
-        return labels[0]
+        return {labels[0]}
     under = {
         labels[index]
         for point in at
@@ -328,25 +329,194 @@ def _pointed_at(
         if row == round(point[1]) and first <= round(point[0]) <= last
     }
     if under:
-        return min(under, key=lambda label: (-size[label], label))
+        return under
     nearest = min(
         range(len(found)), key=lambda index: min(_squared_gap(point, found[index]) for point in at)
     )
-    return labels[nearest]
+    return {labels[nearest]}
 
 
-def _cropped(label: int, found: Sequence[tuple[int, int, int]], labels: Sequence[int]) -> Piece:
-    """That label's runs, painted into a mask the size of their own extent."""
-    mine = [run for run, owner in zip(found, labels, strict=True) if owner == label]
+def _strips(
+    found: Sequence[tuple[int, int, int]], labels: Sequence[int], wanted: set[int]
+) -> dict[tuple[int, int], list[Block]]:
+    """The straight gaps between wanted pieces, by the pair of pieces they separate.
+
+    A gap is a run of unlit pixels along one row or one column with a different
+    wanted piece at each end. Any other piece in ``found`` interrupts it. Columns
+    are read off the pieces' top and bottom edges, so the cost follows the
+    perimeter rather than the area.
+    """
+    gaps: dict[tuple[int, int], list[Block]] = {}
+
+    def gap(one: int, other: int, block: Block) -> None:
+        if one != other and one in wanted and other in wanted:
+            gaps.setdefault((min(one, other), max(one, other)), []).append(block)
+
+    lit: dict[int, int] = {}
+    for y, first, last in found:
+        lit[y] = lit.get(y, 0) | ((1 << (last - first + 1)) - 1) << first
+
+    edge: dict[int, tuple[int, int]] = {}
+    for index, (y, first, last) in enumerate(found):
+        label = labels[index]
+        if index and found[index - 1][0] == y:
+            gap(labels[index - 1], label, (found[index - 1][2] + 1, y, first - 1, y))
+        run = ((1 << (last - first + 1)) - 1) << first
+        for x in _set_bits(run & ~lit.get(y - 1, 0)):
+            if x in edge:
+                bottom, above = edge[x]
+                gap(above, label, (x, bottom + 1, x, y - 1))
+        for x in _set_bits(run & ~lit.get(y + 1, 0)):
+            edge[x] = (y, label)
+    return gaps
+
+
+def _length(block: Block) -> int:
+    left, top, right, bottom = block
+    return max(right - left, bottom - top) + 1
+
+
+def _diagonal(
+    above: Sequence[tuple[int, int, int]], below: Sequence[tuple[int, int, int]]
+) -> list[Block]:
+    """A narrow band between two pieces that share no row and no column.
+
+    One piece is then wholly above and to one side of the other, so the closest
+    pair of pixels by row-plus-column distance is each piece's own extreme and
+    neither has to be compared with the other. The band stays between those two
+    pixels, so it cannot move the extent.
+    """
+    side = 1 if above[0][1] < below[0][1] else -1
+    start = max(above, key=lambda run: run[0] + side * run[1 if side < 0 else 2])
+    end = min(below, key=lambda run: run[0] + side * run[2 if side < 0 else 1])
+    top, x_top = start[0], start[1 if side < 0 else 2]
+    bottom, x_bottom = end[0], end[2 if side < 0 else 1]
+    low, high = min(x_top, x_bottom), max(x_top, x_bottom)
+    across = [
+        x_top + (x_bottom - x_top) * step // (bottom - top) for step in range(bottom - top + 1)
+    ]
+    return [
+        (
+            max(low, min(across[step], across[step + 1]) - 1),
+            top + step,
+            min(high, max(across[step], across[step + 1]) + 1),
+            top + step,
+        )
+        for step in range(bottom - top)
+    ]
+
+
+def _one_side(blocks: Sequence[Block]) -> list[Block]:
+    """The widest unbroken stretch of these gaps, down the columns or along the rows."""
+    stretches: list[list[Block]] = []
+    for upright in (True, False):
+        before: Block | None = None
+        for block in sorted(
+            (block for block in blocks if (block[0] == block[2]) is upright),
+            key=lambda block: block if upright else (block[1], block[0]),
+        ):
+            touching = before is not None and (
+                block[0] <= before[2] + 1
+                and before[0] <= block[2] + 1
+                and block[1] <= before[3] + 1
+                and before[1] <= block[3] + 1
+            )
+            if touching:
+                stretches[-1].append(block)
+            else:
+                stretches.append([block])
+            before = block
+    return max(stretches, key=len)
+
+
+def _joined_pieces(
+    found: Sequence[tuple[int, int, int]], labels: Sequence[int], wanted: set[int]
+) -> tuple[set[int], list[Block]]:
+    """Which wanted pieces become one, and what to light so that they do.
+
+    Pieces are linked nearest first. A link fills the straight gaps between two
+    pieces, which gives back the strip that whatever crossed the object had
+    hidden. Gaps longer than :data:`BRIDGE_REACH` times the typical one for that
+    pair are open space beside the object and stay unlit.
+
+    Two pieces are not linked when the gap is longer than the larger of them, or
+    when a piece nobody pointed at is in the way. Where there is a way round that
+    piece, only one side of it is filled: a polygon has no holes, so filling both
+    would cover it. Of the groups that are left, the one with the most lit pixels
+    wins, ties by the lowest label.
+    """
+    kept = [(run, label) for run, label in zip(found, labels, strict=True) if label in wanted]
+    others = [run for run, label in zip(found, labels, strict=True) if label not in wanted]
+    pieces: dict[int, list[tuple[int, int, int]]] = {}
+    for run, label in kept:
+        pieces.setdefault(label, []).append(run)
+    extent = {
+        label: (min(r[1] for r in piece), piece[0][0], max(r[2] for r in piece), piece[-1][0])
+        for label, piece in pieces.items()
+    }
+    group = {label: label for label in wanted}
+    filled: list[tuple[int, list[Block]]] = []
+
+    def link(options: list[tuple[int, int, int, list[Block]]]) -> None:
+        for length, one, other, filling in sorted(options, key=lambda option: option[:3]):
+            reach = max(_length(extent[one]), _length(extent[other]))
+            if length <= reach and group[one] != group[other]:
+                joined, gone = group[one], group[other]
+                for label in group:
+                    if group[label] == gone:
+                        group[label] = joined
+                filled.append((one, filling))
+
+    through = _strips([run for run, _ in kept], [label for _, label in kept], wanted)
+    options = []
+    for pair, between in _strips(found, labels, wanted).items():
+        lengths = sorted(_length(block) for block in between)
+        typical = lengths[(len(lengths) - 1) // 2]
+        near = [block for block in between if _length(block) <= typical * BRIDGE_REACH]
+        interrupted = len(between) < len(through[pair])
+        options.append((typical, *pair, _one_side(near) if interrupted else near))
+    link(options)
+
+    options = []
+    # A label is its piece's first run, so the lower one is the piece above.
+    for one, other in combinations(sorted(wanted), 2):
+        above, below = extent[one], extent[other]
+        apart = above[3] < below[1] and (above[2] < below[0] or below[2] < above[0])
+        if apart and group[one] != group[other]:
+            band = _diagonal(pieces[one], pieces[other])
+            rows = {y: (first, last) for first, y, last, _ in band}
+            if not any(
+                y in rows and first <= rows[y][1] and rows[y][0] <= last
+                for y, first, last in others
+            ):
+                across = max(last for _, last in rows.values()) - min(x for x, _ in rows.values())
+                options.append((max(len(band), across) - 1, one, other, band))
+    link(options)
+
+    size = _areas([run for run, _ in kept], [group[label] for _, label in kept])
+    best = min(size, key=lambda label: (-size[label], label))
+    chosen = {label for label in wanted if group[label] == best}
+    return chosen, [block for one, filling in filled if one in chosen for block in filling]
+
+
+def _cropped(
+    wanted: set[int],
+    found: Sequence[tuple[int, int, int]],
+    labels: Sequence[int],
+    bridges: Sequence[Block] = (),
+) -> Piece:
+    """Those labels' runs and the bridges between them, in a mask of their own extent."""
+    mine = [run for run, owner in zip(found, labels, strict=True) if owner in wanted]
     top = mine[0][0]
     bottom = mine[-1][0]
     left = min(first for _, first, _ in mine)
     right = max(last for _, _, last in mine)
     grid = [[False] * (right - left + 1) for _ in range(bottom - top + 1)]
-    for row, first, last in mine:
-        line = grid[row - top]
-        for x in range(first - left, last - left + 1):
-            line[x] = True
+    for x0, y0, x1, y1 in [*((first, row, last, row) for row, first, last in mine), *bridges]:
+        for y in range(y0 - top, y1 - top + 1):
+            line = grid[y]
+            for x in range(x0 - left, x1 - left + 1):
+                line[x] = True
     return Piece(x=left, y=top, mask=grid)
 
 
@@ -358,6 +528,9 @@ def components(mask: Mask, *, at: Sequence[Point] = ()) -> list[Piece]:
     the piece the prompt points at (:func:`_pointed_at`) at the head and the rest
     biggest-first behind it, ties in reading order, so the answer is stable for a
     given mask.
+
+    Several pieces with a point inside each are one object that something crosses,
+    so they are joined (:func:`_joined_pieces`) and the joined piece is the head.
 
     **That one ordering is the whole difference between the two geometries.** A
     polygon takes the head of the list, because a click asks about one object; a
@@ -377,9 +550,16 @@ def components(mask: Mask, *, at: Sequence[Point] = ()) -> list[Piece]:
     floor = max(size.values()) * MINIMUM_FRAGMENT_SHARE
     survived = {label for label, area in size.items() if area >= floor}
     kept = [(run, label) for run, label in zip(found, labels, strict=True) if label in survived]
-    first = _pointed_at([run for run, _ in kept], [label for _, label in kept], size, at)
-    rest = sorted(survived - {first}, key=lambda label: (-size[label], label))
-    return [_cropped(label, found, labels) for label in (first, *rest)]
+    runs_kept, labels_kept = [run for run, _ in kept], [label for _, label in kept]
+    pointed = _pointed_at(runs_kept, labels_kept, at)
+    bridges: list[Block] = []
+    if len(pointed) > 1:
+        pointed, bridges = _joined_pieces(runs_kept, labels_kept, pointed)
+    rest = sorted(survived - pointed, key=lambda label: (-size[label], label))
+    return [
+        _cropped(pointed, found, labels, bridges),
+        *(_cropped({label}, found, labels) for label in rest),
+    ]
 
 
 def _bits(mask: Mask, *, pad: int) -> tuple[list[int], int]:
