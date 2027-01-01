@@ -100,7 +100,7 @@ function oneSide(blocks: readonly Block[]): Block[] {
   };
   split(blocks.filter((block) => block[0] === block[2]).sort((a, b) => a[0] - b[0] || a[1] - b[1]));
   split(blocks.filter((block) => block[0] !== block[2]).sort((a, b) => a[1] - b[1] || a[0] - b[0]));
-  return stretches.reduce((widest, stretch) => (stretch.length > widest.length ? stretch : widest));
+  return stretches.reduce<Block[]>((widest, stretch) => (stretch.length > widest.length ? stretch : widest), []);
 }
 
 interface Joined {
