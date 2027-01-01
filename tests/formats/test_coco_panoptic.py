@@ -561,6 +561,23 @@ def test_two_overlapping_segments_refuse_the_export_naming_both(
     assert str(road) in message and str(car) in message
 
 
+def test_two_polygons_that_share_an_edge_export_as_two_segments(tmp_path: Path) -> None:
+    # Calculated from its other end, this edge lands a rounding error across a pixel centre.
+    left = PolygonGeometry(points=[(0, 2), (13, 2), (0, 15)])
+    right = PolygonGeometry(points=[(W, 15), (0, 15), (13, 2), (W, 2)])
+    fixture = Fixture(tmp_path / "origin", images=1, classes=(CAR,))
+    fixture.label({0: [_annotation("car", left), _annotation("car", right)]})
+    fixture.releases.export(
+        fixture.publish(), CocoPanopticExporter(), tmp_path / "out", allow_lossy=True
+    )
+    fixture.close()
+
+    (segments,) = _segments_by_picture(tmp_path / "out").values()
+    assert segments == Counter(
+        [("car", _as_mask(left).model_dump_json()), ("car", _as_mask(right).model_dump_json())]
+    )
+
+
 def _picture(
     *annotations: tuple[str, Any], size: tuple[int | None, int | None] = (W, H)
 ) -> ManifestAsset:

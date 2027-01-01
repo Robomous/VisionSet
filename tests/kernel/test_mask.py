@@ -392,6 +392,35 @@ def test_a_centre_on_an_edge_is_inside_below_and_to_the_right() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("top", "bottom"),
+    [
+        # Calculated from its other end, each edge lands a rounding error across a pixel centre:
+        # the first three put that pixel in both polygons, the last three in neither.
+        ((13, 2), (0, 15)),
+        ((0, 12), (21, 19)),
+        ((0, 4), (21, 11)),
+        ((3, 7), (14, 18)),
+        ((24, 1), (5, 20)),
+        ((23, 1), (2, 8)),
+    ],
+)
+def test_two_polygons_split_the_pixels_along_the_edge_they_share(
+    top: tuple[int, int], bottom: tuple[int, int]
+) -> None:
+    (_, y0), (_, y1) = top, bottom
+    left = [(0, y0), top, bottom, (0, y1)]
+    right = [(24, y1), bottom, top, (24, y0)]
+    whole = [(0, y0), (24, y0), (24, y1), (0, y1)]
+
+    def lit(ring: list[tuple[int, int]]) -> list[int]:
+        return list(mask_bitmap(rasterize_rings([ring], height=24, width=24)))
+
+    assert [a + b for a, b in zip(lit(left), lit(right), strict=True)] == lit(whole)
+    for ring in (left, right):
+        assert lit(ring[::-1]) == lit(ring)
+
+
 def test_a_nonfinite_vertex_is_refused() -> None:
     with pytest.raises(ValueError, match="finite"):
         rasterize_rings([[(0.0, 0.0), (float("inf"), 0.0), (0.0, 1.0)]], height=2, width=2)
