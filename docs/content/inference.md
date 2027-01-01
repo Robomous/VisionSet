@@ -1417,7 +1417,7 @@ therefore does not move when `tolerance` does.
 
 | Setting | What it moves | Applies to |
 | --- | --- | --- |
-| `tolerance` | a distance in the asset's pixels; every point of the traced outline lies within it of the polygon | polygon |
+| `tolerance` | a distance in the asset's pixels; every point of the `contour` lies within it of the polygon | polygon |
 
 It is optional and defaults to `1.0`. It is refused outside `0.25` to `16`, never clamped: a
 clamped value would report a tolerance the server did not apply.
@@ -1429,8 +1429,8 @@ shape - so they read as knobs wired to nothing, and could only be got wrong on t
 one. Their value is in the default rather than in the choice. They come back as settings if
 a real need for the choice appears.
 
-**The tolerance is a distance, and that is the whole promise.** Every point of the traced
-outline lies within `tolerance` pixels of the polygon you get back, so the number means the
+**The tolerance is a distance, and that is the whole promise.** Every point of the
+`contour` lies within `tolerance` pixels of the polygon you get back, so the number means the
 same thing on a thing eight pixels across and a thing eight hundred across, and you know what
 you will get before you move it. One pixel follows the mask closely on any object; sixteen
 gives a rough shape to nudge into place. In the editor, `[` doubles it and `]` halves it, and

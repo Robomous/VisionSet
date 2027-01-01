@@ -106,6 +106,15 @@ describe("simplification on its own", () => {
     ]);
   });
 
+  it("keeps a point past the end of the line, close to it only if it went on forever", () => {
+    const line: Point[] = [
+      [0, 0],
+      [10, 0.1],
+      [5, 0],
+    ];
+    expect(simplified(line, 1)).toEqual(line);
+  });
+
   it("hands back anything shorter than a segment unchanged", () => {
     const pair: Point[] = [
       [0, 0],

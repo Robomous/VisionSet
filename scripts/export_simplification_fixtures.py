@@ -70,6 +70,20 @@ def blob(radius: int, lobes: int) -> list[list[bool]]:
     return grid
 
 
+def stroke(x0: int, y0: int, x1: int, y1: int, *, width: int, size: int) -> list[list[bool]]:
+    """A straight line ``width`` pixels wide, in whole-number arithmetic."""
+    dx, dy = x1 - x0, y1 - y0
+    length = dx * dx + dy * dy
+
+    def near(x: int, y: int) -> bool:
+        px, py = 2 * (x - x0) + 1, 2 * (y - y0) + 1
+        along = min(2 * length, max(0, px * dx + py * dy))
+        ax, ay = px * length - along * dx, py * length - along * dy
+        return ax * ax + ay * ay <= (width * length) ** 2
+
+    return [[near(x, y) for x in range(size)] for y in range(size)]
+
+
 CASES: list[tuple[str, list[list[bool]]]] = [
     # A curve: every step keeps a different number of vertices, so a simplifier
     # that ignored the tolerance entirely would be caught here and nowhere else.
@@ -82,6 +96,9 @@ CASES: list[tuple[str, list[list[bool]]]] = [
     # Small enough that the floor keeps most of the ring: the case where the
     # finest setting and the contour nearly coincide.
     ("tiny-disc", disc(4)),
+    # Far longer than wide: distance to the endless line through two vertices loses its
+    # end, and at 2 px dropping the closing vertex would push a point past the tolerance.
+    ("thin-diagonal", stroke(4, 3, 28, 37, width=3, size=42)),
     # An empty mask: no contour at all, and both sides must refuse.
     ("nothing", [[False] * 20 for _ in range(20)]),
 ]

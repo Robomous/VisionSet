@@ -13,6 +13,7 @@ of whatever survived.
 
 from __future__ import annotations
 
+import math
 from itertools import pairwise
 
 import pytest
@@ -92,11 +93,29 @@ def _gap_between(one: tuple[float, float], other: tuple[float, float]) -> float:
 
 
 def distance_to_ring(point: tuple[float, float], ring: list[tuple[float, float]]) -> float:
-    """How far a point is from the closed polyline through ``ring``."""
-    return min(
-        masks._distance_to_segment(point, ring[index], ring[(index + 1) % len(ring)])
-        for index in range(len(ring))
-    )
+    """How far a point is from the closed polyline through ``ring``.
+
+    Its own arithmetic, not the module's: a check sharing it would share its mistakes.
+    """
+    px, py = point
+    found = []
+    for (sx, sy), (ex, ey) in zip(ring, [*ring[1:], ring[0]], strict=True):
+        dx, dy = ex - sx, ey - sy
+        length = dx * dx + dy * dy
+        along = ((px - sx) * dx + (py - sy) * dy) / length if length else 0.0
+        along = min(1.0, max(0.0, along))
+        found.append(math.hypot(px - sx - along * dx, py - sy - along * dy))
+    return min(found)
+
+
+def stroke(
+    start: tuple[int, int], end: tuple[int, int], *, width: int, size: int
+) -> list[list[bool]]:
+    """A straight line ``width`` pixels wide."""
+    return [
+        [distance_to_ring((x + 0.5, y + 0.5), [start, end]) <= width / 2 for x in range(size)]
+        for y in range(size)
+    ]
 
 
 # --- the extent ---------------------------------------------------------------
@@ -540,6 +559,12 @@ def test_simplification_keeps_the_corners_and_drops_the_straight_runs() -> None:
     assert simplified(line, tolerance=0.5) == [(0.0, 0.0), (3.0, 0.0), (3.0, 1.0)]
 
 
+def test_a_point_past_the_end_of_the_line_is_kept() -> None:
+    """Close to the endless line through the ends, and 5 px from the segment between them."""
+    line = [(0.0, 0.0), (10.0, 0.1), (5.0, 0.0)]
+    assert simplified(line, tolerance=1.0) == line
+
+
 def test_a_bigger_tolerance_keeps_less() -> None:
     bumpy = [(float(x), 1.0 if x % 2 else 0.0) for x in range(20)]
     assert len(simplified(bumpy, tolerance=0.1)) > len(simplified(bumpy, tolerance=2.0))
@@ -572,6 +597,39 @@ def test_every_contour_point_is_within_the_tolerance_of_the_polygon() -> None:
             assert polygon is not None
             for point in traced:
                 assert distance_to_ring(point, polygon.points) <= tolerance + 1e-9, tolerance
+
+
+@pytest.mark.parametrize("width", [1, 2, 3])
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [((4, 3), (10, 37)), ((28, 3), (37, 37)), ((37, 3), (3, 30)), ((4, 20), (37, 20))],
+)
+def test_a_thin_object_keeps_the_promise_too(
+    start: tuple[int, int], end: tuple[int, int], width: int
+) -> None:
+    traced = contour(stroke(start, end, width=width, size=42))
+    for tolerance in TOLERANCES:
+        polygon = polygon_at(traced, tolerance=tolerance)
+        if polygon is not None:
+            for point in traced:
+                assert distance_to_ring(point, polygon.points) <= tolerance + 1e-9, tolerance
+
+
+def test_dropping_the_last_vertex_does_not_move_the_outline_past_the_tolerance() -> None:
+    """The dropped vertex is within reach of the new edge here; a point before it is not."""
+    traced = contour(stroke((4, 3), (28, 37), width=3, size=42))
+    for tolerance in TOLERANCES:
+        polygon = polygon_at(traced, tolerance=tolerance)
+        assert polygon is not None
+        assert max(distance_to_ring(point, polygon.points) for point in traced) <= tolerance + 1e-9
+
+
+@pytest.mark.parametrize("width", [2, 3])
+def test_a_long_thin_object_has_a_polygon_at_a_tolerance_wider_than_it(width: int) -> None:
+    found = shapes_from(
+        stroke((100, 10), (10, 100), width=width, size=110), allowed=POLYGON_ONLY, tolerance=4.0
+    )
+    assert len(found) == 1
 
 
 def test_a_tighter_tolerance_keeps_more_of_the_outline() -> None:
