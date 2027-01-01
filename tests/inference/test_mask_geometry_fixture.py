@@ -104,9 +104,11 @@ def test_the_cases_reach_every_way_two_clicked_pieces_are_joined() -> None:
 
     beside = named("round-an-unclicked-piece")
     assert len(beside["components"]) == 2
-    assert not _lit(beside, 0) & _lit(beside, 1)
+    assert ((9, 6) in _lit(beside, 0)) is not ((1, 6) in _lit(beside, 0)), "one side only"
 
-    assert (5, 6) in _lit(named("across-an-unclicked-piece"), 0)
+    for name in ("across-an-unclicked-piece", "too-far-apart"):
+        assert (5, 6) not in _lit(named(name), 0)
+        assert len(named(name)["components"]) > 1
     for name in ("no-shared-row-or-column", "no-shared-row-or-column-mirrored"):
         assert len(named(name)["components"]) == 1
 

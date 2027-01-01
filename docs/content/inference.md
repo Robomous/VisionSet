@@ -1460,9 +1460,10 @@ and a worse one: that is a fact about where the speckle fell, not about what you
 
 **Joining fills what crossed the object, not the space beside it.** The straight gaps between two
 clicked pieces, along rows and columns, are filled up to twice their typical length, and the
-outline is traced round the result. A piece nobody clicked is not added; it is only crossed when
-there is no way round it. Pieces that share no row and no column get a narrow band between their
-nearest corners. The server and the in-browser model join the same way.
+outline is traced round the result. Pieces that share no row and no column get a narrow band
+between their nearest corners. Two pieces stay apart when the gap is longer than the larger of them,
+or when a piece nobody clicked is in the way; the outline then covers the largest part that did
+join. The server and the in-browser model join the same way.
 
 **A box is one box over every surviving piece.** A point prompt means *this object*, and a mask
 that arrives in several pieces is nearly always one object seen around an occlusion - a railing

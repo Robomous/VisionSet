@@ -406,58 +406,97 @@ def _diagonal(
     ]
 
 
-def _bridges(
+def _one_side(blocks: Sequence[Block]) -> list[Block]:
+    """The widest unbroken stretch of these gaps, down the columns or along the rows."""
+    stretches: list[list[Block]] = []
+    for upright in (True, False):
+        before: Block | None = None
+        for block in sorted(
+            (block for block in blocks if (block[0] == block[2]) is upright),
+            key=lambda block: block if upright else (block[1], block[0]),
+        ):
+            touching = before is not None and (
+                block[0] <= before[2] + 1
+                and before[0] <= block[2] + 1
+                and block[1] <= before[3] + 1
+                and before[1] <= block[3] + 1
+            )
+            if touching:
+                stretches[-1].append(block)
+            else:
+                stretches.append([block])
+            before = block
+    return max(stretches, key=len)
+
+
+def _joined_pieces(
     found: Sequence[tuple[int, int, int]], labels: Sequence[int], wanted: set[int]
-) -> list[Block]:
-    """What to light so that the wanted pieces become one.
+) -> tuple[set[int], list[Block]]:
+    """Which wanted pieces become one, and what to light so that they do.
 
-    Pieces are linked nearest first until one is left. A link fills the straight
-    gaps between two pieces, which gives back the strip that whatever crossed the
-    object had hidden. Gaps longer than :data:`BRIDGE_REACH` times the typical one
-    for that pair are open space beside the object and stay unlit.
+    Pieces are linked nearest first. A link fills the straight gaps between two
+    pieces, which gives back the strip that whatever crossed the object had
+    hidden. Gaps longer than :data:`BRIDGE_REACH` times the typical one for that
+    pair are open space beside the object and stay unlit.
 
-    Gaps that no other piece interrupts are used first, so a piece nobody pointed
-    at is left out where there is a way round it.
+    Two pieces are not linked when the gap is longer than the larger of them, or
+    when a piece nobody pointed at is in the way. Where there is a way round that
+    piece, only one side of it is filled: a polygon has no holes, so filling both
+    would cover it. Of the groups that are left, the one with the most lit pixels
+    wins, ties by the lowest label.
     """
+    kept = [(run, label) for run, label in zip(found, labels, strict=True) if label in wanted]
+    others = [run for run, label in zip(found, labels, strict=True) if label not in wanted]
+    pieces: dict[int, list[tuple[int, int, int]]] = {}
+    for run, label in kept:
+        pieces.setdefault(label, []).append(run)
+    extent = {
+        label: (min(r[1] for r in piece), piece[0][0], max(r[2] for r in piece), piece[-1][0])
+        for label, piece in pieces.items()
+    }
     group = {label: label for label in wanted}
-    blocks: list[Block] = []
+    filled: list[tuple[int, list[Block]]] = []
 
     def link(options: list[tuple[int, int, int, list[Block]]]) -> None:
-        for _, one, other, filling in sorted(options, key=lambda option: option[:3]):
-            if group[one] != group[other]:
+        for length, one, other, filling in sorted(options, key=lambda option: option[:3]):
+            reach = max(_length(extent[one]), _length(extent[other]))
+            if length <= reach and group[one] != group[other]:
                 joined, gone = group[one], group[other]
                 for label in group:
                     if group[label] == gone:
                         group[label] = joined
-                blocks.extend(filling)
+                filled.append((one, filling))
 
-    def straight(gaps: dict[tuple[int, int], list[Block]]) -> None:
-        options = []
-        for (one, other), between in gaps.items():
-            lengths = sorted(_length(block) for block in between)
-            typical = lengths[(len(lengths) - 1) // 2]
-            near = [block for block in between if _length(block) <= typical * BRIDGE_REACH]
-            options.append((typical, one, other, near))
-        link(options)
+    through = _strips([run for run, _ in kept], [label for _, label in kept], wanted)
+    options = []
+    for pair, between in _strips(found, labels, wanted).items():
+        lengths = sorted(_length(block) for block in between)
+        typical = lengths[(len(lengths) - 1) // 2]
+        near = [block for block in between if _length(block) <= typical * BRIDGE_REACH]
+        interrupted = len(between) < len(through[pair])
+        options.append((typical, *pair, _one_side(near) if interrupted else near))
+    link(options)
 
-    straight(_strips(found, labels, wanted))
-    if len(set(group.values())) == 1:
-        return blocks
-
-    kept = [(run, label) for run, label in zip(found, labels, strict=True) if label in wanted]
-    straight(_strips([run for run, _ in kept], [label for _, label in kept], wanted))
-    if len(set(group.values())) == 1:
-        return blocks
-
-    pieces = {label: [run for run, owner in kept if owner == label] for label in wanted}
     options = []
     # A label is its piece's first run, so the lower one is the piece above.
     for one, other in combinations(sorted(wanted), 2):
-        if group[one] != group[other]:
+        above, below = extent[one], extent[other]
+        apart = above[3] < below[1] and (above[2] < below[0] or below[2] < above[0])
+        if apart and group[one] != group[other]:
             band = _diagonal(pieces[one], pieces[other])
-            options.append((sum(_length(block) for block in band), one, other, band))
+            rows = {y: (first, last) for first, y, last, _ in band}
+            if not any(
+                y in rows and first <= rows[y][1] and rows[y][0] <= last
+                for y, first, last in others
+            ):
+                across = max(last for _, last in rows.values()) - min(x for x, _ in rows.values())
+                options.append((max(len(band), across) - 1, one, other, band))
     link(options)
-    return blocks
+
+    size = _areas([run for run, _ in kept], [group[label] for _, label in kept])
+    best = min(size, key=lambda label: (-size[label], label))
+    chosen = {label for label in wanted if group[label] == best}
+    return chosen, [block for one, filling in filled if one in chosen for block in filling]
 
 
 def _cropped(
@@ -491,7 +530,7 @@ def components(mask: Mask, *, at: Sequence[Point] = ()) -> list[Piece]:
     given mask.
 
     Several pieces with a point inside each are one object that something crosses,
-    so they are joined (:func:`_bridges`) and the joined piece is the head.
+    so they are joined (:func:`_joined_pieces`) and the joined piece is the head.
 
     **That one ordering is the whole difference between the two geometries.** A
     polygon takes the head of the list, because a click asks about one object; a
@@ -513,7 +552,9 @@ def components(mask: Mask, *, at: Sequence[Point] = ()) -> list[Piece]:
     kept = [(run, label) for run, label in zip(found, labels, strict=True) if label in survived]
     runs_kept, labels_kept = [run for run, _ in kept], [label for _, label in kept]
     pointed = _pointed_at(runs_kept, labels_kept, at)
-    bridges = _bridges(runs_kept, labels_kept, pointed) if len(pointed) > 1 else []
+    bridges: list[Block] = []
+    if len(pointed) > 1:
+        pointed, bridges = _joined_pieces(runs_kept, labels_kept, pointed)
     rest = sorted(survived - pointed, key=lambda label: (-size[label], label))
     return [
         _cropped(pointed, found, labels, bridges),

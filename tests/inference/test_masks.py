@@ -13,6 +13,8 @@ of whatever survived.
 
 from __future__ import annotations
 
+from itertools import pairwise
+
 import pytest
 
 from visionset.inference import masks
@@ -206,9 +208,9 @@ def tied() -> list[list[int]]:
     return mask
 
 
-def test_the_order_of_the_points_does_not_change_the_joined_piece() -> None:
+def test_two_equal_pieces_that_stay_apart_are_settled_by_reading_order() -> None:
     one = components(tied(), at=[(12.0, 2.0), (2.0, 3.0)])
-    assert (one[0].x, one[0].y) == (2, 0)
+    assert one[0].x == 12
     assert components(tied(), at=[(2.0, 3.0), (12.0, 2.0)]) == one
 
 
@@ -245,6 +247,55 @@ def test_joining_fills_the_strip_and_nothing_beside_it() -> None:
     (piece,) = components(crossed(), at=[(40.0, 30.0), (40.0, 80.0)])
     assert (piece.x, piece.y) == (20, 10)
     assert lit(piece.mask) == 40 * 90
+
+
+def in_rows(*spans: tuple[int, int]) -> list[list[bool]]:
+    """One 40 px wide piece per span of rows, in a column."""
+    return [
+        [20 <= x < 60 and any(top <= y < bottom for top, bottom in spans) for x in range(80)]
+        for y in range(max(bottom for _, bottom in spans) + 10)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("spans", "rows"),
+    [
+        (((10, 50), (90, 130)), (10, 130)),
+        (((10, 50), (91, 131)), (10, 50)),
+        (((10, 50), (300, 345)), (300, 345)),
+    ],
+    ids=["as-far-as-the-piece-is-long", "one-pixel-further", "far-apart-keeps-the-largest"],
+)
+def test_pieces_further_apart_than_they_are_long_are_not_joined(
+    spans: tuple[tuple[int, int], tuple[int, int]], rows: tuple[int, int]
+) -> None:
+    at = [(40.0, top + 20.0) for top, _ in spans]
+    assert rows_of(shapes_from(in_rows(*spans), allowed=POLYGON_ONLY, at=at)) == pytest.approx(
+        rows, abs=0.5
+    )
+
+
+def test_a_piece_nobody_clicked_is_not_crossed() -> None:
+    mask = in_rows((10, 50), (60, 100), (110, 151))
+    shaped = shapes_from(mask, allowed=POLYGON_ONLY, at=[(40.0, 30.0), (40.0, 130.0)])
+    assert rows_of(shaped) == pytest.approx((110, 151), abs=0.5)
+
+
+def test_a_piece_nobody_clicked_is_not_surrounded() -> None:
+    mask = in_rows((10, 50), (80, 120))
+    for y in range(58, 72):
+        mask[y][30:45] = [True] * 15
+    (shape,) = shapes_from(mask, allowed=POLYGON_ONLY, at=[(40.0, 30.0), (40.0, 100.0)])
+    assert isinstance(shape.geometry, PolygonGeometry)
+    points = shape.geometry.points
+    assert (min(y for _, y in points), max(y for _, y in points)) == pytest.approx(
+        (10, 120), abs=0.5
+    )
+    crossings = sum(
+        (y0 > 65) != (y1 > 65) and x0 + (65 - y0) * (x1 - x0) / (y1 - y0) < 37
+        for (x0, y0), (x1, y1) in pairwise([*points, points[0]])
+    )
+    assert crossings % 2 == 0
 
 
 def test_without_a_point_the_noise_filter_still_answers_with_the_object() -> None:

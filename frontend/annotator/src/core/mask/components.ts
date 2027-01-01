@@ -11,7 +11,7 @@
 
 import type { Point } from "../types";
 import { pythonRound, type BinaryMask, type Piece } from "./binaryMask";
-import { bridgesBetween, type Block } from "./bridges";
+import { joinedPieces, type Block } from "./bridges";
 import { runs, type Run } from "./runs";
 
 /**
@@ -191,8 +191,9 @@ export function components(mask: BinaryMask, at: readonly Point[] = []): Piece[]
     }
   });
 
-  const pointed = pointedAt(keptRuns, keptLabels, at);
-  const bridges = pointed.size > 1 ? bridgesBetween(keptRuns, keptLabels, pointed) : [];
+  const clicked = pointedAt(keptRuns, keptLabels, at);
+  const { chosen: pointed, bridges } =
+    clicked.size > 1 ? joinedPieces(keptRuns, keptLabels, clicked) : { chosen: clicked, bridges: [] };
   const rest = [...survived]
     .filter((label) => !pointed.has(label))
     .sort((one, other) => size.get(other)! - size.get(one)! || one - other);

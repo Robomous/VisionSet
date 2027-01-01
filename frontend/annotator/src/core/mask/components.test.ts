@@ -65,10 +65,10 @@ describe("components", () => {
     expect([pieces[0]!.x, pieces[0]!.y]).toEqual([44, 26]);
   });
 
-  it("joins the pieces several points land in, whichever way the points arrive", () => {
-    const joined = components(tied(), [[12, 2], [2, 3]]);
-    expect([joined[0]!.x, joined[0]!.y, joined[0]!.mask.width]).toEqual([2, 0, 11]);
-    expect(components(tied(), [[2, 3], [12, 2]])).toEqual(joined);
+  it("settles equal pieces that stay apart by reading order, whichever way the points arrive", () => {
+    const first = components(tied(), [[12, 2], [2, 3]]);
+    expect(first[0]!.x).toBe(12);
+    expect(components(tied(), [[2, 3], [12, 2]])).toEqual(first);
   });
 
   it("leaves a piece nobody clicked out of the join", () => {

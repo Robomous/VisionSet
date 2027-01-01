@@ -165,6 +165,11 @@ def stacked(middle: tuple[int, int]) -> Mask:
     return painted(12, 14, sorted(lit + [(y, *middle) for y in (6, 7)]))
 
 
+def apart() -> Mask:
+    """Two small pieces with more space between them than either is long."""
+    return painted(6, 13, [(y, 1, 4) for y in (0, 1, 2, 9, 10, 11, 12)])
+
+
 def stepped(*, mirrored: bool = False) -> Mask:
     """Two pieces that share no row and no column."""
     lit = [(0, 0, 2), (1, 0, 1), (4, 6, 7), (5, 5, 7)]
@@ -218,6 +223,7 @@ CASES: list[tuple[str, Mask, list[tuple[float, float]]]] = [
     ("three-clicked", stacked((1, 10)), [(5.0, 11.0), (5.0, 6.0), (5.0, 2.0)]),
     ("round-an-unclicked-piece", stacked((3, 7)), [(5.0, 2.0), (5.0, 11.0)]),
     ("across-an-unclicked-piece", stacked((0, 11)), [(5.0, 2.0), (5.0, 11.0)]),
+    ("too-far-apart", apart(), [(2.0, 1.0), (2.0, 11.0)]),
     ("no-shared-row-or-column", stepped(), [(1.0, 0.0), (6.0, 5.0)]),
     ("no-shared-row-or-column-mirrored", stepped(mirrored=True), [(6.0, 0.0), (1.0, 5.0)]),
     ("diagonal-touch", diagonal(), []),

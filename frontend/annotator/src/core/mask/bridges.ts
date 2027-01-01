@@ -1,7 +1,7 @@
 /**
  * Joining the pieces of a mask that were each clicked.
  *
- * `_bridges` in `src/visionset/inference/masks.py` is authoritative and explains
+ * `_joined_pieces` in `src/visionset/inference/masks.py` is authoritative and explains
  * the rule; `tests/fixtures/mask_geometry.json` holds the two to the same pixels.
  */
 
@@ -81,53 +81,117 @@ function diagonal(above: readonly Run[], below: readonly Run[]): Block[] {
   });
 }
 
-/** What to light so that the wanted pieces become one. */
-export function bridgesBetween(
+/** The widest unbroken stretch of these gaps, down the columns or along the rows. */
+function oneSide(blocks: readonly Block[]): Block[] {
+  const stretches: Block[][] = [];
+  const split = (along: readonly Block[]): void => {
+    let before: Block | null = null;
+    for (const block of along) {
+      const touching =
+        before !== null &&
+        block[0] <= before[2] + 1 &&
+        before[0] <= block[2] + 1 &&
+        block[1] <= before[3] + 1 &&
+        before[1] <= block[3] + 1;
+      if (touching) stretches[stretches.length - 1]!.push(block);
+      else stretches.push([block]);
+      before = block;
+    }
+  };
+  split(blocks.filter((block) => block[0] === block[2]).sort((a, b) => a[0] - b[0] || a[1] - b[1]));
+  split(blocks.filter((block) => block[0] !== block[2]).sort((a, b) => a[1] - b[1] || a[0] - b[0]));
+  return stretches.reduce((widest, stretch) => (stretch.length > widest.length ? stretch : widest));
+}
+
+interface Joined {
+  readonly chosen: ReadonlySet<number>;
+  readonly bridges: Block[];
+}
+
+/** Which wanted pieces become one, and what to light so that they do. */
+export function joinedPieces(
   found: readonly Run[],
   labels: readonly number[],
   wanted: ReadonlySet<number>,
-): Block[] {
+): Joined {
+  const keptRuns: Run[] = [];
+  const keptLabels: number[] = [];
+  const others: Run[] = [];
+  const pieces = new Map<number, Run[]>();
+  found.forEach((run, index) => {
+    const label = labels[index]!;
+    if (!wanted.has(label)) {
+      others.push(run);
+      return;
+    }
+    keptRuns.push(run);
+    keptLabels.push(label);
+    const piece = pieces.get(label);
+    if (piece) piece.push(run);
+    else pieces.set(label, [run]);
+  });
+  const extent = new Map<number, Block>();
+  for (const [label, piece] of pieces) {
+    const left = piece.reduce((least, run) => Math.min(least, run[1]), Infinity);
+    const right = piece.reduce((most, run) => Math.max(most, run[2]), -Infinity);
+    extent.set(label, [left, piece[0]![0], right, piece[piece.length - 1]![0]]);
+  }
   const group = new Map([...wanted].map((label) => [label, label]));
-  const blocks: Block[] = [];
-  const isOne = (): boolean => new Set(group.values()).size === 1;
+  const filled: Link[] = [];
 
   const link = (options: Link[]): void => {
     options.sort((a, b) => a.length - b.length || a.one - b.one || a.other - b.other);
     for (const option of options) {
+      const reach = Math.max(lengthOf(extent.get(option.one)!), lengthOf(extent.get(option.other)!));
       const joined = group.get(option.one)!;
       const gone = group.get(option.other)!;
-      if (joined === gone) continue;
+      if (option.length > reach || joined === gone) continue;
       for (const [label, owner] of group) if (owner === gone) group.set(label, joined);
-      for (const block of option.blocks) blocks.push(block);
+      filled.push(option);
     }
   };
-  const straight = (gaps: readonly Gaps[]): void =>
-    link(
-      gaps.map((between) => {
-        const lengths = between.blocks.map(lengthOf).sort((a, b) => a - b);
-        const typical = lengths[(lengths.length - 1) >> 1]!;
-        const near = between.blocks.filter((block) => lengthOf(block) <= typical * BRIDGE_REACH);
-        return { ...between, length: typical, blocks: near };
-      }),
-    );
 
-  straight(strips(found, labels, wanted));
-  if (isOne()) return blocks;
+  const through = new Map(
+    strips(keptRuns, keptLabels, wanted).map(({ one, other, blocks }) => [`${one},${other}`, blocks.length]),
+  );
+  link(
+    strips(found, labels, wanted).map(({ one, other, blocks }) => {
+      const lengths = blocks.map(lengthOf).sort((a, b) => a - b);
+      const typical = lengths[(lengths.length - 1) >> 1]!;
+      const near = blocks.filter((block) => lengthOf(block) <= typical * BRIDGE_REACH);
+      const interrupted = blocks.length < through.get(`${one},${other}`)!;
+      return { one, other, length: typical, blocks: interrupted ? oneSide(near) : near };
+    }),
+  );
 
-  const isWanted = (_: unknown, index: number): boolean => wanted.has(labels[index]!);
-  straight(strips(found.filter(isWanted), labels.filter(isWanted), wanted));
-  if (isOne()) return blocks;
-
-  const pieceOf = (label: number): Run[] => found.filter((_, index) => labels[index] === label);
   const ordered = [...wanted].sort((a, b) => a - b);
   const options: Link[] = [];
   ordered.forEach((one, index) => {
     for (const other of ordered.slice(index + 1)) {
-      if (group.get(one) === group.get(other)) continue;
-      const band = diagonal(pieceOf(one), pieceOf(other));
-      options.push({ one, other, blocks: band, length: band.reduce((sum, block) => sum + lengthOf(block), 0) });
+      const above = extent.get(one)!;
+      const below = extent.get(other)!;
+      const apart = above[3] < below[1] && (above[2] < below[0] || below[2] < above[0]);
+      if (!apart || group.get(one) === group.get(other)) continue;
+      const band = diagonal(pieces.get(one)!, pieces.get(other)!);
+      const rows = new Map(band.map((block) => [block[1], block]));
+      const blocked = others.some(([y, first, last]) => {
+        const row = rows.get(y);
+        return row !== undefined && first <= row[2] && row[0] <= last;
+      });
+      if (blocked) continue;
+      const left = band.reduce((least, block) => Math.min(least, block[0]), Infinity);
+      const right = band.reduce((most, block) => Math.max(most, block[2]), -Infinity);
+      options.push({ one, other, blocks: band, length: Math.max(band.length, right - left) - 1 });
     }
   });
   link(options);
-  return blocks;
+
+  const size = new Map<number, number>();
+  keptRuns.forEach(([, first, last], index) => {
+    const owner = group.get(keptLabels[index]!)!;
+    size.set(owner, (size.get(owner) ?? 0) + last - first + 1);
+  });
+  const [best] = [...size].sort(([one, area], [other, than]) => than - area || one - other)[0]!;
+  const chosen = new Set(ordered.filter((label) => group.get(label) === best));
+  return { chosen, bridges: filled.filter(({ one }) => chosen.has(one)).flatMap(({ blocks }) => blocks) };
 }
