@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Final
 
 from visionset.formats._extent import AS_DRAWN, past_edge_notes
-from visionset.formats._layout import folds_of, write_image
+from visionset.formats._layout import folds_of, refusal_of, write_image
 from visionset.formats._obb import decimal, obb_of
 from visionset.formats._targets import self_target
 from visionset.formats.dota.reader import DIFFICULT, LABELS_DIRNAME, DotaImporter
@@ -80,6 +80,10 @@ class DotaExporter:
         """How many boxes reach past their picture's edge, which is where they are written."""
         return past_edge_notes(manifest, self.supported_geometries, AS_DRAWN)
 
+    def refusal_in(self, manifest: Manifest) -> str | None:
+        """Why the written classes' names make no categories, as :meth:`export` raises it."""
+        return refusal_of(_tokens, manifest)
+
     def export(
         self,
         release: Release,
@@ -89,13 +93,7 @@ class DotaExporter:
         content: ContentReader,
         assignment: SplitAssignment | None,
     ) -> None:
-        written = {
-            annotation.label_class
-            for asset in manifest.assets
-            for annotation in asset.annotations
-            if obb_of(annotation) is not None
-        }
-        tokens = category_tokens(one.name for one in manifest.classes if one.name in written)
+        tokens = _tokens(manifest)
         declared = {one.name for one in manifest.classes}
         folds = folds_of(manifest, assignment)
         for asset in manifest.assets:
@@ -105,6 +103,17 @@ class DotaExporter:
             target = (fold / LABELS_DIRNAME / asset.content_hash).with_suffix(".txt")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text("".join(f"{row}\n" for row in rows), encoding="utf-8")
+
+
+def _tokens(manifest: Manifest) -> dict[str, str]:
+    """The category of every class a row is written for."""
+    written = {
+        annotation.label_class
+        for asset in manifest.assets
+        for annotation in asset.annotations
+        if obb_of(annotation) is not None
+    }
+    return category_tokens(one.name for one in manifest.classes if one.name in written)
 
 
 def category_tokens(names: Iterable[str]) -> dict[str, str]:

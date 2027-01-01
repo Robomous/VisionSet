@@ -65,6 +65,7 @@ from visionset.formats._layout import (
     dimensions_of,
     folds_of,
     held_frames,
+    refusal_of,
     write_image,
     write_image_as,
 )
@@ -179,6 +180,10 @@ class TuSimpleExporter:
             "row they cross there holds an X outside the picture",
         )
 
+    def refusal_in(self, manifest: Manifest) -> str | None:
+        """Why a lane cannot be sampled by row, as :meth:`export` raises it."""
+        return refusal_of(_require_ascending, manifest)
+
     def export(
         self,
         release: Release,
@@ -188,6 +193,7 @@ class TuSimpleExporter:
         content: ContentReader,
         assignment: SplitAssignment | None,
     ) -> None:
+        _require_ascending(manifest)
         rows: dict[str, list[str]] = {}
         for asset, fold, name in _walk(manifest, dest, content, assignment):
             entry = _tusimple_entry(asset, f"{IMAGES_DIRNAME}/{fold}/{name}")
@@ -293,6 +299,10 @@ class CuLaneExporter:
         """How many lanes reach past their picture's edge, which is where they are written."""
         return past_edge_notes(manifest, self.supported_geometries, AS_DRAWN)
 
+    def refusal_in(self, manifest: Manifest) -> str | None:
+        """Why two lanes claim one mask slot, as :meth:`export` raises it."""
+        return refusal_of(_require_slots, manifest)
+
     def export(
         self,
         release: Release,
@@ -302,6 +312,7 @@ class CuLaneExporter:
         content: ContentReader,
         assignment: SplitAssignment | None,
     ) -> None:
+        _require_slots(manifest)
         for asset, fold, _ in _walk(manifest, dest, content, assignment):
             lanes = lanes_of(asset)
             target = dest / LABELS_DIRNAME / fold
@@ -461,6 +472,23 @@ def _write_json(into: Path, asset: ManifestAsset, suffix: str, document: object)
     )
 
 
+def _require_ascending(manifest: Manifest) -> None:
+    """Refuse a lane whose points are not sorted by ascending Y.
+
+    Refused rather than sorted: the order of the points is the value, and a lane
+    that doubles back has no single X per row to write. The domain deliberately
+    does not impose this rule — it is TuSimple's.
+    """
+    for asset in manifest.assets:
+        for lane in lanes_of(asset):
+            if not is_y_monotonic(lane.points):
+                raise refuse(
+                    asset,
+                    f"carries lane {lane.label_class!r} whose points are not sorted by "
+                    f"ascending Y, which TuSimple's row sampling requires",
+                )
+
+
 def _tusimple_entry(asset: ManifestAsset, raw_file: str) -> dict[str, Any]:
     """One TuSimple record: the rows sampled, and each lane's X at each row.
 
@@ -472,15 +500,6 @@ def _tusimple_entry(asset: ManifestAsset, raw_file: str) -> dict[str, Any]:
 
     lanes = []
     for lane in lanes_of(asset):
-        if not is_y_monotonic(lane.points):
-            # Refused rather than sorted: the order of the points is the value,
-            # and a lane that doubles back has no single X per row to write. The
-            # domain deliberately does not impose this rule — it is TuSimple's.
-            raise refuse(
-                asset,
-                f"carries lane {lane.label_class!r} whose points are not sorted by "
-                f"ascending Y, which TuSimple's row sampling requires",
-            )
         xs = _tusimple_xs(asset, lane)
         lanes.append([TUSIMPLE_ABSENT if x is None else round(x, 2) for x in xs])
 
@@ -706,18 +725,13 @@ def _openlane_visibility(lane: Lane) -> list[float]:
     return [0.0 if state is VertexVisibility.OCCLUDED else 1.0 for state in lane.visibility]
 
 
-def _write_culane_mask(asset: ManifestAsset, lanes: list[Lane], into: Path) -> None:
-    """The four-slot segmentation mask, one grey level per CULane lane slot.
+def _require_slots(manifest: Manifest) -> None:
+    for asset in manifest.assets:
+        _culane_slots(asset, lanes_of(asset))
 
-    Straight segments, where v1 densified with a scipy ``CubicSpline`` when scipy
-    happened to be installed and fell back to straight segments when it was not.
-    scipy is not a VisionSet dependency and adding one to smooth a mask is not a
-    trade worth making — so there is one code path, which is also the one v1
-    actually took on any machine without scipy.
-    """
-    from PIL import Image, ImageDraw
 
-    width, height = dimensions_of(asset)
+def _culane_slots(asset: ManifestAsset, lanes: list[Lane]) -> dict[int, Lane]:
+    """The lane painted in each mask slot, or refuse two that claim one."""
     taken: dict[int, Lane] = {}
     for lane in lanes:
         slot = CULANE_SLOTS.get(lane.position)
@@ -730,6 +744,22 @@ def _write_culane_mask(asset: ManifestAsset, lanes: list[Lane], into: Path) -> N
                 f"encodes as a single mask slot ({slot}) and cannot hold twice",
             )
         taken[slot] = lane
+    return taken
+
+
+def _write_culane_mask(asset: ManifestAsset, lanes: list[Lane], into: Path) -> None:
+    """The four-slot segmentation mask, one grey level per CULane lane slot.
+
+    Straight segments, where v1 densified with a scipy ``CubicSpline`` when scipy
+    happened to be installed and fell back to straight segments when it was not.
+    scipy is not a VisionSet dependency and adding one to smooth a mask is not a
+    trade worth making — so there is one code path, which is also the one v1
+    actually took on any machine without scipy.
+    """
+    from PIL import Image, ImageDraw
+
+    width, height = dimensions_of(asset)
+    taken = _culane_slots(asset, lanes)
 
     image = Image.new("L", (width, height), 0)
     draw = ImageDraw.Draw(image)

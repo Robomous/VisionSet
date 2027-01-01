@@ -16,6 +16,7 @@ against.
 from __future__ import annotations
 
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 from uuid import UUID
@@ -96,18 +97,42 @@ def folds_of(manifest: Manifest, assignment: SplitAssignment | None) -> dict[UUI
 def held_frames(manifest: Manifest, source_id: UUID) -> dict[int, ManifestAsset]:
     """Each position of ``source_id`` the manifest lists, and the asset held there.
 
-    Empty for a source the manifest does not list. An augmented variant shares
-    its base's ``asset_id``; the base, whose content key is its prefix, wins.
+    Empty for a source the manifest does not list.
+    """
+    return frames_by_source(manifest).get(source_id, {})
+
+
+def frames_by_source(manifest: Manifest) -> dict[UUID, dict[int, ManifestAsset]]:
+    """:func:`held_frames` of every source the manifest lists, in one pass.
+
+    An augmented variant shares its base's ``asset_id``; the base, whose content
+    key is its prefix, wins. A source can list assets the format is not
+    handed, such as scans; those hold no frame.
     """
     by_id: dict[UUID, ManifestAsset] = {}
     for asset in sorted(manifest.assets, key=lambda one: one.content_hash):
         by_id.setdefault(asset.asset_id, asset)
-    return {
-        one.position: by_id[one.asset_id]
-        for source in manifest.sources
-        if source.source_id == source_id
-        for one in source.occurrences
-    }
+    held: dict[UUID, dict[int, ManifestAsset]] = {}
+    for source in manifest.sources:
+        frames = held.setdefault(source.source_id, {})
+        frames.update(
+            (one.position, by_id[one.asset_id])
+            for one in source.occurrences
+            if one.asset_id in by_id
+        )
+    return held
+
+
+def refusal_of(check: Callable[[Manifest], object], manifest: Manifest) -> str | None:
+    """The sentence ``check`` refuses ``manifest`` with: an exporter's ``refusal_in``.
+
+    ``export`` runs the same ``check`` first, so the two cannot word it differently.
+    """
+    try:
+        check(manifest)
+    except ExportSourceUnreadable as refusal:
+        return str(refusal)
+    return None
 
 
 def image_name(asset: ManifestAsset, suffix: str) -> str:

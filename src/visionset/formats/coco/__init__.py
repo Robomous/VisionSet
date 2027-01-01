@@ -87,6 +87,7 @@ from visionset.formats._layout import (
     IMAGES_DIRNAME,
     dimensions_of,
     folds_of,
+    refusal_of,
     write_image,
 )
 from visionset.formats._targets import self_target
@@ -261,6 +262,10 @@ class CocoExporter:
         target.mkdir(parents=True, exist_ok=True)
         for fold, document in documents.items():
             _write_json(target / f"instances_{fold}.json", document)
+
+    def refusal_in(self, manifest: Manifest) -> str | None:
+        """Why a class's keypoints labels fit no one category, as :meth:`export` raises it."""
+        return refusal_of(_keypoint_names, manifest)
 
 
 def _keypoint_names(manifest: Manifest) -> dict[str, tuple[str, ...]]:

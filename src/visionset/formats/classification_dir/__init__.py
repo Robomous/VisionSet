@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from visionset.formats._layout import DEFAULT_FOLD, folds_of, write_image
+from visionset.formats._layout import DEFAULT_FOLD, folds_of, refusal_of, write_image
 from visionset.formats._targets import self_target
 from visionset.formats.classification_dir.reader import (
     FORMAT_NAME,
@@ -65,6 +65,10 @@ class ClassificationDirExporter:
 
     targets = self_target(format_name, supported_geometries)
 
+    def refusal_in(self, manifest: Manifest) -> str | None:
+        """Why a class name can be no directory of its own, as :meth:`export` raises it."""
+        return refusal_of(_directories, manifest)
+
     def export(
         self,
         release: Release,
@@ -75,23 +79,7 @@ class ClassificationDirExporter:
         assignment: SplitAssignment | None,
     ) -> None:
         declared = {one.name for one in manifest.classes}
-        vocabulary = sorted(
-            one.name
-            for one in manifest.classes
-            if GeometryType.CLASSIFICATION_TAG in one.geometries
-        )
-        for name in vocabulary:
-            problem = name_problem(name)
-            if problem is not None:
-                raise ExportSourceUnreadable(
-                    f"class {name!r} {problem}, so it cannot name a class directory"
-                )
-        for group in case_collisions(vocabulary):
-            raise ExportSourceUnreadable(
-                f"classes {', '.join(repr(one) for one in group)} differ only in case, and a "
-                "case-insensitive filesystem would hold their directories as one"
-            )
-
+        vocabulary = _directories(manifest)
         taggable = set(vocabulary)
         folds = folds_of(manifest, assignment)
         written = {
@@ -118,6 +106,25 @@ class ClassificationDirExporter:
                     "which the release's schema does not let carry one"
                 )
             write_image(asset, dest / folds[asset.asset_id] / kept.label_class, content)
+
+
+def _directories(manifest: Manifest) -> list[str]:
+    """Every tag-capable class in order, or refuse names that cannot each be a directory."""
+    vocabulary = sorted(
+        one.name for one in manifest.classes if GeometryType.CLASSIFICATION_TAG in one.geometries
+    )
+    for name in vocabulary:
+        problem = name_problem(name)
+        if problem is not None:
+            raise ExportSourceUnreadable(
+                f"class {name!r} {problem}, so it cannot name a class directory"
+            )
+    for group in case_collisions(vocabulary):
+        raise ExportSourceUnreadable(
+            f"classes {', '.join(repr(one) for one in group)} differ only in case, and a "
+            "case-insensitive filesystem would hold their directories as one"
+        )
+    return vocabulary
 
 
 __all__ = [

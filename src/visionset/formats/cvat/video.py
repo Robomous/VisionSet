@@ -52,14 +52,20 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Final
+from typing import Final, NamedTuple
 from uuid import UUID
 from xml.etree import ElementTree
 
 from pydantic import ValidationError
 
 from visionset.formats._extent import AS_DRAWN, past_edge_notes
-from visionset.formats._layout import dimensions_of, held_frames, image_suffix, write_image_as
+from visionset.formats._layout import (
+    dimensions_of,
+    frames_by_source,
+    image_suffix,
+    refusal_of,
+    write_image_as,
+)
 from visionset.formats._reading import IMAGE_SUFFIXES, REPEATED_TAG, contained, relative
 from visionset.formats._targets import self_target
 from visionset.formats.cvat._document import (
@@ -418,6 +424,10 @@ class CvatVideoExporter:
         """How many shapes reach past their picture's edge, which is where they are written."""
         return past_edge_notes(manifest, self.supported_geometries, AS_DRAWN)
 
+    def refusal_in(self, manifest: Manifest) -> str | None:
+        """Why a source makes no CVAT task, as :meth:`export` raises it."""
+        return refusal_of(_tasks, manifest)
+
     def export(
         self,
         release: Release,
@@ -427,18 +437,8 @@ class CvatVideoExporter:
         content: ContentReader,
         assignment: SplitAssignment | None,
     ) -> None:
-        drawn = {
-            annotation.id: (asset, annotation)
-            for asset in manifest.assets
-            for annotation in asset.annotations
-        }
-        by_source: dict[UUID, list[ManifestTrack]] = {}
-        for track in manifest.tracks:
-            by_source.setdefault(track.source_id, []).append(track)
         planned = [
-            plan
-            for source_id, tracks in by_source.items()
-            if (plan := _plan(source_id, tracks, drawn, manifest, content)) is not None
+            (one.name, _document(one, manifest, content), one.frames) for one in _tasks(manifest)
         ]
         for name, root, frames in planned:
             for position, asset in sorted(frames.items()):
@@ -451,16 +451,47 @@ class CvatVideoExporter:
             save(root, dest / name / DOCUMENT_FILENAME)
 
 
-def _plan(
-    source_id: UUID,
+class _WrittenTask(NamedTuple):
+    name: str
+    frames: dict[int, ManifestAsset]
+    #: Each written track with its shapes and their positions.
+    written: list[tuple[ManifestTrack, list[tuple[int, ManifestAnnotation]]]]
+    size: tuple[int, int]
+
+
+def _tasks(manifest: Manifest) -> list[_WrittenTask]:
+    """Every task an export writes, refusing one no CVAT document can hold.
+
+    Reads no picture, so :func:`_document` alone refuses frames of two image types.
+    """
+    drawn = {
+        annotation.id: (asset, annotation)
+        for asset in manifest.assets
+        for annotation in asset.annotations
+    }
+    by_source: dict[UUID, list[ManifestTrack]] = {}
+    for track in manifest.tracks:
+        by_source.setdefault(track.source_id, []).append(track)
+    held = frames_by_source(manifest)
+    planned = (
+        _written_task(str(source_id), tracks, drawn, held.get(source_id, {}))
+        for source_id, tracks in by_source.items()
+    )
+    tasks = [one for one in planned if one is not None]
+    if tasks:
+        require_writable(
+            manifest.classes,
+            (shape for task in tasks for _, shapes in task.written for _, shape in shapes),
+        )
+    return tasks
+
+
+def _written_task(
+    name: str,
     tracks: list[ManifestTrack],
     drawn: Mapping[UUID, tuple[ManifestAsset, ManifestAnnotation]],
-    manifest: Manifest,
-    content: ContentReader,
-) -> tuple[str, ElementTree.Element, dict[int, ManifestAsset]] | None:
-    """One task's document and frames, every refusal raised before anything is written."""
-    name = str(source_id)
-    frames = held_frames(manifest, source_id)
+    frames: dict[int, ManifestAsset],
+) -> _WrittenTask | None:
     written: list[tuple[ManifestTrack, list[tuple[int, ManifestAnnotation]]]] = []
     for track in tracks:
         shapes = []
@@ -491,6 +522,13 @@ def _plan(
         raise ExportSourceUnreadable(
             f"sequence {name} holds frames of {len(sizes)} sizes ({listed}); a CVAT task has one"
         )
+    return _WrittenTask(name, frames, written, next(iter(sizes)))
+
+
+def _document(
+    task: _WrittenTask, manifest: Manifest, content: ContentReader
+) -> ElementTree.Element:
+    name, frames, written, original_size = task
     suffixes = {image_suffix(asset, content) for asset in frames.values()}
     if len(suffixes) > 1:
         raise ExportSourceUnreadable(
@@ -505,7 +543,7 @@ def _plan(
         size=size,
         mode="interpolation",
         classes=manifest.classes,
-        original_size=next(iter(sizes)),
+        original_size=original_size,
         mutable=True,
     )
     identities = _identities(track for track, _ in written)
@@ -532,8 +570,7 @@ def _plan(
                     {"frame": str(after), "keyframe": "1", "outside": "1"},
                     with_attributes=False,
                 )
-    require_writable(root)
-    return name, root, frames
+    return root
 
 
 def _identities(tracks: Iterable[ManifestTrack]) -> dict[UUID, int]:

@@ -214,7 +214,7 @@ class Exporter(Protocol):
     # is the sentence ``export`` would raise as ``ExportSourceUnreadable`` for the
     # manifest it is handed, whatever the consent, so the check reports it as
     # ``refusal`` first. The caller keeps the answer, so it must depend on the
-    # manifest alone.
+    # manifest alone. It runs on previews: prefer one pass over the manifest.
     # ``reduces_in(manifest: Manifest) -> Collection[UUID]`` names labels written
     # reduced though their geometry is supported, which the report counts degraded.
     # ``drops_in(manifest: Manifest) -> Collection[UUID]`` names labels left out

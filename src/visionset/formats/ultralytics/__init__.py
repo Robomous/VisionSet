@@ -54,7 +54,7 @@ from typing import Final
 from uuid import UUID
 
 from visionset.formats._extent import CUT, past_edge_notes
-from visionset.formats._layout import folds_of, write_image
+from visionset.formats._layout import folds_of, refusal_of, write_image
 from visionset.formats._targets import ultralytics_target
 from visionset.formats._yolo_writer import (
     DATA_FILENAME,
@@ -201,11 +201,10 @@ class UltralyticsExporter:
         content: ContentReader,
         assignment: SplitAssignment | None,
     ) -> None:
-        task = derive_task(manifest, TASKS)
+        task, keypoints = _task_of(manifest)
         if task is Task.CLASSIFY:
             _write_class_tree(manifest, dest, content, assignment)
             return
-        keypoints = pose_keypoint_count(manifest) if task is Task.POSE else None
         rows = (
             pose_rows
             if task is Task.POSE
@@ -216,6 +215,36 @@ class UltralyticsExporter:
         folds = write_label_layout(manifest, dest, content, assignment, rows)
         if folds:
             write_data_yaml(dest / DATA_FILENAME, class_names(manifest), folds, keypoints=keypoints)
+
+    def refusal_in(self, manifest: Manifest) -> str | None:
+        """Why the derived task's layout cannot hold the labels, as :meth:`export` raises it."""
+        return refusal_of(_task_of, manifest)
+
+
+def _task_of(manifest: Manifest) -> tuple[Task, int | None]:
+    """The derived task and a pose export's keypoint count, or refuse what its layout cannot hold.
+
+    Raises:
+        ExportSourceUnreadable: from :func:`pose_keypoint_count` or :func:`_tree_classes`.
+    """
+    task = derive_task(manifest, TASKS)
+    if task is Task.CLASSIFY:
+        _tree_classes(manifest)
+    return task, pose_keypoint_count(manifest) if task is Task.POSE else None
+
+
+def _tree_classes(manifest: Manifest) -> list[str]:
+    """Every tag-capable class, or refuse one that cannot name a directory."""
+    vocabulary = [
+        one.name for one in manifest.classes if GeometryType.CLASSIFICATION_TAG in one.geometries
+    ]
+    for name in vocabulary:
+        if not _is_a_directory_name(name):
+            raise ExportSourceUnreadable(
+                f"class {name!r} cannot name a directory, so it cannot be written as a "
+                f"class of an image-classification tree"
+            )
+    return vocabulary
 
 
 def _write_class_tree(
@@ -231,15 +260,7 @@ def _write_class_tree(
     can fill. An asset carrying no tag has no directory to land in and is not
     written.
     """
-    vocabulary = [
-        one.name for one in manifest.classes if GeometryType.CLASSIFICATION_TAG in one.geometries
-    ]
-    for name in vocabulary:
-        if not _is_a_directory_name(name):
-            raise ExportSourceUnreadable(
-                f"class {name!r} cannot name a directory, so it cannot be written as a "
-                f"class of an image-classification tree"
-            )
+    vocabulary = _tree_classes(manifest)
     index_of = {name: index for index, name in enumerate(class_names(manifest))}
     folds = folds_of(manifest, assignment)
     for fold in set(folds.values()):

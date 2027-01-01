@@ -48,6 +48,7 @@ from visionset.formats._layout import (
     folds_of,
     image_name,
     image_suffix,
+    refusal_of,
     write_image,
 )
 from visionset.formats._reading import REPEATED_TAG, inside, relative, to_dataset
@@ -220,6 +221,10 @@ class CvatImagesExporter:
         """How many shapes reach past their picture's edge, which is where they are written."""
         return past_edge_notes(manifest, self.supported_geometries, AS_DRAWN)
 
+    def refusal_in(self, manifest: Manifest) -> str | None:
+        """Why no CVAT document can hold the release's text, as :meth:`export` raises it."""
+        return refusal_of(_require_document, manifest)
+
     def export(
         self,
         release: Release,
@@ -229,6 +234,7 @@ class CvatImagesExporter:
         content: ContentReader,
         assignment: SplitAssignment | None,
     ) -> None:
+        _require_document(manifest)
         folds = folds_of(manifest, assignment) if assignment is not None else None
         root = new_document()
         write_meta(
@@ -265,10 +271,21 @@ class CvatImagesExporter:
                     write_values(tag, annotation)
                     continue
                 write_shape(image, annotation, {"label": annotation.label_class, "source": source})
-        require_writable(root)
         for asset in manifest.assets:
             write_image(asset, dest / IMAGES_DIRNAME, content)
         save(root, dest / DOCUMENT_FILENAME)
+
+
+def _require_document(manifest: Manifest) -> None:
+    require_writable(
+        manifest.classes,
+        (
+            annotation
+            for asset in manifest.assets
+            for annotation in asset.annotations
+            if annotation.geometry.type in CvatImagesExporter.supported_geometries
+        ),
+    )
 
 
 __all__ = ["CvatImagesExporter", "CvatImagesImporter"]

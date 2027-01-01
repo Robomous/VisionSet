@@ -56,7 +56,7 @@ import unicodedata
 from pathlib import Path
 from typing import Final
 
-from visionset.formats._layout import IMAGES_DIRNAME, folds_of, write_image
+from visionset.formats._layout import IMAGES_DIRNAME, folds_of, refusal_of, write_image
 from visionset.formats._targets import self_target
 from visionset.formats.classification.reader import (
     ClassificationImporter as ClassificationImporter,
@@ -113,6 +113,10 @@ class ClassificationExporter:
 
     targets = self_target(format_name, supported_geometries)
 
+    def refusal_in(self, manifest: Manifest) -> str | None:
+        """Why a class name is no line of ``classes.txt``, as :meth:`export` raises it."""
+        return refusal_of(_vocabulary, manifest)
+
     def export(
         self,
         release: Release,
@@ -123,23 +127,7 @@ class ClassificationExporter:
         assignment: SplitAssignment | None,
     ) -> None:
         declared = {one.name for one in manifest.classes}
-        vocabulary = [
-            one.name
-            for one in manifest.classes
-            if GeometryType.CLASSIFICATION_TAG in one.geometries
-        ]
-        for name in vocabulary:
-            if _has_control_character(name):
-                # Refused by name, the same posture `_layout.dimensions_of` and
-                # `_suffix_for` take: `classes.txt` is one class per line with no
-                # escaping, and a newline inside a name would silently fork one
-                # class into two lines. Escaping instead (`json.dumps` per line)
-                # would make every consumer JSON-decode a file whose whole appeal
-                # is that it does not need to be.
-                raise ExportSourceUnreadable(
-                    f"class {name!r} holds a control character, so it cannot be "
-                    f"written as a plain line in {CLASSES_FILENAME}"
-                )
+        vocabulary = _vocabulary(manifest)
         folds = folds_of(manifest, assignment)
 
         rows: list[tuple[str, str, str]] = []
@@ -163,6 +151,26 @@ class ClassificationExporter:
         dest.joinpath(CLASSES_FILENAME).write_text(
             "".join(f"{name}\n" for name in vocabulary), encoding="utf-8"
         )
+
+
+def _vocabulary(manifest: Manifest) -> list[str]:
+    """Every tag-capable class, or refuse a name ``classes.txt`` cannot hold."""
+    vocabulary = [
+        one.name for one in manifest.classes if GeometryType.CLASSIFICATION_TAG in one.geometries
+    ]
+    for name in vocabulary:
+        if _has_control_character(name):
+            # Refused by name, the same posture `_layout.dimensions_of` and
+            # `_suffix_for` take: `classes.txt` is one class per line with no
+            # escaping, and a newline inside a name would silently fork one
+            # class into two lines. Escaping instead (`json.dumps` per line)
+            # would make every consumer JSON-decode a file whose whole appeal
+            # is that it does not need to be.
+            raise ExportSourceUnreadable(
+                f"class {name!r} holds a control character, so it cannot be "
+                f"written as a plain line in {CLASSES_FILENAME}"
+            )
+    return vocabulary
 
 
 def _has_control_character(name: str) -> bool:
