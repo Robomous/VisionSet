@@ -170,7 +170,7 @@ def test_a_job_reports_each_image_before_it_is_read_then_the_files_written(
     assert reporter.reports[-1] == (result["file_count"], result["file_count"])
 
 
-@pytest.mark.parametrize("extra_checks", [0, 1])
+@pytest.mark.parametrize("extra_checks", [0, 1, 4, 7])
 def test_a_cancel_after_the_last_image_still_publishes_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra_checks: int
 ) -> None:
@@ -178,6 +178,7 @@ def test_a_cancel_after_the_last_image_still_publishes_nothing(
     export_job.run(root, payload, Reporter())
     archive = next((root / "exports").rglob("*.zip"))
     before = archive.stat().st_mtime_ns
+    # After the reads: one check, one before each of the 6 files is hashed, one after the zip.
     reads = 5
     reporter = Reporter(cancel_after=1 + reads + extra_checks)
 

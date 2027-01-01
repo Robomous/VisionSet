@@ -895,15 +895,17 @@ def test_a_superseded_retired_export_is_left_out(workspace_copy: Path, tmp_path:
     assert not any(".old/" in path for path in listed)
 
 
-def test_an_export_file_replaced_during_the_backup_is_left_out(
+def test_an_export_file_replaced_or_added_during_the_backup_is_left_out(
     workspace_copy: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     real_copy = backup_module._copy
     vanished: list[str] = []
+    appeared = _export_dir(workspace_copy) / f"ultralytics-{'b' * 32}.zip"
 
     def racing(source: Path, target: Path, relative: str, writes: object) -> object:
         if relative.startswith("exports/") and not vanished:
             source.unlink()
+            appeared.write_bytes(b"a later export")
             vanished.append(relative)
         return real_copy(source, target, relative, writes)  # type: ignore[arg-type]
 
@@ -911,6 +913,7 @@ def test_an_export_file_replaced_during_the_backup_is_left_out(
     WorkspaceService.backups().backup(workspace_copy, tmp_path / "backup")
     listed = [entry["path"] for entry in _manifest(tmp_path / "backup")["files"]]
     assert vanished and vanished[0] not in listed
+    assert appeared.exists() and not any(path.endswith(appeared.name) for path in listed)
     assert WorkspaceService.backups().verify(tmp_path / "backup").ok
 
 

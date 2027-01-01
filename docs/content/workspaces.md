@@ -46,8 +46,8 @@ chunked body, which declares none, is counted as it arrives and refused once it 
 the source-upload routes never spool more than that for one request. A part over its cap is refused while it is staged, and
 the partial copy is removed.
 
-`exports/<release_id>/<format>/` is where a format plugin writes, and `<format>.zip` beside it
-is the archive `GET /background-jobs/{job_id}/artifact` streams back. The kernel does not choose
+`exports/<release_id>/<format>/` holds a format plugin's last output, and each
+`<format>-<digest>.zip` beside it is an archive `GET /background-jobs/{job_id}/artifact` streams back. The kernel does not choose
 the location: `ReleaseService.export` writes into whatever directory it is handed, and this one
 is chosen by the export *handler* (`visionset/jobs/export.py`) - since #328 an export runs in a
 worker rather than in the request, and the handler is the caller that has to turn the result
@@ -55,10 +55,12 @@ into something a later request can serve. It never writes at those paths: the ou
 `exports/<release_id>/.tmp-<format>-<token>/` and a zip beside it. The directory is swapped in
 first, the old one kept aside until the new one is in place, and the zip is renamed into place
 last as the commit point. The zip - what the download serves and the job result names - is
-therefore always a whole archive, and a failed run leaves the previous zip and directory.
-Concurrent exports of one release and format use different temp names and need no lock; the last
-rename wins, and when they differ in target or recipe the directory and the zip may come from
-different runs, each whole. A process killed between the directory's two renames leaves no
+therefore always a whole archive, and a failed run leaves the earlier zips and the directory.
+A zip is named by a digest of the files in it, so exports that differ in target, recipe or class
+selection never share one, and repeating an export replaces its zip with an equal one. The
+directory is shared by every export of the format: the last run wins, and nothing serves it.
+Concurrent exports use different temp names and need no lock. A `<format>.zip` is the archive of an
+export run before zips were named this way; it still downloads and is never overwritten. A process killed between the directory's two renames leaves no
 directory at the final path, the old one surviving as `.tmp-<format>-<token>.old`; any kill
 leaves `.tmp-` entries that nothing lists or serves; a server removes those a day after their
 last change when it starts, restoring a retired export directory instead when it is the only copy (see [persistence.md](persistence.md#temporary-files-a-killed-process-leaves-behind)).
@@ -77,9 +79,10 @@ leftovers of a killed process are swept, once 24 hours old: the `.staging-` and 
 of an upload, the `.tmp-` leftovers of an export and the `.put-` temporaries of a blob write. The disk belongs to the
 user, and a local-first tool that deleted their staged uploads or their exported training set on
 a schedule they never chose would be taking an action they cannot undo. What that costs is
-honest - a workspace only grows - and the remedy is `rm`, which is safe for `uploads/`,
+honest - a workspace only grows, by one archive for each distinct export - and the remedy is `rm`, which is safe for `uploads/`,
 `exports/` and `derived/` because all three are reproducible, and is *not* safe for `blobs/`, which is
-the data.
+the data. A job whose archive was deleted answers that it is no longer on disk; see
+[how to remove old archives](releases.md#over-http).
 
 The store runs in **WAL mode**, which is why the two sidecars are
 part of the format: `close()` checkpoints them into `visionset.db` and removes them, so a

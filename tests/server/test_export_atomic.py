@@ -1,4 +1,4 @@
-"""An export is published whole or not at all, and concurrent exports do not clobber.
+"""An export is published whole or not at all, and no export changes another's archive.
 
 The handler is driven directly against the workspace a client built, so a failure can be
 injected between the exporter and the swap.
@@ -12,6 +12,7 @@ import threading
 import time
 import zipfile
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -25,6 +26,7 @@ from tests.server._jobs import InlineDispatcher
 
 from visionset.jobs import export as export_job
 from visionset.kernel import WorkspaceDiskFull, WorkspaceNotWritable
+from visionset.kernel.domain import ClassSelection
 
 
 class _Reporter:
@@ -48,16 +50,24 @@ def release(client: TestClient, tmp_path: Path) -> str:
     return str(client.post(f"/datasets/{dataset}/releases", json={"tag": "v1"}).json()["id"])
 
 
-def _run(root: Path, release: str) -> dict[str, Any]:
-    payload = export_job.payload_for(UUID(release), "writing", target=None, allow_lossy=False)
+def _run(root: Path, release: str, class_selection: ClassSelection | None = None) -> dict[str, Any]:
+    payload = export_job.payload_for(
+        UUID(release), "writing", target=None, allow_lossy=False, class_selection=class_selection
+    )
     return export_job.run(root, payload, _Reporter())  # type: ignore[return-value]
 
 
+def _archives(root: Path, release: str) -> list[Path]:
+    return sorted((root / "exports" / release).glob("[!.]*.zip"))
+
+
+def _final(root: Path, release: str) -> Path:
+    return root / "exports" / release / "writing"
+
+
 def _paths(root: Path, release: str) -> tuple[Path, Path]:
-    return (
-        root / "exports" / release / "writing",
-        export_job.archive_path(root, UUID(release), "writing"),
-    )
+    (archive,) = _archives(root, release)
+    return _final(root, release), archive
 
 
 def _tree(directory: Path) -> dict[str, bytes]:
@@ -104,20 +114,21 @@ class _Watching(WritingExporter):
 
     def export(self, release: Any, manifest: Any, dest: Path, *, content: Any) -> None:
         root = dest.parent.parent.parent
-        final, archive = _paths(root, dest.parent.name)
-        self.seen.append((final.exists(), archive.exists()))
+        release_id = dest.parent.name
+        self.seen.append((_final(root, release_id).exists(), bool(_archives(root, release_id))))
         super().export(release, manifest, dest, content=content)
 
 
 class _Meeting(WritingExporter):
     """Holds each exporter at the same point so both runs are mid-write together."""
 
-    def __init__(self, tag: str) -> None:
+    def __init__(self) -> None:
         self.barrier = threading.Barrier(2, timeout=30)
-        self.tag = tag
 
     def export(self, release: Any, manifest: Any, dest: Path, *, content: Any) -> None:
         super().export(release, manifest, dest, content=content)
+        drawn = {one.label_class for asset in manifest.assets for one in asset.annotations}
+        (dest / "classes.txt").write_text(",".join(sorted(drawn)))
         self.barrier.wait()
 
 
@@ -220,7 +231,7 @@ def test_a_rival_directory_appearing_between_the_two_renames_is_retried(
     root = tmp_path / "ws"
     with_exporters(client.app, _Tagged("previous"))
     _run(root, release)
-    final, archive = _paths(root, release)
+    final = _final(root, release)
     with_exporters(client.app, _Tagged("new"))
     real = os.replace
     raced: list[bool] = []
@@ -233,7 +244,7 @@ def test_a_rival_directory_appearing_between_the_two_renames_is_retried(
         return real(src, dst)
 
     monkeypatch.setattr(export_job.os, "replace", rival_arrives)
-    _run(root, release)
+    archive = root / _run(root, release)["archive"]
     monkeypatch.undo()
 
     assert raced == [True]
@@ -250,43 +261,118 @@ def test_a_killed_export_leaves_nothing_at_the_published_paths_and_the_next_run_
     dead = root / "exports" / release / f"{export_job.TEMP_PREFIX}writing-dead"
     dead.mkdir(parents=True)
     (dead / "partial.txt").write_text("half")
-    final, archive = _paths(root, release)
-    assert not final.exists()
-    assert not archive.exists()
+    assert not _final(root, release).exists()
+    assert _archives(root, release) == []
 
     with_exporters(client.app, WritingExporter())
     result = _run(root, release)
 
+    final, archive = _paths(root, release)
     assert "partial.txt" not in _tree(final)
     assert "partial.txt" not in _zipped(archive)
     assert result["archive"] == archive.relative_to(root).as_posix()
     assert _leftovers(root, release) == [dead.name]
 
 
-def test_two_exports_of_one_release_and_format_both_leave_a_complete_export(
+def _run_together(
+    root: Path, release: str, *selections: ClassSelection | None
+) -> list[dict[str, Any]]:
+    with ThreadPoolExecutor(max_workers=len(selections)) as pool:
+        running = [pool.submit(_run, root, release, one) for one in selections]
+        return [one.result(timeout=60) for one in running]
+
+
+def test_two_equal_exports_at_once_leave_one_complete_archive(
     client: TestClient, tmp_path: Path, release: str
 ) -> None:
     root = tmp_path / "ws"
-    with_exporters(client.app, _Meeting("both"))
-    errors: list[BaseException] = []
+    with_exporters(client.app, _Meeting())
 
-    def work() -> None:
-        try:
-            _run(root, release)
-        except BaseException as exc:
-            errors.append(exc)
+    first, second = _run_together(root, release, None, None)
 
-    threads = [threading.Thread(target=work) for _ in range(2)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(timeout=60)
-
-    assert errors == []
     final, archive = _paths(root, release)
+    assert first["archive"] == second["archive"] == archive.relative_to(root).as_posix()
     assert "manifest.json" in _tree(final)
     assert _zipped(archive) == _tree(final)
     assert _leftovers(root, release) == []
+
+
+def test_two_different_exports_at_once_each_keep_their_own_archive(
+    client: TestClient, tmp_path: Path
+) -> None:
+    root = tmp_path / "ws"
+    dataset = promoted_dataset(client, InlineDispatcher(), tmp_path, lanes=1)
+    release = str(client.post(f"/datasets/{dataset}/releases", json={"tag": "v1"}).json()["id"])
+    with_exporters(client.app, _Meeting())
+
+    signs, lanes = _run_together(
+        root, release, ClassSelection(include=("sign",)), ClassSelection(include=("lane",))
+    )
+
+    held = [_zipped(root / one["archive"]) for one in (signs, lanes)]
+    assert [one["classes.txt"] for one in held] == [b"sign", b"lane"]
+    assert _tree(_final(root, release)) in held
+    assert len(_archives(root, release)) == 2
+    assert _leftovers(root, release) == []
+
+
+def test_repeating_an_export_replaces_its_archive_and_a_different_one_does_not(
+    client: TestClient, tmp_path: Path, release: str
+) -> None:
+    root = tmp_path / "ws"
+    with_exporters(client.app, _Tagged("one"))
+    first = root / _run(root, release)["archive"]
+    first.write_bytes(b"cut short")
+
+    assert root / _run(root, release)["archive"] == first
+    assert _archives(root, release) == [first]
+    assert _zipped(first)["run.txt"] == b"one"
+
+    with_exporters(client.app, _Tagged("two"))
+    second = root / _run(root, release)["archive"]
+
+    assert _archives(root, release) == sorted([first, second])
+    assert _zipped(first)["run.txt"] == b"one"
+    assert _zipped(second)["run.txt"] == b"two"
+
+
+def test_an_archive_from_before_archives_were_named_by_content_is_never_overwritten(
+    client: TestClient, tmp_path: Path, release: str
+) -> None:
+    root = tmp_path / "ws"
+    legacy = _final(root, release).with_suffix(".zip")
+    legacy.parent.mkdir(parents=True)
+    legacy.write_bytes(b"an older job's archive")
+    with_exporters(client.app, WritingExporter())
+
+    result = _run(root, release)
+
+    assert root / result["archive"] != legacy
+    assert legacy.read_bytes() == b"an older job's archive"
+
+
+def test_the_digest_tells_apart_trees_that_differ_only_in_layout(tmp_path: Path) -> None:
+    layouts: list[dict[str, bytes | None]] = [
+        {"a": b"bc"},
+        {"ab": b"c"},
+        {"a": b"b", "c": b""},
+        {"a": b"bc", "empty": None},
+        {"a": b"bc", "empty": b""},
+        {"d/a": b"bc"},
+    ]
+    digests = []
+    for index, layout in enumerate(layouts):
+        root = tmp_path / str(index)
+        root.mkdir()
+        for name, held in layout.items():
+            path = root / name
+            path.parent.mkdir(exist_ok=True)
+            if held is None:
+                path.mkdir()
+            else:
+                path.write_bytes(held)
+        digests.append(export_job.content_digest(root, lambda: None))
+    assert len(set(digests)) == len(layouts)
 
 
 class _NoSpace(WritingExporter):
@@ -382,6 +468,8 @@ def test_the_sweep_removes_only_stale_export_temporaries(
     (busy / "deep" / "now.txt").write_text("being written")
     lookalike = release_dir / ".tmp-notours"
     lookalike.mkdir()
+    hyphenated = export_job.archive_path(root, UUID(release), "a-tmp-format", "a" * 64)
+    hyphenated.write_bytes(b"published")
     uploads = root / "uploads" / ".staging-old"
     uploads.mkdir(parents=True)
     _touch_at(fresh, LATER)
@@ -396,6 +484,7 @@ def test_the_sweep_removes_only_stale_export_temporaries(
     assert fresh.exists()
     assert busy.exists()
     assert lookalike.exists()
+    assert hyphenated.exists()
     assert uploads.exists()
     assert _tree(final)["run.txt"] == b"kept"
     assert _zipped(archive) == _tree(final)
@@ -407,7 +496,7 @@ def _killed_between_the_renames(
     """The state a kill leaves between the swap's two renames: the old export only as ``.old``."""
     with_exporters(client.app, _Tagged("previous"))
     _run(root, release)
-    final, _ = _paths(root, release)
+    final = _final(root, release)
     before = _tree(final)
     for inside in (*final.rglob("*"), final):
         os.utime(inside, (1_000_000_000, 1_000_000_000))
@@ -460,7 +549,7 @@ def test_one_entry_that_cannot_be_removed_does_not_stop_the_export_sweep(
     root = tmp_path / "ws"
     with_exporters(client.app, _Tagged("kept"))
     _run(root, release)
-    release_dir = _paths(root, release)[0].parent
+    release_dir = _final(root, release).parent
     stuck = release_dir / f"{export_job.TEMP_PREFIX}writing-{'e' * 32}"
     other = release_dir / f"{export_job.TEMP_PREFIX}writing-{'f' * 32}.zip"
     stuck.mkdir()

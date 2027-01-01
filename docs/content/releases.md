@@ -2647,28 +2647,46 @@ that survived: an unknown format is a 404 and an unconsented lossy export is a 4
 The consent check therefore happens twice - once here as the answer, once in the worker as the
 guarantee - which is the same bargain a uniqueness pre-check and its unique index already strike.
 
-The output is built in `<workspace>/exports/<release_id>/<format>/`, a server-owned directory
-like `uploads/`, and the handler replaces it on each run so the archive describes *this* export and not the last
-one. Each run builds into a `.tmp-` sibling, swaps the directory in and renames the zip into place
-last, so the zip a job names is always whole and a failed run leaves the previous export. Two
-concurrent runs of one release and format need no lock, but if they differ in target or recipe
-the directory and the zip may come from different runs, each whole. A kill between the
+**Each distinct export keeps its own archive**,
+`<workspace>/exports/<release_id>/<format>-<digest>.zip`, where the 32 hex characters are a digest
+of the files inside. The job's result names it and the artifact route serves it, so a job hands out
+only what it wrote: an export with another target, recipe or class selection, even one running at
+the same time, gets another name. Repeating an export that writes the same files replaces its
+archive with an equal one instead of adding a second. An export run before archives were named this
+way wrote `<format>.zip`; its job still downloads that file, and no later export overwrites it.
+
+The unpacked output sits beside the archives in `<format>/`, a server-owned directory like
+`uploads/`. It is shared by every export of that format: the last run wins, and no route serves it.
+Each run builds into a `.tmp-` sibling, swaps the directory in and renames the zip into place
+last, so the zip a job names is always whole and a failed run leaves the earlier exports. Concurrent
+runs need no lock. A kill between the
 directory's two renames leaves no directory at the final path; a server's start-up sweep renames
 the retired `.tmp-<format>-<token>.old` back when nothing took its place, and removes other `.tmp-` leftovers a day after their
 last change (see [persistence.md](persistence.md#temporary-files-a-killed-process-leaves-behind)).
-The archive is a sibling of that directory
+An archive is a sibling of that directory
 rather than a file inside it, so a re-export cannot sweep the previous one into the new one.
 
-**Nothing expires it, and that is the policy rather than a gap.** An export stays in
-`<workspace>/exports/` until somebody deletes it: there is no TTL, no size cap, no sweeper, and
-no `DELETE` route. VisionSet is local-first and the disk is the user's - a tool that quietly
+**Nothing expires it, and that is the policy rather than a gap.** Every distinct archive stays in
+`<workspace>/exports/` until somebody deletes it, so a release exported many ways holds
+many: there is no TTL, no size cap, no sweeper, and no `DELETE` route. VisionSet is local-first and the disk is the user's - a tool that quietly
 removed a training set somebody had exported, on a schedule they did not choose, would be
 solving a problem they did not report by taking an action they cannot undo. It is the same
 posture blobs and staged uploads already have, and it is stated here rather than left implicit
 so that "exports are never cleaned up" reads as an answer instead of an omission. A deployment
 that does want a policy owns one: the directory is plain files under a path the operator chose,
 and `find`, a cron job or a retention rule on the volume are all better placed to express it
-than this product is. Re-exporting is free, so deleting the lot is safe.
+than this product is.
+
+**To free the space, delete the zips.** Removing any file named `<format>-<digest>.zip` or
+`<format>.zip` under `exports/<release_id>/`, or the whole of `exports/` while no export is running,
+loses nothing that cannot be exported again; leave `.tmp-` entries alone while a server runs, since
+one may be an export in progress. On Linux and macOS,
+`find <workspace>/exports -mindepth 2 -maxdepth 2 -name '[!.]*.zip' -mtime +30 -delete`
+removes the archives last written over 30 days ago.
+
+A job whose archive was deleted stays `succeeded`, and asking for its artifact answers `404`, saying
+it is no longer on disk (`visionset background-job artifact` fails with the same message). Launch
+the export again to get a new archive; the new job names it.
 
 **Which formats exist is a property of the deployment**, so `GET /formats` answers it rather
 than this document. `lossy` is on the row so a client knows before it POSTs whether the export
@@ -2677,7 +2695,7 @@ will need `allow_lossy=true`, instead of discovering it by getting a 409; `geome
 it writes for. `GET /export-targets` is the same installation seen from the trainer's side, one
 row per target with its `format`, `tasks`, `geometries` and `hints` - flattened so a client renders
 one control from one read. The job an export launches carries `target` and `format` in its payload
-and its result, and the archive is still laid down under `<workspace>/exports/<release_id>/<format>/`.
+and its result, and the archive is named after the format, not the target.
 
 **`export-compatibility` is the pre-flight, and it is optional.** Same release, same format name,
 and the same document the export refuses with and writes into its own output - a client showing a

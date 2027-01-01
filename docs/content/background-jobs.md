@@ -455,10 +455,11 @@ answered them.
 - **A killed worker fails every job on its pool.** The runner replaces the pool, so later jobs run. See [After a crash](#after-a-crash).
 - **Events are process-local.** The API dispatcher publishes its own success and failure events.
 - **No artifact retention policy.** What a job leaves in `<workspace>/exports/`
-  stays there until somebody deletes it - no TTL, no size cap, no sweeper of published
+  stays there until somebody deletes it, one archive for each distinct export - no TTL, no size cap, no sweeper of published
   exports (the start-up sweep removes only a killed run's `.tmp-` entries), and no
   `DELETE` route. Deliberate: the disk is the user's, and it is the posture blobs
-  and staged uploads already have. `docs/content/releases.md` and `docs/content/workspaces.md`
+  and staged uploads already have. A job whose archive was deleted stays `succeeded`
+  and its artifact answers 404, no longer on disk. `docs/content/releases.md` and `docs/content/workspaces.md`
   argue it; a deployment that wants a policy owns one, over plain files.
 - **No `project_id` on the `job` table**, and no foreign key at all. See "The
   decisions, and why" above - scoping lives in the payload, and a key would

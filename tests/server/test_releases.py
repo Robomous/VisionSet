@@ -526,6 +526,46 @@ def test_exporting_streams_back_an_archive_of_what_the_plugin_wrote(
     assert client.get(f"/releases/{release}").json() == before
 
 
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (
+            {"target": "yolo26", "include_class": "sign"},
+            {"target": "yolo26", "include_class": "lane"},
+        ),
+        ({"target": "yolo26"}, {"target": "yolo11"}),
+        ({"format": "coco", "recipe": "small"}, {"format": "coco", "recipe": "large"}),
+    ],
+    ids=["classes", "targets", "recipes"],
+)
+def test_a_job_hands_out_only_the_archive_it_wrote(
+    client: TestClient,
+    tmp_path: Path,
+    mixed_release: str,
+    first: dict[str, str],
+    second: dict[str, str],
+) -> None:
+    release = mixed_release
+    for name, size in (("small", 32), ("large", 64)):
+        steps = [{"kind": "resize", "strategy": "letterbox", "width": size, "height": size}]
+        spec = {"target": None, "steps": steps, "variants_per_asset": 0}
+        _recipe(tmp_path, client, release, name, spec)
+
+    earlier = exported(client, release, allow_lossy="true", **first)
+    later = exported(client, release, allow_lossy="true", **second)
+
+    assert earlier.content != later.content
+    assert client.get(earlier.request.url.path).content == earlier.content
+
+    job_id = earlier.request.url.path.split("/")[2]
+    archive = client.get(f"/background-jobs/{job_id}").json()["result"]["archive"]
+    (tmp_path / "ws" / archive).unlink()
+    gone = client.get(earlier.request.url.path)
+    assert gone.status_code == 404
+    assert "no longer on disk" in gone.json()["message"]
+    assert client.get(later.request.url.path).content == later.content
+
+
 def test_both_target_and_format_is_422_and_so_is_neither(client: TestClient, release: str) -> None:
     with_exporters(client.app, WritingExporter())
 
