@@ -38,6 +38,7 @@ import type { VisionSetDataClient } from "../data/port";
 import {
   checkApproveBatch,
   checkAssignJob,
+  checkCheckExport,
   checkCreateProject,
   checkCompleteBatch,
   checkCompareSchemaVersions,
@@ -2138,6 +2139,7 @@ export type QualityReport = components["schemas"]["QualityReportOut"];
 export type QualityIssue = components["schemas"]["QualityIssueOut"];
 export type Format = components["schemas"]["FormatOut"];
 export type ExportTarget = components["schemas"]["ExportTargetOut"];
+export type ExportCompatibility = components["schemas"]["ExportCompatibilityOut"];
 export type SplitRecipe = components["schemas"]["SplitRecipeBody"];
 
 export const datasetKeys = {
@@ -2155,6 +2157,9 @@ export const datasetKeys = {
   verification: (releaseId: string) => ["releases", releaseId, "verify"] as const,
   quality: (datasetId: string) => ["datasets", datasetId, "quality"] as const,
   releaseQuality: (releaseId: string) => ["releases", releaseId, "quality"] as const,
+  // `recipeVersion` because an edited recipe keeps its name and changes the answer.
+  exportCheck: (releaseId: string, target: string, recipe: string | null, recipeVersion: string | null) =>
+    ["releases", releaseId, "export-compatibility", target, recipe, recipeVersion] as const,
   formats: () => ["formats"] as const,
   exportTargets: () => ["export-targets"] as const,
 };
@@ -2591,6 +2596,36 @@ export function useReleaseQuality(releaseId: string): UseQueryResult<QualityRepo
 }
 
 /**
+ * The report an export of these inputs would carry, read for its `format_notes`.
+ * A courtesy: one attempt, and no refetch while the inputs stand, because the
+ * check reads the whole release and a release is immutable.
+ */
+export function useExportCheck(
+  releaseId: string,
+  input: { readonly target: string; readonly recipe: string | null; readonly recipeVersion: string | null; readonly enabled: boolean },
+): UseQueryResult<ExportCompatibility, Error> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: datasetKeys.exportCheck(releaseId, input.target, input.recipe, input.recipeVersion),
+    enabled: input.enabled,
+    staleTime: Infinity,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    queryFn: async () =>
+      unwrap(
+        await client.GET("/releases/{release_id}/export-compatibility", {
+          params: {
+            path: { release_id: releaseId },
+            query: { target: input.target, ...(input.recipe === null ? {} : { recipe: input.recipe }) },
+          },
+        }),
+        checkCheckExport,
+      ),
+  });
+}
+
+/**
  * Export a release, and hand the archive to the browser.
  *
  * **`allow_lossy` is a third gate word**, beside `confirm=` and
@@ -2599,10 +2634,9 @@ export function useReleaseQuality(releaseId: string): UseQueryResult<QualityRepo
  * a contract, and this one guards emitting an *incomplete copy* of something that
  * stays intact.
  *
- * `GET /releases/{id}/export-compatibility` would answer the question up front,
- * and nothing here calls it: the consent flow is attempt, read
- * `LOSSY_EXPORT_NOT_CONSENTED` off the 409, ask, and retry with the flag — the
- * 409 carries the same report the preview route would. `FormatOut.lossy` says
+ * The consent flow is attempt, read `LOSSY_EXPORT_NOT_CONSENTED` off the 409,
+ * ask, and retry with the flag. `useExportCheck` reads the same report up front,
+ * for its notes alone, and decides nothing here. `FormatOut.lossy` says
  * which formats can produce it — declared by the format, because a bbox-only
  * format loses a polygon whether or not today's dataset holds one.
  *

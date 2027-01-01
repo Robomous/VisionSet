@@ -8,9 +8,9 @@
  * The claim worth the file is the **third gate word**. `confirm=` guards destroying
  * data, `allow_destructive=` guards narrowing a contract, and `allow_lossy=` guards
  * emitting an incomplete copy of something that stays intact — and the kernel is
- * emphatic that the three are never caught together. The form does not call the
- * compatibility route, so the consent flow is attempt → read the 409 → ask → retry
- * with the flag, and the test drives all four steps.
+ * emphatic that the three are never caught together. The form reads the
+ * compatibility route for its notes alone, so the consent flow is attempt → read the
+ * 409 → ask → retry with the flag, and the test drives all four steps.
  */
 
 import { QueryClient } from "@tanstack/react-query";
@@ -20,7 +20,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DatasetScreen } from "./DatasetScreen";
 import { PageStatusOutlet, PageStatusProvider } from "../patterns/PageStatus";
-import { renderWithData } from "../testing/dataHarness";
+import { harnessQueryClient, renderWithData } from "../testing/dataHarness";
+import { datasetKeys, recipeKeys } from "./queries";
 
 // The four list fields `FormatOut` declares with a default. A default means the
 // server serializes them every time, which is why the contract types them as always
@@ -337,12 +338,36 @@ function baseline(): void {
     },
   });
   on("GET", /\/export-targets$/, { status: 200, body: { items: TARGETS, total: TARGETS.length } });
+  on("GET", /\/export-compatibility$/, { status: 200, body: exportCheck([]) });
   // The selected image's detail names its source; a project with none is a real answer.
   on("GET", /\/sources$/, { status: 200, body: { items: [], total: 0 } });
   on("GET", /\/preprocessing-recipes$/, { status: 200, body: { items: RECIPES, total: RECIPES.length } });
   on("GET", /\/changes$/, { status: 200, body: { items: [], total: 0 } });
   on("GET", /\/batches$/, { status: 200, body: { items: [], total: 0 } });
   on("GET", /\/quality$/, { status: 200, body: qualityReport("draft", []) });
+}
+
+/** An export check with every field `ExportCompatibilityOut` declares, for a release that loses nothing. */
+function exportCheck(notes: readonly string[]): Record<string, unknown> {
+  return {
+    release_id: RELEASE,
+    format: "dummy",
+    target: "dummy",
+    compatible: true,
+    format_is_lossy: false,
+    consent_required: false,
+    excluded_annotations: 0,
+    excluded_assets: 0,
+    degraded_annotations: 0,
+    degraded_assets: 0,
+    dropped_modalities: [],
+    untagged_assets: 0,
+    classes: [],
+    class_selection: null,
+    format_notes: notes,
+    refusal: null,
+    uncarried: [],
+  };
 }
 
 /** A quality report with every field `QualityReportOut` declares, its counts taken from its issues. */
@@ -2075,6 +2100,131 @@ describe("looking at a member", () => {
     expect(screen.queryByTestId("preview-overlay")).toBeNull();
     expect(screen.getByTestId("image-facts").textContent).toContain("Size—");
   });
+});
+
+describe("export, and the notes its check returns", () => {
+  const CUT = "3 labels reach past the picture's edge and are cut to it.";
+  const DRAWN = "3 labels reach past the picture's edge and are written as drawn.";
+  const checks = () => sent.filter((r) => r.url.includes("/export-compatibility"));
+  const launches = () => sent.filter((r) => r.method === "POST" && r.url.includes("/export"));
+
+  /** Answers each check by its query, ahead of the baseline's own answer. */
+  function onCheck(answer: (query: URLSearchParams) => Answer | Promise<Answer>): void {
+    handlers.push((request) => {
+      const url = new URL(request.url);
+      return url.pathname.endsWith("/export-compatibility") ? answer(url.searchParams) : undefined;
+    });
+  }
+
+  async function pickTarget(name: RegExp): Promise<void> {
+    await userEvent.click(screen.getByTestId("export-target"));
+    await userEvent.click(await screen.findByRole("option", { name }));
+  }
+
+  const notes = () => within(screen.getByTestId("export-notes")).getAllByRole("listitem").map((one) => one.textContent);
+
+  it("lists the server's sentences before anything is exported, and holds nothing back", async () => {
+    onCheck(() => ({ status: 200, body: exportCheck([CUT, "Calibration is a placeholder."]) }));
+    baseline();
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openReleaseExport();
+    expect(checks()).toHaveLength(0);
+
+    await pickTarget(/dummy/);
+    await screen.findByTestId("export-notes");
+    expect(notes()).toEqual([CUT, "Calibration is a placeholder."]);
+    expect(launches()).toHaveLength(0);
+    expect(screen.queryByTestId("lossy-consent")).toBeNull();
+    expect(screen.getByTestId("export-submit")).toHaveProperty("disabled", false);
+    expect(checks()).toHaveLength(1);
+  });
+
+  it("draws no section while the check runs, nor when it answers without notes", async () => {
+    let answer: (value: Answer) => void = () => {};
+    onCheck(() => new Promise<Answer>((resolve) => { answer = resolve; }));
+    baseline();
+    const { queryClient } = renderChecked();
+    await openReleaseExport();
+    await pickTarget(/dummy/);
+    await waitFor(() => expect(checks()).toHaveLength(1));
+    expect(screen.queryByTestId("export-notes")).toBeNull();
+    expect(screen.getByTestId("export-submit")).toHaveProperty("disabled", false);
+
+    answer({ status: 200, body: exportCheck([]) });
+    await waitFor(() => expect(checkStatus(queryClient)).toBe("success"));
+    expect(screen.queryByTestId("export-notes")).toBeNull();
+  });
+
+  it("says nothing about a check that failed, and still exports", async () => {
+    onCheck(() => ({ status: 503, body: { code: "WORKSPACE_BUSY", message: "Busy." } }));
+    handlers.push((request) => (request.method === "POST" && request.url.includes("/export") ? { status: 200, body: {} } : undefined));
+    baseline();
+    const { queryClient } = renderChecked();
+    await openReleaseExport();
+    await pickTarget(/dummy/);
+    await waitFor(() => expect(checkStatus(queryClient)).toBe("error"));
+
+    expect(screen.queryByTestId("export-notes")).toBeNull();
+    expect(screen.queryByTestId("export-error")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await userEvent.click(screen.getByTestId("export-submit"));
+    await waitFor(() => expect(launches()).toHaveLength(1));
+  });
+
+  it("drops the notes of the model or recipe it has left, before the next check answers", async () => {
+    const pending = new Promise<Answer>(() => {});
+    onCheck((query) => {
+      if (query.get("recipe") !== null) return pending;
+      return query.get("target") === "dummy" ? { status: 200, body: exportCheck([CUT]) } : pending;
+    });
+    baseline();
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await openReleaseExport();
+    await pickTarget(/dummy/);
+    await screen.findByTestId("export-notes");
+
+    await pickTarget(/YOLO11/);
+    await waitFor(() => expect(checks()).toHaveLength(2));
+    expect(screen.queryByTestId("export-notes")).toBeNull();
+
+    await pickTarget(/dummy/);
+    await screen.findByTestId("export-notes");
+    await pickRecipe("yolo-640");
+    await waitFor(() => expect(checks()).toHaveLength(3));
+    const query = new URL(checks()[2]?.url ?? "").searchParams;
+    expect([query.get("target"), query.get("recipe")]).toEqual(["dummy", "yolo-640"]);
+    expect(screen.queryByTestId("export-notes")).toBeNull();
+  });
+
+  it("asks again when the chosen recipe was edited under the same name", async () => {
+    let edited = false;
+    onCheck((query) => ({ status: 200, body: exportCheck(query.get("recipe") === null ? [] : [edited ? DRAWN : CUT]) }));
+    handlers.push((request) =>
+      edited && request.url.endsWith("/preprocessing-recipes")
+        ? { status: 200, body: { items: RECIPES.map((one) => ({ ...one, updated_at: "2026-08-21T10:00:00.000000Z" })), total: RECIPES.length } }
+        : undefined,
+    );
+    baseline();
+    const { queryClient } = renderChecked();
+    await openReleaseExport();
+    await pickTarget(/dummy/);
+    await pickRecipe("yolo-640");
+    await waitFor(() => expect(notes()).toEqual([CUT]));
+
+    edited = true;
+    await queryClient.invalidateQueries({ queryKey: recipeKeys.recipes(PROJECT) });
+    await waitFor(() => expect(notes()).toEqual([DRAWN]));
+  });
+
+  function renderChecked(): { readonly queryClient: QueryClient } {
+    const queryClient = harnessQueryClient();
+    renderWithData(<DatasetScreen projectId={PROJECT} />, { queryClient });
+    return { queryClient };
+  }
+
+  function checkStatus(queryClient: QueryClient): string | undefined {
+    return queryClient.getQueryCache().find({ queryKey: datasetKeys.exportCheck(RELEASE, "dummy", null, null) })?.state.status;
+  }
 });
 
 describe("export, and the recipe beside the target", () => {

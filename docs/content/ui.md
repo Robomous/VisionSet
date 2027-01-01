@@ -964,8 +964,12 @@ geometries it carries — a card beside the one highlighted. The choice is sent 
 work out. A family the build has no heading
 for lands under *Other formats* rather than out of the list.
 
-`GET /releases/{id}/export-compatibility` would answer the lossy question before anything
-is attempted; the dialog does not call it. Consent here is attempt-shaped: attempt → read
+Once a model is chosen, the section reads `GET /releases/{id}/export-compatibility` for the
+model and recipe the export would send, and lists its `format_notes` under *Notes*, in the
+server's own sentences. They ask for nothing and block nothing: with no notes, while the check
+runs, or when it fails, the section is absent and the export works the same.
+
+The check decides nothing about consent, which is attempt-shaped: attempt → read
 `LOSSY_EXPORT_NOT_CONSENTED` off the 409 → ask → retry with the flag. The 409 carries the
 compatibility report as `detail.compatibility`, judged for the chosen target, and the
 consent banner reads it twice over: one sentence naming the target, what it accepts and
