@@ -35,7 +35,9 @@ from visionset.kernel.domain import (
     LabelClass,
     PolygonGeometry,
     SplitRecipe,
+    rasterize_polygon,
 )
+from visionset.kernel.domain.ring_area import covered_area
 from visionset.kernel.services import (
     AnnotationService,
     BatchService,
@@ -283,25 +285,71 @@ def test_a_polygon_selects_the_segment_layout_and_keeps_its_vertices(tmp_path: P
     ]
 
 
-def test_a_polygon_hanging_off_the_edge_is_clamped_vertex_by_vertex(tmp_path: Path) -> None:
+#: A polygon crossing the 64 by 48 picture's edge, the area left on the picture worked by
+#: hand, and how many pieces the row joins.
+STRADDLING = {
+    "slopes": ([(10, 10), (100, 24), (10, 38)], 54 * (28 + 11.2) / 2, 1),
+    "two-pieces": (
+        [(50, 10), (80, 10), (80, 40), (50, 40), (50, 30), (70, 30), (70, 20), (50, 20)],
+        280,
+        2,
+    ),
+    "three-pieces": (
+        [
+            *((40, 0), (80, 0), (80, 45), (40, 45), (40, 35), (70, 35), (70, 25), (40, 25)),
+            *((40, 20), (70, 20), (70, 10), (40, 10)),
+        ],
+        600,
+        3,
+    ),
+    "pieces-overlapping": (
+        [
+            *((80, 5), (30, 5), (30, 30), (50, 30), (50, 15), (80, 15)),
+            *((80, 20), (40, 20), (40, 40), (90, 40), (90, 5)),
+        ],
+        920,
+        2,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", STRADDLING)
+def test_a_polygon_past_the_edge_is_one_row_covering_what_the_picture_shows(
+    tmp_path: Path, name: str
+) -> None:
+    points, area, pieces = STRADDLING[name]
+    polygon = PolygonGeometry(points=points)
     fixture = Fixture(tmp_path)
-    lane = Annotation(
-        asset_id=uuid4(),
-        label_class="lane",
-        schema_version=1,
-        geometry=PolygonGeometry(points=[(-8.0, 12.0), (24.0, 12.0), (16.0, 60.0)]),
-        provenance="human",
+    lane = _box(x=50, y=-8, width=30, height=20).model_copy(
+        update={"label_class": "lane", "geometry": polygon}
     )
-    fixture.label({0: [lane]})
-    out = fixture.export(fixture.publish(), tmp_path / "out")
+    fixture.label({0: [lane, _box(x=50, y=-8, width=30, height=20)]})
+    release_id = fixture.publish()
+    report = fixture.releases.check_export(release_id, UltralyticsExporter())
+    out = fixture.export(release_id, tmp_path / "out")
     fixture.close()
 
-    rows = [
-        path.read_text(encoding="utf-8")
-        for path in sorted((out / "labels" / "train").iterdir())
-        if path.read_text(encoding="utf-8")
+    rows = sorted(
+        row
+        for path in (out / "labels" / "train").iterdir()
+        for row in path.read_text(encoding="utf-8").splitlines()
+    )
+    box, written = rows
+    assert box == "0 0.781250 0.000000 1.000000 0.000000 1.000000 0.250000 0.781250 0.250000"
+    values = [float(value) for value in written.split()[1:]]
+    assert all(0 <= value <= 1 for value in values)
+    ring = [
+        (round(x * 64, 3), round(y * 48, 3)) for x, y in zip(values[::2], values[1::2], strict=True)
     ]
-    assert rows == ["1 0.000000 0.250000 0.375000 0.250000 0.250000 1.000000\n"]
+    assert covered_area(ring) == pytest.approx(area, abs=0.01)
+    shown = rasterize_polygon(PolygonGeometry(points=ring), width=64, height=48)
+    assert shown == rasterize_polygon(polygon, width=64, height=48)
+
+    several = "1 polygon(s) cut into several pieces are written as one outline joining them"
+    assert report.format_notes == (
+        "1 label(s) reach past the picture's edge and are written cut to it",
+        *([several] if pieces > 1 else []),
+    )
 
 
 def _tag() -> Annotation:

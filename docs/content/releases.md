@@ -913,8 +913,8 @@ required. Only the accounting became true.
 **One label can be dropped although its geometry is written.** A release made before such labels
 were refused can hold a polygon with no width or no height, or a box that only touches its picture's
 border. `ultralytics`, `yolov5-yaml`, `darknet`, `voc` and `tfrecord` leave out each label they
-would otherwise write whose bounding box covers no area of its picture, and the report counts them
-on a `dropped` row of their own, so the export asks consent. An export
+would otherwise write whose bounding box covers no area of its picture (`ultralytics` also a polygon
+that covers none itself), and the report counts them on a `dropped` row of their own, so the export asks consent. An export
 left with no label to write is refused.
 
 The guard that comes with it is the part worth keeping: `tests/formats/test_report_agreement.py`
@@ -1036,7 +1036,8 @@ asks for no consent, and nothing is said when no label crosses.
 | Formats | What is written |
 | --- | --- |
 | `coco`, `createml` | The box or polygon **cut to the picture**, and noted. COCO keypoints keep their points and only their `bbox` is cut, noted separately |
-| `ultralytics`, `yolov5-yaml`, `darknet`, `voc`, `tfrecord` | Coordinates clamped into the picture, without a note |
+| `ultralytics` | In a segment export, the polygon **cut to the picture** as one outline, and noted. Boxes and keypoints are clamped into the picture, without a note |
+| `yolov5-yaml`, `darknet`, `voc`, `tfrecord` | Coordinates clamped into the picture, without a note |
 | `segmentation-png`, `coco-panoptic` | The picture's own pixels, so nothing outside it |
 | `cvat-images`, `cvat-video`, `labelme` | The shape **as drawn**, and noted: the file is opened in an annotation tool and edited further, and a rotated box, an open path or an interpolated track cut at the edge is another shape |
 | `yolo-obb`, `dota`, `icdar2015` | The corners as drawn, and noted: cut at the edge, four corners are no longer a rectangle, or no longer four |
@@ -1044,7 +1045,7 @@ asks for no consent, and nothing is said when no label crosses.
 | `tusimple`, `curvelanes`, `bdd100k-lane`, `culane`, `openlane-2d` | The lane as drawn, and noted: cut at the edge, one path can become several |
 
 A box or a polygon with nothing left on the picture once cut, such as a polygon that only touches
-the edge, is reported `dropped` by `coco` and `createml` and asks for consent. With a recipe the edge is the transformed picture's: a letterbox's padding is part of it,
+the edge, is reported `dropped` by `coco`, `createml` and `ultralytics` and asks for consent. With a recipe the edge is the transformed picture's: a letterbox's padding is part of it,
 and a label its crop already cut is not counted.
 
 ### An export of no labels is refused whatever the consent
@@ -1389,7 +1390,12 @@ trainer's tasks:
   no `data.yaml`;
 - `detect` otherwise - `class cx cy w h` per box, clamped into the image.
 
-A box or polygon whose bounding box covers no area of its picture is
+In a `segment` export a polygon reaching [past the picture's edge](#a-label-past-the-pictures-edge)
+is cut to the picture, and one wholly inside is written as stored. A row holds one outline, so a
+polygon the edge cuts into several pieces is written as one that joins them with links of no width,
+each walked both ways: it covers exactly the pieces, and `format_notes` counts such polygons.
+
+A box or polygon that covers no area of its picture is
 [dropped](#dropped-is-not-degraded-and-one-word-for-both-was-a-lie) from any of these layouts, and
 does not count towards the task.
 

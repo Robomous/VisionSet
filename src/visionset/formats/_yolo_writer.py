@@ -18,7 +18,13 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Final, assert_never
 
-from visionset.formats._extent import box_on_picture
+from visionset.formats._extent import (
+    Point,
+    box_on_picture,
+    joined,
+    pieces_on_picture,
+    reaches_past_edge,
+)
 from visionset.formats._keypoints import labeled_extent, states
 from visionset.formats._layout import IMAGES_DIRNAME, dimensions_of, folds_of, write_image
 from visionset.kernel.domain import (
@@ -26,6 +32,7 @@ from visionset.kernel.domain import (
     ClassificationGeometry,
     Cuboid3DGeometry,
     Geometry,
+    GeometryType,
     KeypointsGeometry,
     Manifest,
     ManifestAnnotation,
@@ -172,16 +179,32 @@ def detect_rows(
 def segment_rows(asset: ManifestAsset, index_of: Mapping[str, int]) -> Iterable[str]:
     """``class x1 y1 … xn yn`` per polygon; a box is written as its four corners.
 
-    One with no width or height, or covering no area of its picture, is left out,
-    as :func:`detect_rows` leaves it out.
+    A row holds one ring, so the pieces of a polygon the edge cuts into several are
+    joined into one. A label :func:`segment_rings` answers nothing for has no row.
     """
     width, height = dimensions_of(asset)
     for annotation in asset.annotations:
         index = class_index(asset, annotation, index_of)
-        points = _as_ring(annotation)
-        if points is None or box_on_picture(annotation.geometry, asset) is None:
+        rings = segment_rings(annotation, asset)
+        if not rings:
             continue
-        yield f"{index} {' '.join(_normalized_points(points, width, height))}"
+        yield f"{index} {' '.join(_normalized_points(joined(rings), width, height))}"
+
+
+def segment_rings(annotation: ManifestAnnotation, asset: ManifestAsset) -> list[list[Point]]:
+    """The rings of a label's segment row: a polygon cut to its picture, a box's corners.
+
+    Empty for a label with no width or height, one covering no area of its picture, and
+    a geometry a segment row cannot hold.
+    """
+    ring = _as_ring(annotation)
+    if ring is None or box_on_picture(annotation.geometry, asset) is None:
+        return []
+    if annotation.geometry.type is GeometryType.POLYGON and reaches_past_edge(
+        annotation.geometry, asset
+    ):
+        return pieces_on_picture(ring, *dimensions_of(asset))
+    return [ring]
 
 
 def pose_keypoint_count(manifest: Manifest) -> int:

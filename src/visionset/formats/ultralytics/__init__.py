@@ -53,7 +53,7 @@ from pathlib import Path
 from typing import Final
 from uuid import UUID
 
-from visionset.formats._extent import without_a_box
+from visionset.formats._extent import CUT, past_edge_notes
 from visionset.formats._layout import folds_of, write_image
 from visionset.formats._targets import ultralytics_target
 from visionset.formats._yolo_writer import (
@@ -65,6 +65,7 @@ from visionset.formats._yolo_writer import (
     detect_rows,
     pose_keypoint_count,
     pose_rows,
+    segment_rings,
     segment_rows,
     write_data_yaml,
     write_label_layout,
@@ -167,7 +168,29 @@ class UltralyticsExporter:
 
     def drops_in(self, manifest: Manifest) -> frozenset[UUID]:
         """The labels with no width or height, or covering no area of their picture."""
-        return without_a_box(manifest, _LOCATED)
+        return frozenset(
+            annotation.id
+            for asset in manifest.assets
+            for annotation in asset.annotations
+            if annotation.geometry.type in _LOCATED and not segment_rings(annotation, asset)
+        )
+
+    def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
+        """How many polygons a segment export cuts, and how many it joins from several pieces."""
+        if derive_task(manifest, TASKS) is not Task.SEGMENT:
+            return ()
+        cut = past_edge_notes(manifest, {GeometryType.POLYGON}, CUT)
+        several = sum(
+            len(segment_rings(annotation, asset)) > 1
+            for asset in manifest.assets
+            for annotation in asset.annotations
+        )
+        if not several:
+            return cut
+        return (
+            *cut,
+            f"{several} polygon(s) cut into several pieces are written as one outline joining them",
+        )
 
     def export(
         self,
