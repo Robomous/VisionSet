@@ -36,7 +36,12 @@ from visionset.kernel.domain import (
     canvas_fit,
     transform_manifest,
 )
-from visionset.kernel.domain.preprocessing_transform import _cropped, _ring_area, clip_ring
+from visionset.kernel.domain.preprocessing_transform import (
+    _cropped,
+    _ring_area,
+    clip_ring,
+)
+from visionset.kernel.domain.ring_area import covered_area
 from visionset.kernel.errors import PreprocessingStepUnsupportedGeometry
 
 CROPPING = (ResizeStrategy.FILL, ResizeStrategy.CENTER_CROP)
@@ -330,6 +335,22 @@ def test_a_source_edge_on_the_canvas_edge_leaves_no_spike() -> None:
     assert clipped
     assert isinstance(cut, PolygonGeometry)
     assert sorted(cut.points) == [(50.0, 50.0), (50.0, 90.0), (100.0, 50.0), (100.0, 90.0)]
+
+
+#: Two lobes meeting at (30, 30), covering 800 square pixels.
+_BOW_TIE = [(10.0, 10.0), (50.0, 50.0), (50.0, 10.0), (10.0, 50.0)]
+
+
+def test_a_bow_tie_is_kept_when_most_of_what_it_covers_is_left() -> None:
+    cut, clipped = _cropped(PolygonGeometry(points=_BOW_TIE), 100.0, 45.0)
+
+    assert clipped
+    assert isinstance(cut, PolygonGeometry)
+    assert covered_area(cut.points) == pytest.approx(775.0)
+
+
+def test_a_bow_tie_is_dropped_when_most_of_what_it_covers_is_cut_away() -> None:
+    assert _cropped(PolygonGeometry(points=_BOW_TIE), 12.0, 100.0) == (None, True)
 
 
 def _inside(point: tuple[float, float], ring: list[tuple[float, float]]) -> bool:

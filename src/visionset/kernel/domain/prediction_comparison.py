@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from visionset.kernel.domain.annotation import Annotation
 from visionset.kernel.domain.geometry import BboxGeometry, Geometry, MaskGeometry, PolygonGeometry
 from visionset.kernel.domain.raster_mask import mask_rows, rasterize_polygon
+from visionset.kernel.domain.ring_area import covered_area
 from visionset.kernel.domain.rle import MAX_MASK_PIXELS, MAX_MASK_SIDE, decode_counts, runs_area
 from visionset.kernel.domain.schema import GeometryType
 from visionset.kernel.domain.task import AssetProgress
@@ -144,7 +145,8 @@ def _polygon_measurable(geometry: Geometry) -> bool:
         x0 * y1 - x1 * y0
         for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1], strict=True)
     )
-    return twice_area != 0.0
+    # The lobes of a ring that crosses itself can cancel in the shoelace sum.
+    return abs(twice_area) > 0.0 or covered_area(points) > 0.0
 
 
 _MEASURABLE: Final[Mapping[GeometryMetric, Callable[[Geometry], bool]]] = {

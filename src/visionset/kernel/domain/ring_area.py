@@ -34,9 +34,14 @@ def shoelace_area(points: Sequence[Point]) -> float:
     return abs(total) / 2
 
 
-def covered_area(points: Sequence[Point]) -> float:
-    """The area inside the ring under the even-odd rule, crossings included."""
-    shoelace = shoelace_area(points)
+def covered_area(points: Sequence[Point], *, shoelace: float | None = None) -> float:
+    """The area inside the ring under the even-odd rule, crossings included.
+
+    ``shoelace`` is the caller's own unsigned shoelace area, given back as it is wherever
+    the two agree: summing in another way can differ in the last bit.
+    """
+    if shoelace is None:
+        shoelace = shoelace_area(points)
     if not isfinite(shoelace):
         return shoelace
     ring = [point for point, _ in groupby(points)]

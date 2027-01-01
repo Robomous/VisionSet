@@ -114,6 +114,7 @@ from visionset.kernel.domain.release import (
     SplitAssignment,
     manifest_within,
 )
+from visionset.kernel.domain.ring_area import covered_area
 from visionset.kernel.domain.schema import AttributeValue, GeometryType
 from visionset.kernel.errors import (
     AugmentationDonorsInsufficient,
@@ -1348,16 +1349,20 @@ def _cropped_polygon(
     if all(on_canvas(x, y, width, height) for x, y in polygon.points):
         return polygon, False
     pieces = [
-        piece
+        (area, piece)
         for piece in clip_ring(list(polygon.points), width, height)
-        if abs(_ring_area(piece)) > _DEGENERATE_AREA
+        if (area := _even_odd_area(piece)) > _DEGENERATE_AREA
     ]
     if not pieces:
         return None, True
-    largest = max(pieces, key=lambda piece: abs(_ring_area(piece)))
-    if abs(_ring_area(largest)) < CROP_KEEP_FRACTION * abs(_ring_area(polygon.points)):
+    area, largest = max(pieces, key=lambda sized: sized[0])
+    if area < CROP_KEEP_FRACTION * _even_odd_area(polygon.points):
         return None, True
     return PolygonGeometry(points=largest), True
+
+
+def _even_odd_area(points: Sequence[Point]) -> float:
+    return covered_area(points, shoelace=abs(_ring_area(points)))
 
 
 def _ring_area(points: Sequence[Point]) -> float:
