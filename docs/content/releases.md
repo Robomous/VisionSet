@@ -1822,7 +1822,9 @@ holds. A box, a tag and every other geometry are dropped. A panoptic map gives e
 segment and, unlike a class map, keeps segments of one class apart, so nothing is merged: an asset
 where two masks or polygons claim one pixel **refuses the export**, naming the asset and both
 annotations, and so does one that covers no pixel - a panoptic segment holds at least one - and a
-mask not the size of its picture. `check_export` answers that refusal as `refusal`, and an export
+mask not the size of its picture. Polygons that only share an edge do not overlap, with
+[one rare exception](annotations.md#a-mask-is-run-length-encoded-pixels-over-the-whole-asset).
+`check_export` answers that refusal as `refusal`, and an export
 is refused with the same sentence before consent is asked: it counts the images and names the first
 three. Both judge what the export writes, so an excluded class cannot refuse it and a recipe's
 augmented copies can. The check rasterizes every polygon, so it takes seconds on a release of

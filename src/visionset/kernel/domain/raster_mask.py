@@ -11,7 +11,10 @@ a pixel when its centre ``(x + 0.5, y + 0.5)`` is inside under the even-odd
 rule; a centre exactly on a horizontal edge is inside below it, one on a
 vertical edge inside to its right. Everything finer than a pixel is lost: a
 sliver between two centres lights nothing, and a polygon wholly off the frame
-gives an empty mask.
+gives an empty mask. The direction a ring is drawn in changes nothing, so two
+polygons sharing an edge with the same two ends split the pixels along it
+exactly. Where only one of them has a further vertex on that edge, a pixel whose
+centre is on it can still go to both or to neither.
 
 **Mask to polygons** (:func:`trace_mask`) follows the pixel edges, so the rings
 it returns have integer vertices on pixel corners and rasterize back to exactly
@@ -112,9 +115,11 @@ def rasterize_rings(rings: Sequence[Sequence[Point]], *, height: int, width: int
         for (x0, y0), (x1, y1) in zip(ring, [*ring[1:], *ring[:1]], strict=True):
             if y0 == y1:
                 continue
-            low, high = min(y0, y1), max(y0, y1)
-            first = max(0, ceil(low - 0.5))
-            last = min(height, ceil(high - 0.5))
+            if y0 > y1:
+                # Top end first, so neighbours drawing a shared edge both ways round it alike.
+                x0, y0, x1, y1 = x1, y1, x0, y0
+            first = max(0, ceil(y0 - 0.5))
+            last = min(height, ceil(y1 - 0.5))
             for y in range(first, last):
                 # Clamped off the frame on both sides, so an extreme slope cannot overflow.
                 t = (y + 0.5 - y0) / (y1 - y0)

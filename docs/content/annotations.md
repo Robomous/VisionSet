@@ -311,9 +311,12 @@ claimed by more than one class and keeps the lowest class id on them.
 
 **Converting it.** `rasterize_polygon` and `rasterize_rings` light the pixels whose centres fall
 inside the shape (even-odd), so sub-pixel detail is lost and a polygon wholly off the frame gives
-an empty mask. `trace_mask` goes the other way along pixel edges, on integer corners: it returns
-each 4-connected region's outer ring and its holes, and rasterizing the result gives the mask back
-exactly. A `polygon` has no holes, so keeping only the outer rings loses them.
+an empty mask. Two polygons sharing an edge with the same two end points split the pixels along it
+exactly, whichever way each is drawn. Where only one of them has a further point on that edge, a
+pixel whose centre is on it can rarely go to both or to neither. `trace_mask` goes the other way
+along pixel edges, on integer corners: it returns each 4-connected region's outer ring and its
+holes, and rasterizing the result gives the mask back exactly. A `polygon` has no holes, so keeping
+only the outer rings loses them.
 
 COCO RLE masks are imported and exported by `coco`, class-index PNG maps by `segmentation-png`
 and COCO panoptic segment maps by `coco-panoptic` (see [import](import.md#formats),
