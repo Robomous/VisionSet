@@ -61,6 +61,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import combinations
+from math import sqrt
 from typing import Final
 
 from visionset.kernel.domain import (
@@ -791,28 +792,31 @@ def smoothed(ring: Sequence[Point]) -> list[Point]:
 
 
 def _distance_to_segment(point: Point, start: Point, end: Point) -> float:
-    """Perpendicular distance, degenerating to plain distance on a zero-length segment."""
+    """Distance to the nearest point of the segment, which is an end where the foot is past it.
+
+    ``math.sqrt`` and products rather than ``**``: both are correctly rounded, so the
+    TypeScript twin computes the same double.
+    """
     (px, py), (sx, sy), (ex, ey) = point, start, end
     dx, dy = ex - sx, ey - sy
-    if dx == 0.0 and dy == 0.0:
-        return ((px - sx) ** 2 + (py - sy) ** 2) ** 0.5
-    return abs(dy * px - dx * py + ex * sy - ey * sx) / ((dx * dx + dy * dy) ** 0.5)
+    length = dx * dx + dy * dy
+    along = (px - sx) * dx + (py - sy) * dy
+    if along <= 0.0:
+        return sqrt((px - sx) * (px - sx) + (py - sy) * (py - sy))
+    if along >= length:
+        return sqrt((px - ex) * (px - ex) + (py - ey) * (py - ey))
+    return abs(dy * px - dx * py + ex * sy - ey * sx) / sqrt(length)
 
 
-def simplified(points: Sequence[Point], *, tolerance: float) -> list[Point]:
-    """Douglas-Peucker over an open polyline.
+def _kept(points: Sequence[Point], *, tolerance: float) -> list[int]:
+    """The indices Douglas-Peucker keeps of an open polyline, in order.
 
     Iterative rather than recursive: a traced boundary is thousands of points
     long and the recursive spelling of this algorithm is depth-unbounded on
     exactly the input it is given here.
-
-    **Ported line for line into TypeScript**, so the editor can re-simplify a
-    contour without asking. `tests/fixtures/simplification.json` is what holds
-    the two spellings to the same answers; change one and the gate fails until
-    the other follows.
     """
     if len(points) < 3:
-        return list(points)
+        return list(range(len(points)))
     keep = [False] * len(points)
     keep[0] = keep[-1] = True
     pending = [(0, len(points) - 1)]
@@ -829,7 +833,18 @@ def simplified(points: Sequence[Point], *, tolerance: float) -> list[Point]:
             keep[worst] = True
             pending.append((first, worst))
             pending.append((worst, last))
-    return [point for point, kept in zip(points, keep, strict=True) if kept]
+    return [index for index, kept in enumerate(keep) if kept]
+
+
+def simplified(points: Sequence[Point], *, tolerance: float) -> list[Point]:
+    """Douglas-Peucker over an open polyline: every point stays within ``tolerance`` of it.
+
+    **Ported line for line into TypeScript**, so the editor can re-simplify a
+    contour without asking. `tests/fixtures/simplification.json` is what holds
+    the two spellings to the same answers; change one and the gate fails until
+    the other follows.
+    """
+    return [points[index] for index in _kept(points, tolerance=tolerance)]
 
 
 def contour(mask: Mask) -> list[Point]:
@@ -845,7 +860,7 @@ def contour(mask: Mask) -> list[Point]:
     return simplified(smoothed(outline(mask)), tolerance=MINIMUM_TOLERANCE)
 
 
-def _closed(kept: list[Point], *, tolerance: float) -> list[Point]:
+def _closed(points: Sequence[Point], kept: list[int], *, tolerance: float) -> list[int]:
     """Drop the one vertex Douglas-Peucker only kept because it was told to.
 
     The algorithm pins the first and last point of what it is given, and what it
@@ -855,19 +870,20 @@ def _closed(kept: list[Point], *, tolerance: float) -> list[Point]:
     clean outline, most visible on the straight-edged shapes where it is least
     excusable: an axis-aligned rectangle came back as five points.
 
-    Judged by the same tolerance as everything else rather than by exact
-    equality: the artifact is a near-duplicate, not a duplicate, so testing
-    ``kept[0] == kept[-1]`` never fires on the case that motivates it.
+    Dropped only where every contour point it stood for is within the tolerance of
+    the edge that replaces it. Testing the vertex alone is not enough: the points
+    before it were measured against the edge that ended at it, and moving that
+    edge's end can leave one of them outside.
 
-    Exactly one, and never a loop. Cutting the ring open pins exactly one vertex
-    artificially, and that vertex is a near-duplicate of the first — a fraction of
-    a pixel away, one edge-trace step after smoothing — so removing it barely moves
-    the closing segment and cannot push a contour point past the tolerance. A
-    second drop would be dropping a real corner the reduction chose to keep, and
-    the contour behind it would then sit further out than the polygon promises.
+    Exactly one, and never a loop: every other vertex is one the reduction chose.
     """
-    if len(kept) > 3 and _distance_to_segment(kept[-1], kept[-2], kept[0]) <= tolerance:
-        return kept[:-1]
+    if len(kept) > 3:
+        before, first = points[kept[-2]], points[kept[0]]
+        if all(
+            _distance_to_segment(point, before, first) <= tolerance
+            for point in points[kept[-2] + 1 :]
+        ):
+            return kept[:-1]
     return kept
 
 
@@ -885,10 +901,10 @@ def polygon_at(
     """
     if len(points) < 3:
         return None
-    kept = _closed(simplified(points, tolerance=tolerance), tolerance=tolerance)
+    kept = _closed(points, _kept(points, tolerance=tolerance), tolerance=tolerance)
     if len(kept) < 3:
         return None
-    polygon = PolygonGeometry(points=kept)
+    polygon = PolygonGeometry(points=[points[index] for index in kept])
     return None if extent_of(polygon) is None else polygon
 
 

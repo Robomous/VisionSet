@@ -22,14 +22,9 @@
  * a re-association that moves a value by one unit in the last place can move a
  * vertex.
  *
- * `Math.sqrt` and Python's `** 0.5` are *not* quite the same operation, though:
- * CPython routes `** 0.5` through libm `pow`, which is not correctly rounded,
- * and it disagrees with a correctly-rounded square root by one ulp on roughly a
- * tenth of a percent of inputs. The mask pipeline avoids carrying that
- * difference into nearest-piece selection by comparing squared distances there;
- * `closingRadius` absorbs it through truncation. The existing simplification
- * fixture continues to assert exact output for its covered contours. Making
- * Python's side call `math.sqrt` would be a separate semantic change.
+ * Distances use `Math.sqrt` and products, never `**`: a square root is correctly
+ * rounded in both languages (Python's side calls `math.sqrt`) and a power need
+ * not be.
  *
  * ## Why a contour is the input rather than a mask
  *
@@ -59,26 +54,29 @@ export const MAXIMUM_TOLERANCE = 16;
 /** The domain's floor for a polygon: fewer than three points is a line. */
 const MINIMUM_POLYGON_POINTS = 3;
 
-/** Perpendicular distance, degenerating to plain distance on a zero-length segment. */
+/** Distance to the nearest point of the segment, which is an end where the foot is past it. */
 function distanceToSegment(point: Point, start: Point, end: Point): number {
   const [px, py] = point;
   const [sx, sy] = start;
   const [ex, ey] = end;
   const dx = ex - sx;
   const dy = ey - sy;
-  if (dx === 0 && dy === 0) return Math.sqrt((px - sx) ** 2 + (py - sy) ** 2);
-  return Math.abs(dy * px - dx * py + ex * sy - ey * sx) / Math.sqrt(dx * dx + dy * dy);
+  const length = dx * dx + dy * dy;
+  const along = (px - sx) * dx + (py - sy) * dy;
+  if (along <= 0) return Math.sqrt((px - sx) * (px - sx) + (py - sy) * (py - sy));
+  if (along >= length) return Math.sqrt((px - ex) * (px - ex) + (py - ey) * (py - ey));
+  return Math.abs(dy * px - dx * py + ex * sy - ey * sx) / Math.sqrt(length);
 }
 
 /**
- * Douglas-Peucker over an open polyline.
+ * The indices Douglas-Peucker keeps of an open polyline, in order.
  *
  * Iterative rather than recursive, for the kernel's reason: a traced boundary is
  * thousands of points long and the recursive spelling is depth-unbounded on
  * exactly the input it is given here.
  */
-export function simplified(points: readonly Point[], tolerance: number): Point[] {
-  if (points.length < 3) return [...points];
+function keptIndices(points: readonly Point[], tolerance: number): number[] {
+  if (points.length < 3) return points.map((_, index) => index);
   const keep = new Array<boolean>(points.length).fill(false);
   keep[0] = true;
   keep[points.length - 1] = true;
@@ -101,23 +99,28 @@ export function simplified(points: readonly Point[], tolerance: number): Point[]
       pending.push([worst, last]);
     }
   }
-  return points.filter((_, index) => keep[index]!);
+  return keep.flatMap((kept, index) => (kept ? [index] : []));
+}
+
+/** Douglas-Peucker over an open polyline: every point stays within `tolerance` of it. */
+export function simplified(points: readonly Point[], tolerance: number): Point[] {
+  return keptIndices(points, tolerance).map((index) => points[index]!);
 }
 
 /**
  * Drop the one vertex Douglas-Peucker only kept because it was told to.
  *
  * The algorithm pins the first and last point of what it is given, and what it is
- * given here is a ring cut open at an arbitrary pixel. Cutting the ring open pins
- * exactly one vertex artificially, and it is a near-duplicate of the first point
- * (a fraction of a pixel away), so it is dropped when it sits within the
- * tolerance of the closing segment; a second drop would remove a real corner the
- * reduction chose to keep.
+ * given here is a ring cut open at an arbitrary pixel, so the last vertex is a
+ * near-duplicate of the first. It is dropped only where every contour point it
+ * stood for is within the tolerance of the edge that replaces it; a second drop
+ * would remove a real corner the reduction chose to keep.
  */
-function closed(kept: Point[], tolerance: number): Point[] {
+function closed(points: readonly Point[], kept: number[], tolerance: number): number[] {
   if (kept.length > MINIMUM_POLYGON_POINTS) {
-    const last = kept[kept.length - 1]!;
-    if (distanceToSegment(last, kept[kept.length - 2]!, kept[0]!) <= tolerance) {
+    const before = kept[kept.length - 2]!;
+    const replaced = points.slice(before + 1);
+    if (replaced.every((point) => distanceToSegment(point, points[before]!, points[kept[0]!]!) <= tolerance)) {
       return kept.slice(0, -1);
     }
   }
@@ -130,9 +133,9 @@ function closed(kept: Point[], tolerance: number): Point[] {
  */
 export function polygonAt(points: readonly Point[], tolerance: number): Point[] | null {
   if (points.length < MINIMUM_POLYGON_POINTS) return null;
-  const kept = closed(simplified(points, tolerance), tolerance);
+  const kept = closed(points, keptIndices(points, tolerance), tolerance);
   if (kept.length < MINIMUM_POLYGON_POINTS) return null;
-  return kept;
+  return kept.map((index) => points[index]!);
 }
 
 /**
