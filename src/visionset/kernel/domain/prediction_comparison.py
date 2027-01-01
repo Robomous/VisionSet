@@ -146,7 +146,7 @@ def _polygon_measurable(geometry: Geometry) -> bool:
         for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1], strict=True)
     )
     # The lobes of a ring that crosses itself can cancel in the shoelace sum.
-    return twice_area != 0.0 or covered_area(points) > 0.0
+    return abs(twice_area) > 0.0 or covered_area(points) > 0.0
 
 
 _MEASURABLE: Final[Mapping[GeometryMetric, Callable[[Geometry], bool]]] = {
