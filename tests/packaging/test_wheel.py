@@ -114,7 +114,9 @@ from tests.packaging._wheel import VERSION, WEIGHT_SUFFIXES, clean_env, console_
 #: Raised from 3729 to 3927 KiB outside a release preparation, with a maintainer's approval
 #: (#2023): `main` measured 3814714 bytes, 3782 under the old ceiling, and the Radix update for
 #: #2023 measured 3829414. This is a re-base to 5% headroom over the latter: 191834 bytes.
-MAX_WHEEL_BYTES = 3927 * 1024
+#: Raised from 3927 to 3946 KiB in the 0.4.1 release preparation: the wheel measured
+#: 3847600 bytes. This is a re-base to 5% headroom: 193104 bytes.
+MAX_WHEEL_BYTES = 3946 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.

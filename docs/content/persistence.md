@@ -226,7 +226,7 @@ carry Alembic read. Opening a workspace upgrades it forward, in place, after a v
 
 Alembic is a library inside the persistence adapter. There is no `alembic.ini` and no `env.py`,
 and no VisionSet surface exposes or documents an Alembic command. SQLite is the only supported
-runtime in 0.4.0; see [Dialect boundary](#dialect-boundary) and the
+runtime in 0.4.1; see [Dialect boundary](#dialect-boundary) and the
 [SQLite boundary](architecture/backend/sqlite-boundary.md). The contract is the decision record
 [A workspace database has one revision and one format](architecture/decisions/a-workspace-database-has-one-revision-and-one-format.md).
 
@@ -779,7 +779,7 @@ therefore leaves no directory, no file and no imported driver behind. Selection 
 string alone. The refusal is an adapter-level `NotImplementedError` that no surface reaches,
 because the only URL the store builds is a SQLite one.
 
-SQLite is the only supported runtime in 0.4.0. PostgreSQL and MySQL support, their drivers, and
+SQLite is the only supported runtime in 0.4.1. PostgreSQL and MySQL support, their drivers, and
 moving data between engines are out of scope; the boundary only says where a second engine would
 plug in and what it would have to provide:
 
