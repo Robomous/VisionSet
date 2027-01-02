@@ -14,6 +14,55 @@ file only when a release is prepared; `node scripts/changelog.mjs preview` shows
 
 ## [Unreleased]
 
+## [0.4.1] — 2027-01-02
+
+0.4.1 is a patch release. Exports measure and cut labels at the picture's edge correctly, and the export
+check says beforehand what a format will refuse or change. *Detect and outline* stores only the class in
+hand, and the annotator, Overview and Dataset pages have several fixes.
+
+Upgrading from 0.4.0 migrates nothing: both write workspace format 50, and 0.4.0 can open the workspace
+again. An older workspace is migrated the first time it is opened, after a pre-migration backup; stop the
+server first, and see [recovery](docs/content/recovery.md#upgrading). Platform support is unchanged, as
+the [support matrix](docs/content/support-matrix.md) states.
+
+Two things to know. Exporting an already published release again can give different files, because
+polygons and boxes are now written correctly; the release itself does not change. Each distinct export
+now keeps its own archive in the workspace until you delete it, as
+[releases](docs/content/releases.md#over-http) describes.
+
+### Added
+
+- A proposal can ask for only some of the schema's classes: `classes` on the REST route, the MCP tool and the inference functions, and `--class` on `visionset inference propose`. ([#2391](https://github.com/Robomous/VisionSet/issues/2391))
+- The annotator's Suggest bar has a *Confidence* list for *Detect all* and *Detect and outline*, from 0.50 to 0.10, remembered per project. The default stays 0.35. When nothing is found, the bar suggests a lower one. ([#2414](https://github.com/Robomous/VisionSet/issues/2414))
+
+### Changed
+
+- The Overview's badges name what they count, such as "2 drafts to review" and "1 batch to add", so the number is not read as images on cards that count images. ([#2401](https://github.com/Robomous/VisionSet/issues/2401))
+- Clicking several pieces of an object that something crosses, such as a rail or a post, now gives one polygon that covers them. Before, it covered only the largest clicked piece. Pieces far apart, or with an unclicked piece between them, stay separate. ([#2412](https://github.com/Robomous/VisionSet/issues/2412))
+
+### Fixed
+
+- *Detect and outline* asks only for the class in hand, and each candidate shows the class it would be stored under. Before, labels of other classes were proposed and stored while shown as the class in hand. ([#2391](https://github.com/Robomous/VisionSet/issues/2391))
+- A completed batch with skipped images now reads *In dataset* on the Overview once its finished images are there, instead of keeping a "to add" badge whose step had nothing left to add. ([#2392](https://github.com/Robomous/VisionSet/issues/2392))
+- The Dataset page shows class names at every window width. Between 1024 and 1279 px the class list kept two columns in a narrow rail, which left no room for them. ([#2393](https://github.com/Robomous/VisionSet/issues/2393))
+- The export check for `coco-panoptic` now reports overlapping segments and every other label the format cannot write, counting the images and naming the first ones, so an export is refused before consent is asked instead of failing afterwards. ([#2394](https://github.com/Robomous/VisionSet/issues/2394))
+- COCO and Create ML exports now cut boxes and polygons reaching past the picture's edge to the picture, so areas and extents match what is visible. Formats that write such labels as drawn, including CVAT, LabelMe and Open Images, now say how many in the export check. ([#2395](https://github.com/Robomous/VisionSet/issues/2395))
+- A polygon that crosses itself, such as a bow-tie, now exports to COCO with the area it covers instead of 0 or the difference of its lobes, and the COCO, YOLO, LabelMe and ICDAR importers keep it instead of dropping it as empty. ([#2397](https://github.com/Robomous/VisionSet/issues/2397))
+- The annotator counts masks and poses in the frame's label total, in how many labels came from a model, and in each class's count. Before, it counted only boxes, polygons, lines, points and tags. ([#2398](https://github.com/Robomous/VisionSet/issues/2398))
+- Picking a class with the mouse returns the keyboard to the canvas, so Enter accepts *Detect and outline* results and the other shortcuts work straight away. ([#2399](https://github.com/Robomous/VisionSet/issues/2399))
+- The progress rings on the Overview's Done and In dataset cards now tell a screen reader what they show, such as "62% done, 81 of 131 assets", when keyboard focus reaches them. ([#2400](https://github.com/Robomous/VisionSet/issues/2400))
+- *Undo* and *Redo* stay in sight in the annotator's tool bar at every width, also while Suggest is open. Controls that do not fit scroll, and the bar fades at the edge that hides more. ([#2402](https://github.com/Robomous/VisionSet/issues/2402))
+- In-browser Suggest reports an error when the browser reads an image back as empty, instead of outlining the whole frame. It also creates its canvas for reading, which avoids the empty read seen in a windowed Chrome with WebGPU flags. ([#2404](https://github.com/Robomous/VisionSet/issues/2404))
+- Grounding DINO now returns what it finds at a confidence below 0.25. Before, lower values were accepted but found nothing more. ([#2414](https://github.com/Robomous/VisionSet/issues/2414))
+- Two polygons that share an edge no longer both claim a pixel along it, which made `coco-panoptic` refuse the image, and no longer leave a gap. A polygon's mask can differ from before by a few pixels, so a new export of an already published release can differ too. ([#2415](https://github.com/Robomous/VisionSet/issues/2415))
+- Simplifying the outline of a thin object no longer cuts off its end: every point of the outline now stays within the tolerance you choose. A long, thin object that got no polygon at a coarse tolerance now gets one. *Simplify* in the annotator has the same fix. ([#2416](https://github.com/Robomous/VisionSet/issues/2416))
+- The dataset's Export panel now shows the export check's notes for the chosen model and recipe before the export runs, such as how many labels reach past the picture's edge and whether they are cut or written as drawn. ([#2425](https://github.com/Robomous/VisionSet/issues/2425))
+- The quality report for a format or target now has a blocking `EXPORT_REFUSED` finding whenever that export is refused, so a release no longer reads as ready when no label is lost. ([#2426](https://github.com/Robomous/VisionSet/issues/2426))
+- Recipe crops and polygon prediction comparison now measure a polygon that crosses itself by the area it covers, so a crop keeps or drops its label correctly and a comparison no longer lists it as unsupported. ([#2427](https://github.com/Robomous/VisionSet/issues/2427))
+- YOLO segmentation exports now cut a polygon reaching past the picture's edge to the picture, instead of moving its points and changing its shape. The export check says how many polygons are cut, and reports one with nothing left on the picture as dropped. ([#2429](https://github.com/Robomous/VisionSet/issues/2429))
+- The export check now reports what a format cannot write because of a release's labels, classes or sequences, such as boxes beside keypoints in a pose export, with the sentence the export would fail with. Before, the check called such an export fine and the job then failed. ([#2430](https://github.com/Robomous/VisionSet/issues/2430))
+- Downloading an export job's archive again now returns what that job wrote, or says it is no longer on disk, instead of a later export's files. Each distinct export keeps its own archive in the workspace until you delete it. ([#2431](https://github.com/Robomous/VisionSet/issues/2431))
+
 ## [0.4.0] — 2026-12-30
 
 0.4.0 is about knowing a dataset before training on it. It profiles incoming images, measures object
@@ -826,7 +875,8 @@ them and the numbers say what each one cost.
 | **M6** — the beta | `v0.0.1-beta.1` | 2026-07-31 | Exporters, the wheel, and the thirty-minute flow as a gate, 11 issues |
 | **beta.2** — the correction | `v0.0.1-beta.2` | 2026-07-31 | Five defects a manual pass over the wheel found, each with the guard that would have caught it, 6 issues |
 
-[Unreleased]: https://github.com/Robomous/VisionSet/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Robomous/VisionSet/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/Robomous/VisionSet/releases/tag/v0.4.1
 [0.4.0]: https://github.com/Robomous/VisionSet/releases/tag/v0.4.0
 [0.3.1]: https://github.com/Robomous/VisionSet/releases/tag/v0.3.1
 [0.3.0]: https://github.com/Robomous/VisionSet/releases/tag/v0.3.0

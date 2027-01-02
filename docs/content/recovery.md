@@ -110,8 +110,8 @@ A workspace carries two markers, and the upgrade writes both in its one transact
 upgraded. The upgrade is drawn in [persistence.md](persistence.md#the-upgrade-start-to-finish).
 Only SQLite is supported as the database.
 
-Workspaces written by 0.0.1b1 to 0.0.1b6, by 0.1.0, by 0.2.0, by 0.3.0 and by 0.3.1 are tested to
-upgrade, from fixtures rebuilt from each tag (`tests/kernel/test_workspace_upgrade.py`). Every
+Workspaces written by 0.0.1b1 to 0.0.1b6, by 0.1.0, by 0.2.0, by 0.3.0, by 0.3.1 and by 0.4.0 are
+tested to upgrade, from fixtures rebuilt from each tag (`tests/kernel/test_workspace_upgrade.py`). Every
 release in them keeps its manifest hash. Splits are tested with workspaces from 0.0.1b1, 0.1.0 and
 0.3.1 (`tests/kernel/test_workspace_upgrade_history.py`): each asset stays in the fold that version
 gave it.
@@ -133,7 +133,7 @@ The stamp in a backup's name and manifest says which build wrote it:
 | 0.1.0 | 31 |
 | 0.2.0 | 37 |
 | 0.3.0, 0.3.1 | 45 |
-| 0.4.0 | 50 |
+| 0.4.0, 0.4.1 | 50 |
 
 ### From 0.1.0
 
@@ -183,13 +183,13 @@ The baseline revision is format 41 and changes no table. The revisions above it,
 - **45** adds a record of the labels a pre-labeled frame held when proposals were accepted on it, so
   undoing the acceptance can return the frame to review; nothing is backfilled.
 
-Both name the backup `pre-migration-v37-to-v45-...`. 0.4.0 goes on to format 50, through the revisions
-under [From 0.3.0 or 0.3.1](#from-030-or-031), and names it `pre-migration-v37-to-v50-...`.
+Both name the backup `pre-migration-v37-to-v45-...`. 0.4.0 and 0.4.1 go on to format 50, through the revisions
+under [From 0.3.0 or 0.3.1](#from-030-or-031), and name it `pre-migration-v37-to-v50-...`.
 To go back, restore it and install 0.2.0 as below.
 
 ### From 0.3.0 or 0.3.1
 
-Stop the server, install 0.4.0, and open the workspace once. Both versions write format 45. After the
+Stop the server, install the new version, and open the workspace once. 0.3.0 and 0.3.1 both write format 45. After the
 rehearsal and the pre-migration backup, named `pre-migration-v45-to-v50-...`, these revisions run:
 
 - **46** adds indexes that make deleting an asset fast; no row changes.
@@ -215,6 +215,15 @@ Stop the server, install the new version and start it again.
 of `rotate` is unknown to 0.3.0, and one such recipe stops it from reading any recipe of that project.
 0.3.1 writes that version in the Classification preset and whenever *Tilt* is switched on in the
 browser, whatever the corner color. Before going back, delete those recipes with 0.3.1.
+
+### From 0.4.0
+
+0.4.1 writes the same format, 50, so opening a 0.4.0 workspace migrates nothing and takes no backup.
+Stop the server, install the new version and start it again. 0.4.0 can open the workspace again.
+
+An export of a release published before the upgrade can differ from an earlier export of it, because
+0.4.1 corrects how several formats write polygons and boxes. The release and its manifest hash do not
+change.
 
 ### Rolling an upgrade back
 

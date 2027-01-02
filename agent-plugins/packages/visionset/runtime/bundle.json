@@ -1,7 +1,7 @@
 {
   "distribution": "visionset",
   "console_script": "visionset",
-  "version": "0.4.0",
-  "compatibility": "==0.4.0",
+  "version": "0.4.1",
+  "compatibility": "==0.4.1",
   "requires_python": ">=3.11"
 }
