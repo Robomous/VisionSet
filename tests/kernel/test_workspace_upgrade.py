@@ -85,6 +85,7 @@ RELEASED_TAGS = (
     "v0.3.0",
     "v0.3.1",
     "v0.4.0",
+    "v0.4.1",
 )
 
 HEAD, HEAD_FORMAT = FORMATS[-1]
@@ -459,6 +460,7 @@ RELEASED_REVISIONS = {
     "v0.3.0": "b7d20c4e81fa",
     "v0.3.1": "b7d20c4e81fa",
     "v0.4.0": "c9d2e61b7f35",
+    "v0.4.1": "c9d2e61b7f35",
 }
 HEAD_MARKERS = ([(HEAD,)], [(1, HEAD_FORMAT)])
 #: Each fails just before its statement, once every earlier revision has written.
