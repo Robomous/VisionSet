@@ -62,6 +62,10 @@ this directory. There is no SSR and no adapter; `pnpm build` writes files and an
 serves them. Builds are requested once a day by `.github/workflows/docs-deploy.yml` (only when
 `docs/` changed), through an Amplify incoming webhook held in the `AMPLIFY_WEBHOOK_URL` secret.
 
+Set `PUBLIC_GOOGLE_ANALYTICS_ID` (a `G-…` measurement ID) in the Amplify environment to add Google
+Analytics to the built site. It is read at build time, so a change needs a new build. `pnpm dev`
+never loads the tracker, and neither does a build without the variable.
+
 `astro.config.mjs` deliberately sets no `site` option — this repository does not own the domain
 yet, and a wrong canonical URL is worse than none. Setting it is what turns on canonical links
 and the sitemap, and it is the one line to add once the domain is real.

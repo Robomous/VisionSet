@@ -19,9 +19,34 @@
  * architecture graphs that do not fit even there.
  */
 import Default from "@astrojs/starlight/components/Head.astro";
+
+const analyticsId = import.meta.env.PROD
+  ? import.meta.env.PUBLIC_GOOGLE_ANALYTICS_ID?.trim()
+  : undefined;
 ---
 
 <Default><slot /></Default>
+
+{
+  analyticsId && (
+    <>
+      <script
+        is:inline
+        async
+        src={`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(analyticsId)}`}
+      />
+      <script is:inline define:vars={{ analyticsId }}>
+        window.dataLayer = window.dataLayer || [];
+        // gtag.js reads the `arguments` object itself; an array is ignored.
+        function gtag() {
+          window.dataLayer.push(arguments);
+        }
+        gtag("js", new Date());
+        gtag("config", analyticsId);
+      </script>
+    </>
+  )
+}
 
 <script>
   // The unrendered source, kept on the element, because mermaid replaces the
